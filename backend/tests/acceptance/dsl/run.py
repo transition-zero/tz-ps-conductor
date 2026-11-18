@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue
 
 from tests.acceptance.drivers.interfaces import (
+    CancelRefusal,
     ResultsRefusal,
     RunDriver,
     SeriesKey,
@@ -77,12 +78,18 @@ _SUBMISSION_REFUSALS: Mapping[str, SubmissionRefusal] = {
     "the project does not exist": "no project",
     "the network does not exist": "no network",
     "its key was used for another run": "key used",
+    "the version holds no results": "no results",
 }
 
 _RESULTS_REFUSALS: Mapping[str, ResultsRefusal] = {
     "the run has not succeeded": "not succeeded",
     "its method changes the inputs": "inputs changed",
+    "the run was cancelled": "cancelled",
 }
+
+_CANCEL_REFUSALS: Mapping[str, CancelRefusal] = {"the run has finished": "finished"}
+
+_PRECONDITIONS = {"the version holds no results": "has_results"}
 
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
 _UNWEIGHTED = "every snapshot weighted 1"
@@ -240,6 +247,28 @@ class RunDsl:
 
     def cancel(self) -> None:
         self._driver.cancel()
+
+    def confirm_cancel_refused(self, reason: str) -> None:
+        self._driver.confirm_cancel_refused(_CANCEL_REFUSALS[reason])
+
+    def confirm_results_readable(self) -> None:
+        self._driver.confirm_results_readable()
+
+    def confirm_every_run_succeeded(self) -> None:
+        self._driver.confirm_every_run_succeeded()
+
+    def confirm_log_contains(self, text: str) -> None:
+        self._driver.confirm_log_contains(text)
+
+    def confirm_method_available(self, method: str) -> None:
+        project = self._root.project
+        self._driver.confirm_method_available(project.name, project.network_name, method)
+
+    def confirm_method_unavailable(self, method: str, reason: str) -> None:
+        project = self._root.project
+        self._driver.confirm_method_unavailable(
+            project.name, project.network_name, method, _PRECONDITIONS[reason]
+        )
 
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()

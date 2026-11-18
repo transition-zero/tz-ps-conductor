@@ -178,13 +178,17 @@ class SeriesChangeRefusal:
     snapshots: int = 0
 
 
-SubmissionRefusal = Literal["unknown method", "no project", "no network", "key used"]
+SubmissionRefusal = Literal["unknown method", "no project", "no network", "key used", "no results"]
 """Why a run submission is refused: the network's framework declares no such method, the
-project or the network does not exist, or the idempotency key was used for another run."""
+project or the network does not exist, the idempotency key was used for another run, or the
+method needs results the version does not hold."""
 
-ResultsRefusal = Literal["not succeeded", "inputs changed"]
-"""Why a run's results are refused: the run has not succeeded, or its method changes the
-inputs and writes no results."""
+ResultsRefusal = Literal["not succeeded", "inputs changed", "cancelled"]
+"""Why a run's results are refused: the run has not succeeded, its method changes the
+inputs and writes no results, or the run was cancelled."""
+
+CancelRefusal = Literal["finished"]
+"""Why a cancel is refused: the run has already succeeded or failed."""
 
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
@@ -1131,7 +1135,35 @@ class RunDriver(Protocol):
         ``confirm_solve_refused``, not raised."""
         ...
 
-    def cancel(self) -> None: ...
+    def cancel(self) -> None:
+        """A refusal is kept for ``confirm_cancel_refused``, not raised."""
+        ...
+
+    def confirm_cancel_refused(self, reason: CancelRefusal) -> None: ...
+
+    def confirm_results_readable(self) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_every_run_succeeded(self) -> None:
+        """Waits until every run of the scenario ends."""
+        ...
+
+    def confirm_log_contains(self, text: str) -> None:
+        """Waits until the run ends. A line the solver wrote to the run's log holds
+        ``text``."""
+        ...
+
+    def confirm_method_available(self, project: str, network: str, method: str) -> None:
+        """``method`` can run on the network's latest version."""
+        ...
+
+    def confirm_method_unavailable(
+        self, project: str, network: str, method: str, precondition: str
+    ) -> None:
+        """``method`` cannot run on the network's latest version, which does not meet
+        ``precondition``, as ``has_results``."""
+        ...
 
     def cancel_first(self) -> None:
         """Cancels the first run the scenario submitted."""

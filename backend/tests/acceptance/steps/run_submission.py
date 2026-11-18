@@ -64,7 +64,8 @@ def _confirm_method(dsl: Dsl, method: str) -> None:
     parsers.re(
         r"the (?:run|second submission) is refused because "
         r"(?P<reason>the framework has no such method|the project does not exist|"
-        r"the network does not exist|its key was used for another run)"
+        r"the network does not exist|its key was used for another run|"
+        r"the version holds no results)"
     )
 )
 def _confirm_submission_refused(dsl: Dsl, reason: str) -> None:
@@ -74,7 +75,8 @@ def _confirm_submission_refused(dsl: Dsl, reason: str) -> None:
 @then(
     parsers.re(
         r"the results of the run are refused because "
-        r"(?P<reason>the run has not succeeded|its method changes the inputs)"
+        r"(?P<reason>the run has not succeeded|its method changes the inputs|"
+        r"the run was cancelled)"
     )
 )
 def _confirm_results_refused(dsl: Dsl, reason: str) -> None:

@@ -16,7 +16,11 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
-from tests.acceptance.drivers.interfaces import ResultsRefusal, SubmissionRefusal
+from tests.acceptance.drivers.interfaces import (
+    CancelRefusal,
+    ResultsRefusal,
+    SubmissionRefusal,
+)
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -537,6 +541,26 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
+
+    def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_results_readable(self) -> None:
+        raise NotImplementedError
+
+    def confirm_every_run_succeeded(self) -> None:
+        raise NotImplementedError
+
+    def confirm_log_contains(self, text: str) -> None:
+        raise NotImplementedError
+
+    def confirm_method_available(self, project: str, network: str, method: str) -> None:
+        raise NotImplementedError
+
+    def confirm_method_unavailable(
+        self, project: str, network: str, method: str, precondition: str
+    ) -> None:
+        raise NotImplementedError
 
     def cancel_first(self) -> None:
         response = self._send("POST", f"/runs/{self._get_run_id(0)}/cancel")
