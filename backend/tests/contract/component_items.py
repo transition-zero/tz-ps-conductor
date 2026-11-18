@@ -29,8 +29,7 @@ class _Network:
     client: httpx.Client
     path: str
 
-    @property
-    def version_id(self) -> str:
+    def read_version_id(self) -> str:
         response = self.client.get(self.path)
         assert response.status_code == httpx.codes.OK, response.text
         version_id: str = response.json()["version_id"]
@@ -179,7 +178,7 @@ def test_a_create_answers_201_with_the_component_its_version_and_no_warnings(
     assert (body["component"]["component_type"], body["component"]["name"]) == ("Bus", "zone_1")
     assert body["warnings"] == []
     assert response.headers["etag"] == f'"{body["version_id"]}"'
-    assert body["version_id"] == network.version_id
+    assert body["version_id"] == network.read_version_id()
 
 
 def test_a_create_guarded_by_the_version_the_last_create_answered_lands_and_a_stale_one_answers_412(
@@ -207,7 +206,7 @@ def test_a_list_of_one_type_reports_the_version_it_was_read_at_under_an_etag_of_
     # Assert
     assert response.status_code == httpx.codes.OK, response.text
     version_id = response.json()["version_id"]
-    assert version_id == dispatch.version_id
+    assert version_id == dispatch.read_version_id()
     assert response.headers["etag"] != f'"{version_id}"'
 
 
@@ -251,7 +250,7 @@ def test_a_delete_answers_200_with_no_component_no_warnings_what_it_removed_and_
     dispatch: _Network,
 ) -> None:
     # Arrange
-    before = dispatch.version_id
+    before = dispatch.read_version_id()
 
     # Act
     response = dispatch.delete("generators/gas")
@@ -266,7 +265,7 @@ def test_a_delete_answers_200_with_no_component_no_warnings_what_it_removed_and_
         ("generators", "gas")
     ]
     assert body["version_id"] != before
-    assert body["version_id"] == dispatch.version_id
+    assert body["version_id"] == dispatch.read_version_id()
     assert response.headers["etag"] == f'"{body["version_id"]}"'
 
 
@@ -387,20 +386,20 @@ def test_a_delete_of_a_component_the_network_does_not_hold_answers_404_and_write
     dispatch: _Network,
 ) -> None:
     # Arrange
-    before = dispatch.version_id
+    before = dispatch.read_version_id()
 
     # Act
     response = dispatch.delete("generators/wind")
 
     # Assert
     _assert_problem(response, httpx.codes.NOT_FOUND, "component-not-found")
-    assert dispatch.version_id == before
+    assert dispatch.read_version_id() == before
 
 
 @pytest.mark.parametrize("cascade", [False, True], ids=["plain", "cascade"])
 def test_a_delete_with_a_stale_if_match_answers_412(dispatch: _Network, cascade: bool) -> None:
     # Arrange
-    read = dispatch.version_id
+    read = dispatch.read_version_id()
     dispatch.update("generators", "gas", {"marginal_cost": 40.0})
 
     # Act
@@ -417,7 +416,7 @@ def test_a_stale_if_match_is_answered_before_the_referrers_that_would_block_the_
     dispatch: _Network,
 ) -> None:
     # Arrange
-    read = dispatch.version_id
+    read = dispatch.read_version_id()
     dispatch.update("generators", "gas", {"marginal_cost": 40.0})
 
     # Act

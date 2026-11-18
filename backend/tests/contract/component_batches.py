@@ -44,8 +44,7 @@ class _Network:
     client: httpx.Client
     path: str
 
-    @property
-    def version_id(self) -> str:
+    def read_version_id(self) -> str:
         response = self.client.get(self.path)
         assert response.status_code == httpx.codes.OK, response.text
         version_id: str = response.json()["version_id"]
@@ -200,7 +199,7 @@ def test_a_batch_answers_200_with_each_component_no_warnings_and_its_version(
     assert _list_answered(body) == ["Bus b", "Generator g"]
     assert body["warnings"] == []
     assert response.headers["etag"] == f'"{body["version_id"]}"'
-    assert body["version_id"] == network.version_id
+    assert body["version_id"] == network.read_version_id()
 
 
 def test_a_batch_create_writes_a_curve_in_its_body(network: _Network) -> None:
@@ -286,7 +285,7 @@ def test_a_title_that_is_blank_or_not_one_line_is_refused_and_nothing_is_written
     network: _Network, title: str
 ) -> None:
     # Arrange
-    before = network.version_id
+    before = network.read_version_id()
 
     # Act
     response = network.send({"title": title, "operations": [_CREATE_B]})
@@ -294,7 +293,7 @@ def test_a_title_that_is_blank_or_not_one_line_is_refused_and_nothing_is_written
     # Assert
     problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
     assert _list_locations(problem) == ["body.title"]
-    assert network.version_id == before
+    assert network.read_version_id() == before
 
 
 def test_a_failing_operation_is_named_in_the_refusal(dispatch: _Network) -> None:
@@ -508,7 +507,7 @@ def test_a_refused_number_is_reported_together_with_the_models_refusals(
     dispatch: _Network, operation: dict[str, Any], locations: list[str], detail: str
 ) -> None:
     # Arrange
-    before = dispatch.version_id
+    before = dispatch.read_version_id()
 
     # Act
     response = dispatch.send({"operations": [_CREATE_B, operation]})
@@ -519,7 +518,7 @@ def test_a_refused_number_is_reported_together_with_the_models_refusals(
     )
     assert _list_locations(problem) == locations
     assert problem["detail"] == detail
-    assert dispatch.version_id == before
+    assert dispatch.read_version_id() == before
 
 
 def test_an_empty_batch_is_refused(network: _Network) -> None:
@@ -536,7 +535,7 @@ def test_a_curve_the_batch_leaves_unsolvable_is_refused_at_the_operation_that_wr
     network: _Network, name: str
 ) -> None:
     # Arrange
-    before = network.version_id
+    before = network.read_version_id()
     generator = {
         "op": "create",
         "type": "generators",
@@ -550,7 +549,7 @@ def test_a_curve_the_batch_leaves_unsolvable_is_refused_at_the_operation_that_wr
     # Assert
     problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-network-values")
     assert "operations[1].marginal_cost" in _list_locations(problem), problem
-    assert network.version_id == before
+    assert network.read_version_id() == before
 
 
 def test_a_required_reference_the_batch_leaves_naming_nothing_is_located_at_its_operation(
@@ -594,7 +593,7 @@ def test_a_batch_that_changes_nothing_answers_the_current_version_even_with_a_st
     dispatch: _Network,
 ) -> None:
     # Arrange
-    stale = dispatch.version_id
+    stale = dispatch.read_version_id()
     update = {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}
     current = dispatch.apply([update])
 
@@ -622,7 +621,7 @@ def test_a_batch_whose_operations_undo_each_other_writes_nothing(
     dispatch: _Network, operations: list[dict[str, Any]]
 ) -> None:
     # Arrange
-    before = dispatch.version_id
+    before = dispatch.read_version_id()
 
     # Act
     response = dispatch.send({"operations": operations})
@@ -630,12 +629,12 @@ def test_a_batch_whose_operations_undo_each_other_writes_nothing(
     # Assert
     assert response.status_code == httpx.codes.OK, response.text
     assert response.json()["version_id"] == before
-    assert dispatch.version_id == before
+    assert dispatch.read_version_id() == before
 
 
 def test_a_stale_if_match_is_answered_before_an_operations_refusal(dispatch: _Network) -> None:
     # Arrange
-    read = dispatch.version_id
+    read = dispatch.read_version_id()
     dispatch.apply(
         [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]
     )
@@ -852,7 +851,7 @@ def test_a_form_answers_each_component_and_the_version_that_holds_them_and_their
     body = response.json()
     assert _list_answered(body) == ["Generator solar", "Load city", None]
     assert response.headers["etag"] == f'"{body["version_id"]}"'
-    assert body["version_id"] == dispatch_over_two.version_id
+    assert body["version_id"] == dispatch_over_two.read_version_id()
 
 
 @pytest.mark.parametrize(
@@ -875,7 +874,7 @@ def test_a_series_of_a_component_the_batch_leaves_without_that_name_is_refused(
     dispatch_over_two: _Network, operation: dict[str, Any], series: dict[str, Any], named: str
 ) -> None:
     # Arrange
-    before = dispatch_over_two.version_id
+    before = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_with_series({"operations": [operation]}, series)
@@ -883,7 +882,7 @@ def test_a_series_of_a_component_the_batch_leaves_without_that_name_is_refused(
     # Assert
     problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-uploaded-series")
     assert _list_locations(problem) == [named]
-    assert dispatch_over_two.version_id == before
+    assert dispatch_over_two.read_version_id() == before
 
 
 @pytest.mark.parametrize(
@@ -895,11 +894,11 @@ def test_a_form_with_a_stale_if_match_answers_412(
     dispatch_over_two: _Network, series: dict[str, Any]
 ) -> None:
     # Arrange
-    read = dispatch_over_two.version_id
+    read = dispatch_over_two.read_version_id()
     dispatch_over_two.apply(
         [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]
     )
-    current = dispatch_over_two.version_id
+    current = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_with_series(
@@ -908,7 +907,7 @@ def test_a_form_with_a_stale_if_match_answers_412(
 
     # Assert
     _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
-    assert dispatch_over_two.version_id == current
+    assert dispatch_over_two.read_version_id() == current
 
 
 def test_a_form_that_changes_nothing_answers_the_current_version(
@@ -928,7 +927,7 @@ def test_a_form_that_changes_nothing_answers_the_current_version(
         },
         {"loads": {"p_set": {"demand": [30.0, 20.0]}}},
     )
-    before = dispatch_over_two.version_id
+    before = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_with_series(
@@ -948,7 +947,7 @@ def test_a_form_that_changes_nothing_answers_the_current_version(
     # Assert
     assert response.status_code == httpx.codes.OK, response.text
     assert response.json()["version_id"] == before
-    assert dispatch_over_two.version_id == before
+    assert dispatch_over_two.read_version_id() == before
 
 
 def test_a_form_without_a_series_part_is_a_batch_alone(dispatch_over_two: _Network) -> None:
@@ -961,7 +960,7 @@ def test_a_form_without_a_series_part_is_a_batch_alone(dispatch_over_two: _Netwo
     assert response.status_code == httpx.codes.OK, response.text
     body = response.json()
     assert _list_answered(body) == ["Bus b"]
-    assert body["version_id"] == dispatch_over_two.version_id
+    assert body["version_id"] == dispatch_over_two.read_version_id()
 
 
 def test_parts_sent_as_files_are_read_as_parts_sent_as_fields(dispatch_over_two: _Network) -> None:
@@ -1004,7 +1003,7 @@ def test_a_refused_operation_in_a_form_is_located_as_the_batch_locates_it(
     dispatch_over_two: _Network,
 ) -> None:
     # Arrange
-    before = dispatch_over_two.version_id
+    before = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_with_series(
@@ -1021,21 +1020,21 @@ def test_a_refused_operation_in_a_form_is_located_as_the_batch_locates_it(
     problem = _assert_problem(response, httpx.codes.NOT_FOUND, "component-not-found")
     assert _list_locations(problem) == ["operations[1].name"]
     assert problem["detail"].startswith("operations[1]")
-    assert dispatch_over_two.version_id == before
+    assert dispatch_over_two.read_version_id() == before
 
 
 def test_a_series_part_that_is_not_a_series_change_is_refused(
     dispatch_over_two: _Network,
 ) -> None:
     # Arrange
-    before = dispatch_over_two.version_id
+    before = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_with_series({"operations": [_CREATE_B]}, [1.0, 2.0])
 
     # Assert
     _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "malformed-series-change")
-    assert dispatch_over_two.version_id == before
+    assert dispatch_over_two.read_version_id() == before
 
 
 _ONE_CREATE = json.dumps({"operations": [_CREATE_B]}).encode()
@@ -1068,7 +1067,7 @@ def test_a_form_the_route_cannot_read_is_refused_at_the_part_that_fails(
     dispatch_over_two: _Network, parts: list[tuple[str, bytes]], location: str
 ) -> None:
     # Arrange
-    before = dispatch_over_two.version_id
+    before = dispatch_over_two.read_version_id()
 
     # Act
     response = dispatch_over_two.send_form(parts)
@@ -1076,4 +1075,4 @@ def test_a_form_the_route_cannot_read_is_refused_at_the_part_that_fails(
     # Assert
     problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
     assert _list_locations(problem) == [location]
-    assert dispatch_over_two.version_id == before
+    assert dispatch_over_two.read_version_id() == before

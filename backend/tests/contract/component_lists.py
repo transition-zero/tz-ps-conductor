@@ -15,8 +15,7 @@ class _Network:
     project: str
     path: str
 
-    @property
-    def version_id(self) -> str:
+    def read_version_id(self) -> str:
         response = self.client.get(self.path)
         assert response.status_code == httpx.codes.OK, response.text
         version_id: str = response.json()["version_id"]
@@ -174,7 +173,7 @@ def test_a_list_revalidated_after_a_component_was_added_answers_the_new_list(
     assert response.status_code == httpx.codes.OK, response.text
     assert response.headers["content-type"].startswith("application/json")
     body = response.json()
-    assert body["version_id"] == network.version_id
+    assert body["version_id"] == network.read_version_id()
     assert response.headers["etag"] not in (f'"{body["version_id"]}"', served)
     assert response.headers["cache-control"] == "no-cache"
     assert [item["name"] for item in body["items"]] == ["north_1", "south_1"]
