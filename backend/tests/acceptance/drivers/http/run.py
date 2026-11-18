@@ -38,6 +38,7 @@ _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
+_REFUSED_SOLVE_PARAMS = "/problems/invalid-solve-params"
 _SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, tuple[int, str]] = {
     "unknown method": (httpx.codes.UNPROCESSABLE_ENTITY, "/problems/unknown-method"),
     "no project": (httpx.codes.NOT_FOUND, "/problems/project-not-found"),
@@ -221,22 +222,72 @@ class HttpRunDriver(HttpDriver):
             )
 
     def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
-        raise NotImplementedError
+        found = self._get_run()["solve_params"]
+        if found != params:
+            raise AssertionError(f"expected the run to keep solve params {params}, found {found}")
 
     def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
-        raise NotImplementedError
+        _confirm_problem(
+            f"the solve params refused at {list(params)}",
+            self._refusal,
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            _REFUSED_SOLVE_PARAMS,
+        )
+        assert self._refusal is not None
+        found = [error["location"] for error in self._refusal.json()["errors"]]
+        expected = [f"body.solve_params.{param}" for param in params]
+        if found != expected:
+            raise AssertionError(f"expected the refusal to locate {expected}, found {found}")
 
     def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
-        raise NotImplementedError
+        reported = self._read_outputs_of(component_type).get(attribute, {})
+        if component not in reported:
+            raise AssertionError(
+                f"expected {component_type} {component!r} to report {attribute!r}, found "
+                f"{attribute!r} for {sorted(reported)}"
+            )
 
     def confirm_no_output(self, component_type: str, attribute: str) -> None:
-        raise NotImplementedError
+        reported = self._read_outputs_of(component_type)
+        if attribute in reported:
+            raise AssertionError(
+                f"expected no {component_type} to report {attribute!r}, found {reported[attribute]}"
+            )
 
     def confirm_second_solved_version_first_saved(self) -> None:
-        raise NotImplementedError
+        first, second = (self._read_ended_run(position) for position in (0, 1))
+        if second["network"]["version_id"] != first["output_version_id"]:
+            raise AssertionError(
+                f"expected the second run to solve version {first['output_version_id']!r}, "
+                f"found {second['network']}"
+            )
 
     def confirm_each_run_saved_own_results(self) -> None:
-        raise NotImplementedError
+        saved = []
+        for position in range(len(self._run_ids)):
+            run = self._read_ended_run(position)
+            response = self._send(
+                "GET",
+                f"{self._network_path}/results",
+                params={"version": run["output_version_id"]},
+            )
+            expect(response, httpx.codes.OK)
+            author = response.json()["authoring_run_id"]
+            if author != run["id"]:
+                raise AssertionError(
+                    f"expected version {run['output_version_id']!r} to name run "
+                    f"{run['id']!r} as its author, found {author!r}"
+                )
+            saved.append(run["output_version_id"])
+        if len(set(saved)) != len(saved):
+            raise AssertionError(f"expected each run to save a version of its own, found {saved}")
+
+    def _read_ended_run(self, position: int) -> dict[str, Any]:
+        return self._wait_until_ended(f"/runs/{self._get_run_id(position)}")
+
+    def _read_outputs_of(self, component_type: str) -> dict[str, Any]:
+        outputs: dict[str, Any] = self._get_results()["outputs"]
+        return dict(outputs.get(self._get_url_token(component_type), {}))
 
     def _wait_until_every_run_ended(self) -> None:
         for run_id in dict.fromkeys(self._run_ids):

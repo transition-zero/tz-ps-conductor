@@ -17,6 +17,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkRef,
     NetworkStatus,
+    Run,
     RunValuesQuery,
     RunView,
     StoredVersionInput,
@@ -24,6 +25,7 @@ from tz_ps_models import (
 from tz_ps_models.errors import (
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
+    InvalidSolveParamsError,
     UnknownMethodError,
 )
 from tz_ps_runner import RunHasNoResultsError, RunNotFinishedError, RunWroteNoResultsError
@@ -76,6 +78,7 @@ _SOLVE_REFUSALS = (
     InvalidNetworkValuesError,
     UnknownMethodError,
     IdempotencyConflictError,
+    InvalidSolveParamsError,
 )
 
 
@@ -215,22 +218,74 @@ class PythonRunDriver:
         return self._runs[position].run_id
 
     def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
-        raise NotImplementedError
+        found = self._read_ended_view().run.solve_params
+        if found != params:
+            raise AssertionError(f"expected the run to keep solve params {params}, found {found}")
 
     def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, InvalidSolveParamsError):
+            raise AssertionError(
+                f"expected the solve params refused at {list(params)}, found {self._refusal!r}"
+            )
+        found = [failure.param for failure in self._refusal.failures]
+        if found != list(params):
+            raise AssertionError(f"expected the refusal to locate {list(params)}, found {found}")
 
     def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
-        raise NotImplementedError
+        _read_series(self._get_solved(), component_type, component, attribute)
 
     def confirm_no_output(self, component_type: str, attribute: str) -> None:
-        raise NotImplementedError
+        solved = self._get_solved()
+        reporting = [
+            component.name
+            for component in solved.list_components(component_type)
+            if getattr(component, attribute, None) is not None
+        ]
+        if reporting:
+            raise AssertionError(
+                f"expected no {component_type} to report {attribute!r}, found {reporting}"
+            )
 
     def confirm_second_solved_version_first_saved(self) -> None:
-        raise NotImplementedError
+        first, second = (self._read_ended_record(position) for position in (0, 1))
+        solved = (
+            second.input.network.version_id
+            if isinstance(second.input, StoredVersionInput)
+            else None
+        )
+        if solved is None or solved != first.output_version_id:
+            raise AssertionError(
+                f"expected the second run to solve version {first.output_version_id!r}, "
+                f"found {second.input}"
+            )
 
     def confirm_each_run_saved_own_results(self) -> None:
-        raise NotImplementedError
+        project = self._get_project()
+        saved = []
+        for position, run in enumerate(self._runs):
+            version_id = self._read_ended_record(position).output_version_id
+            if version_id is None:
+                raise AssertionError(f"expected run {run.run_id!r} to save a version, found none")
+            version = project.get_network(self._network, version_id=version_id)
+            info = version.version_info
+            author = None if info is None else info.authoring_run_id
+            if author != run.run_id or not version.has_results():
+                raise AssertionError(
+                    f"expected version {version_id!r} to hold the results of run "
+                    f"{run.run_id!r}, found author {author!r}"
+                )
+            saved.append(version_id)
+        if len(set(saved)) != len(saved):
+            raise AssertionError(f"expected each run to save a version of its own, found {saved}")
+
+    def _read_ended_record(self, position: int) -> Run:
+        run = self._runs[position] if position < len(self._runs) else None
+        if run is None:
+            raise AssertionError(
+                f"expected run {position + 1} of the scenario, found {len(self._runs)} runs"
+            )
+        wait_until(partial(_has_ended, run), f"the run {run.run_id!r}")
+        return run.runner.get_run(run.run_id)
 
     def _wait_until_every_run_ended(self) -> None:
         for run in self._runs:
