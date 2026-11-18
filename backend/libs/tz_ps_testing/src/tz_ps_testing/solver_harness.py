@@ -9,7 +9,8 @@ A test writes the instruction for the next run into the control directory before
 submits the run, because the run's id does not exist until then. The harness binds that
 instruction to the first run it meets by renaming it to the run's id, so a retried
 attempt finds it again. A run that finds no instruction goes to the solver it wraps.
-This holds only while one test at a time submits runs to the server.
+This holds only while one test at a time submits runs to the server, and each run a
+test submits reaches the harness before the test ends.
 """
 
 from __future__ import annotations
