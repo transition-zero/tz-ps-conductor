@@ -15,7 +15,8 @@ dependencies = [
     "psutil>=7",
     "pytest>=8",
     # The answered_numbers fixture records each statement by listening on SQLAlchemy's
-    # Engine. Nothing here builds an engine, so the asyncio extra is not needed.
+    # Engine, and runs_before_run_times.py builds one to hand the migration. Both are
+    # synchronous, so the asyncio extra is not needed.
     "sqlalchemy>=2",
     # A generated workflow module imports its steps by name, so the steps the workflow
     # tests use live in an installed package, this one.
