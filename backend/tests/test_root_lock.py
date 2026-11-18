@@ -20,7 +20,6 @@ StartChild = Callable[[str], str]
 
 @pytest.fixture
 def start_child(tmp_path: Path) -> Iterator[StartChild]:
-    """Starts a holder of the root at ``tmp_path`` and answers its first line."""
     children: list[subprocess.Popen[str]] = []
 
     def _start(kind: str) -> str:
@@ -138,3 +137,16 @@ def test_a_new_backend_that_cannot_open_the_old_lock_releases_the_new_one(tmp_pa
     with (tmp_path / "state" / "conductor.lock").open("a+b") as conductor_lock:
         conductor_lock.seek(0)
         _try_lock(conductor_lock.fileno())
+
+
+def test_a_new_backend_holding_the_root_holds_the_new_lock_file(
+    start_child: StartChild, tmp_path: Path
+) -> None:
+    # Arrange
+    assert start_child("new") == "held"
+
+    # Act
+    with (tmp_path / "state" / "conductor.lock").open("a+b") as conductor_lock:
+        conductor_lock.seek(0)
+        with pytest.raises((BlockingIOError, PermissionError)):
+            _try_lock(conductor_lock.fileno())

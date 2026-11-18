@@ -112,7 +112,7 @@ def start_renamed(
 
 def _write_as_the_former_app(url: str, imports: ImportStore) -> str:
     """Leaves a row of the former name in every table DBOS renames, and an import stranded
-    on a version no process runs, as an upgrade finds them. Answers the import's id."""
+    on a version no process runs, as an upgrade finds them."""
     DBOS(
         config={
             "name": FORMER_APP_NAME,

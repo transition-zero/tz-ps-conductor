@@ -176,7 +176,7 @@ def _read_through_gh() -> str | None:
 def _read_through_rest() -> str:
     request = urllib.request.Request(
         RELEASES_URL,
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "tz-ps-composer"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "tz-ps-conductor"},
     )
     with urllib.request.urlopen(request, timeout=LOOKUP_TIMEOUT_SECONDS) as response:
         body: str = response.read().decode("utf-8")

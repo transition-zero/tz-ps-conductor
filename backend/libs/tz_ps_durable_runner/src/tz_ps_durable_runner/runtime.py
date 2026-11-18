@@ -318,8 +318,8 @@ def _rename_former_application(engine: sa.Engine) -> None:
 def _holds_former_rows(engine: sa.Engine) -> bool:
     """False for a database DBOS has not created, or one from before DBOS named owners."""
     schema = "dbos" if engine.dialect.name == "postgresql" else None
-    inspector = sa.inspect(engine)
     with engine.connect() as connection:
+        inspector = sa.inspect(connection)
         for name in _RENAMED_TABLES:
             if not inspector.has_table(name, schema=schema):
                 continue
@@ -327,6 +327,8 @@ def _holds_former_rows(engine: sa.Engine) -> bool:
             if "application_name" not in columns:
                 continue
             table = sa.table(name, sa.column("application_name"), schema=schema)
+            # No index starts with application_name, so with no row of the former name this
+            # reads workflow_status and operation_outputs in full at each start.
             former = sa.select(sa.literal(1)).where(table.c.application_name == FORMER_APP_NAME)
             if connection.execute(former.limit(1)).first() is not None:
                 return True

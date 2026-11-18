@@ -268,3 +268,23 @@ def test_stop_removes_the_database_and_the_network_from_before_the_rename(
     assert run.returncode == 0
     assert ["rm", "-f", "composer-db"] in run.calls
     assert ["network", "rm", "composer-net"] in run.calls
+
+
+def test_stop_removes_the_app_from_before_the_rename_before_its_network(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-net,composer-app"}, "stop")
+
+    # Assert
+    assert run.returncode == 0
+    assert run.calls.index(["rm", "-f", "composer-app"]) < run.calls.index(
+        ["network", "rm", "composer-net"]
+    )
+
+
+def test_the_rename_commands_never_quote_a_password_that_needs_escaping(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1", "POSTGRES_PASSWORD": "it's"})
+
+    # Assert
+    assert "it's" not in run.stderr
+    assert "ALTER ROLE conductor PASSWORD '<password>'" in run.stderr
