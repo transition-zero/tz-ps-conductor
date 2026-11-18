@@ -3721,6 +3721,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_durable_runner" }
 dependencies = [
     { name = "dbos" },
+    { name = "sqlalchemy" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
@@ -3735,6 +3736,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dbos", specifier = ">=3,<4" },
+    { name = "sqlalchemy", specifier = ">=2" },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
