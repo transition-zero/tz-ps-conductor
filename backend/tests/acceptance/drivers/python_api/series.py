@@ -4,9 +4,10 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from tz_ps_datawarehouse import SeriesChangeRefusedError
 from tz_ps_models import VersionId
 
-from tests.acceptance.drivers import series_reads
+from tests.acceptance.drivers import series_changes, series_reads
 from tests.acceptance.drivers.python_api.project import get_project
 from tz_ps_composer import (
     ComponentNotFoundError,
@@ -16,7 +17,7 @@ from tz_ps_composer import (
 )
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import discover_frameworks
-from tz_ps_composer.series_patch import SeriesItem
+from tz_ps_composer.series_patch import SeriesItem, SeriesPatch, SeriesWriteSummary
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
@@ -36,6 +37,7 @@ _REFUSALS: Mapping[SeriesRefusal, type[Exception]] = {
     "component": ComponentNotFoundError,
 }
 _CAUGHT = tuple(_REFUSALS.values())
+_TITLE = "change series"
 
 
 class PythonSeriesDriver:
@@ -49,6 +51,8 @@ class PythonSeriesDriver:
         self._answer: dict[str, Any] | str | None = None
         self._refusal: Exception | None = None
         self._spellings: ComponentTypeSpellings | None = None
+        self._before: VersionId | None = None
+        self._change: SeriesWriteSummary | None = None
 
     def note_version(self, project: str, network: str) -> None:
         self._set_network(project, network)
@@ -200,24 +204,84 @@ class PythonSeriesDriver:
         series_reads.confirm_sheet_guards(self._get_sheet(), texts)
 
     def sets(self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]) -> None:
-        raise NotImplementedError
+        self._set_network(project, network)
+        patch: dict[str, dict[str, dict[str, Sequence[float] | None]]] = {}
+        for (component_type, name, attribute), values in series.items():
+            token = self._find_url_token(component_type)
+            patch.setdefault(token, {}).setdefault(attribute, {})[name] = list(values)
+        self._write_change(patch)
 
     def clears(self, project: str, network: str, key: SeriesKey, *, as_empty: bool) -> None:
-        raise NotImplementedError
+        self._set_network(project, network)
+        component_type, name, attribute = key
+        token = self._find_url_token(component_type)
+        self._write_change({token: {attribute: {name: [] if as_empty else None}}})
 
     def confirm_new_version(self) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        current = self._choose_version("current")
+        version = written.version
+        found = (written.created, version.parent_version_id, version.version_id)
+        if (
+            found[:2] != (True, self._before)
+            or version.version_id == self._before
+            or version.version_id != current
+        ):
+            raise AssertionError(
+                f"expected a new current version after {self._before!r}, found "
+                f"(created, parent, version) {found} with {current!r} current"
+            )
 
     def confirm_no_new_version(self) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        found = (written.created, written.version.version_id, self._choose_version("current"))
+        if found != (False, self._before, self._before):
+            raise AssertionError(
+                f"expected no new version after {self._before!r}, found "
+                f"(created, answered, current) {found}"
+            )
 
     def confirm_changed(
         self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
     ) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        types = self._list_component_types()
+
+        def keys(items: Sequence[SeriesItem]) -> list[SeriesKey]:
+            return [(types[item.url_token], item.component_name, item.attribute) for item in items]
+
+        series_changes.confirm_changed(
+            keys(written.changed), keys(written.unchanged), changed, unchanged
+        )
 
     def confirm_change_refused(self, key: SeriesKey, refusal: SeriesChangeRefusal) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, SeriesChangeRefusedError):
+            raise AssertionError(
+                f"expected a SeriesChangeRefusedError, found {self._refusal or self._change!r}"
+            )
+        series_changes.confirm_refused_for(
+            [(refused.identifier, refused.reason) for refused in self._refusal.refused],
+            key,
+            refusal,
+        )
+        current = self._choose_version("current")
+        if current != self._before:
+            raise AssertionError(
+                f"expected the network still at {self._before!r}, found {current!r}"
+            )
+
+    def _write_change(self, patch: SeriesPatch) -> None:
+        self._before = self._choose_version("current")
+        self._change, self._refusal = None, None
+        try:
+            self._change = self._get_project().write_series(self._network, patch, title=_TITLE)
+        except SeriesChangeRefusedError as refusal:
+            self._refusal = refusal
+
+    def _get_change(self) -> SeriesWriteSummary:
+        if self._change is None:
+            raise AssertionError(f"expected a series change, found {self._refusal!r}")
+        return self._change
 
     def _hold(self, project: str, network: str) -> None:
         self._set_network(project, network)

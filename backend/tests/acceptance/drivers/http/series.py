@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from tests.acceptance.drivers import series_reads
+from tests.acceptance.drivers import series_changes, series_reads
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 
 if TYPE_CHECKING:
@@ -26,12 +27,18 @@ _PROBLEMS: Mapping[SeriesRefusal, str] = {
 }
 
 
+_REFUSED_CHANGE = "/problems/invalid-uploaded-series"
+_SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
+
+
 class HttpSeriesDriver(HttpDriver):
     def __init__(self, base_url: str) -> None:
         super().__init__(base_url)
         self._path = ""
         self._noted: str | None = None
         self._answer: httpx.Response | None = None
+        self._before: str | None = None
+        self._change: httpx.Response | None = None
 
     def note_version(self, project: str, network: str) -> None:
         self._noted = self._choose_version(self._find_path(project, network), "current")
@@ -136,24 +143,87 @@ class HttpSeriesDriver(HttpDriver):
         series_reads.confirm_sheet_guards(self._get_sheet(), texts)
 
     def sets(self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]) -> None:
-        raise NotImplementedError
+        path = self._find_path(project, network)
+        body: dict[str, dict[str, dict[str, list[float | str] | None]]] = {}
+        for (component_type, name, attribute), values in series.items():
+            token = self._find_url_token(path, component_type)
+            body.setdefault(token, {}).setdefault(attribute, {})[name] = _spell(values)
+        self._send_change(path, body)
 
     def clears(self, project: str, network: str, key: SeriesKey, *, as_empty: bool) -> None:
-        raise NotImplementedError
+        path = self._find_path(project, network)
+        component_type, name, attribute = key
+        token = self._find_url_token(path, component_type)
+        self._send_change(path, {token: {attribute: {name: [] if as_empty else None}}})
 
     def confirm_new_version(self) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        current = self._choose_version(self._path, "current")
+        found = (written["created"], written["parent_version_id"], written["version_id"])
+        if (
+            found[:2] != (True, self._before)
+            or found[2] in {self._before, None}
+            or (found[2] != current)
+        ):
+            raise AssertionError(
+                f"expected a new current version after {self._before!r}, found "
+                f"(created, parent, version) {found} with {current!r} current"
+            )
 
     def confirm_no_new_version(self) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        current = self._choose_version(self._path, "current")
+        found = (written["created"], written["version_id"], current)
+        if found != (False, self._before, self._before):
+            raise AssertionError(
+                f"expected no new version after {self._before!r}, found "
+                f"(created, answered, current) {found}"
+            )
 
     def confirm_changed(
         self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
     ) -> None:
-        raise NotImplementedError
+        written = self._get_change()
+        types = self._list_component_types()
+
+        def keys(refs: list[dict[str, str]]) -> list[SeriesKey]:
+            return [(types[ref["type"]], ref["component"], ref["attribute"]) for ref in refs]
+
+        series_changes.confirm_changed(
+            keys(written["changed"]), keys(written["unchanged"]), changed, unchanged
+        )
 
     def confirm_change_refused(self, key: SeriesKey, refusal: SeriesChangeRefusal) -> None:
-        raise NotImplementedError
+        if self._change is None:
+            raise AssertionError("expected a series change, found none")
+        problem = self._change.json()
+        if (
+            self._change.status_code != httpx.codes.UNPROCESSABLE_ENTITY
+            or problem.get("type") != _REFUSED_CHANGE
+        ):
+            raise AssertionError(
+                f"expected a refusal of {_REFUSED_CHANGE}, found "
+                f"{self._change.status_code}: {self._change.text}"
+            )
+        series_changes.confirm_refused_for(
+            [(error["location"], error["message"]) for error in problem["errors"]], key, refusal
+        )
+        current = self._choose_version(self._path, "current")
+        if current != self._before:
+            raise AssertionError(
+                f"expected the network still at {self._before!r}, found {current!r}"
+            )
+
+    def _send_change(self, path: str, body: dict[str, Any]) -> None:
+        self._before = self._choose_version(path, "current")
+        self._change = self._send("PATCH", f"{path}/series", json=body)
+
+    def _get_change(self) -> dict[str, Any]:
+        if self._change is None:
+            raise AssertionError("expected a series change, found none")
+        expect(self._change, httpx.codes.OK)
+        written: dict[str, Any] = self._change.json()
+        return written
 
     def _find_path(self, project: str, network: str) -> str:
         self._path = f"/projects/{project}/networks/{network}"
@@ -237,3 +307,11 @@ class HttpSeriesDriver(HttpDriver):
         if not answer.headers.get("content-type", "").startswith("text/csv"):
             raise AssertionError(f"expected a CSV sheet, found {answer.headers}")
         return answer.text
+
+
+def _spell(values: Sequence[float]) -> list[float | str] | None:
+    """JSON holds no NaN or infinity as a number, so the API takes them as text."""
+    return [
+        "NaN" if math.isnan(value) else _SPELLING_BY_NON_FINITE.get(value, value)
+        for value in values
+    ]
