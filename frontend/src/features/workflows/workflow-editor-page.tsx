@@ -19,6 +19,7 @@ import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSubtitle,
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
@@ -57,6 +58,8 @@ import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
+
+const UNNAMED = "Unnamed workflow";
 
 const STALE_CODE = "This code is the answer to an earlier draft.";
 const NO_CODE_YET = "The check has not answered yet.";
@@ -151,7 +154,10 @@ export function WorkflowEditorPage({
 		<>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle>
+					<PageHeaderTitle>{draft.workflow.name || UNNAMED}</PageHeaderTitle>
+					{/* The shell hides a page title, so the name an editor edits goes in the
+					    detail line the shell does show. */}
+					<PageHeaderSubtitle>
 						<EditableText
 							value={draft.workflow.name}
 							label="Name"
@@ -160,7 +166,7 @@ export function WorkflowEditorPage({
 								changeForm({ ...draft.workflow, name: next })
 							}
 						/>
-					</PageHeaderTitle>
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					<SaveWorkflowButton
