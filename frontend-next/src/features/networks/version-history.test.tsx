@@ -231,15 +231,51 @@ test("a row opens that version read-only, and the current one opens the network"
 	).toHaveAttribute("href", `${NETWORK}/versions`);
 });
 
-test("an earlier version shows the newest 3 versions", async () => {
+test("an earlier version shows two newer and two older around it, then 2 more of 7 versions", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v4` });
+
+	// Assert
+	await expectRows(
+		["v6", "Edit 6"],
+		["v5", "Edit 5"],
+		["v4", "Edit 4"],
+		["v3", "Edit 3"],
+		["v2", "Edit 2"],
+	);
+	expect((await card()).getByText("2 more · 7 versions")).toBeVisible();
+});
+
+test("an early version shows the two newer and the one older there are, then 3 more of 7 versions", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v2` });
 
 	// Assert
-	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
-	const shown = await rows();
-	expect(linkOf(shown[0])).toBe(NETWORK);
-	expect(linkOf(shown[1])).toBe(`${NETWORK}/versions/v6`);
+	await expectRows(
+		["v4", "Edit 4"],
+		["v3", "Edit 3"],
+		["v2", "Edit 2"],
+		["v1", "Edit 1"],
+	);
+	expect((await card()).getByText("3 more · 7 versions")).toBeVisible();
+	const [newest] = await rows();
+	expect(linkOf(newest)).toBe(`${NETWORK}/versions/v4`);
+});
+
+test("a recent version shows the one newer and two older there are, then 3 more of 7 versions", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
+
+	// Assert
+	await expectRows(
+		["v7", "Edit 7"],
+		["v6", "Edit 6"],
+		["v5", "Edit 5"],
+		["v4", "Edit 4"],
+	);
+	expect((await card()).getByText("3 more · 7 versions")).toBeVisible();
+	const [newest] = await rows();
+	expect(linkOf(newest)).toBe(NETWORK);
 });
 
 test("on an earlier version, Open history goes to History marking the version being viewed", async () => {
@@ -254,7 +290,7 @@ test("on an earlier version, Open history goes to History marking the version be
 
 for (const [where, at] of [
 	["the Overview", NETWORK],
-	["an earlier version", `${NETWORK}/versions/v2`],
+	["an earlier version", `${NETWORK}/versions/v5`],
 ] as const)
 	test(`on ${where}, the network's current version is ringed and opens the network, even when a newer one exists`, async () => {
 		// Arrange
@@ -280,7 +316,7 @@ test("on an earlier version only its own row is the current page", async () => {
 	const marked = (await rows()).map((row) =>
 		row.querySelector("a")?.getAttribute("aria-current"),
 	);
-	expect(marked).toEqual([null, "page", null]);
+	expect(marked).toEqual([null, "page", null, null]);
 });
 
 test("a version from an earlier day shows its day and month", async () => {

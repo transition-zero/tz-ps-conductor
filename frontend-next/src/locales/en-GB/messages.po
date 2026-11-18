@@ -58,7 +58,7 @@ msgstr "{0} MB"
 msgid "{0} more"
 msgstr "{0} more"
 
-#. placeholder {0}: i18n.number(total - SHOWN)
+#. placeholder {0}: i18n.number(total - shown)
 #: src/features/networks/version-history.tsx
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"

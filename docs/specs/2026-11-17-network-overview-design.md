@@ -95,6 +95,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - Every version is a row, including a version a solve wrote. The design hangs runs on the version they ran on, but Composer writes a version per solve (`NetworkVersion.authoring_run_id`).
    - The copies count and popover are dropped, because no endpoint lists a network's copies.
    - The hover Changes button and the header's Compare versions are dropped until there is a compare page.
+   - On an earlier version the card shows the viewed version with up to two older and two newer around it (decision 14, revised 18 Nov 2026).
    - The card is hidden on a server without history, as #1571's Design change 4.
    - Pictures 1, 3.
 9. **No Draft badge, Draft row or draft history row** until drafts exist, as #1571's Design change 6 and #1684's Design change 3.

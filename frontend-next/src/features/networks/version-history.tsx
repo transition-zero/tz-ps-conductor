@@ -35,7 +35,8 @@ import {
 import { ArrowRight } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
-const SHOWN = 3;
+const NEWEST = 3;
+const AROUND = 2;
 
 const MARK: Record<NetworkVersionStatus, string> = {
 	succeeded: "fill-success",
@@ -188,10 +189,10 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 	);
 }
 
-function Count({ total }: { total: number }) {
+function Count({ total, shown }: { total: number; shown: number }) {
 	const { t, i18n } = useLingui();
-	return total > SHOWN
-		? t`${i18n.number(total - SHOWN)} more · ${plural(total, { one: "# version", other: "# versions" })}`
+	return total > shown
+		? t`${i18n.number(total - shown)} more · ${plural(total, { one: "# version", other: "# versions" })}`
 		: t`${plural(total, { one: "# version", other: "# versions" })}`;
 }
 
@@ -211,7 +212,12 @@ export function VersionHistory({
 	if (!keepsNetworkHistory(capabilities.data)) return null;
 	const { history } = tabLinks(project, name, null);
 	const items = versions.data?.items ?? [];
-	const newest = items.slice(-SHOWN).reverse();
+	const viewed = items.findIndex((item) => item.version_id === version);
+	const start = viewed === -1 ? items.length - NEWEST : viewed - AROUND;
+	const end = viewed === -1 ? items.length : viewed + AROUND + 1;
+	const shown = items.slice(Math.max(start, 0), end).reverse();
+	const newerHidden = end < items.length;
+	const olderHidden = start > 0;
 	const copiedFrom = items[0]?.copied_from;
 
 	return (
@@ -251,17 +257,15 @@ export function VersionHistory({
 				<>
 					{copiedFrom && <CopiedFromLine source={copiedFrom} />}
 					<ol aria-label={t`Newest versions`} className="flex flex-col py-1">
-						{newest.map((version, index) => {
+						{shown.map((version, index) => {
 							const current = version.version_id === latest.data?.version_id;
 							return (
 								<VersionRow
 									key={version.version_id}
 									version={version}
 									current={current}
-									top={index > 0}
-									bottom={
-										index < newest.length - 1 || items.length > newest.length
-									}
+									top={index > 0 || newerHidden}
+									bottom={index < shown.length - 1 || olderHidden}
 									link={
 										current
 											? linkOptions({
@@ -285,7 +289,7 @@ export function VersionHistory({
 					</ol>
 					<CardFooter className="py-1.5 text-sm">
 						<span className="min-w-0 flex-1 truncate">
-							<Count total={items.length} />
+							<Count total={items.length} shown={shown.length} />
 						</span>
 					</CardFooter>
 				</>
