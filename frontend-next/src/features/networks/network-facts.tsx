@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import {
 	componentRows,
@@ -336,14 +337,7 @@ function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
 }
 
 function VersionOutcome({ status }: { status: NetworkStatus }) {
-	const { t } = useLingui();
-	const words: Record<NetworkStatus, string> = {
-		succeeded: t`Succeeded`,
-		failed: t`Failed`,
-		invalid: t`Invalid`,
-		infeasible: t`Infeasible`,
-		not_run: t`Not run`,
-	};
+	const words = useNetworkStatusLabels();
 	return (
 		<>
 			<Dot className={OUTCOME_DOT[status]} />

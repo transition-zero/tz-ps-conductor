@@ -1,7 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkOptions, linkOptions } from "@tanstack/react-router";
+import {
+	Link,
+	type LinkOptions,
+	linkOptions,
+	notFound,
+} from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import type {
 	CopiedFrom,
@@ -9,11 +14,16 @@ import type {
 	NetworkVersion,
 	NetworkVersionStatus,
 } from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
+import { isApiNotFound } from "@/lib/errors";
 import {
 	Card,
 	CardAction,
@@ -35,17 +45,6 @@ const MARK: Record<NetworkVersionStatus, string> = {
 	not_run: "fill-card stroke-muted-foreground",
 };
 
-function useStatusLabels(): Record<NetworkVersionStatus, string> {
-	const { t } = useLingui();
-	return {
-		succeeded: t`Succeeded`,
-		failed: t`Failed`,
-		invalid: t`Invalid`,
-		infeasible: t`Infeasible`,
-		not_run: t`Not run`,
-	};
-}
-
 function Rail({
 	status,
 	current,
@@ -58,7 +57,7 @@ function Rail({
 	bottom: boolean;
 }) {
 	const { t } = useLingui();
-	const word = useStatusLabels()[status];
+	const word = useNetworkStatusLabels()[status];
 	const cut = current ? 8 : 0;
 	return (
 		<svg
@@ -201,6 +200,8 @@ export function VersionHistory({ network }: { network: Network }) {
 	const { project, name } = network;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
+	const latest = useQuery(getGetNetworkQueryOptions(project, name));
+	if (isApiNotFound(latest.error)) throw notFound();
 	if (!keepsNetworkHistory(capabilities.data)) return null;
 	const { history } = tabLinks(project, name, null);
 	const items = versions.data?.items ?? [];
@@ -244,7 +245,7 @@ export function VersionHistory({ network }: { network: Network }) {
 					{copiedFrom && <CopiedFromLine source={copiedFrom} />}
 					<ol aria-label={t`Newest versions`} className="flex flex-col py-1">
 						{newest.map((version, index) => {
-							const current = index === 0;
+							const current = version.version_id === latest.data?.version_id;
 							return (
 								<VersionRow
 									key={version.version_id}

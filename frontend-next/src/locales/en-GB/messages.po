@@ -739,9 +739,7 @@ msgstr "Export netCDF"
 msgid "Facts"
 msgstr "Facts"
 
-#: src/features/networks/last-solve.tsx
-#: src/features/networks/network-facts.tsx
-#: src/features/networks/version-history.tsx
+#: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
@@ -890,9 +888,7 @@ msgstr "Importing {name}"
 msgid "In progress"
 msgstr "In progress"
 
-#: src/features/networks/last-solve.tsx
-#: src/features/networks/network-facts.tsx
-#: src/features/networks/version-history.tsx
+#: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
 
@@ -900,9 +896,7 @@ msgstr "Infeasible"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
-#: src/features/networks/last-solve.tsx
-#: src/features/networks/network-facts.tsx
-#: src/features/networks/version-history.tsx
+#: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -1150,9 +1144,7 @@ msgstr "None"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/networks/last-solve.tsx
-#: src/features/networks/network-facts.tsx
-#: src/features/networks/version-history.tsx
+#: src/features/networks/use-network-status-labels.ts
 msgid "Not run"
 msgstr "Not run"
 
@@ -1471,9 +1463,7 @@ msgctxt "snapshot weighting"
 msgid "Stores"
 msgstr "Stores"
 
-#: src/features/networks/last-solve.tsx
-#: src/features/networks/network-facts.tsx
-#: src/features/networks/version-history.tsx
+#: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"

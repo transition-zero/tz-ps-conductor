@@ -33,6 +33,7 @@ let current: Network;
 let versions: NetworkVersion[];
 let history: Capabilities["network_history"];
 let sourceVersionFails: boolean;
+let sourceVersionReads: number;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -73,12 +74,14 @@ beforeEach(() => {
 	versions = upTo(7);
 	history = { is_available: true, reason: "configured", detail: "" };
 	sourceVersionFails = false;
+	sourceVersionReads = 0;
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			return asked === null ? current : { ...current, version_id: asked };
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => {
+			sourceVersionReads += 1;
 			if (sourceVersionFails)
 				throw problem(404, "/problems/version-not-found", "No such version.");
 			return { ...version(3), version_id: String(params.versionId) };
@@ -122,17 +125,14 @@ async function rows() {
 	return within(list).getAllByRole("listitem");
 }
 
-async function shownVersions() {
-	return (await rows()).map((row) =>
-		Array.from(row.querySelectorAll("a > span"))
-			.slice(0, 2)
-			.map((span) => span.textContent)
-			.join(" "),
-	);
-}
-
-function dateOf(row: HTMLElement) {
-	return row.querySelector("a > span:last-child")?.textContent;
+async function expectRows(...shown: [string, string][]) {
+	const items = await rows();
+	expect(items).toHaveLength(shown.length);
+	shown.forEach(([number, title], index) => {
+		const row = within(items[index] as HTMLElement);
+		expect(row.getByText(number)).toBeVisible();
+		expect(row.getByText(title)).toBeVisible();
+	});
 }
 
 function linkOf(item: HTMLElement | undefined) {
@@ -148,11 +148,7 @@ test("7 versions show v7, v6 and v5, then 4 more of 7 versions", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await shownVersions()).toEqual([
-		"v7 Edit 7",
-		"v6 Edit 6",
-		"v5 Edit 5",
-	]);
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
 	expect((await card()).getByText("4 more · 7 versions")).toBeVisible();
 });
 
@@ -165,7 +161,7 @@ test("1 version shows its one row and 1 version", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await shownVersions()).toEqual(["v1 Edit 1"]);
+	await expectRows(["v1", "Edit 1"]);
 	expect((await card()).getByText("1 version")).toBeVisible();
 });
 
@@ -240,11 +236,7 @@ test("an earlier version shows the newest 3 versions, and Open history goes to H
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v2` });
 
 	// Assert
-	expect(await shownVersions()).toEqual([
-		"v7 Edit 7",
-		"v6 Edit 6",
-		"v5 Edit 5",
-	]);
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
 	const shown = await rows();
 	expect(linkOf(shown[0])).toBe(NETWORK);
 	expect(linkOf(shown[1])).toBe(`${NETWORK}/versions/v6`);
@@ -252,6 +244,26 @@ test("an earlier version shows the newest 3 versions, and Open history goes to H
 		(await card()).getByRole("link", { name: "Open history" }),
 	).toHaveAttribute("href", `${NETWORK}/versions`);
 });
+
+for (const [where, at] of [
+	["the Overview", NETWORK],
+	["an earlier version", `${NETWORK}/versions/v2`],
+] as const)
+	test(`on ${where}, the network's current version is ringed and opens the network, even when a newer one exists`, async () => {
+		// Arrange
+		versions = [...upTo(5), version(6, "not_run"), version(7, "succeeded")];
+		current = { ...current, version_id: "v6" };
+
+		// Act
+		await renderWithRouter({ initialLocation: at });
+
+		// Assert
+		const [newest, edited] = await rows();
+		expect(markOf(newest as HTMLElement)).toBe("Succeeded");
+		expect(markOf(edited as HTMLElement)).toBe("Not run, current version");
+		expect(linkOf(newest)).toBe(`${NETWORK}/versions/v7`);
+		expect(linkOf(edited)).toBe(NETWORK);
+	});
 
 test("on an earlier version only its own row is the current page", async () => {
 	// Act
@@ -274,7 +286,7 @@ test("a version from an earlier day shows its day and month", async () => {
 
 	// Assert
 	const [row] = await rows();
-	expect(dateOf(row as HTMLElement)).toBe("1 Nov");
+	expect(within(row as HTMLElement).getByText("1 Nov")).toBeVisible();
 });
 
 test("a version from today shows its time", async () => {
@@ -287,7 +299,7 @@ test("a version from today shows its time", async () => {
 
 	// Assert
 	const [row] = await rows();
-	expect(dateOf(row as HTMLElement)).toMatch(/^\d{2}:\d{2}$/);
+	expect(within(row as HTMLElement).getByText(/^\d{2}:\d{2}$/)).toBeVisible();
 });
 
 test("a copy names the network and version it was copied from, on top, linked to that version", async () => {
@@ -336,6 +348,7 @@ test("a copy whose source version cannot be read still names the network", async
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
+	await waitFor(() => expect(sourceVersionReads).toBe(1));
 	const box = await card();
 	const source = await box.findByRole("link", { name: "Gone" });
 	expect(source.parentElement).toHaveTextContent(/^Copied from Gone$/);
