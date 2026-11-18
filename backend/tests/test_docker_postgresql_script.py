@@ -29,7 +29,7 @@ if arguments[1:2] == ["inspect"]:
 if "pg_isready" in arguments:
     sys.exit(1 if os.environ.get("FAKE_NEVER_READY") else 0)
 if "psql" in arguments and os.environ.get("FAKE_FORMER_CLUSTER"):
-    sys.exit(1 if arguments[arguments.index("-U") + 1] == "conductor" else 0)
+    sys.exit(0 if arguments[arguments.index("-U") + 1] == "composer" else 1)
 """
 
 
@@ -196,6 +196,17 @@ def test_stop_removes_the_database_and_the_network(tmp_path: Path) -> None:
     assert ["network", "rm", "conductor-net"] in run.calls
 
 
+def test_stop_removes_the_app_before_its_network(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_EXISTING": "conductor-net,conductor-app"}, "stop")
+
+    # Assert
+    assert run.returncode == 0
+    assert run.calls.index(["rm", "-f", "conductor-app"]) < run.calls.index(
+        ["network", "rm", "conductor-net"]
+    )
+
+
 def test_stop_removes_nothing_that_does_not_exist(tmp_path: Path) -> None:
     # Act
     run = _run_script(tmp_path, {}, "stop")
@@ -215,13 +226,14 @@ def test_the_script_refuses_a_command_it_does_not_know(tmp_path: Path) -> None:
     assert run.calls == []
 
 
-def test_start_says_how_to_copy_the_volume_from_before_the_rename(tmp_path: Path) -> None:
+def test_start_refuses_until_the_volume_from_before_the_rename_is_copied(tmp_path: Path) -> None:
     # Act
     run = _run_script(tmp_path, {"FAKE_EXISTING": "composer-data"})
 
     # Assert
-    assert run.returncode == 0
+    assert run.returncode == 1
     assert "docker run --rm -v composer-data:/from -v conductor-data:/to" in run.stderr
+    assert not any(call[0] in ("run", "build") for call in run.calls)
 
 
 def test_start_says_nothing_of_the_old_volume_once_it_is_copied(tmp_path: Path) -> None:
@@ -240,7 +252,7 @@ def test_start_refuses_while_the_database_container_from_before_the_rename_exist
 
     # Assert
     assert run.returncode == 1
-    assert "docker rm -f composer-db" in run.stderr
+    assert "make docker-postgresql-stop" in run.stderr
     assert not any(call[:2] == ["run", "-d"] for call in run.calls)
 
 
@@ -252,9 +264,13 @@ def test_start_gives_the_commands_that_rename_a_database_folder_from_before_the_
 
     # Assert
     assert run.returncode == 1
-    assert "ALTER ROLE composer RENAME TO conductor" in run.stderr
-    assert "ALTER DATABASE composer RENAME TO conductor" in run.stderr
-    assert "ALTER ROLE conductor PASSWORD 'conductor'" in run.stderr
+    assert (
+        "psql -v ON_ERROR_STOP=1 -1 -U conductor_rename -d postgres"
+        " -c 'ALTER ROLE composer RENAME TO conductor'"
+        " -c 'ALTER DATABASE composer RENAME TO conductor'"
+    ) in run.stderr
+    assert "-c 'DROP ROLE IF EXISTS conductor_rename' -c 'CREATE ROLE" in run.stderr
+    assert "-c '\\password conductor'" in run.stderr
     assert not any(call[0] == "build" for call in run.calls)
 
 
@@ -281,10 +297,10 @@ def test_stop_removes_the_app_from_before_the_rename_before_its_network(tmp_path
     )
 
 
-def test_the_rename_commands_never_quote_a_password_that_needs_escaping(tmp_path: Path) -> None:
+def test_the_rename_commands_never_print_the_password(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1", "POSTGRES_PASSWORD": "it's"})
+    run = _run_script(tmp_path, {"FAKE_FORMER_CLUSTER": "1", "POSTGRES_PASSWORD": "secret"})
 
     # Assert
-    assert "it's" not in run.stderr
-    assert "ALTER ROLE conductor PASSWORD '<password>'" in run.stderr
+    assert "ALTER DATABASE composer RENAME TO conductor" in run.stderr
+    assert "secret" not in run.stderr

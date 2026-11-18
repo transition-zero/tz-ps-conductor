@@ -51,4 +51,7 @@ def _open_locked(root: Path, path: Path) -> BinaryIO:
     except (BlockingIOError, PermissionError) as exc:
         lock_file.close()
         raise StorageRootInUseError(root) from exc
+    except BaseException:
+        lock_file.close()
+        raise
     return lock_file

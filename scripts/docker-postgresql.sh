@@ -13,6 +13,7 @@ cd "$(dirname "$0")/.."
 data="${data:-$PWD/.context/postgres}"
 network=conductor-net
 database=conductor-db
+app=conductor-app
 image=tz-ps-conductor:postgresql
 volume=conductor-data
 # The script's names before the rename to Conductor.
@@ -40,7 +41,7 @@ main() {
 
 start() {
   validate_no_former_database
-  log_former_volume
+  validate_former_volume_copied
   start_network
   start_database
   wait_for_database
@@ -52,32 +53,30 @@ start() {
 # Two servers on one data folder can corrupt it.
 validate_no_former_database() {
   if docker container inspect "$former_database" >/dev/null 2>&1; then
-    echo "$former_database, from before the rename to Conductor, still holds the database folder. Remove it first: docker rm -f $former_database" >&2
+    echo "$former_database, from before the rename to Conductor, still holds the database folder. Stop it and its app first: make docker-postgresql-stop" >&2
     exit 1
   fi
 }
 
 # A folder made before the rename holds the role and database composer, and the image's
 # POSTGRES_USER takes effect only on an empty folder. A session cannot rename its own role,
-# so a second superuser does it.
+# so a second superuser does it. The renames share one transaction, so a refused one (a
+# session still on composer) leaves both names as they were, and the commands can run again.
 validate_role() {
   if docker exec "$database" psql -U conductor -d postgres -tAc 'SELECT 1' >/dev/null 2>&1 \
     || ! docker exec "$database" psql -U "$former_role" -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
     return
   fi
-  # The password sits in SQL quotes inside two levels of shell quotes, so one that would
-  # need escaping is left for the reader to fill in.
-  local shown_password="$password"
-  if [[ ! "$shown_password" =~ ^[A-Za-z0-9_.,:@%+=-]+$ ]]; then
-    shown_password="<password>"
-  fi
-  echo "$data holds the role and database $former_role from before the rename to Conductor. Rename them, then start again: docker exec $database sh -c \"psql -v ON_ERROR_STOP=1 -U $former_role -d postgres -c 'CREATE ROLE conductor_rename SUPERUSER LOGIN' && psql -v ON_ERROR_STOP=1 -U conductor_rename -d postgres -c 'ALTER ROLE $former_role RENAME TO conductor' -c \\\"ALTER ROLE conductor PASSWORD '$shown_password'\\\" -c 'ALTER DATABASE $former_role RENAME TO conductor' && psql -v ON_ERROR_STOP=1 -U conductor -d postgres -c 'DROP ROLE conductor_rename'\"" >&2
+  echo "$data holds the role and database $former_role from before the rename to Conductor. Rename them, then start again; when psql asks for conductor's password, give the one POSTGRES_PASSWORD holds: docker exec -it $database sh -c \"psql -v ON_ERROR_STOP=1 -U $former_role -d postgres -c 'DROP ROLE IF EXISTS conductor_rename' -c 'CREATE ROLE conductor_rename SUPERUSER LOGIN' && psql -v ON_ERROR_STOP=1 -1 -U conductor_rename -d postgres -c 'ALTER ROLE $former_role RENAME TO conductor' -c 'ALTER DATABASE $former_role RENAME TO conductor' && psql -v ON_ERROR_STOP=1 -U conductor -d postgres -c 'DROP ROLE conductor_rename' -c '\\password conductor'\"" >&2
   exit 1
 }
 
-log_former_volume() {
+# Docker would create the new volume empty when the app mounts it, and its existence would
+# then hide the old one's data.
+validate_former_volume_copied() {
   if docker volume inspect "$former_volume" >/dev/null 2>&1 && ! docker volume inspect "$volume" >/dev/null 2>&1; then
-    echo "$volume replaces $former_volume; to keep its data, first run: docker run --rm -v $former_volume:/from -v $volume:/to alpine cp -a /from/. /to/" >&2
+    echo "$volume replaces $former_volume. Copy its data, then start again: docker run --rm -v $former_volume:/from -v $volume:/to alpine cp -a /from/. /to/" >&2
+    exit 1
   fi
 }
 
@@ -114,14 +113,14 @@ wait_for_database() {
 serve_app() {
   local url="postgresql+asyncpg://conductor@$database:5432/conductor"
   local config="{\"storage\": {\"kind\": \"local\", \"root_path\": \"/data\", \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$url\"}}, \"http_server\": {\"host\": \"0.0.0.0\", \"port\": 8080}}"
-  exec docker run --rm --name conductor-app --network "$network" -p 8080:8080 \
+  exec docker run --rm --name "$app" --network "$network" -p 8080:8080 \
     -v "$volume:/data" -e PGPASSWORD="$password" -e TZ_PS_CONDUCTOR_CONFIG="$config" "$image"
 }
 
 stop() {
   local container
   # An app still attached to its network makes the network's removal fail.
-  for container in "$database" "$former_database" "$former_app"; do
+  for container in "$app" "$database" "$former_app" "$former_database"; do
     if docker container inspect "$container" >/dev/null 2>&1; then
       docker rm -f "$container" >/dev/null
     fi

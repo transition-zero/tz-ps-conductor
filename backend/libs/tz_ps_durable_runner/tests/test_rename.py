@@ -3,10 +3,12 @@ and DBOS refuses to register a queue over them."""
 
 from __future__ import annotations
 
-import logging
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +17,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID
+from sqlalchemy.engine import URL
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import ImportStore, StorageConfig, WarehouseKind, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
@@ -49,6 +52,7 @@ _TABLES = (
 )
 _TIMEOUT_SECONDS = 30.0
 _WRITE_HELD_SECONDS = 7.0
+_RENAME_CHILD = Path(__file__).parent / "support" / "rename_child.py"
 
 
 class _ImportSteps:
@@ -88,6 +92,28 @@ def postgresql_workflows_url(postgresql_url: str, tmp_path: Path) -> str:
             warehouse_settings=PostgresqlSettings(url=postgresql_url),
         )
     )
+
+
+@pytest.fixture
+def missing_database_workflows_url(postgresql_server: URL, tmp_path: Path) -> Iterator[str]:
+    database = f"test_{uuid.uuid4().hex}"
+    yield build_workflows_url(
+        StorageConfig(
+            root_path=str(tmp_path),
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(
+                url=postgresql_server.set(database=database).render_as_string(hide_password=False)
+            ),
+        )
+    )
+    administrator = _build_engine(
+        postgresql_server.set(database="postgres").render_as_string(hide_password=False)
+    )
+    try:
+        with administrator.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            connection.execute(sa.text(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'))
+    finally:
+        administrator.dispose()
 
 
 @pytest.fixture(params=["sqlite", "postgresql"])
@@ -250,43 +276,60 @@ def test_a_start_after_a_rename_that_stopped_part_way_finishes_it(
     assert not any(_count_rows_by_table(system_database_url, FORMER_APP_NAME).values())
 
 
-def test_on_postgresql_the_rename_waits_for_the_advisory_lock(
-    postgresql_workflows_url: str,
-    imports: ImportStore,
+def test_on_postgresql_a_first_start_creates_the_missing_database(
+    missing_database_workflows_url: str,
     start_renamed: Callable[[str], _ImportSteps],
-    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Act
+    start_renamed(missing_database_workflows_url)
+
+    # Assert
+    assert not any(_count_rows_by_table(missing_database_workflows_url, FORMER_APP_NAME).values())
+
+
+def test_on_postgresql_the_rename_waits_for_the_advisory_lock(
+    postgresql_workflows_url: str, imports: ImportStore, tmp_path: Path
 ) -> None:
     # Arrange
-    caplog.set_level(logging.INFO, logger="tz_ps_durable_runner.runtime")
     _write_as_the_former_app(postgresql_workflows_url, imports)
     holder = _build_engine(postgresql_workflows_url)
-    failures: list[BaseException] = []
+    state_dir = tmp_path / "child"
+    state_dir.mkdir()
 
-    def _start() -> None:
-        try:
-            start_renamed(postgresql_workflows_url)
-        except BaseException as error:  # noqa: BLE001
-            failures.append(error)
-
-    starter = threading.Thread(target=_start)
+    # Act
     with holder.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
-
-        # Act
-        starter.start()
-        _wait_until(
-            lambda: _count_advisory_locks(connection, granted=False) == 1,
-            "the start waiting on the lock",
+        starter = subprocess.Popen(
+            [sys.executable, str(_RENAME_CHILD), postgresql_workflows_url, str(state_dir)]
         )
-        rows_while_held = _count_rows_by_table(postgresql_workflows_url, FORMER_APP_NAME)
-    starter.join(timeout=_TIMEOUT_SECONDS)
-    holder.dispose()
+        try:
+            _wait_until(
+                lambda: _count_advisory_locks(connection, granted=False) == 1,
+                "the start waiting on the lock",
+            )
+            rows_while_held = _count_rows_by_table(postgresql_workflows_url, FORMER_APP_NAME)
+        except BaseException:
+            _stop_child(starter)
+            raise
+    try:
+        exit_code = starter.wait(timeout=_TIMEOUT_SECONDS)
+    finally:
+        _stop_child(starter)
+        holder.dispose()
 
     # Assert
     assert all(rows_while_held.values())
-    assert "waiting for another process to finish renaming" in caplog.text
-    assert (starter.is_alive(), failures) == (False, [])
+    assert (
+        "waiting for another process to finish renaming" in (state_dir / "runtime.log").read_text()
+    )
+    assert exit_code == 0
     assert not any(_count_rows_by_table(postgresql_workflows_url, FORMER_APP_NAME).values())
+
+
+def _stop_child(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        process.kill()
+    process.wait(timeout=_TIMEOUT_SECONDS)
 
 
 def _count_advisory_locks(connection: sa.Connection, *, granted: bool) -> int:

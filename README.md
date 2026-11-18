@@ -334,8 +334,8 @@ http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's 
 (default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
 `conductor`). Ctrl-C stops the app; the database keeps running.
 `make docker-postgresql-stop` removes the database container and keeps its folder. A
-container, volume or folder from before the rename to Conductor stops the start, or is
-named at it, with the command that moves it.
+container, volume or folder from before the rename to Conductor stops the start, with the
+command that moves it.
 
 ### Import a network file
 

@@ -421,11 +421,14 @@ heartbeat fields are fixed when the process launches and cannot be changed witho
 
 DBOS records which application owns each of its rows. The service was named
 `tz-ps-composer` before it became `tz-ps-conductor`, so a start that finds rows of the old
-name gives them to the new one before DBOS launches, and recovers the work they hold. On
-PostgreSQL every process does this under an advisory lock, so one renames and the others
-wait. Stop every process of a release from before the rename before you start this one: an
-old process still running registers its queues under the old name again. With several
-replicas on PostgreSQL, the upgrade is a full stop, not a rolling deploy.
+name gives them to the new one before DBOS launches. The rename does not resume their work:
+this release also moves the application version, and DBOS recovers only a workflow whose
+version matches, so start-up fails each solve an older release left unfinished and starts
+each unfinished import again from its staged file. On PostgreSQL every process renames
+under an advisory lock, so one renames and the others wait. Stop every process of a release
+from before the rename before you start this one: an old process still running registers
+its queues under the old name again. With several replicas on PostgreSQL, the upgrade is a
+full stop, not a rolling deploy.
 
 ### The measures backfill
 

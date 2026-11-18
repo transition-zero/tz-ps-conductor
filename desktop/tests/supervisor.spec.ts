@@ -41,13 +41,23 @@ test.afterEach(() => {
 	rmSync(state, { recursive: true, force: true });
 });
 
+// The fake refuses --port beside a config document, as the backend does.
+function withoutConfig(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const { [CONFIG_VARIABLE]: _config, ...rest } = env;
+	return rest;
+}
+
 function supervise(
 	mode: string,
 	options: Partial<SupervisorOptions> = {},
 	commandFor: BackendLaunch = (port) => ({
 		command: process.execPath,
 		args: [fakeBackend, "serve", "--port", String(port)],
-		env: { ...process.env, FAKE_BACKEND_MODE: mode, FAKE_BACKEND_STATE: state },
+		env: {
+			...withoutConfig(process.env),
+			FAKE_BACKEND_MODE: mode,
+			FAKE_BACKEND_STATE: state,
+		},
 	}),
 ) {
 	const recorded: Recorded = { ready: [], crashed: [], failed: [] };
@@ -94,6 +104,29 @@ function isAlive(pid: number) {
 		return false;
 	}
 }
+
+test("starts the default launch when the shell holds a config document", async () => {
+	// Arrange
+	const shellConfig = process.env[CONFIG_VARIABLE];
+	process.env[CONFIG_VARIABLE] = "{}";
+	try {
+		const { supervisor, recorded } = supervise("serve");
+
+		// Act
+		supervisor.start();
+		await expect.poll(() => recorded.ready.length).toBe(1);
+
+		// Assert
+		await supervisor.stop();
+		expect(recorded.failed).toEqual([]);
+	} finally {
+		if (shellConfig === undefined) {
+			delete process.env[CONFIG_VARIABLE];
+		} else {
+			process.env[CONFIG_VARIABLE] = shellConfig;
+		}
+	}
+});
 
 test("reports the URL of the listening line and no earlier one", async () => {
 	// Arrange

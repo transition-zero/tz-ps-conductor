@@ -290,6 +290,7 @@ def _open_rename_lock(engine: sa.Engine) -> Iterator[None]:
     if engine.dialect.name != "postgresql":
         yield
         return
+    _create_missing_database(engine)
     # A session lock, released when NullPool closes the connection, a crash included.
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         if not connection.execute(
@@ -300,6 +301,27 @@ def _open_rename_lock(engine: sa.Engine) -> Iterator[None]:
             )
             connection.execute(sa.select(sa.func.pg_advisory_lock(RENAME_LOCK_KEY)))
         yield
+
+
+def _create_missing_database(engine: sa.Engine) -> None:
+    """DBOS creates a missing database at launch, after the lock has connected, so this
+    does it first, the same way. A failure is ignored: a replica that lost the race to
+    create it then connects, and the connect reports a role that could not."""
+    database = engine.url.database or ""
+    maintenance = sa.create_engine(engine.url.set(database="postgres"), poolclass=NullPool)
+    try:
+        with maintenance.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            exists = connection.execute(
+                sa.text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": database}
+            ).first()
+            if exists is None:
+                quoted = connection.dialect.identifier_preparer.quote_identifier(database)
+                connection.execute(sa.text(f"CREATE DATABASE {quoted}"))
+                logger.info("created the durable runner's database %r", database)
+    except sa.exc.DBAPIError:
+        logger.debug("could not create the durable runner's database %r", database, exc_info=True)
+    finally:
+        maintenance.dispose()
 
 
 def _rename_former_application(engine: sa.Engine) -> None:
