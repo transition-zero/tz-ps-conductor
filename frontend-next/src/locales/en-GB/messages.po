@@ -991,17 +991,16 @@ msgid "Keep solving"
 msgstr "Keep solving"
 
 #. placeholder {0}: i18n.number(kept)
-#. placeholder {1}: i18n.number(labels.length)
-#. placeholder {2}: i18n.number(seriesTotal)
+#. placeholder {1}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {1} snapshots and cuts all {2} series to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {1} snapshots and cuts all {2} series to match, in one version. The network will need to be run again."
+msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
 
 #. placeholder {0}: i18n.number(kept)
-#. placeholder {1}: i18n.number(labels.length)
+#. placeholder {1}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {1} snapshots and cuts the series to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {1} snapshots and cuts the series to match, in one version. The network will need to be run again."
+msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
 
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"

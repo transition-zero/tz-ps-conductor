@@ -11,7 +11,6 @@ import type {
 } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
-	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
 	useSliceNetworkTimesteps,
 	useWriteNetworkTimesteps,
@@ -141,6 +140,7 @@ export function EditTimeAxisDialog({
 interface FormProps {
 	network: Network;
 	version: string | undefined;
+	timesteps: readonly string[];
 	onRefused: (refusal: Refusal | undefined) => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
@@ -158,10 +158,25 @@ function EditTimeAxis({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const { project, name } = network;
-	const [version, setVersion] = useState(network.version_id ?? undefined);
+	// The forms work on the axis and series the If-Match version holds, taken when the
+	// dialog opens and replaced only by Reload: a background refetch must not swap the
+	// form under a draft.
+	const [opened, setOpened] = useState(() => ({
+		version: network.version_id ?? undefined,
+		timesteps: network.timesteps ?? [],
+	}));
+	const { version, timesteps } = opened;
+	const [series, setSeries] = useState<NetworkSeriesIndex>();
 	const [refusal, setRefusal] = useState<Refusal>();
 	const [refused, setRefused] = useState<HeldSeries[]>();
-	const index = useQuery(getGetNetworkSeriesIndexQueryOptions(project, name));
+	const seriesOptions = (at: string | undefined) =>
+		getGetNetworkSeriesIndexQueryOptions(
+			project,
+			name,
+			at === undefined ? undefined : { version: at },
+		);
+	const index = useQuery(seriesOptions(version));
+	if (series === undefined && index.data !== undefined) setSeries(index.data);
 	if (
 		isApiNotFound(index.error) &&
 		problemOf(index.error)?.type === "/problems/network-not-found"
@@ -170,29 +185,27 @@ function EditTimeAxis({
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	const timesteps = network.timesteps ?? [];
 	const names = new Map(
 		(types.data?.items ?? []).map((type) => [
 			type.url_token,
 			type.component_type,
 		]),
 	);
-	const held =
-		index.data === undefined ? undefined : heldSeries(index.data, names);
+	const held = series === undefined ? undefined : heldSeries(series, names);
 	const inTheWay = refused ?? (held?.length ? held : undefined);
 	const total = Math.max(inTheWay?.length ?? 0, held?.length ?? 0);
-	const refreshIndex = () =>
-		queryClient.invalidateQueries({
-			queryKey: getGetNetworkSeriesIndexQueryKey(project, name),
-		});
+	const readSeries = (at: string | undefined) =>
+		queryClient.fetchQuery({ ...seriesOptions(at), staleTime: 0 });
 
 	const reload = async () => {
 		let fresh: Network;
+		let freshSeries: NetworkSeriesIndex;
 		try {
 			fresh = await queryClient.fetchQuery({
 				...getGetNetworkQueryOptions(project, name),
 				staleTime: 0,
 			});
+			freshSeries = await readSeries(fresh.version_id ?? undefined);
 		} catch (error) {
 			if (!isApiNotFound(error))
 				setRefusal({
@@ -203,15 +216,19 @@ function EditTimeAxis({
 				});
 			return;
 		}
-		await refreshIndex();
 		setRefused(undefined);
 		setRefusal(undefined);
-		setVersion(fresh.version_id ?? undefined);
+		setSeries(freshSeries);
+		setOpened({
+			version: fresh.version_id ?? undefined,
+			timesteps: fresh.timesteps ?? [],
+		});
 	};
 
 	const formProps: FormProps = {
 		network,
 		version,
+		timesteps,
 		onRefused: setRefusal,
 		onSubmittingChange,
 		onDone,
@@ -244,9 +261,9 @@ function EditTimeAxis({
 					)}
 				</p>
 			)}
-			{index.isError && index.data === undefined ? (
+			{series === undefined && index.isError ? (
 				<ReadFailed error={index.error} onRetry={() => void index.refetch()} />
-			) : index.data === undefined ? (
+			) : series === undefined ? (
 				<Skeleton className="h-40 w-full" />
 			) : inTheWay !== undefined ? (
 				<>
@@ -261,7 +278,7 @@ function EditTimeAxis({
 					{...formProps}
 					onSeriesHeld={(problem) => {
 						setRefused(seriesInTheWay(problem));
-						void refreshIndex();
+						readSeries(version).then(setSeries, () => undefined);
 					}}
 				/>
 			)}
@@ -293,10 +310,10 @@ function SeriesInTheWay({
 				<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
 				<div className="grid gap-1">
 					<p className="font-semibold">
-						{plural(total, {
+						{t`${plural(total, {
 							one: "# input series uses this axis, so it cannot be replaced",
 							other: "# input series use this axis, so it cannot be replaced",
-						})}
+						})}`}
 					</p>
 					<p className="text-foreground-secondary">
 						{t`Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have.`}
@@ -363,6 +380,7 @@ function ifMatch(version: string | undefined): Record<string, string> {
 function ReplaceForm({
 	network,
 	version,
+	timesteps,
 	onRefused,
 	onSeriesHeld,
 	onSubmittingChange,
@@ -376,7 +394,6 @@ function ReplaceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const timesteps = network.timesteps ?? [];
 
 	const form = useForm({
 		defaultValues: { axis: currentAxis(timesteps) },
@@ -445,8 +462,7 @@ function ReplaceForm({
 	);
 }
 
-// The If-Match names the axis the form opened on, so it validates and slices against
-// that one. A typed label matches a stored one exactly first, then any spelling of the
+// A typed label matches a stored one exactly first, then any spelling of the
 // same time that names one snapshot only.
 function axisLookup(labels: readonly string[]) {
 	const exact = new Map(labels.map((label, index) => [label, index]));
@@ -473,6 +489,7 @@ function axisLookup(labels: readonly string[]) {
 function SliceForm({
 	network,
 	version,
+	timesteps,
 	seriesTotal,
 	onRefused,
 	onSubmittingChange,
@@ -484,9 +501,7 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const [{ labels, at, shown }] = useState(() =>
-		axisLookup(network.timesteps ?? []),
-	);
+	const [{ labels, at, shown }] = useState(() => axisLookup(timesteps));
 	const offAxis = t`Not a snapshot on this axis.`;
 
 	const form = useForm({
@@ -585,13 +600,13 @@ function SliceForm({
 			{kept !== undefined && (
 				<p className="text-foreground-secondary">
 					{kept === labels.length
-						? plural(labels.length, {
+						? t`${plural(labels.length, {
 								one: "Keeps the only snapshot.",
 								other: "Keeps all # snapshots. Choose a shorter range.",
-							})
+							})}`
 						: seriesTotal === 1
-							? t`Keeps ${i18n.number(kept)} of ${i18n.number(labels.length)} snapshots and cuts the series to match, in one version. The network will need to be run again.`
-							: t`Keeps ${i18n.number(kept)} of ${i18n.number(labels.length)} snapshots and cuts all ${i18n.number(seriesTotal)} series to match, in one version. The network will need to be run again.`}
+							? t`Keeps ${i18n.number(kept)} of ${plural(labels.length, { one: "# snapshot", other: "# snapshots" })} and cuts the series to match, in one version. The network will need to be run again.`
+							: t`Keeps ${i18n.number(kept)} of ${plural(labels.length, { one: "# snapshot", other: "# snapshots" })} and cuts ${plural(seriesTotal, { one: "the # series", other: "all # series" })} to match, in one version. The network will need to be run again.`}
 				</p>
 			)}
 			<Footer

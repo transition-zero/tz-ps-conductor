@@ -670,3 +670,93 @@ test("one snapshot with series held cannot be sliced, and says only what it keep
 	expect(dialog.getByText(/Remove the series first/)).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
+
+test("a range being typed stays when the series are read again and none are held", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog, queryClient } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 05:00");
+
+	// Act
+	series = {};
+	await act(() => queryClient.refetchQueries());
+	await waitFor(() => expect(indexReads).toBe(2));
+
+	// Assert
+	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
+		"2019-01-01 05:00",
+	);
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeEnabled();
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+});
+
+test("Save compares with the axis the dialog opened on when the network is read again", async () => {
+	// Arrange
+	const { user, dialog, queryClient } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	current = { ...current, timesteps: hourly(48) };
+	await act(() => queryClient.refetchQueries());
+	await waitFor(() => expect(weightingsReads).toBe(2));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeEnabled();
+});
+
+test("a CSV that spells the held axis another way leaves Save off", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: [
+			"2019-01-01T00:00:00+00:00",
+			"2019-01-01T01:00:00+00:00",
+			"2019-01-01T05:00:00+00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Act
+	await user.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File(
+			["2019-01-01 00:00Z\n2019-01-01 01:00Z\n2019-01-01 05:00+0000\n"],
+			"axis.csv",
+			{ type: "text/csv" },
+		),
+	);
+
+	// Assert
+	expect(await dialog.findByText("3 steps")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Reload reads the series again with the axis, so a series removed elsewhere lets the axis be replaced", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await user.clear(to);
+	await user.type(to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	const alert = await dialog.findByRole("alert");
+	series = {};
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Save time axis" }),
+	).toBeInTheDocument();
+	expect(dialog.queryByLabelText("To (inclusive)")).toBeNull();
+});
