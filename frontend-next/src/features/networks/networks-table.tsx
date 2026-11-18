@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import type { NetworkSummaryStatus } from "@tz-ps-conductor/sdk/generated/model/networkSummaryStatus";
 import { type ReactNode, type Ref, useMemo } from "react";
 import {
 	DataGrid,
@@ -18,30 +17,9 @@ import { Skeleton } from "@/ui/skeleton";
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
 const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
-type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
-const FIRST_UP: Cycle = { sortingOrder: ["asc", "desc", null] };
-const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
-
-const SOLVE_RANK: Record<NetworkSummaryStatus, number> = {
-	succeeded: 0,
-	failed: 1,
-	invalid: 1,
-	infeasible: 1,
-	not_run: 2,
+const SORTS: Pick<DataGridColumn<NetworkSummary>, "sortingOrder"> = {
+	sortingOrder: ["asc", "desc", null],
 };
-
-function bySolve(
-	a: NetworkSummary,
-	b: NetworkSummary,
-	_nodeA: unknown,
-	_nodeB: unknown,
-	descending: boolean,
-) {
-	const unsolved =
-		Number(a.status === "not_run") - Number(b.status === "not_run");
-	if (unsolved !== 0) return descending ? -unsolved : unsolved;
-	return SOLVE_RANK[a.status] - SOLVE_RANK[b.status];
-}
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
@@ -124,11 +102,10 @@ export function NetworksTable({
 	const navigate = useNavigate();
 	const sortable = onSortChange !== undefined;
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
-		const up = { sortable, ...FIRST_UP };
-		const down = { sortable, ...FIRST_DOWN };
+		const sorts = { sortable, ...SORTS };
 		const count = (type: string, headerName: string) => ({
 			...PLAIN,
-			...down,
+			...sorts,
 			colId: type,
 			headerName,
 			numeric: true,
@@ -140,7 +117,7 @@ export function NetworksTable({
 		return [
 			{
 				...PLAIN,
-				...up,
+				...sorts,
 				field: "name",
 				headerName: t`Name`,
 				flex: 2,
@@ -160,7 +137,7 @@ export function NetworksTable({
 			count("generators", t`Generators`),
 			{
 				...PLAIN,
-				...down,
+				...sorts,
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
@@ -169,17 +146,16 @@ export function NetworksTable({
 			},
 			{
 				...PLAIN,
-				...up,
+				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
 				width: 140,
-				valueGetter: ({ data }) => data,
-				comparator: bySolve,
+				valueGetter: ({ data }) => data?.status,
 				cellRenderer: LastSolveCell,
 			},
 			{
 				...PLAIN,
-				...down,
+				...sorts,
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
