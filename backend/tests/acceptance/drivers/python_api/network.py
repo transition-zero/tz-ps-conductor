@@ -399,7 +399,7 @@ class PythonNetworkDriver:
 
     def describe(self, project: str, network: str, description: str) -> None:
         self._start_action()
-        is_held = (project, network) == (self._get_project().name, self._name)
+        is_held = (find_library_name(project), network) == (self._get_project().name, self._name)
         holder = get_project(project)
         built = holder.get_network(network)
         built.description = description
@@ -588,16 +588,15 @@ class PythonNetworkDriver:
     def confirm_listed_order(
         self, order: ListingOrder, networks: Sequence[tuple[str, str]]
     ) -> None:
-        projects = {project for project, _ in networks}
+        expected = [(find_library_name(project), network) for project, network in networks]
+        projects = {project for project, _ in expected}
         listed = [
             (summary.key.project, summary.key.name)
             for summary in list_network_summaries(_ORDERS[order])
             if summary.key.project in projects
         ]
-        if listed != list(networks):
-            raise AssertionError(
-                f"expected the networks listed as {list(networks)}, found {listed}"
-            )
+        if listed != expected:
+            raise AssertionError(f"expected the networks listed as {expected}, found {listed}")
 
     def confirm_listed_snapshots(self, project: str, network: str, count: int) -> None:
         found = find_network_summary(project, network).snapshot_count

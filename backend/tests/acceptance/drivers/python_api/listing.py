@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import NetworkOrder
 
+from tests.acceptance.drivers.python_api.project import find_library_name
 from tz_ps_composer import Project
 
 if TYPE_CHECKING:
@@ -24,6 +25,6 @@ def list_network_summaries(order: NetworkOrder) -> list[NetworkSummary]:
 
 def find_network_summary(project: str, network: str) -> NetworkSummary:
     for summary in list_network_summaries(NetworkOrder.NAME):
-        if (summary.key.project, summary.key.name) == (project, network):
+        if (summary.key.project, summary.key.name) == (find_library_name(project), network):
             return summary
     raise AssertionError(f"expected every project's networks to list {network!r} of {project!r}")
