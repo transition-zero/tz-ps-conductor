@@ -5,12 +5,17 @@ import {
 	useCreateWorkflow,
 	useSaveWorkflow,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows";
+import { readProblem } from "#/features/forms/problem";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { storedWorkflowQueryOptions } from "./stored-workflow";
 
 const RELOAD =
 	"Someone else saved this workflow while you were editing it. Reload it, and make the edit again.";
+const NAME_IN_USE =
+	"This project already stores a workflow of that name. Give it another name.";
+const NO_VERSION =
+	"The editor does not know which version it opened. Reload the page, and make the edit again.";
 const REFUSED = "The workflow could not be saved.";
 
 export function SaveWorkflowButton({
@@ -45,7 +50,7 @@ export function SaveWorkflowButton({
 		<div className="flex flex-col items-end gap-2">
 			<Button
 				size="sm"
-				disabled={held.isPending}
+				disabled={held.isPending || form.name.trim() === ""}
 				onClick={() => {
 					const body = { title: form.name, workflow: form };
 					const write =
@@ -67,7 +72,21 @@ export function SaveWorkflowButton({
 	);
 }
 
+/** Each status the create and the save answer, as a sentence the modeller can act on.
+ * The server names the thing that is gone or the parameter it refused, so 404 and 422
+ * carry its own words. */
 function readRefusal(error: unknown): string {
-	const status = (error as { status?: unknown } | null)?.status;
-	return status === 412 ? RELOAD : REFUSED;
+	switch ((error as { status?: unknown } | null)?.status) {
+		case 404:
+		case 422:
+			return readProblem(error)?.detail ?? REFUSED;
+		case 409:
+			return NAME_IN_USE;
+		case 412:
+			return RELOAD;
+		case 428:
+			return NO_VERSION;
+		default:
+			return REFUSED;
+	}
 }

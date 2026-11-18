@@ -10,6 +10,9 @@ const PAUSE = 500;
 
 export interface WorkflowCheckState {
 	check: WorkflowCheck | undefined;
+	// The code of the last answer that carried one. A refused document answers none, so
+	// without this the code on screen would go away on each refusal.
+	code: string | undefined;
 	isChecking: boolean;
 	hasFailed: boolean;
 }
@@ -24,6 +27,7 @@ export function useWorkflowCheck(
 			checkWorkflow(project, { workflow: held }),
 	});
 	const [check, setCheck] = useState<WorkflowCheck | undefined>(undefined);
+	const [code, setCode] = useState<string | undefined>(undefined);
 	const latest = useRef(run);
 	latest.current = run;
 	// Each form gets its own run, and a run that answers after a newer one began is
@@ -36,15 +40,19 @@ export function useWorkflowCheck(
 			latest.current
 				.mutateAsync(form)
 				.then((answer) => {
-					if (held === generation.current) {
-						setCheck(answer);
+					if (held !== generation.current) {
+						return;
+					}
+					setCheck(answer);
+					if (answer.code != null) {
+						setCode(answer.code);
 					}
 				})
 				.catch(() => undefined);
 		}, PAUSE);
 		return () => clearTimeout(timer);
 	}, [form]);
-	return { check, isChecking: run.isPending, hasFailed: run.isError };
+	return { check, code, isChecking: run.isPending, hasFailed: run.isError };
 }
 
 export function readRefusalOf(
