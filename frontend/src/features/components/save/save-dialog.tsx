@@ -4,10 +4,10 @@ import {
 	editComponentsWithFormData,
 	editComponentsWithJson,
 	getListComponentsQueryKey,
-} from "@tz-ps-composer/sdk/generated/components/components";
-import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
-import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
+} from "@tz-ps-conductor/sdk/generated/components/components";
+import type { RemovedComponent } from "@tz-ps-conductor/sdk/generated/model/removedComponent";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
+import type { WriteWarning } from "@tz-ps-conductor/sdk/generated/model/writeWarning";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryKey,
@@ -15,7 +15,7 @@ import {
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
 	updateNetworkSeries,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";

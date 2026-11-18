@@ -6,20 +6,20 @@ import type {
 	Run,
 	RunMethod,
 	SolveOption,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { FloatingField } from "@/features/runs/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";

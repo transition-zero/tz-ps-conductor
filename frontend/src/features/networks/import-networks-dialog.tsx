@@ -5,8 +5,8 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	type ReactNode,
 	type RefObject,

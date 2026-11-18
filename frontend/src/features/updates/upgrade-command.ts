@@ -1,4 +1,4 @@
-import type { NewerRelease } from "@tz-ps-composer/sdk/generated/model/newerRelease";
+import type { NewerRelease } from "@tz-ps-conductor/sdk/generated/model/newerRelease";
 
 const REPOSITORY = "transition-zero/tz-ps-composer";
 

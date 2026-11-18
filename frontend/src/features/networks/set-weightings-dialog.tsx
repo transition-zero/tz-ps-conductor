@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSnapshotWeightings } from "@tz-ps-composer/sdk/generated/model/networkSnapshotWeightings";
-import { useWriteNetworkSnapshotWeightings } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSnapshotWeightings } from "@tz-ps-conductor/sdk/generated/model/networkSnapshotWeightings";
+import { useWriteNetworkSnapshotWeightings } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";

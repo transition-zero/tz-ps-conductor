@@ -4,7 +4,7 @@ import {
 	QuestionIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";

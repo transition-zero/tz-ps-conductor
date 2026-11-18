@@ -9,7 +9,7 @@ TanStack Router.
 | Routing | TanStack Router, file-based |
 | Server state | TanStack Query |
 | Forms | TanStack Form |
-| API client | `@tz-ps-composer/sdk`, in `../frontend-sdk/` |
+| API client | `@tz-ps-conductor/sdk`, in `../frontend-sdk/` |
 | Components | shadcn/ui on Base UI |
 | Styling | Tailwind |
 | Tests | Vitest + Testing Library + MSW |

@@ -14,12 +14,12 @@ import {
 	getListNetworkVersionsQueryOptions,
 	updateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { loadDraft } from "#/features/components/draft/store";

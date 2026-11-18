@@ -2,16 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworkVersionsQueryOptions,
 	useCopyNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { allProjectsQueryOptions } from "@/features/projects/utils";

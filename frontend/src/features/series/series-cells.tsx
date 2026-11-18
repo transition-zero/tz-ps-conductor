@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { createContext, useContext } from "react";
 import { TextEditor } from "#/features/components/grid/editors";
 import {

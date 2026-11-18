@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	useDeleteNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";

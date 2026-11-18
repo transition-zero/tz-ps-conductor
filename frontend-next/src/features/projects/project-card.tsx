@@ -1,11 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	useDeleteProject,
 	useUpdateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";

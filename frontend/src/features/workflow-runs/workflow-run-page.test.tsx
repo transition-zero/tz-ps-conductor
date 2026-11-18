@@ -1,14 +1,14 @@
-import type { NodeStatus } from "@tz-ps-composer/sdk/generated/model/nodeStatus";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import {

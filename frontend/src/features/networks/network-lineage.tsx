@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { CopiedFrom } from "@tz-ps-composer/sdk/generated/model/copiedFrom";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { CopiedFrom } from "@tz-ps-conductor/sdk/generated/model/copiedFrom";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkVersionQueryOptions,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,

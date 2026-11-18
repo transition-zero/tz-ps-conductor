@@ -1,5 +1,5 @@
-import { getGetVersionMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { AppVersion } from "@tz-ps-composer/sdk/generated/model/appVersion";
+import { getGetVersionMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { AppVersion } from "@tz-ps-conductor/sdk/generated/model/appVersion";
 import { afterEach, expect, test } from "vitest";
 import { renderWithRouter, screen, userEvent } from "#/test/render";
 import { server } from "#/test/server";

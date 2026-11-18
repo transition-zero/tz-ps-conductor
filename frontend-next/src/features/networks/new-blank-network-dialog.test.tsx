@@ -1,23 +1,23 @@
-import type { NetworkCreate } from "@tz-ps-composer/sdk/generated/model/networkCreate";
-import type { ProjectCreate } from "@tz-ps-composer/sdk/generated/model/projectCreate";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { NetworkCreate } from "@tz-ps-conductor/sdk/generated/model/networkCreate";
+import type { ProjectCreate } from "@tz-ps-conductor/sdk/generated/model/projectCreate";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
