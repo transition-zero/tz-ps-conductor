@@ -252,8 +252,8 @@ msgstr "After"
 
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
-msgid "All {0} constraints"
-msgstr "All {0} constraints"
+msgid "All {0}"
+msgstr "All {0}"
 
 #: src/features/networks/network-facts.tsx
 msgid "All components"
@@ -572,8 +572,12 @@ msgstr "Create project"
 msgid "Current version"
 msgstr "Current version"
 
-#: src/features/networks/constraints-card.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Custom"
+msgstr "Custom"
+
+#: src/features/networks/constraints-card.tsx
+msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
@@ -824,6 +828,7 @@ msgid "Give each option a value."
 msgstr "Give each option a value."
 
 #: src/features/networks/constraints-card.tsx
+msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
 

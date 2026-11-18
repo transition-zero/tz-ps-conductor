@@ -27,7 +27,7 @@ import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { latestRunQueryOptions } from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
-import { tabLinks } from "@/features/shell/tab-links";
+import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -148,17 +148,6 @@ function ComponentRows({
 	const counts = network.component_counts ?? {};
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
-	const typeLink = (type: string): LinkOptions =>
-		version === undefined
-			? {
-					to: "/projects/$project/networks/$name/components/$type",
-					params: { project, name, type },
-				}
-			: {
-					to: "/projects/$project/networks/$name/versions/$version/components/$type",
-					params: { project, name, version, type },
-				};
-
 	return (
 		<>
 			{types.isError ? (
@@ -186,7 +175,12 @@ function ComponentRows({
 									icon={<ComponentGlyph token={token} />}
 									label={typeLabel(token)}
 									value={i18n.number(count)}
-									link={typeLink(token)}
+									link={componentTypeLink(
+										project,
+										name,
+										version ?? null,
+										token,
+									)}
 								/>
 							</li>
 						),

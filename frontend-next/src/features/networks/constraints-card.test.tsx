@@ -15,7 +15,11 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-composer/sdk/generated/registry/registry.faker";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -35,6 +39,7 @@ let globals: ComponentBody[];
 let declared: string[];
 let globalFails: boolean;
 let globalReads: URL[];
+let defaults: Record<string, string | number | null>;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -63,6 +68,15 @@ function problem(status: number, type: string, detail: string) {
 	);
 }
 
+function field(name: string, value: string | number | null) {
+	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
+	return {
+		...(template as NonNullable<typeof template>),
+		name,
+		default: value,
+	};
+}
+
 function typeSummary(url_token: string) {
 	return { component_type: url_token, url_token, field_count: 1 };
 }
@@ -82,7 +96,22 @@ beforeEach(() => {
 	declared = ["buses", "global_constraints"];
 	globalFails = false;
 	globalReads = [];
+	defaults = {
+		type: "primary_energy",
+		carrier_attribute: "co2_emissions",
+		sense: "==",
+		constant: "0",
+	};
 	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: "GlobalConstraint",
+			url_token: String(params.type),
+			fields: Object.entries(defaults).map(([name, value]) =>
+				field(name, value),
+			),
+			port_families: [],
+			referenced_by: [],
+		})),
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			return asked === null ? current : { ...current, version_id: asked };
@@ -191,6 +220,7 @@ test("custom constraints show their name and expression, before the global ones 
 
 test("a global constraint with no carrier attribute reads a dash in its place", async () => {
 	// Arrange
+	defaults.carrier_attribute = null;
 	globals = [
 		global("Line volume", {
 			carrier_attribute: null,
@@ -234,7 +264,7 @@ test("7 global constraints read 5, show them, then All 7 to the table", async ()
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	const all = await (await card()).findByRole("link", { name: /^All 7/ });
+	const all = await (await card()).findByRole("link", { name: "All 7" });
 	expect(hrefOf(all)).toBe(`${NETWORK}/components/global_constraints`);
 	const globalList = await section("Global");
 	const items = globalList.getAllByRole("listitem");
@@ -398,7 +428,7 @@ test("an earlier version reads its own global constraints, and its links keep th
 
 	// Assert
 	const body = await card();
-	const all = await body.findByRole("link", { name: /^All 6/ });
+	const all = await body.findByRole("link", { name: "All 6" });
 	const table = `${NETWORK}/versions/v3/components/global_constraints`;
 	expect(hrefOf(all)).toBe(table);
 	expect(hrefOf(body.getByRole("link", { name: "Open table" }))).toBe(table);
@@ -452,4 +482,107 @@ test("when the framework's types fail to load, the card shows its custom constra
 	expect(body.queryByText("The registry is down.")).not.toBeInTheDocument();
 	expect(body.queryByRole("list", { name: "Global" })).not.toBeInTheDocument();
 	expect(globalReads).toHaveLength(0);
+});
+
+test("a sparse global constraint reads its type, carrier attribute and sense from the type's defaults", async () => {
+	// Arrange
+	globals = [
+		{ component_type: "GlobalConstraint", name: "CO2 cap", constant: 5 },
+	];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const row = within(await (await section("Global")).findByRole("listitem"));
+	expect(await row.findByText("primary_energy")).toBeVisible();
+	expect(row.getByText("co2_emissions == 5")).toBeVisible();
+});
+
+test("a global constraint with no sense and no default for it prints no double space", async () => {
+	// Arrange
+	defaults.sense = null;
+	globals = [
+		{
+			component_type: "GlobalConstraint",
+			name: "Gas budget",
+			carrier_attribute: "gas",
+			constant: 5,
+		},
+	];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const words = await (await section("Global")).findByText("gas 5");
+	expect(words.textContent).toBe("gas 5");
+});
+
+test("a 404 on the global read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No such network.");
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a failed refresh over an empty global read shows the error, not No constraints.", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	const body = await card();
+	await body.findByText("No constraints.");
+	globalFails = true;
+
+	// Act
+	await queryClient.refetchQueries({ type: "active" });
+
+	// Assert
+	expect(await body.findByText("The store is down.")).toBeVisible();
+	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
+	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
+});
+
+test("no Global heading shows while the framework's types load, nor after for a framework without them", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	declared = ["nodes", "techs"];
+	current.framework = "calliope";
+	current.constraints = [custom("Limit", "x <= 1")];
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: declared.map(typeSummary) };
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const body = await card();
+	await body.findByRole("list", { name: "Custom" });
+	expect(
+		body.getByRole("status", { name: "Loading global constraints" }),
+	).toBeInTheDocument();
+	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			body.queryByRole("status", { name: "Loading global constraints" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
 });
