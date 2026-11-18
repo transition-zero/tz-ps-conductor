@@ -2,7 +2,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
 	CellValues,
 	ConstraintResult,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import {
 	formatCell,

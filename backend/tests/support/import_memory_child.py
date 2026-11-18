@@ -22,8 +22,8 @@ import pypsa
 from tz_ps_models import NetworkKey
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.project import Project
 
 TIMESTEP_COUNT = 8_760
 """One year of hourly values, for the ``p_max_pu`` of each generator."""
@@ -31,7 +31,7 @@ TIMESTEP_COUNT = 8_760
 _PROJECT = "acme"
 _WARM_UP = "warm_up"
 _MEASURED = "measured"
-_FRAMEWORK = "pypsa"
+_FILE_FORMAT = "pypsa-netcdf"
 
 
 def write_network_file(path: Path, generator_count: int) -> None:
@@ -50,7 +50,7 @@ def import_network_file(warm_up: Path, measured: Path) -> None:
     """The warm-up import pays once for the imports, the reader and DuckDB."""
     project = Project.build_default_factory().create(_PROJECT)
     project.import_network(
-        _WARM_UP, warm_up, framework=_FRAMEWORK, title="warm up", import_id=_WARM_UP
+        _WARM_UP, warm_up, file_format=_FILE_FORMAT, title="warm up", import_id=_WARM_UP
     )
     gc.collect()
     sampler = PeakRssSampler()
@@ -58,7 +58,7 @@ def import_network_file(warm_up: Path, measured: Path) -> None:
     sampler.start()
     started = time.perf_counter()
     project.import_network(
-        _MEASURED, measured, framework=_FRAMEWORK, title="measured", import_id=_MEASURED
+        _MEASURED, measured, file_format=_FILE_FORMAT, title="measured", import_id=_MEASURED
     )
     seconds = time.perf_counter() - started
     rss_peak = sampler.stop()

@@ -160,11 +160,21 @@ def test_no_workflow_names_a_python_version(path: Path) -> None:
 def test_every_backend_test_job_runs_on_the_pythons_its_caller_names() -> None:
     jobs = _load_workflow("backend-tests.yml")["jobs"]
     calliope = jobs.pop("calliope")
+    jobs.pop("pypsa-weightings")
 
     for job in jobs.values():
         assert _compact(job["strategy"]["matrix"]["python"]) == "${{fromJSON(inputs.pythons)}}"
         assert _compact(job["env"]["UV_PYTHON"]) == "${{matrix.python}}"
     assert _compact(calliope["env"]["UV_PYTHON"]) == "${{inputs.calliope_python}}"
+
+
+def test_the_pypsa_weightings_job_runs_on_the_linux_floor_alone() -> None:
+    # python_versions.py lists the versions oldest first, so the first is the floor.
+    job = _load_workflow("backend-tests.yml")["jobs"]["pypsa-weightings"]
+
+    assert _compact(job["if"]) == "inputs.os=='ubuntu-latest'"
+    assert "strategy" not in job
+    assert _compact(job["env"]["UV_PYTHON"]) == "${{fromJSON(inputs.pythons)[0]}}"
 
 
 def test_only_a_linux_leg_on_the_floor_runs_the_calliope_tests() -> None:

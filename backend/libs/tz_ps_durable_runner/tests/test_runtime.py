@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
@@ -30,7 +31,15 @@ from tz_ps_durable_runner.runtime import (
     find_solve_queue,
     import_durably,
 )
-from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
+from tz_ps_models import (
+    ImportFailureReason,
+    ImportOutcome,
+    ImportStatus,
+    NewVersionTarget,
+    RecordResult,
+    StoredVersionInput,
+    VersionId,
+)
 
 IMPORT_QUEUE_POLL_SECONDS = 0.1
 
@@ -91,7 +100,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
     storage = StorageConfig(
         root_path=str(tmp_path),
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
     )
     work = recording_work()
     start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))
@@ -174,6 +183,58 @@ def test_dbos_still_logs_a_workflow_failure_the_runner_did_not_log(
     assert [type(record.exc_info[1]) for record in dbos_errors if record.exc_info] == [
         ImportStepsNotBoundError
     ]
+
+
+class _StorageTimeoutError(Exception):
+    pass
+
+
+class FailingImportSteps:
+    """Raises from the one step it is told to, as a storage timeout would."""
+
+    def __init__(self, failing_step: str) -> None:
+        self.failing_step = failing_step
+        self.recorded: list[ImportOutcome] = []
+
+    def _raise_if_failing(self, step: str) -> None:
+        if step == self.failing_step:
+            raise _StorageTimeoutError(step)
+
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return ImportStatus.RUNNING
+
+    def read_staged_file(self, import_id: str) -> ImportOutcome | None:
+        self._raise_if_failing("read_staged_file")
+        return None
+
+    def mark_saving(self, import_id: str) -> ImportStatus:
+        self._raise_if_failing("mark_saving")
+        return ImportStatus.RUNNING
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        self._raise_if_failing("save_read_network")
+        return ImportOutcome.build_success(VersionId("v1"))
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        self.recorded.append(outcome)
+
+
+@pytest.mark.parametrize("failing_step", ["read_staged_file", "mark_saving", "save_read_network"])
+def test_a_step_that_raises_after_the_import_runs_records_a_failure(
+    runtime_for: Any, recording_work: WorkFactory, failing_step: str
+) -> None:
+    # Arrange
+    steps = FailingImportSteps(failing_step)
+    start_durable_runtime(runtime_for(recording_work(), imports=steps))
+
+    # Act
+    try:
+        DBOS.start_workflow(import_durably, "import-1").get_result()
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert [outcome.failure_reason for outcome in steps.recorded] == [ImportFailureReason.UNKNOWN]
 
 
 def test_the_queue_takes_its_concurrency_from_the_config(

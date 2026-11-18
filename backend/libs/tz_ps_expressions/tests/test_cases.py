@@ -167,13 +167,18 @@ def test_each_shared_derived_check_case_gets_its_shape_or_its_refusal(
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
 
 
-def test_the_shared_measure_table_says_which_measures_vary_over_time() -> None:
+def test_the_shared_measure_table_holds_the_facts_of_each_measure() -> None:
     # Arrange
     held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["measures"]
 
     # Act
     provided = {
         measure.name: {"over_time": measure.is_over_time}
+        | (
+            {}
+            if measure.component_types is None
+            else {"component_types": sorted(measure.component_types)}
+        )
         for measure in list_framework_measures("pypsa") + list_framework_built_ins("pypsa")
         if measure.is_per_component
     }

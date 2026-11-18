@@ -16,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import SCALAR_COL
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     build_document_from_scalar_groups,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     ComponentModel,
     ComponentSelection,
@@ -49,7 +50,7 @@ def postgresql(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     yield from _build(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
             root_path=str(tmp_path / "postgresql"),
         )
     )

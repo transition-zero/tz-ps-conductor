@@ -2,41 +2,44 @@ import {
 	getCapabilitiesMock,
 	getGetCapabilitiesMockHandler,
 	getGetVersionMockHandler,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getComponentsMock } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
-import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
+} from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getComponentsMock } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { NetworkConstraints } from "@tz-ps-conductor/sdk/generated/model/networkConstraints";
+import type { NetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
+	getListFrameworkMethodsMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
+	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunsMockHandler,
 	getListWorkflowsMockHandler,
 	getWorkflowRunsMock,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { setupServer } from "msw/node";
 import {
@@ -44,10 +47,12 @@ import {
 	componentTypeDescription,
 	framework,
 	frameworkPage,
+	networkMethods,
 	project,
 	projectPage,
 	pypsaConstraintVocabulary,
 	pypsaMeasures,
+	pypsaMethods,
 	pypsaSolveOptions,
 	runPage,
 	workflowPage,
@@ -114,8 +119,23 @@ export const server = setupServer(
 		value: null,
 		problem: null,
 	}),
+	// The generated weightings have random names and lengths, and the time axis lists
+	// each one.
+	getGetNetworkSnapshotWeightingsMockHandler({
+		version_id: "v-1",
+		weightings: {},
+	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
+	getListFrameworkMethodsMockHandler(pypsaMethods()),
+	// The generated availability is random; on a network with no results every
+	// method runs but the fix methods.
+	getListNetworkMethodsMockHandler(
+		networkMethods({
+			fix_optimal_capacities: "has_results",
+			fix_optimal_dispatch: "has_results",
+		}),
+	),
 	// The generated results hold random constraints, and the Constraints list shows
 	// them; a network with no solve answers this.
 	http.get("*/projects/:project/networks/:name/results", () =>

@@ -87,6 +87,36 @@ async function misplacedPixels(page: Page, one: Buffer, other: Buffer) {
 	);
 }
 
+// The textarea's text has no layout to measure, so this measures the overlay's,
+// which sits on it.
+async function caretPoint(box: Locator, offset: number) {
+	return box.evaluate((area, at) => {
+		const overlay = area.parentElement?.querySelector("[aria-hidden]") as Node;
+		const walker = document.createTreeWalker(overlay, NodeFilter.SHOW_TEXT);
+		const range = document.createRange();
+		let before = Math.max(at, 1);
+		for (
+			let node = walker.nextNode();
+			node !== null;
+			node = walker.nextNode()
+		) {
+			const length = node.textContent?.length ?? 0;
+			if (before <= length) {
+				range.setStart(node, before - 1);
+				range.setEnd(node, before);
+				break;
+			}
+			before -= length;
+		}
+		const char = range.getBoundingClientRect();
+		const own = area.getBoundingClientRect();
+		return {
+			x: (at === 0 ? char.left : char.right) - own.left,
+			y: (char.top + char.bottom) / 2 - own.top,
+		};
+	}, offset);
+}
+
 async function lineCount(field: Locator) {
 	return field.evaluate((wrapper) => {
 		const range = document.createRange();
@@ -141,7 +171,8 @@ test.describe("the expression editor", () => {
 		await page.goto(networkUrl(names.project, names.network));
 		const { dialog, box } = await openAddConstraint(page);
 		const reading = dialog.getByRole("region", { name: "At the cursor" });
-		await box.fill("sum(Generator.p_nim) <= sum(Load.p_set)");
+		const expression = "sum(Generator.p_nim) <= sum(Load.p_set)";
+		await box.fill(expression);
 		await expect(reading).not.toContainText("is not an attribute");
 
 		// Act
@@ -159,16 +190,20 @@ test.describe("the expression editor", () => {
 
 		// Assert
 		await expect(reading).not.toContainText("is not an attribute");
+		// The preview lands after a debounce and grows the centred dialog, which moves
+		// the textarea under a click aimed before it.
+		await expect(reading).toContainText("Matches 3 components");
 
 		// Act
-		const width = (await box.boundingBox())?.width ?? 0;
-		await box.click({ position: { x: 135, y: 12 } });
+		await box.click({
+			position: await caretPoint(box, expression.indexOf("p_nim") + 2),
+		});
 
 		// Assert
 		await expect(reading).toContainText("is not an attribute");
 
 		// Act
-		await box.click({ position: { x: width - 4, y: 12 } });
+		await box.click({ position: await caretPoint(box, expression.length) });
 
 		// Assert
 		await expect(reading).not.toContainText("is not an attribute");

@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseBackend
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
+    DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     LastVersionError,
@@ -25,7 +28,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     RefusedSeries,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -33,23 +35,29 @@ from tz_ps_datawarehouse.errors import (
     StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
+    UnknownWarehouseKindError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     WorkflowRunAlreadyExistsError,
     WorkflowRunNotFoundError,
 )
+from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
 from tz_ps_datawarehouse.factories import (
+    build_async_export_store,
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_export_store,
     build_heartbeat_store,
     build_import_store,
+    build_log_location,
     build_persistence,
     build_run_store,
     build_solved_network_writer,
     build_warehouse,
     build_workflow_run_store,
+    find_workflows_url,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
@@ -74,16 +82,19 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    InputsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     PutComponent,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
     Warehouse,
 )
+from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 from tz_ps_datawarehouse.workflow_run_store import (
     AsyncWorkflowRunStore,
     WorkflowRunFilter,
@@ -100,12 +111,16 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "WarehouseBackend",
+    "WarehouseSettings",
+    "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
     "PostgresqlLimits",
     "LogCap",
     # contracts
     "AsyncDurableRunStore",
     "AsyncExecutorHeartbeatStore",
+    "AsyncExportStore",
     "AsyncImportStore",
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
@@ -113,6 +128,7 @@ __all__ = [
     "AsyncWarehouse",
     "AsyncWorkflowRunStore",
     "DurableRunStore",
+    "ExportStore",
     "ImportStore",
     "ExecutorHeartbeatStore",
     "NetworkWarehouse",
@@ -125,9 +141,11 @@ __all__ = [
     "SeriesChange",
     "SeriesWriteResult",
     "TimestepsChange",
+    "SnapshotWeightingsChange",
     "ComponentsChange",
     "ConstraintsChange",
     "DerivedValuesChange",
+    "InputsChange",
     "PutComponent",
     "SolveResult",
     "Persistence",
@@ -140,6 +158,7 @@ __all__ = [
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
+    "ExportNotFoundError",
     "ImportNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
@@ -155,7 +174,8 @@ __all__ = [
     "UnknownJobError",
     "NetworkNotFoundError",
     "ProjectNotFoundError",
-    "ReservedProjectError",
+    "DuplicateWarehouseKindError",
+    "UnknownWarehouseKindError",
     "UnknownResultError",
     "RunNotFoundError",
     "VersionNotFoundError",
@@ -164,15 +184,19 @@ __all__ = [
     "WorkflowRunAlreadyExistsError",
     "WorkflowRunNotFoundError",
     # factories
+    "build_async_export_store",
     "build_async_import_store",
     "build_async_run_store",
     "build_async_warehouse",
+    "build_export_store",
     "build_import_store",
+    "build_log_location",
     "build_persistence",
     "build_run_store",
     "build_solved_network_writer",
     "build_warehouse",
     "build_heartbeat_store",
     "build_workflow_run_store",
+    "find_workflows_url",
     "is_git_installed",
 ]

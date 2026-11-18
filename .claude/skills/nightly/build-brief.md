@@ -32,7 +32,9 @@ and the Decisions rule.
 2. Implement the smallest change that makes it pass. Do only what the issue asks.
 3. Prove the test as `prove-the-test.md` describes.
 4. Run `make -C backend check` and/or `make -C frontend check` for what you touched, and
-   make them pass. After a change to `contracts/`, run `make -C frontend-sdk api`, commit the
+   make them pass. Start each shell command with
+   `export PATH="/opt/node24/bin:$HOME/.local/bin:$PATH"`: the default `node` is 22, and CI
+   runs 24. After a change to `contracts/`, run `make -C frontend-sdk api`, commit the
    regenerated SDK, and run `make -C frontend check` too.
 5. Commit with a plain message saying what changed, ending with:
 

@@ -33,7 +33,7 @@ from tz_ps_models import NetworkRef, NewVersionTarget, StoredVersionInput
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_series_staging_space,
     get_warehouse,
@@ -72,8 +72,8 @@ class BlockingSolver:
 
 
 def _stored() -> NetworkRef:
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     project = Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
     network = Network.load_network_file("calliope", FIXTURE)
@@ -109,7 +109,9 @@ def main(state_dir: Path) -> None:
 
     reference = _stored()
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+        RunRequest(
+            method="plan", input=StoredVersionInput(network=reference), target=NewVersionTarget()
+        )
     )
     (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)

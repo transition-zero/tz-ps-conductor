@@ -46,6 +46,9 @@ RUNS = Table(
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0017 says
+    # which.
+    Column("method", String, nullable=False, server_default="optimize"),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
@@ -57,6 +60,8 @@ RUNS = Table(
     # and SQLite stores a NaN REAL as NULL.
     Column("objective", String, nullable=True),
     Column("solve_seconds", Float, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
@@ -122,11 +127,13 @@ IMPORTS = Table(
     Column("project", String, nullable=False),
     Column("network_name", String, nullable=False),
     Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
     Column("file_name", String, nullable=False),
     Column("staged_file", String, nullable=False),
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
     Column("status", String, nullable=False),
+    Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),
     Column("workflow_id", String, nullable=True),
     Column("started_at", String, nullable=True),
@@ -136,6 +143,29 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+    Column("dropped_warnings", Integer, nullable=False, server_default="0"),
+    Column("cleaned_up_at", String, nullable=True),
+)
+
+EXPORTS = Table(
+    "exports",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("export_id", String, nullable=False, unique=True),
+    Column("project", String, nullable=False),
+    Column("network_name", String, nullable=False),
+    Column("version_id", String, nullable=False),
+    Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
+    Column("file_name", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("workflow_id", String, nullable=True),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("file_key", String, nullable=True),
+    Column("failure_reason", String, nullable=True),
+    Column("failure_detail", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

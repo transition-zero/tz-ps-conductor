@@ -10,10 +10,10 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import SeriesChangeRefusedError
 from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.errors import MalformedSeriesChangeError
-from tz_ps_composer.series_patch_lines import iterate_series_lines
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.errors import MalformedSeriesChangeError
+from tz_ps_conductor.series_patch_lines import iterate_series_lines
 
 _PROJECT = "acme"
 

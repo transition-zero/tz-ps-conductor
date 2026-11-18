@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from tz_ps_calliope import CalliopeFramework
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 def test_a_bracketed_attribute_is_written_and_read_from_python() -> None:

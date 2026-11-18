@@ -208,7 +208,7 @@ test("refuses a storage root another process holds, without restarting", async (
 	const [error] = recorded.failed;
 	expect(error).toBeInstanceOf(RootInUseError);
 	expect(error?.message).toBe(
-		"Composer is already running on the storage root /tmp/root; stop that process, or use another root",
+		"Conductor is already running on the storage root /tmp/root; stop that process, or use another root",
 	);
 	expect(recorded.crashed).toEqual([]);
 	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
@@ -502,7 +502,7 @@ test("gives the detail of a startup-failed event as a refused start-up's reason,
 		BackendStartError,
 	);
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		'storage.git_path is "/nope", which is not an executable',
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
 	);
 });
 
@@ -518,7 +518,7 @@ test("gives the detail of a startup-failed event as a held root's reason", async
 		RootInUseError,
 	);
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		'storage.git_path is "/nope", which is not an executable',
+		'storage.warehouse_settings.git_path is "/nope", which is not an executable',
 	);
 });
 

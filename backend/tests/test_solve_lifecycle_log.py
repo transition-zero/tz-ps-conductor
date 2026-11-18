@@ -15,7 +15,7 @@ from tz_ps_models import JobStatus, NetworkModel, NetworkRef, NewVersionTarget, 
 from tz_ps_runner import Runner
 
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_logging_config,
     build_runner,
@@ -24,8 +24,8 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
     stop_runner,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _CALLIOPE_FIXTURE = (
     Path(__file__).resolve().parent / "fixtures" / "calliope" / "transmission_only_outputs.nc"
@@ -69,7 +69,9 @@ def _store_calliope_network() -> NetworkRef:
 
 def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str]:
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
     )
     wait_until(lambda: runner.find_outcome(run_id) is not None, "the solve's outcome")
     job_id = runner.get_latest_job(run_id).job_id

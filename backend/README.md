@@ -1,6 +1,6 @@
 # Backend
 
-Backend for the TZ Power System Composer.
+Backend for Conductor.
 
 ## Requirements
 
@@ -17,6 +17,11 @@ make install
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
 every workspace member plus dev tools) and `uv run pre-commit install`.
 
+Run `make install` again after you change to a revision that removes or renames a
+workspace member. `uv run` installs what is missing, but it does not remove a package
+that the lock no longer names. The old package keeps its entry points, so an
+entry-point lookup can find two packages for one framework.
+
 ## Development
 
 Common tasks are exposed via the `Makefile`:
@@ -28,7 +33,7 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. `make serve TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -114,12 +119,12 @@ too — there is no separate conversion step to run.
 `POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
 the jobs and DBOS's checkpoints. It needs:
 
-1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+1. The driver. Install the `postgresql` extra: `tz-ps-conductor[postgresql]` from a release,
    or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
    stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
 2. An empty database, and a role that can create tables and a schema in it. The service
    creates and migrates every table when it starts, so there is no migration step to run.
-3. The config. `warehouse_url` must start `postgresql+asyncpg://`, must name the
+3. The config. `warehouse_settings.url` must start `postgresql+asyncpg://`, must name the
    database and must hold no password. Give the password in `PGPASSWORD` or in a
    `~/.pgpass` file.
 
@@ -128,7 +133,9 @@ the jobs and DBOS's checkpoints. It needs:
      "storage": {
        "root_path": "/data",
        "warehouse_kind": "POSTGRESQL",
-       "warehouse_url": "postgresql+asyncpg://composer@db-host:5432/composer"
+       "warehouse_settings": {
+         "url": "postgresql+asyncpg://composer@db-host:5432/composer"
+       }
      }
    }
    ```
@@ -138,15 +145,15 @@ the jobs and DBOS's checkpoints. It needs:
 DuckDB downloads its `postgres` extension the first time the service reaches the database,
 so the machine must reach the internet once. The image installs it when it is built.
 
-`storage.keyframe_interval`, 50 by default, is how many changed rows a read of an old
-version applies past its nearest keyframe. A lower value makes an old version faster to
-read, and each extra keyframe costs another copy of the network's rows.
+`storage.warehouse_settings.keyframe_interval`, 50 by default, is how many changed rows a
+read of an old version applies past its nearest keyframe. A lower value makes an old
+version faster to read, and each extra keyframe costs another copy of the network's rows.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
 
 ```python
-from tz_ps_composer import get_config
+from tz_ps_conductor import get_config
 from tz_ps_datawarehouse import StorageConfig
 
 root = get_config(StorageConfig).resolved_root_path()
@@ -197,7 +204,7 @@ The PostgreSQL warehouse writes only a network's first version so far. It logs t
 The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
 `alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
 its `INFO` is every SQL statement. The libraries an installed framework or solver package
-declares under the `tz_ps_composer.library_loggers` entry point, such as `pypsa`, also reach
+declares under the `tz_ps_conductor.library_loggers` entry point, such as `pypsa`, also reach
 the console and the file at `WARNING` and above only, including those from a solve process.
 The solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
 
@@ -238,11 +245,11 @@ Once the service has started it logs one INFO line saying whether telemetry is o
 
 ## HTTP API
 
-`tz_ps_composer` is usable as a plain library with no web dependency. The HTTP
+`tz_ps_conductor` is usable as a plain library with no web dependency. The HTTP
 adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Because
-`tz_ps_http` depends on the composer, the composer carries no `http` extra; that would
+`tz_ps_http` depends on the conductor, the conductor carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
-distribution, `tz-ps-composer`, carries every shipped member, the PyPSA framework and
+distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
 solver, and the built frontend (see [Try it](../README.md#try-it)).
 
 `contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
@@ -255,7 +262,7 @@ solve flow is:
 
 A network file is imported the same way, as a job:
 
-- `POST /api/projects/{project}/networks:import?name=&framework=` — a `multipart/form-data`
+- `POST /api/projects/{project}/networks:import?name=&format=` — a `multipart/form-data`
   body whose `file` part is the `.nc` file; returns 202 and the import's id.
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
@@ -278,6 +285,14 @@ solved for real. The `calliope` extra brings the Calliope framework, its solver 
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
 `--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
+`tz-highspy-extras` from the private registry after that sync. They overwrite the files of
+`highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
+without the variable finds them and reinstalls the locked pair. Any other sync does not: after
+`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
+--reinstall-package highspy-extras`. uv reads the registry
+with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
+and a `gcloud auth application-default login`.
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
@@ -300,7 +315,7 @@ across worktrees breaks whichever one is behind. Setting the variable turns this
 the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-composer` command, and the dev tools, so run
+`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
 `make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
 so export it first to get the same storage root `make serve` would pick:
 
@@ -308,7 +323,7 @@ so export it first to get the same storage root `make serve` would pick:
 export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http                       # the API alone
 uv run python -m tz_ps_http             # the same
-uv run tz-ps-composer serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -321,7 +336,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-`tz-ps-composer seed` stores a `sample` project holding a network named `dispatch`. It
+`tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
 seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
 unset, so export the variable above first to seed the root `make serve` uses. A store
 that already has a `sample` project is left as it is, even one without `dispatch`, and the
@@ -350,31 +365,31 @@ backend/
   pyproject.toml          # project metadata, deps, and tool config
   Makefile
   src/
-    tz_ps_composer/       # application package
+    tz_ps_conductor/      # application package
   libs/                   # workspace libraries (uv workspace members)
   tests/                  # pytest suite (fixtures live in conftest.py)
 ```
 
 ## Modules
 
-- `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
+- `tz_ps_conductor` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
-- `tz_ps_reader_pypsa` — the PyPSA file reader: `load_pypsa_network`, which satisfies the `FileLoader` contract.
+- `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
-- `tz_ps_reader_calliope` — the Calliope file reader: `load_calliope_model` reads a NetCDF file with xarray, with no Calliope installed, and a `model.yaml` through Calliope when the `yaml` extra is installed.
-- `tz_ps_solver_calliope` — the Calliope solver adapter: checks the Calliope rules, builds and solves the model with Calliope (HiGHS by default), and places each result on the component its dimensions name. This package and the `model.yaml` reader in `tz_ps_reader_calliope` (`_model_yaml.py`, behind the `yaml` extra) are the only code that imports `calliope`. Not in the published wheel.
+- `tz_ps_files_calliope` — the Calliope file package: `CalliopeNetCDF` reads a NetCDF file with xarray and writes one with `write_calliope_netcdf`, and `CalliopeYaml` reads a `model.yaml` through Calliope. `build_compiled_constraints` compiles the custom constraints to Calliope maths, and `build_calliope_model` builds a `calliope.model.Model` from a `CalliopeModelDefinition`.
+- `tz_ps_solver_calliope` — the Calliope solver adapter: checks the Calliope rules, builds and solves the model with Calliope (HiGHS by default), and places each result on the component its dimensions name. This package and three modules of `tz_ps_files_calliope`, the `model.yaml` reader (`_model_yaml.py`), the model build (`calliope_model.py`) and the writer (`writer.py`), are the only code that imports `calliope`. Not in the published wheel.
 - `tz_ps_reader_support` — what every file reader does before it knows the framework: refuse a URL or a directory, open the NetCDF file with xarray, and turn a failure into a `LoadFailureReason`. It names no framework.
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-composer` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
@@ -428,7 +443,7 @@ there the server queues no backfill.
 To run it by hand, with no server running on the same storage root:
 
 ```bash
-tz-ps-composer backfill-measures [--root <path>]
+tz-ps-conductor backfill-measures [--root <path>]
 ```
 
 It prints how many runs gained measures, names each run that failed on standard error,
@@ -462,7 +477,7 @@ the container's cgroup limit when one is set (v2 `memory.max`, v1
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
 gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
 `solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Composer through a
+Only the process's own cgroup files are read. On a host that limits Conductor through a
 systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
 `compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
 refused, since a quarter of it would leave the queries no memory.

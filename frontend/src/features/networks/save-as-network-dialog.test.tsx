@@ -1,16 +1,16 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { storeDraft } from "#/test/draft";
@@ -22,7 +22,6 @@ import {
 	projectPage,
 	version,
 } from "#/test/fixtures";
-import { type ReservedListing, serveReservedListing } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -70,18 +69,15 @@ function warehouse(networks: Record<string, Network[]>): Warehouse {
 	return state;
 }
 
-function iberia(others: Network[] = [], loose: Network[] = []) {
+function iberia(others: Network[] = []) {
 	return warehouse({
 		[SOURCE]: [
 			network(SOURCE, "iberia-base", { version_id: "v-7" }),
 			network(SOURCE, "iberia-base 2"),
 		],
 		[OTHER]: others,
-		_unassigned: loose,
 	});
 }
-
-const LOOSE = [network("_unassigned", "loose-network")];
 
 function captureCopy(state: Warehouse) {
 	const sent: { body?: unknown; params?: Record<string, unknown> } = {};
@@ -146,7 +142,7 @@ test("save as new network opens on the source's project with the next free varia
 
 test("the project picker lists every project and can be searched", async () => {
 	// Arrange
-	iberia([], LOOSE);
+	iberia();
 	const dialog = await openSaveAs();
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 
@@ -166,55 +162,7 @@ test("the project picker lists every project and can be searched", async () => {
 	);
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["Iberia 2035 (selected)", OTHER, "<No Project>", "New project"]);
-});
-
-test.each<{ when: string; reserved: ReservedListing }>([
-	{ when: "while its listing loads", reserved: "loading" },
-	{ when: "while it holds no network", reserved: "no network" },
-	{ when: "when its listing fails", reserved: "failed" },
-])("the project picker leaves out <No Project> $when", async ({ reserved }) => {
-	// Arrange
-	iberia();
-	serveReservedListing(reserved);
-	const dialog = await openSaveAs();
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Project"));
-
-	// Assert
-	await screen.findByRole("option", { name: OTHER });
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	expect(
-		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["Iberia 2035 (selected)", OTHER, "New project"]);
-});
-
-test("from a network in <No Project>, the project picker lists it while its listing loads", async () => {
-	// Arrange
-	warehouse({ _unassigned: [network("_unassigned", "loose-network")] });
-	serveReservedListing("loading");
-	await renderWithRouter({
-		initialLocation: "/projects/_unassigned/networks/loose-network",
-	});
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Network actions" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Save as new network…" }),
-	);
-	const dialog = await screen.findByRole("dialog", {
-		name: "Save as new network",
-	});
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Project"));
-
-	// Assert
-	await screen.findByRole("option", { name: OTHER });
-	expect(
-		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual([SOURCE, OTHER, "<No Project> (selected)", "New project"]);
+	).toEqual(["_unassigned", "Iberia 2035 (selected)", OTHER, "New project"]);
 });
 
 test("switching project suggests the next free variant among that project's networks", async () => {
@@ -383,14 +331,14 @@ test("saving into a New project creates the project, then the copy in it", async
 	expect(sent.body).toEqual({ name: "copy a", project: "Fresh" });
 });
 
-test("<No Project> can be chosen and is sent as the reserved project", async () => {
+test("_unassigned can be chosen like any project", async () => {
 	// Arrange
-	const state = iberia([], LOOSE);
+	const state = iberia();
 	const sent = captureCopy(state);
 	const dialog = await openSaveAs();
 
 	// Act
-	await chooseProject(dialog, "<No Project>");
+	await chooseProject(dialog, "_unassigned");
 	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base"),
 	);
@@ -398,7 +346,7 @@ test("<No Project> can be chosen and is sent as the reserved project", async () 
 
 	// Assert
 	expect(
-		await screen.findByText("Created iberia-base in <No Project>."),
+		await screen.findByText("Created iberia-base in _unassigned."),
 	).toBeInTheDocument();
 	expect(sent.body).toMatchObject({ project: "_unassigned" });
 });
@@ -695,7 +643,7 @@ test("a copy whose source version cannot be read names it by its short id", asyn
 
 	// Assert
 	expect(
-		await screen.findByRole("link", { name: "<No Project> / gone 01234567" }),
+		await screen.findByRole("link", { name: "_unassigned / gone 01234567" }),
 	).toHaveAttribute("href", "/projects/_unassigned/networks/gone");
 });
 
@@ -759,4 +707,41 @@ test("a source name holding brackets gets its next variant, and the copy path es
 	// Assert
 	await screen.findByText("Created base (v2) 2 in Iberia 2035.");
 	expect(path).toBe("/api/projects/Iberia%202035/networks/base%20(v2):copy");
+});
+
+test.each([
+	["Meta", "Name"],
+	["Control", "Name"],
+	["Meta", "Description"],
+	["Control", "Description"],
+])("%s+Enter in the %s field saves the copy", async (modifier, label) => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const dialog = await openSaveAs();
+	await userEvent.click(within(dialog).getByLabelText(label));
+
+	// Act
+	await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+	// Assert
+	expect(
+		await screen.findByText(/^Created .* in Iberia 2035\.$/),
+	).toBeInTheDocument();
+	expect(sent.body).toMatchObject({ project: SOURCE });
+});
+
+test("Enter alone in the description adds a line and saves nothing", async () => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const dialog = await openSaveAs();
+	const description = within(dialog).getByLabelText("Description");
+
+	// Act
+	await userEvent.type(description, "Branch{Enter}");
+
+	// Assert
+	expect(description).toHaveValue("Branch\n");
+	expect(sent.body).toBeUndefined();
 });

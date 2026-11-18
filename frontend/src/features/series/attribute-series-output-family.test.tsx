@@ -1,14 +1,14 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { NetworkSeries } from "@tz-ps-composer/sdk/generated/model/networkSeries";
-import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { NetworkSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeries";
+import type { NetworkSeriesIndex } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndex";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";

@@ -21,7 +21,7 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 MAX_PASSES = 10
 

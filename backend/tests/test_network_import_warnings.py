@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,6 @@ import pandas as pd
 import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
-import xarray as xr
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -20,18 +20,20 @@ from tz_ps_models import (
     NetworkFileWarning,
 )
 
-import tz_ps_composer.network as network_module
+import tz_ps_conductor.network as network_module
+import tz_ps_conductor.network_imports as network_imports_module
 from tests.steps.network_file_uploads import read_upload
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_file_loader,
     get_import_staging_space,
+    get_network_file_formats,
 )
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.logging_config import add_log_handler
-from tz_ps_composer.network_imports import NetworkImports
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.logging_config import add_log_handler
+from tz_ps_conductor.network_file_formats import get_importable_format
+from tz_ps_conductor.network_imports import MAX_KEPT_WARNINGS, NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
 
@@ -41,46 +43,126 @@ def _log_located_warning(message: str) -> None:
 
 
 class _Project:
-    def __init__(self, read_file: Any) -> None:
-        self._read_file = read_file
-
-    def import_network(self, *_: Any, **__: Any) -> Any:
-        self._read_file()
+    def add_imported_network(self, *_: Any, **__: Any) -> Any:
         return SimpleNamespace(version_id="v1")
 
 
-def _build_imports(read_file: Any) -> NetworkImports:
-    request = ImportRequest(
-        project="acme", name="iberia", framework="pypsa", file_name="f.nc", staged_file="s"
-    )
-    store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
-    staging = SimpleNamespace(build_path=lambda _: Path("s"))
-    projects = SimpleNamespace(get=lambda _: _Project(read_file))
-    return NetworkImports(
-        projects=projects,  # type: ignore[arg-type]
-        store=store,
-        staging=staging,  # type: ignore[arg-type]
-        executor=SimpleNamespace(),
-    )
+BuildImports = Callable[[Callable[[], object]], NetworkImports]
 
 
-def test_a_failed_import_keeps_the_warnings_logged_before_it_failed() -> None:
+@pytest.fixture
+def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
+    def build(read_file: Callable[[], object]) -> NetworkImports:
+        def load_uploaded_network_file(*_: Any, **__: Any) -> object:
+            read_file()
+            return SimpleNamespace()
+
+        monkeypatch.setattr(
+            network_imports_module,
+            "Network",
+            SimpleNamespace(load_uploaded_network_file=load_uploaded_network_file),
+        )
+        request = ImportRequest(
+            project="acme",
+            name="iberia",
+            framework="PyPSA",
+            format="pypsa-netcdf",
+            file_name="f.nc",
+            staged_file="s",
+        )
+        store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
+        staging = SimpleNamespace(build_path=lambda _: Path("s"))
+        projects = SimpleNamespace(get=lambda _: _Project())
+        return NetworkImports(
+            projects=projects,  # type: ignore[arg-type]
+            store=store,
+            staging=staging,  # type: ignore[arg-type]
+            executor=SimpleNamespace(),
+        )
+
+    return build
+
+
+def _import(imports: NetworkImports, import_id: str) -> ImportOutcome:
+    return imports.read_staged_file(import_id) or imports.save_read_network(import_id)
+
+
+def test_a_failed_import_keeps_the_warnings_logged_before_it_failed(
+    build_imports: BuildImports,
+) -> None:
     # Arrange
     def read_then_fail() -> None:
         _log_located_warning("dropped co2")
         raise ValueError("bad values")
 
-    imports = _build_imports(read_then_fail)
+    imports = build_imports(read_then_fail)
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert outcome.failure_reason is ImportFailureReason.NETWORK_FILE_UNREADABLE
     assert [(w.location, w.message) for w in outcome.warnings] == [("Carrier..co2", "dropped co2")]
 
 
-def test_a_warning_logged_on_another_thread_is_not_captured() -> None:
+def test_an_import_logging_more_warnings_than_the_cap_keeps_the_first_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture, build_imports: BuildImports
+) -> None:
+    # Arrange
+    extra = 3
+
+    def read_noisily() -> None:
+        for index in range(MAX_KEPT_WARNINGS + extra):
+            _log_located_warning(f"dropped {index}")
+
+    imports = build_imports(read_noisily)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger=_logger.name):
+        outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [w.message for w in outcome.warnings] == [
+        f"dropped {index}" for index in range(MAX_KEPT_WARNINGS)
+    ]
+    assert outcome.dropped_warnings == extra
+    assert len(caplog.records) == MAX_KEPT_WARNINGS + extra
+
+
+def test_an_import_logging_exactly_the_cap_drops_nothing(build_imports: BuildImports) -> None:
+    # Arrange
+    def read_noisily() -> None:
+        for index in range(MAX_KEPT_WARNINGS):
+            _log_located_warning(f"dropped {index}")
+
+    imports = build_imports(read_noisily)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert len(outcome.warnings) == MAX_KEPT_WARNINGS
+    assert outcome.dropped_warnings == 0
+
+
+def test_a_failed_import_counts_the_warnings_it_did_not_keep(build_imports: BuildImports) -> None:
+    # Arrange
+    def read_noisily_then_fail() -> None:
+        for index in range(MAX_KEPT_WARNINGS + 2):
+            _log_located_warning(f"dropped {index}")
+        raise ValueError("bad values")
+
+    imports = build_imports(read_noisily_then_fail)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.NETWORK_FILE_UNREADABLE
+    assert (len(outcome.warnings), outcome.dropped_warnings) == (MAX_KEPT_WARNINGS, 2)
+
+
+def test_a_warning_logged_on_another_thread_is_not_captured(build_imports: BuildImports) -> None:
     # Arrange
     def read_while_another_thread_warns() -> None:
         other = threading.Thread(target=_log_located_warning, args=("not ours",))
@@ -88,10 +170,10 @@ def test_a_warning_logged_on_another_thread_is_not_captured() -> None:
         other.join()
         _log_located_warning("ours")
 
-    imports = _build_imports(read_while_another_thread_warns)
+    imports = build_imports(read_while_another_thread_warns)
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert [w.message for w in outcome.warnings] == ["ours"]
@@ -106,14 +188,16 @@ class _EndsAnotherImportOnEmit(logging.Handler):
         self.registration.__exit__(None, None, None)
 
 
-def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_handled() -> None:
+def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_handled(
+    build_imports: BuildImports,
+) -> None:
     # Arrange
     other_import = _EndsAnotherImportOnEmit()
     other_import.registration.__enter__()
-    imports = _build_imports(lambda: _log_located_warning("ours"))
+    imports = build_imports(lambda: _log_located_warning("ours"))
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert [w.message for w in outcome.warnings] == ["ours"]
@@ -136,7 +220,7 @@ def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str
 
 
 def _read_network_lines(log_file: Path) -> list[str]:
-    prefix = " INFO tz_ps_composer.network "
+    prefix = " INFO tz_ps_conductor.network "
     lines = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
     return [line.partition(prefix)[2] for line in lines if prefix in line]
 
@@ -151,11 +235,14 @@ class _Requests:
     def stage(
         self, staging: ImportStagingSpace, import_id: str, file_name: str, network: str
     ) -> str:
-        staged_file = staging.write_staged_file([read_upload(file_name)], max_bytes=10**9)
+        staged_file = staging.write_staged_file(
+            [read_upload(file_name)], max_bytes=10**9, file_extension=".nc"
+        )
         self._by_id[import_id] = ImportRequest(
             project="acme",
             name=network,
-            framework="pypsa",
+            framework="PyPSA",
+            format="pypsa-netcdf",
             file_name=file_name,
             staged_file=staged_file,
         )
@@ -184,7 +271,7 @@ def test_an_import_jobs_line_shows_the_uploaded_name_not_the_staged_one(
     staged_file = requests.stage(staging, "import-1", "example_3.nc", "iberia")
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert outcome.failure_reason is None
@@ -193,70 +280,19 @@ def test_an_import_jobs_line_shows_the_uploaded_name_not_the_staged_one(
     assert staged_file not in line
 
 
-def test_warnings_are_collected_when_logging_was_never_configured(tmp_path: Path) -> None:
+def test_warnings_are_collected_when_logging_was_never_configured(
+    tmp_path: Path, build_imports: BuildImports
+) -> None:
     # Arrange
     path = tmp_path / "unnamed-row.nc"
     path.write_bytes(read_upload("unnamed-row.nc"))
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
+    imports = build_imports(lambda: Network.load_network_file("pypsa", path))
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert [warning.location for warning in outcome.warnings] == ["Carrier"]
-
-
-def _write_weighted_file(path: Path, weightings: dict[str, list[float]]) -> Path:
-    network = pypsa.Network()
-    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
-    network.add("Bus", "b1", v_nom=380.0)
-    for column, values in weightings.items():
-        network.snapshot_weightings[column] = values
-    network.export_to_netcdf(path)
-    return path
-
-
-def _write_file_with_one_legacy_weighting(path: Path, values: list[float]) -> Path:
-    written = _write_weighted_file(path.with_suffix(".modern.nc"), {})
-    dataset = xr.load_dataset(written).drop_vars(
-        ["snapshots_objective", "snapshots_stores", "snapshots_generators"]
-    )
-    dataset["snapshots_weightings"] = ("snapshots", np.array(values))
-    dataset.to_netcdf(path)
-    return path
-
-
-def test_an_import_warns_of_each_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_weighted_file(
-        tmp_path / "three-hourly.nc",
-        {"objective": [3.0, 3.0, 2.0], "generators": [3.0, 3.0, 3.0]},
-    )
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    by_location = {warning.location: warning.message for warning in outcome.warnings}
-    assert sorted(by_location) == ["snapshots_generators", "snapshots_objective"]
-    assert "`objective`" in by_location["snapshots_objective"]
-    assert "3.0 on 2 snapshots, 2.0 on 1 snapshot" in by_location["snapshots_objective"]
-    assert "3.0 on 3 snapshots" in by_location["snapshots_generators"]
-
-
-def test_an_import_warns_of_a_legacy_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_file_with_one_legacy_weighting(tmp_path / "older.nc", [3.0, 3.0, 3.0])
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    assert [warning.location for warning in outcome.warnings] == ["snapshots_weightings"]
 
 
 @pytest.mark.parametrize("level", ["WARNING", "ERROR"])
@@ -270,7 +306,7 @@ def test_warnings_are_collected_when_every_handler_is_at(
     requests.stage(staging, "import-1", "unnamed-row.nc", "iberia")
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert [warning.location for warning in outcome.warnings] == ["Carrier"]
@@ -286,7 +322,7 @@ def test_each_warning_is_collected_once_and_the_line_agrees(
     requests.stage(staging, "import-1", "text-in-a-series.nc", "iberia")
 
     # Act
-    outcome = imports.import_staged_file("import-1")
+    outcome = _import(imports, "import-1")
 
     # Assert
     assert [warning.location for warning in outcome.warnings] == ["Generator.g0.p_max_pu"]
@@ -305,20 +341,23 @@ def test_two_concurrent_imports_collect_only_their_own_warnings(
     requests.stage(staging, "import-series", "text-in-a-series.nc", "series")
     # Both reads wait here, so both imports' handlers are attached while either reader warns.
     both_reading = threading.Barrier(2, timeout=30)
-    read_file = get_file_loader("pypsa")
+    reader = get_importable_format(get_network_file_formats(), "pypsa-netcdf")
 
-    def read_once_both_are_reading(path: Path) -> Any:
-        read = read_file(path)
-        both_reading.wait()
-        return read
+    class _ReadOnceBothAreReading:
+        framework = reader.framework
+
+        def read(self, path: Path) -> Any:
+            read = reader.read(path)
+            both_reading.wait()
+            return read
 
     monkeypatch.setattr(
-        network_module, "get_file_loader", lambda _framework: read_once_both_are_reading
+        network_module, "get_importable_format", lambda *_: _ReadOnceBothAreReading()
     )
     outcomes: dict[str, ImportOutcome] = {}
 
     def run(import_id: str) -> None:
-        outcomes[import_id] = imports.import_staged_file(import_id)
+        outcomes[import_id] = _import(imports, import_id)
 
     threads = [threading.Thread(target=run, args=(i,)) for i in ("import-row", "import-series")]
 
@@ -350,11 +389,39 @@ def test_a_read_whose_save_then_fails_still_logs_the_line(
     imports, staging = _build_real_imports(requests)
     requests.stage(staging, "import-1", "example_3.nc", "iberia")
     requests.stage(staging, "import-2", "example_3.nc", "iberia")
-    imports.import_staged_file("import-1")
+    _import(imports, "import-1")
 
     # Act
-    outcome = imports.import_staged_file("import-2")
+    outcome = _import(imports, "import-2")
 
     # Assert
     assert outcome.failure_reason is ImportFailureReason.NETWORK_EXISTS
     assert len(_read_network_lines(log_file)) == 2
+
+
+def _write_periods_over_one_level_of_snapshots(path: Path) -> Path:
+    # PyPSA never writes this file: it reads investment periods only over snapshots of
+    # two levels, which the import refuses. A file edited by hand can hold them over one.
+    network = pypsa.Network()
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
+    network.add("Bus", "b1")
+    dataset = network.export_to_netcdf().assign_coords(investment_periods=[2030, 2040])
+    dataset["investment_periods_objective"] = ("investment_periods", np.array([1.0, 0.5]))
+    dataset.to_netcdf(path)
+    return path
+
+
+def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_left_out(
+    tmp_path: Path, build_imports: BuildImports
+) -> None:
+    # Arrange
+    path = _write_periods_over_one_level_of_snapshots(tmp_path / "periods.nc")
+    imports = build_imports(lambda: Network.load_network_file("pypsa", path))
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is None
+    [warning] = [w for w in outcome.warnings if w.location == "investment_periods_objective"]
+    assert "1.0 on 1 period, 0.5 on 1 period" in warning.message

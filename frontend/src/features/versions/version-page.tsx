@@ -4,10 +4,9 @@ import {
 	getGetNetworkSuspenseQueryOptions,
 	getGetNetworkVersionSuspenseQueryOptions,
 	getListNetworkVersionsSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { NetworkConstraints } from "#/features/networks/network-constraints";
-import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -27,8 +26,9 @@ import { compareLink } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
 import { versionBodySuspenseQueryOptions } from "./version-body";
 import { VersionComponentsLink } from "./version-components";
-import { findVersion, versionLabel } from "./version-label";
+import { findVersion, versionDescription, versionLabel } from "./version-label";
 import { VersionLink } from "./version-link";
+import { VersionStatus } from "./version-status";
 import { VersionSummary } from "./version-summary";
 
 export interface VersionPageSearch {
@@ -146,7 +146,7 @@ export function VersionPage({
 						</Link>
 						{isCurrent && <Badge variant="secondary">current</Badge>}
 						<span aria-hidden>·</span>
-						<NetworkStatus status={version.status} />
+						<VersionStatus version={version} versions={versions.items} />
 						<span aria-hidden>·</span>
 						<span>{formatMoment(version.created_at)}</span>
 						{runId != null && (
@@ -201,8 +201,10 @@ export function VersionPage({
 					)}
 				</PageHeaderActions>
 			</PageHeader>
-			{version.description != null && version.description.trim() !== "" && (
-				<p className="whitespace-pre-line text-sm">{version.description}</p>
+			{versionDescription(version) !== undefined && (
+				<p className="whitespace-pre-line text-sm">
+					{versionDescription(version)}
+				</p>
 			)}
 			<PageSection title="Summary">
 				<VersionSummary network={body} runId={runId} />

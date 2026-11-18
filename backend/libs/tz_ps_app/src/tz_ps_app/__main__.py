@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import socket
 import sys
@@ -19,7 +20,7 @@ from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
 from tz_ps_app.seed import SAMPLE_PROJECT, seed
-from tz_ps_composer import (
+from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
     get_config,
@@ -29,7 +30,7 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
@@ -58,7 +59,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tz-ps-composer")
+    parser = argparse.ArgumentParser(prog="tz-ps-conductor")
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="serve the app and its API on one port")
@@ -142,12 +143,12 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
             )
         http_server = get_config(HttpServerConfig)
-    app = build_app(allowed_origins=http_server.allowed_origins)
-    _set_lifespan_startup_reporting(app)
-    server = _ReportingServer(
-        uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
-        open_browser=not args.no_open,
-    )
+        app = build_app(allowed_origins=http_server.allowed_origins)
+        _set_lifespan_startup_reporting(app)
+        server = _ReportingServer(
+            uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
+            open_browser=not args.no_open,
+        )
     if args.stop_on_stdin_close:
         watched = _detach_stdin()
         threading.Thread(
@@ -201,12 +202,29 @@ class _ReportingServer(uvicorn.Server):
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
-        await super().startup(sockets)
+        # uvicorn logs a failed bind as the exception itself, then exits without raising it.
+        bind_errors: list[OSError] = []
+
+        def _record_bind_error(record: logging.LogRecord) -> bool:
+            if isinstance(record.msg, OSError):
+                bind_errors.append(record.msg)
+            return True
+
+        uvicorn_logger = logging.getLogger("uvicorn.error")
+        uvicorn_logger.addFilter(_record_bind_error)
+        try:
+            await super().startup(sockets)
+        except SystemExit:
+            if bind_errors:
+                _write_startup_failed(bind_errors[0])
+            raise
+        finally:
+            uvicorn_logger.removeFilter(_record_bind_error)
         # The socket's own address, not the configured host: under port 0 a host that
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
-        print(f"Serving Composer at {url}", flush=True)
+        print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()

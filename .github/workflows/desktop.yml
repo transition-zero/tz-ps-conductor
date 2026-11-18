@@ -153,7 +153,7 @@ jobs:
       - name: Run the Node tests
         run: pnpm exec playwright test --project node
 
-      # The standalone Python with Composer installed from the lock, and no Calliope,
+      # The standalone Python with Conductor installed from the lock, and no Calliope,
       # which the wheel leaves out too. Of the
       # runner's own tools the app uses only git, which every runner image has.
       - name: Build the payload
@@ -222,6 +222,12 @@ jobs:
       - name: Check the app's ad-hoc signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+
+      # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
+      # PATH.
+      - name: Install py-spy
+        if: runner.os == 'Windows'
+        run: uv tool install py-spy==0.4.2
 
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.

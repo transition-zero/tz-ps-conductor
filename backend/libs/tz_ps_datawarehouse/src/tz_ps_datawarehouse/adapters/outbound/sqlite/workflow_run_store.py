@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
@@ -100,9 +100,9 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         with self._engine.connect() as connection:
-            rows = connection.execute(STATEMENTS.build_unowned_query(live_executor_ids))
+            rows = connection.execute(STATEMENTS.build_unowned_query(since))
             return [build_workflow_run(row) for row in rows]
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:

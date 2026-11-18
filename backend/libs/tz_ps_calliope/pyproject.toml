@@ -14,8 +14,8 @@ dependencies = [
     "tz-ps-models",
 ]
 
-# The composer may not import this package, so the composition root discovers it here.
-[project.entry-points."tz_ps_composer.frameworks"]
+# The conductor may not import this package, so the composition root discovers it here.
+[project.entry-points."tz_ps_conductor.frameworks"]
 tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 
 [dependency-groups]

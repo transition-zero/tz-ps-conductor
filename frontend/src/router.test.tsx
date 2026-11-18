@@ -37,8 +37,7 @@ test("a deep route under the base path renders its page and links under the base
 		"href",
 		"/tz-ps-composer/projects",
 	);
-	expect(within(trail).getByText("iberia-base")).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
+	expect(
+		within(trail).getByText("iberia-base").closest("[aria-current]"),
+	).toHaveAttribute("aria-current", "page");
 });

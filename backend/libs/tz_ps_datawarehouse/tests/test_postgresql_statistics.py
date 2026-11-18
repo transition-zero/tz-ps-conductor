@@ -19,7 +19,10 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _statistics
-from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import (
+    DEFAULT_KEYFRAME_INTERVAL,
+    PostgresqlSettings,
+)
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -94,9 +97,11 @@ def _open_warehouse(url: str, keyframe_interval: int) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
-            keyframe_interval=keyframe_interval,
-            postgresql_limits=PostgresqlLimits(pool_size=1, max_overflow=0),
+            warehouse_settings=PostgresqlSettings(
+                url=url,
+                keyframe_interval=keyframe_interval,
+                limits=PostgresqlLimits(pool_size=1, max_overflow=0),
+            ),
         )
     )
     try:

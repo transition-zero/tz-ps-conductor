@@ -15,6 +15,32 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
+// Observes the text because a child component can change it without re-attaching the ref.
+export function titleFromText(element: HTMLElement | null) {
+	if (element === null) {
+		return;
+	}
+	const sync = () => {
+		element.title = element.textContent ?? "";
+	};
+	sync();
+	const observer = new MutationObserver(sync);
+	observer.observe(element, {
+		childList: true,
+		characterData: true,
+		subtree: true,
+	});
+	return () => observer.disconnect();
+}
+
+export function CrumbText({ children }: { children: ReactNode }) {
+	return (
+		<span className="truncate" ref={titleFromText}>
+			{children}
+		</span>
+	);
+}
+
 const ClosePicker = createContext<() => void>(() => {});
 
 // With a label the trigger reads as the crumb's text with the caret after it, is named
@@ -45,13 +71,13 @@ export function CrumbPicker({
 						className={
 							label === undefined
 								? undefined
-								: "h-auto px-2 py-1 font-semibold text-base"
+								: "h-auto min-w-0 shrink px-2 py-1 font-semibold text-base"
 						}
 					/>
 				}
 			>
-				{label}
-				<CaretUpDownIcon />
+				{label === undefined ? undefined : <CrumbText>{label}</CrumbText>}
+				<CaretUpDownIcon className="shrink-0" />
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"

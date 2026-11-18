@@ -48,22 +48,24 @@ import numpy as np
 import pandas as pd
 import psycopg
 import pypsa
-from sqlalchemy.engine import make_url
 from tz_ps_datawarehouse import (
     PostgresqlLimits,
     StorageConfig,
     Warehouse,
     WarehouseKind,
     build_persistence,
+    find_workflows_url,
 )
 from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_file_loader
-from tz_ps_composer.network import Network
+from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_file_formats import get_network_file_reader
 
 _FRAMEWORK = "pypsa"
+_FORMAT = "pypsa-netcdf"
 _PROJECT = "acme"
 _HOURS_IN_A_YEAR = 8_760
 _DEFAULT_GENERATOR_COUNT = 40_000
@@ -301,7 +303,8 @@ def _read_and_build(
     file: Path, name: str, timer: StageTimer
 ) -> tuple[NetworkModel | None, dict[str, StageTime]]:
     """The reader's frames go out of scope on return, as they do in an import."""
-    read, read_time = timer("read", lambda: get_file_loader(_FRAMEWORK)(file))
+    reader = get_network_file_reader(get_network_file_formats(), _FRAMEWORK, file.suffix)
+    read, read_time = timer("read", lambda: reader.read(file))
     if read_time.error is not None:
         return None, {"read": read_time}
     network, build_time = timer("build", lambda: _build_model(read, name))
@@ -385,33 +388,32 @@ def _open_warehouse(measurement: Measurement) -> Iterator[tuple[Warehouse, str |
         storage = _build_storage(stack, measurement, root)
         persistence = build_persistence(storage)
         stack.callback(persistence.stop)
-        yield persistence.warehouse, _build_libpq_url(storage)
+        yield persistence.warehouse, find_workflows_url(storage)
 
 
 def _build_storage(stack: ExitStack, measurement: Measurement, root: Path) -> StorageConfig:
     if measurement.kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(warehouse_kind=measurement.kind, root_path=str(root))
-    url = stack.enter_context(_start_database())
-    storage = StorageConfig(warehouse_kind=measurement.kind, root_path=str(root), warehouse_url=url)
-    if measurement.command_timeout_seconds is None:
-        return storage
-    limits = PostgresqlLimits(
-        command_timeout_seconds=measurement.command_timeout_seconds,
-        call_timeout_seconds=max(
-            measurement.command_timeout_seconds, PostgresqlLimits().call_timeout_seconds
-        ),
+    settings = _build_postgresql_settings(measurement, stack.enter_context(_start_database()))
+    return StorageConfig.model_validate(
+        {
+            "warehouse_kind": measurement.kind,
+            "root_path": str(root),
+            "warehouse_settings": settings,
+        }
     )
-    return storage.model_copy(update={"postgresql_limits": limits})
 
 
-def _build_libpq_url(storage: StorageConfig) -> str | None:
-    if storage.warehouse_url is None:
-        return None
-    return (
-        make_url(storage.warehouse_url)
-        .set(drivername="postgresql")
-        .render_as_string(hide_password=False)
-    )
+def _build_postgresql_settings(measurement: Measurement, url: str) -> dict[str, object]:
+    settings: dict[str, object] = {"url": url}
+    if measurement.command_timeout_seconds is not None:
+        settings["limits"] = PostgresqlLimits(
+            command_timeout_seconds=measurement.command_timeout_seconds,
+            call_timeout_seconds=max(
+                measurement.command_timeout_seconds, PostgresqlLimits().call_timeout_seconds
+            ),
+        )
+    return settings
 
 
 @contextmanager
@@ -444,7 +446,7 @@ def _time_import_job(client: httpx.Client, file: Path, name: str) -> JobTime:
     with file.open("rb") as content:
         response = client.post(
             f"/projects/{_PROJECT}/networks:import",
-            params={"name": name, "framework": _FRAMEWORK},
+            params={"name": name, "format": _FORMAT},
             files={"file": (file.name, content, "application/octet-stream")},
         )
     response.raise_for_status()
@@ -482,7 +484,7 @@ def _serve(storage: StorageConfig, root: Path) -> Iterator[str]:
         "http_server": {"port": 0},
     }
     config.write_text(json.dumps(document))
-    command = ["tz-ps-composer", "serve", "--no-open", "--stop-on-stdin-close"]
+    command = ["tz-ps-conductor", "serve", "--no-open", "--stop-on-stdin-close"]
     environment = {**os.environ, "TZ_PS_COMPOSER_CONFIG": str(config)}
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment

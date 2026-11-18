@@ -23,9 +23,9 @@ from tz_ps_http.app import build_app
 from tests.steps.api_client import build_config
 from tests.support.otlp_receiver import OtlpReceiver
 from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import TelemetryConfig
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import TelemetryConfig
 
 _CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
 
@@ -87,12 +87,12 @@ class TelemetryContext:
     child_result: dict[str, Any] | None = None
     last_span_is_recording: bool | None = None
     reference_body: object = None
-    default_storage: dict[str, str] = field(default_factory=dict)
+    default_storage: dict[str, object] = field(default_factory=dict)
 
 
 @pytest.fixture
 def telemetry_context(
-    tmp_path: Path, default_storage: dict[str, str]
+    tmp_path: Path, default_storage: dict[str, object]
 ) -> Generator[TelemetryContext]:
     context = TelemetryContext(
         stack=ExitStack(), storage_root=tmp_path / "storage", default_storage=default_storage

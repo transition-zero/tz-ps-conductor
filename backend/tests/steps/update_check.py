@@ -17,10 +17,12 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import build_config, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tests.support.waits import TIMEOUT_SECONDS
+from tz_ps_conductor import update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
+_STUB_LOOKUP_SECONDS = 60.0
 
 
 def _releases(tags: str) -> list[dict[str, Any]]:
@@ -111,6 +113,9 @@ class FakeGh:
             launcher.chmod(0o755)
         monkeypatch.setenv("PATH", f"{self.directory}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(update_check, "GH_EXECUTABLE", "gh")
+        # The stub is a cold Python start, which a loaded runner can take past the 3 s the
+        # real gh gets; the lookup then falls back to GitHub's REST API.
+        monkeypatch.setattr(update_check, "LOOKUP_TIMEOUT_SECONDS", _STUB_LOOKUP_SECONDS)
 
     def run_count(self) -> int:
         return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
@@ -220,7 +225,7 @@ def _(github_rest: GitHubRest) -> None:
 
 
 @given(parsers.parse('the config sets "updates.check_releases" to {value}'))
-def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str], value: str) -> None:
+def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value: str) -> None:
     config = build_config(default_storage, {"updates": {"check_releases": json.loads(value)}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
@@ -241,7 +246,7 @@ def _(github_rest: GitHubRest) -> None:
 @when("the version is read twice")
 def _(lifecycle_context: LifecycleContext) -> None:
     get(_client(lifecycle_context), "/api/version")
-    update_check.wait_for_lookup(10)
+    update_check.wait_for_lookup(TIMEOUT_SECONDS)
     lifecycle_context.response = get(_client(lifecycle_context), "/api/version")
 
 

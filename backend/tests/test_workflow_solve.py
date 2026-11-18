@@ -38,10 +38,10 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies, get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -266,6 +266,7 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
     prefix = f"workflow-run/{run.run_id}/solve"
     framework = Project.get("Demo").get_network("one-bus").framework_name
     request = RunRequest(
+        method="optimize",
         input=HandoverInput(framework=framework, keys=_build_keys(f"{prefix}/input")),
         target=HandoverTarget(keys=_build_keys(f"{prefix}/output")),
     )

@@ -1,6 +1,6 @@
-import type { WorkflowRunNode } from "@tz-ps-composer/sdk/generated/model/workflowRunNode";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
+import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
 import type {
 	FlowBox,
 	FlowDot,

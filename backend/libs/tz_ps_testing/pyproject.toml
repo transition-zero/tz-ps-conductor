@@ -13,7 +13,7 @@ dependencies = [
     "pytest>=8",
     # A generated workflow module imports its steps by name, so the steps the workflow
     # tests use live in an installed package, this one.
-    "tz-ps-composer-backend",
+    "tz-ps-conductor-backend",
     "tz-ps-workflow",
     # A network variable names a framework that the registry must hold.
     "tz-ps-calliope",
@@ -42,7 +42,7 @@ tz_ps_testing = "tz_ps_testing.fixtures"
 testing = "tz_ps_testing.workflow_steps"
 
 [tool.uv.sources]
-tz-ps-composer-backend = { workspace = true }
+tz-ps-conductor-backend = { workspace = true }
 tz-ps-workflow = { workspace = true }
 tz-ps-calliope = { workspace = true }
 tz-ps-pypsa = { workspace = true }

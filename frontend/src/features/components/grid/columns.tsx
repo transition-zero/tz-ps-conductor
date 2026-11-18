@@ -8,9 +8,9 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {
@@ -18,6 +18,7 @@ import {
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
+import { displayUnit, inDegrees, toDegrees } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -38,6 +39,7 @@ import {
 } from "./editors";
 import {
 	asBool,
+	isBool,
 	isNumeric,
 	isSeriesCapable,
 	isSet,
@@ -65,6 +67,8 @@ export interface ViewContext {
 	// Output constants by component name, then attribute, for a grid whose rows hold
 	// inputs only. Where it is given, an output field reads from it and no row holds one.
 	outputs?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	// Field name -> a note for its column header's tooltip.
+	headerNotes?: Readonly<Record<string, string>>;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -77,6 +81,17 @@ export interface GridContext extends ViewContext, EditContext {
 }
 
 const CHANGED = "bg-warning-accent/25";
+
+function isChanged(
+	row: DraftRow,
+	field: FieldDescription,
+	context: Pick<ViewContext, "unsaved">,
+): boolean {
+	return (
+		row.changed.includes(field.name) ||
+		context.unsaved?.[field.name]?.[row.key] !== undefined
+	);
+}
 
 const OUTPUT = "bg-primary/5";
 
@@ -129,6 +144,18 @@ function timestepsOf(
 	series: TypeSeries,
 ): number | undefined {
 	return key === undefined ? undefined : series[field.name]?.[key];
+}
+
+export function canAddSeries(
+	field: FieldDescription,
+	row: DraftRow,
+	series: TypeSeries,
+): boolean {
+	return (
+		isSeriesCapable(field) &&
+		row.status !== "deleted" &&
+		timestepsOf(field, row.key, series) === undefined
+	);
 }
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
@@ -329,11 +356,8 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 	if (
 		openSeries !== undefined &&
 		isEditing(context) &&
-		isSeriesCapable(field) &&
-		row.status !== "deleted" &&
-		timestepsOf(field, row.key, context.series) === undefined
+		canAddSeries(field, row, context.series)
 	) {
-		const isUnsaved = row.status === "created";
 		return (
 			<span className="flex w-full items-center gap-2">
 				<span className="min-w-0 flex-1">{value}</span>
@@ -341,8 +365,8 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 					variant="outline"
 					size="icon-xs"
 					aria-label={`Add series for ${field.name} of ${row.key}`}
-					title={isUnsaved ? "Save the component first" : "Add series"}
-					disabled={isUnsaved}
+					title="Add series"
+					data-enter-skips=""
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
@@ -422,6 +446,7 @@ function FieldValue({
 				value={asBool(isSet(data, field.name) ? data[field.name] : null)}
 				fallback={asBool(field.default)}
 				resettable={field.required !== true}
+				changed={isChanged(row, field, context)}
 				disabled={
 					field.is_output ||
 					!isEditing(context) ||
@@ -446,7 +471,18 @@ function FieldValue({
 			</span>
 		);
 	}
-	const value = displayValue(data[field.name]);
+	const stored = data[field.name];
+	if (inDegrees(field) && typeof stored === "number") {
+		return (
+			<Tooltip>
+				<TooltipTrigger render={<span />}>
+					{displayValue(toDegrees(stored))}
+				</TooltipTrigger>
+				<TooltipContent>{`${displayValue(stored)} radians`}</TooltipContent>
+			</Tooltip>
+		);
+	}
+	const value = displayValue(stored);
 	const target = targetToken(field.references, context.tokens);
 	if (target === undefined) {
 		return <span>{value}</span>;
@@ -472,7 +508,8 @@ function headerSubtitle(
 ): string | undefined {
 	if (field.is_output) {
 		const kind = isStatisticName(field.name) ? "statistic" : "output";
-		return field.unit === null ? kind : `${field.unit} · ${kind}`;
+		const unit = displayUnit(field);
+		return unit === null ? kind : `${unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;
@@ -511,10 +548,6 @@ function nameColumn(
 			editor: NameEditor,
 		}),
 	};
-}
-
-function isBool(field: FieldDescription): boolean {
-	return field.value_type === "bool" && field.references === null;
 }
 
 function editing(field: FieldDescription, context: GridContext) {
@@ -732,6 +765,7 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				headerHint: context.headerNotes?.[field.name],
 				...(held === 0
 					? {}
 					: {
@@ -766,9 +800,7 @@ export function componentColumns(
 					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name) ||
-					(row !== undefined &&
-						context.unsaved?.[field.name]?.[row.key] !== undefined)
+					row !== undefined && isChanged(row, field, context)
 						? CHANGED
 						: field.is_output
 							? OUTPUT

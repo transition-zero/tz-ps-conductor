@@ -1,14 +1,23 @@
 import { Menu } from "@base-ui/react/menu";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import type { ReactElement, ReactNode } from "react";
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { type ReactElement, type ReactNode, useState } from "react";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { placeLink } from "@/features/shell/place-link";
+import { useCurrentPlace } from "@/features/shell/use-current-place";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -21,71 +30,105 @@ import {
 import {
 	CheckIcon,
 	ChevronDownIcon,
+	CopyIcon,
 	FolderOpenIcon,
 	FoldersIcon,
+	HistoryIcon,
+	LockIcon,
 	type LucideIcon,
 	SearchIcon,
 } from "@/ui/icons";
-import { useReadOnlyVersion } from "./read-only-version";
+import { ScrollArea } from "@/ui/scroll-area";
+
+type FooterItem = {
+	label: string;
+	Icon: LucideIcon;
+	link: ReactElement | null;
+	onSelect?: () => void;
+};
 
 function Switcher({
 	trigger,
 	label,
+	className,
 	search,
-	group,
-	items,
+	query,
+	onIntent,
+	children,
 	footer,
+	title,
 }: {
 	trigger: ReactNode;
 	label: string;
-	search: string;
-	group: string;
-	items: ReactNode;
-	footer: { label: string; Icon: LucideIcon; link: ReactElement }[];
+	title?: string;
+	className?: string;
+	search?: string;
+	query: { value: string; onValueChange: (value: string) => void };
+	// Starts the reads the menu will show, before it opens.
+	onIntent?: () => void;
+	// Mounted only while the menu is open, so its reads wait for the menu.
+	children?: ReactNode;
+	footer: FooterItem[];
 }) {
-	const kept = footer.map(({ label }) => label);
 	return (
-		<Menu.FilterProvider
-			filter={(text, query) =>
-				kept.includes(text) ||
-				text.toLowerCase().includes(query.trim().toLowerCase())
-			}
-		>
+		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					aria-label={label}
-					className="flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+					title={title}
+					onPointerEnter={onIntent}
+					onFocus={onIntent}
+					className={cn(
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						className,
+					)}
 				>
 					{trigger}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-80 p-2">
-					<div className="flex h-10 items-center gap-2 rounded-md bg-muted px-3">
-						<SearchIcon className="size-4 text-foreground-secondary" />
-						<Menu.Input
-							placeholder={search}
-							aria-label={search}
-							className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-						/>
-					</div>
-					<Menu.List className="max-h-96 overflow-y-auto">
-						<DropdownMenuGroup>
-							<DropdownMenuLabel className="px-3 pt-3 pb-1">
-								{group}
-							</DropdownMenuLabel>
-							{items}
-						</DropdownMenuGroup>
-						<DropdownMenuSeparator className="-mx-2 my-2" />
-						{footer.map(({ label, Icon, link }) => (
-							<DropdownMenuItem
-								key={label}
-								label={label}
-								className="h-10 px-3"
-								render={link}
-							>
-								<Icon />
-								<span className="truncate">{label}</span>
-							</DropdownMenuItem>
-						))}
+				<DropdownMenuContent variant="elevated" className="flex w-80 flex-col">
+					{search !== undefined && (
+						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
+							<SearchIcon className="size-4 text-foreground-secondary" />
+							<Menu.Input
+								placeholder={search}
+								aria-label={search}
+								className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+							/>
+						</div>
+					)}
+					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
+						{children !== undefined && (
+							<>
+								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
+									<div className="px-2">{children}</div>
+								</ScrollArea>
+								<DropdownMenuSeparator />
+							</>
+						)}
+						<div className="shrink-0">
+							{footer.map(({ label, Icon, link, onSelect }) =>
+								onSelect ? (
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										onClick={onSelect}
+									>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : link ? (
+									<DropdownMenuItem key={label} label={label} render={link}>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : (
+									<DropdownMenuItem key={label} label={label} disabled>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								),
+							)}
+						</div>
 					</Menu.List>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -93,29 +136,65 @@ function Switcher({
 	);
 }
 
+function SwitcherGroup({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	return (
+		<DropdownMenuGroup className="pt-2 not-first:pt-4">
+			<DropdownMenuLabel className="px-3 pt-0 pb-1.5">
+				{label}
+			</DropdownMenuLabel>
+			{children}
+		</DropdownMenuGroup>
+	);
+}
+
+function NoMatch({ children }: { children: ReactNode }) {
+	return (
+		<div className="px-3 py-3 text-sm text-muted-foreground">{children}</div>
+	);
+}
+
+function matches(text: string, query: string) {
+	return text.toLowerCase().includes(query.trim().toLowerCase());
+}
+
 function Slash() {
 	return (
 		<span
 			aria-hidden
-			className="mx-1 shrink-0 text-xl font-extralight text-border-strong select-none"
+			className="-me-0.5 shrink-0 text-xl font-extralight text-border-strong select-none"
 		>
 			/
 		</span>
 	);
 }
 
-function ProjectItems({ project }: { project: string }) {
+function ProjectList({ project, query }: { project: string; query: string }) {
+	const { t } = useLingui();
 	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
-	return data?.items.map(({ name }) => (
-		<DropdownMenuItem
-			key={name}
-			className="h-10 px-3"
-			render={<Link to="/projects/$project" params={{ project: name }} />}
-		>
-			<span className="min-w-0 flex-1 truncate">{name}</span>
-			{name === project && <CheckIcon />}
-		</DropdownMenuItem>
-	));
+	if (data === undefined) return null;
+	const listed = data.items.filter(({ name }) => matches(name, query));
+	if (listed.length === 0) {
+		return <NoMatch>{t`No projects match “${query.trim()}”`}</NoMatch>;
+	}
+	return (
+		<SwitcherGroup label={t`Projects`}>
+			{listed.map(({ name }) => (
+				<DropdownMenuItem
+					key={name}
+					render={<Link to="/projects/$project" params={{ project: name }} />}
+				>
+					<span className="min-w-0 flex-1 truncate">{name}</span>
+					{name === project && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+		</SwitcherGroup>
+	);
 }
 
 export function ProjectCrumb({
@@ -126,10 +205,12 @@ export function ProjectCrumb({
 	inNetwork: boolean;
 }) {
 	const { t } = useLingui();
+	const [query, setQuery] = useState("");
 	return (
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
+				className="ms-1"
 				trigger={
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
@@ -142,8 +223,7 @@ export function ProjectCrumb({
 					</span>
 				}
 				search={t`Search projects`}
-				group={t`Projects`}
-				items={<ProjectItems project={project} />}
+				query={{ value: query, onValueChange: setQuery }}
 				footer={[
 					...(inNetwork
 						? [
@@ -160,29 +240,44 @@ export function ProjectCrumb({
 						link: <Link to="/projects" />,
 					},
 				]}
-			/>
+			>
+				<ProjectList project={project} query={query} />
+			</Switcher>
 			{inNetwork && <Slash />}
 		</>
 	);
 }
 
-function NetworkItems({ project, name }: { project: string; name: string }) {
+function NetworkList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const place = useCurrentPlace();
 	const { data } = useQuery(getListNetworksQueryOptions(project));
-	return data?.items.map((network) => (
-		<DropdownMenuItem
-			key={network.name}
-			className="h-10 px-3"
-			render={
-				<Link
-					to="/projects/$project/networks/$name"
-					params={{ project, name: network.name }}
-				/>
-			}
-		>
-			<span className="min-w-0 flex-1 truncate">{network.name}</span>
-			{network.name === name && <CheckIcon />}
-		</DropdownMenuItem>
-	));
+	if (data === undefined) return null;
+	const listed = data.items.filter((network) => matches(network.name, query));
+	if (listed.length === 0) {
+		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
+	}
+	return (
+		<SwitcherGroup label={t`Networks in this project`}>
+			{listed.map((network) => (
+				<DropdownMenuItem
+					key={network.name}
+					render={<Link {...placeLink(project, network.name, null, place)} />}
+				>
+					<span className="min-w-0 flex-1 truncate">{network.name}</span>
+					{network.name === name && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+		</SwitcherGroup>
+	);
 }
 
 export function NetworkCrumb({
@@ -193,6 +288,7 @@ export function NetworkCrumb({
 	name: string;
 }) {
 	const { t } = useLingui();
+	const [query, setQuery] = useState("");
 	return (
 		<>
 			<Switcher
@@ -204,8 +300,7 @@ export function NetworkCrumb({
 					</>
 				}
 				search={t`Search networks`}
-				group={t`Networks in this project`}
-				items={<NetworkItems project={project} name={name} />}
+				query={{ value: query, onValueChange: setQuery }}
 				footer={[
 					{
 						label: t`All networks in this project`,
@@ -213,8 +308,96 @@ export function NetworkCrumb({
 						link: <Link to="/projects/$project" params={{ project }} />,
 					},
 				]}
-			/>
+			>
+				<NetworkList project={project} name={name} query={query} />
+			</Switcher>
 			<Slash />
+		</>
+	);
+}
+
+function VersionItem({
+	version,
+	link,
+	mark,
+}: {
+	version: NetworkVersion;
+	link: ReactElement;
+	mark?: ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	return (
+		<DropdownMenuItem render={link}>
+			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+				{t`v${i18n.number(version.version_number)}`}
+			</span>
+			<span className="min-w-0 flex-1 truncate">{version.title}</span>
+			{mark}
+		</DropdownMenuItem>
+	);
+}
+
+function VersionList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const readOnly = useReadOnlyVersion();
+	const place = useCurrentPlace();
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const { data } = useQuery(getListNetworkVersionsQueryOptions(project, name));
+	if (data === undefined) return null;
+	const currentId = network.data?.version_id;
+	const latest = data.items.find(({ version_id }) => version_id === currentId);
+	const recent = data.items
+		.filter(
+			(version) =>
+				version !== latest &&
+				matches(`v${version.version_number} ${version.title}`, query),
+		)
+		.slice(-8)
+		.reverse();
+	return (
+		<>
+			{latest && (
+				<SwitcherGroup label={t`Current version`}>
+					<VersionItem
+						version={latest}
+						link={<Link {...placeLink(project, name, null, place)} />}
+						mark={readOnly === null && <CheckIcon />}
+					/>
+				</SwitcherGroup>
+			)}
+			{recent.length > 0 ? (
+				<SwitcherGroup label={t`Recent`}>
+					{recent.map((version) => (
+						<VersionItem
+							key={version.version_id}
+							version={version}
+							link={
+								<Link
+									{...placeLink(project, name, version.version_id, place)}
+								/>
+							}
+							mark={
+								version.version_id === readOnly?.version_id && (
+									<span className="text-xs text-muted-foreground">{t`viewing`}</span>
+								)
+							}
+						/>
+					))}
+				</SwitcherGroup>
+			) : (
+				query.trim() !== "" &&
+				!(
+					latest && matches(`v${latest.version_number} ${latest.title}`, query)
+				) && <NoMatch>{t`No versions match “${query.trim()}”`}</NoMatch>
+			)}
 		</>
 	);
 }
@@ -227,20 +410,80 @@ export function VersionBadge({
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
 	const readOnly = useReadOnlyVersion();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsHistory = keepsNetworkHistory(capabilities.data);
+	const [query, setQuery] = useState("");
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const currentId = network.data?.version_id;
 	const current = useQuery({
-		...getGetNetworkVersionQueryOptions(
-			project,
-			name,
-			network.data?.version_id ?? "",
-		),
-		enabled: readOnly === null && Boolean(network.data?.version_id),
+		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
+		enabled: readOnly === null && currentId !== undefined,
 	});
 	const number = readOnly?.version_number ?? current.data?.version_number;
+	const locked = readOnly !== null && keepsHistory;
+	if (number === undefined) return null;
+	const title = locked ? readOnly.title || undefined : undefined;
+	const shown = i18n.number(number);
+
 	return (
-		<span className="flex h-8 shrink-0 items-center rounded-md bg-muted px-2.5 text-sm font-medium empty:hidden">
-			{number !== undefined && t`V${i18n.number(number)}`}
-		</span>
+		<Switcher
+			label={
+				locked
+					? t`Version ${shown}, read-only, open versions`
+					: t`Version ${shown}, open versions`
+			}
+			title={title}
+			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
+			trigger={
+				<>
+					{locked && <LockIcon className="size-3.5 shrink-0" />}
+					<span className="max-w-60 truncate">
+						{title === undefined ? t`V${shown}` : t`V${shown} · ${title}`}
+					</span>
+					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
+				</>
+			}
+			search={keepsHistory ? t`Filter versions` : undefined}
+			query={{ value: query, onValueChange: setQuery }}
+			onIntent={
+				keepsHistory
+					? () =>
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
+					: undefined
+			}
+			footer={[
+				...(keepsHistory
+					? [
+							{
+								label: t`Open History`,
+								Icon: HistoryIcon,
+								link: (
+									<Link
+										to="/projects/$project/networks/$name/versions"
+										params={{ project, name }}
+									/>
+								),
+							},
+						]
+					: []),
+				{
+					label: t`Make a copy…`,
+					Icon: CopyIcon,
+					link: null,
+					onSelect: () =>
+						useMakeCopy
+							.getState()
+							.open({ project, name, versionId: readOnly?.version_id }),
+				},
+			]}
+		>
+			{keepsHistory ? (
+				<VersionList project={project} name={name} query={query} />
+			) : undefined}
+		</Switcher>
 	);
 }

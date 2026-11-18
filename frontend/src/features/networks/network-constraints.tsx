@@ -5,20 +5,22 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model/constraintResult";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { useWriteNetworkConstraints } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { CheckedConstraint } from "@tz-ps-conductor/sdk/generated/model/checkedConstraint";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { ConstraintResult } from "@tz-ps-conductor/sdk/generated/model/constraintResult";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { useWriteNetworkConstraints } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import { followVersion } from "#/features/components/draft/store";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
+import { versionTitle } from "#/lib/version-title";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -228,11 +230,20 @@ export function NetworkConstraints({
 				write={async (name) => {
 					const remaining = constraints.filter((one) => one.name !== name);
 					try {
-						await write.mutateAsync({
+						const written = await write.mutateAsync({
 							project: network.project,
 							name: network.name,
-							data: { constraints: remaining },
+							data: {
+								constraints: remaining,
+								title: versionTitle("Delete", "constraint", name),
+							},
 						});
+						await followVersion(
+							network.project,
+							network.name,
+							network.version_id,
+							written,
+						);
 					} catch (error) {
 						const problem = readProblem(error);
 						if (problem?.status === 422 || problem?.status === 409) {

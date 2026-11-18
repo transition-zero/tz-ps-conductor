@@ -1,10 +1,10 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
 	getListProjectsQueryOptions,
 	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { withFieldGroup } from "#/features/forms/app-form";
@@ -21,7 +21,6 @@ import {
 	allProjectNames,
 	FIRST_PROJECTS_PAGE,
 } from "#/features/projects/project-pages";
-import { isReservedProject } from "#/features/projects/reserved-project";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { ProjectField } from "./project-field";
 
@@ -113,11 +112,6 @@ export const DestinationFields = withFieldGroup({
 					project={project}
 					disabled={disabled}
 					error={projectRefusal}
-					warning={
-						project !== undefined && isReservedProject(project)
-							? "The network will not be in a project."
-							: undefined
-					}
 					onChange={onChoose}
 					onCreate={() => onChoose(undefined)}
 				/>

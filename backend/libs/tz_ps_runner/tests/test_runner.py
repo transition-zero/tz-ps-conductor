@@ -37,7 +37,9 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 
-BASELINE_REQUEST = RunRequest(input=StoredVersionInput(network=BASELINE), target=NewVersionTarget())
+BASELINE_REQUEST = RunRequest(
+    method="optimize", input=StoredVersionInput(network=BASELINE), target=NewVersionTarget()
+)
 
 
 def _build_keys(prefix: str) -> HandoverKeys:
@@ -116,6 +118,7 @@ def test_solve_hands_the_executor_what_the_run_reads_and_where_it_writes(
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks, projects)
     asked = RunRequest(
+        method="optimize",
         input=HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load")),
         target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
         solve_params={"solver": "highs"},

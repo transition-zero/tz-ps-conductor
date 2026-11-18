@@ -9,8 +9,8 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Parameter
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.errors import InvalidComponentAttributesError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.network import Network
 
 
 @dataclass
@@ -196,7 +196,7 @@ def _(multi_port_context: MultiPortContext, attribute: str) -> None:
 @then("the write is refused as an attribute that cannot be set per timestep")
 def _(multi_port_context: MultiPortContext) -> None:
     refusal = multi_port_context.refusal
-    # A plain ValueError from set_parameter, not the composer's own
+    # A plain ValueError from set_parameter, not the conductor's own
     # InvalidComponentAttributesError - the two are refused for different
     # reasons and a scenario must not accept either for the other.
     assert isinstance(refusal, ValueError), refusal

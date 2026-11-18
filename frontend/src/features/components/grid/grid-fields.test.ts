@@ -24,7 +24,7 @@ test("an input that takes a series is series-capable, an output or an input that
 	});
 });
 
-test("a ranked output keeps its rank when its input has none, and an unranked output follows its input", () => {
+test("ranked outputs come ahead of unranked ones, which follow their input only when it is unranked too", () => {
 	// Arrange
 	const description = componentTypeDescription("Generator", "generators", {
 		fields: [
@@ -34,6 +34,7 @@ test("a ranked output keeps its rank when its input has none, and an unranked ou
 			field("efficiency"),
 			field("p", { is_output: true, default_rank: 1, paired_input: "p_set" }),
 			field("p_nom_opt", { is_output: true, paired_input: "p_nom" }),
+			field("mu_p_set", { is_output: true, paired_input: "p_set" }),
 		],
 	});
 
@@ -46,10 +47,11 @@ test("a ranked output keeps its rank when its input has none, and an unranked ou
 	expect(names).toEqual([
 		"bus",
 		"p_nom",
-		"p_nom_opt",
 		"p",
 		"p_set",
+		"mu_p_set",
 		"efficiency",
+		"p_nom_opt",
 	]);
 });
 

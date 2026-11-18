@@ -13,7 +13,7 @@ chmod +x "$d/bin/uv"
 url=$(PATH="$d/bin:$PATH" bash "$skill/serve.sh" "$d/backend" "$d/root" "$port")
 assert_eq "http://127.0.0.1:$port/" "$url" "serve: prints the URL once /api/projects answers"
 assert_eq "$d/backend" "$(sed -n 1p "$d/called")" "serve: runs in the backend directory"
-assert_eq "run --no-sync tz-ps-composer serve --no-open" "$(sed -n 2p "$d/called")" "serve: runs the venv's console script without syncing"
+assert_eq "run --no-sync tz-ps-conductor serve --no-open" "$(sed -n 2p "$d/called")" "serve: runs the venv's console script without syncing"
 assert_eq "$d/root/warehouse GIT $port" "$(sed -n 3p "$d/called" | jq -r '"\(.storage.root_path) \(.storage.warehouse_kind) \(.http_server.port)"')" "serve: a fresh git warehouse on the given port"
 kill "$(cat "$d/root/server.pid")" 2>/dev/null || true
 printf '#!/usr/bin/env bash\necho boom\nexit 3\n' >"$d/bin/uv"

@@ -1,14 +1,16 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatCount, plural } from "#/lib/format-number";
 import { unguardFormula } from "#/lib/formula-guard";
 import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
 
 export type YearMatch = "calendar" | "position";
 export type Between = "line" | "hold";
+export type Finer = "mean" | "timestep";
 
 export interface FitChoices {
 	years: YearMatch;
 	between: Between;
+	finer: Finer;
 }
 
 export type TimeAxis =
@@ -43,6 +45,7 @@ interface DatedFile {
 	leftOutLeapDays: number[];
 	finer: boolean;
 	outside: number;
+	offGrid: number;
 }
 
 interface LabelFile {
@@ -80,7 +83,7 @@ export interface Fit {
 	// The file's times moved onto the axis: seconds since the epoch on a dated axis, the
 	// axis position on a label axis; NaN where a time is left out.
 	pointXs: Float64Array;
-	offers: { years: boolean; between: boolean };
+	offers: { years: boolean; between: boolean; finer: boolean };
 	columns: FittedColumnRead[];
 }
 
@@ -89,7 +92,7 @@ export type FitRead = Fit | { problem: string };
 const ISO =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
-const HOUR = 3_600_000;
+export const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 const EXAMPLE =
@@ -109,7 +112,7 @@ function daysIn(year: number, month: number): number {
 	return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function readInstant(text: string): Instant | undefined {
+export function readInstant(text: string): Instant | undefined {
 	const match = ISO.exec(text);
 	if (match === null) {
 		return undefined;
@@ -137,6 +140,9 @@ function readInstant(text: string): Instant | undefined {
 	}
 	const [, sign, oh = "00", om = "00"] =
 		/^([+-])(\d{2}):?(\d{2})?$/.exec(zone) ?? [];
+	if (Number(oh) > 23 || Number(om) > 59) {
+		return undefined;
+	}
 	const offset = (Number(oh) * 60 + Number(om)) * 60_000;
 	if (offset === 0) {
 		return { time: local, zone: undefined };
@@ -431,6 +437,13 @@ function datedLayout(
 			at: mapped,
 		};
 	});
+	const slotTimes = new Set(slots.map((slot) => slot.at));
+	let offGrid = 0;
+	for (const at of pointTimes) {
+		if (!slotTimes.has(at)) {
+			offGrid += 1;
+		}
+	}
 	return {
 		file: {
 			kind: "dated",
@@ -447,6 +460,7 @@ function datedLayout(
 			leftOutLeapDays: [...leftOutLeapDays],
 			finer: step > 0 && axis.step > 0 && step < axis.step,
 			outside,
+			offGrid,
 		},
 		points,
 		pointTimes,
@@ -540,6 +554,7 @@ function fitColumn(
 	header: string | undefined,
 	delimiter: string,
 	between: Between,
+	finer: Finer,
 ): FittedColumnRead {
 	const { points, pointTimes, slots } = layout;
 	const name = header ?? `column ${column + 1}`;
@@ -588,22 +603,30 @@ function fitColumn(
 	let heldStart = 0;
 	let heldEnd = 0;
 	for (const { lo, hi, at } of slots) {
-		let sum = 0;
-		let count = 0;
-		for (let index = lo; index < hi; index += 1) {
-			const value = values[index];
-			if (value !== undefined) {
-				sum += value;
-				count += 1;
+		if (finer === "timestep") {
+			const own = pointTimes[lo] === at ? values[lo] : undefined;
+			if (own !== undefined) {
+				fitted.push(asValue(own));
+				continue;
 			}
-		}
-		if (count > 0) {
-			fitted.push(asValue(sum / count));
-			continue;
+		} else {
+			let sum = 0;
+			let count = 0;
+			for (let index = lo; index < hi; index += 1) {
+				const value = values[index];
+				if (value !== undefined) {
+					sum += value;
+					count += 1;
+				}
+			}
+			if (count > 0) {
+				fitted.push(asValue(sum / count));
+				continue;
+			}
 		}
 		filled += 1;
 		const before = lo > 0 ? (previous[lo - 1] as number) : -1;
-		const after = hi < points.length ? (next[hi] as number) : -1;
+		const after = lo < points.length ? (next[lo] as number) : -1;
 		const low = values[before];
 		const high = values[after];
 		if (low === undefined) {
@@ -677,6 +700,8 @@ export function fitTable(
 			problem: `No row of ${source === undefined ? "the file" : "the source network"} is on the network's timesteps.`,
 		};
 	}
+	const finer =
+		layout.file.kind === "dated" && layout.file.finer ? choices.finer : "mean";
 	const columns = values.map((column) =>
 		fitColumn(
 			layout,
@@ -684,6 +709,7 @@ export function fitTable(
 			headers?.[column] || undefined,
 			table.delimiter,
 			choices.between,
+			finer,
 		),
 	);
 	return {
@@ -696,6 +722,7 @@ export function fitTable(
 		pointXs: layout.pointXs,
 		offers: {
 			years: layout.file.kind === "dated" && layout.file.yearsDiffer,
+			finer: layout.file.kind === "dated" && layout.file.finer,
 			between: columns.some(
 				(column) =>
 					"filled" in column &&
@@ -812,6 +839,32 @@ function filledSameWay(
  * `column` they include what its own gaps and ends needed; without one, only what holds
  * for the whole file.
  */
+// True where every timestep takes the source's own value at it: nothing converted,
+// matched, filled, held, merged or left out.
+export function isExactFit(fit: Fit, column: FittedColumn): boolean {
+	const { file } = fit;
+	const untouched =
+		column.filled === 0 &&
+		column.empty === 0 &&
+		column.heldStart === 0 &&
+		column.heldEnd === 0 &&
+		file.repeated.length === 0;
+	if (file.kind === "labels") {
+		return untouched && file.offAxis === 0;
+	}
+	return (
+		untouched &&
+		file.zones.length === 0 &&
+		!file.yearsDiffer &&
+		file.fromFebruary28.length === 0 &&
+		file.leftOutLeapDays.length === 0 &&
+		file.missing.length === 0 &&
+		!file.finer &&
+		file.outside === 0 &&
+		file.offGrid === 0
+	);
+}
+
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
 	const the = fit.source === undefined ? "the file" : "the source network";
@@ -858,7 +911,11 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.finer) {
-			notes.push(`Each timestep takes the mean of ${the}'s values within it.`);
+			notes.push(
+				choices.finer === "timestep"
+					? `Each timestep takes ${the}'s value at its start.`
+					: `Each timestep takes the mean of ${the}'s values within it.`,
+			);
 		}
 		if (file.outside > 0) {
 			notes.push(
