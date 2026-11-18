@@ -6,8 +6,15 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
-from tests.acceptance.drivers.interfaces import RunDriver, SeriesKey, VersionFinding
+from tests.acceptance.drivers.interfaces import (
+    ResultsRefusal,
+    RunDriver,
+    SeriesKey,
+    SubmissionRefusal,
+    VersionFinding,
+)
 from tests.acceptance.dsl.templates import TEMPLATES, Reference
+from tests.acceptance.support.alias import optional
 from tests.acceptance.support.clock import wait_for_next_second
 
 if TYPE_CHECKING:
@@ -63,6 +70,18 @@ _RUN_POSITIONS: Mapping[str, tuple[int, ...]] = {
     "the first run": (0,),
     "the second run": (1,),
     "the second run and then the first run": (1, 0),
+}
+
+_SUBMISSION_REFUSALS: Mapping[str, SubmissionRefusal] = {
+    "the framework has no such method": "unknown method",
+    "the project does not exist": "no project",
+    "the network does not exist": "no network",
+    "its key was used for another run": "key used",
+}
+
+_RESULTS_REFUSALS: Mapping[str, ResultsRefusal] = {
+    "the run has not succeeded": "not succeeded",
+    "its method changes the inputs": "inputs changed",
 }
 
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
@@ -129,8 +148,57 @@ class RunDsl:
     def has_solver_solving_until_cancelled(self) -> None:
         self._driver.has_solver_solving_until_cancelled()
 
-    def submit(self) -> None:
-        self._driver.submit(*self._build_submission())
+    def submit(
+        self,
+        *,
+        network: str | None = None,
+        project: str | None = None,
+        method: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """None for ``network`` or ``project`` is the scenario's own."""
+        held_project, held_network, framework, params = self._build_submission()
+        self._driver.submit(
+            held_project if project is None else self._root.alias(project),
+            optional(network, default=held_network),
+            framework,
+            params,
+            method=method,
+            idempotency_key=None if idempotency_key is None else self._root.alias(idempotency_key),
+        )
+
+    def confirm_names_submitted_version(self) -> None:
+        self._driver.confirm_names_submitted_version()
+
+    def confirm_method(self, method: str) -> None:
+        self._driver.confirm_method(method)
+
+    def confirm_submission_refused(self, reason: str) -> None:
+        self._driver.confirm_submission_refused(_SUBMISSION_REFUSALS[reason])
+
+    def confirm_results_refused(self, reason: str) -> None:
+        self._driver.confirm_results_refused(_RESULTS_REFUSALS[reason])
+
+    def confirm_failed(self, reason: str) -> None:
+        self._driver.confirm_failed(reason)
+
+    def confirm_times_in_order(self) -> None:
+        self._driver.confirm_times_in_order()
+
+    def confirm_measurements(self, objective: float) -> None:
+        self._driver.confirm_measurements(objective)
+
+    def confirm_no_measurements(self) -> None:
+        self._driver.confirm_no_measurements()
+
+    def confirm_no_failure(self) -> None:
+        self._driver.confirm_no_failure()
+
+    def confirm_second_is_first(self) -> None:
+        self._driver.confirm_second_is_first()
+
+    def confirm_second_is_new(self) -> None:
+        self._driver.confirm_second_is_new()
 
     def cancel(self) -> None:
         self._driver.cancel()

@@ -178,6 +178,14 @@ class SeriesChangeRefusal:
     snapshots: int = 0
 
 
+SubmissionRefusal = Literal["unknown method", "no project", "no network", "key used"]
+"""Why a run submission is refused: the network's framework declares no such method, the
+project or the network does not exist, or the idempotency key was used for another run."""
+
+ResultsRefusal = Literal["not succeeded", "inputs changed"]
+"""Why a run's results are refused: the run has not succeeded, or its method changes the
+inputs and writes no results."""
+
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
 run saved, and those saved from the version a run solved."""
@@ -1023,9 +1031,62 @@ class RunDriver(Protocol):
         ...
 
     def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
-        """Returns once the run is submitted, without waiting for it to end."""
+        """Returns once the run is submitted, without waiting for it to end. None for
+        ``method`` is the framework's default. A refusal is kept for
+        ``confirm_submission_refused``, not raised."""
+        ...
+
+    def confirm_names_submitted_version(self) -> None:
+        """The run names the network it was submitted for, at the version the network held
+        just before the submission."""
+        ...
+
+    def confirm_method(self, method: str) -> None: ...
+
+    def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
+        """The last submission was refused for ``reason``."""
+        ...
+
+    def confirm_results_refused(self, reason: ResultsRefusal) -> None:
+        """Reads the results without waiting until the run ends."""
+        ...
+
+    def confirm_failed(self, reason: str) -> None:
+        """Waits until the run ends. ``reason`` is a failure reason, as ``infeasible``."""
+        ...
+
+    def confirm_times_in_order(self) -> None:
+        """Waits until the run ends. The run was submitted, started and finished, in that
+        order."""
+        ...
+
+    def confirm_measurements(self, objective: float) -> None:
+        """Waits until the run ends. The run reports ``objective`` and a solve time."""
+        ...
+
+    def confirm_no_measurements(self) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_no_failure(self) -> None:
+        """Waits until the run ends. The run reports no failure reason and no error."""
+        ...
+
+    def confirm_second_is_first(self) -> None:
+        """The second submission of the scenario answered the first submission's run."""
+        ...
+
+    def confirm_second_is_new(self) -> None:
+        """The second submission of the scenario answered a run of its own."""
         ...
 
     def solve_with_unsaved_component(

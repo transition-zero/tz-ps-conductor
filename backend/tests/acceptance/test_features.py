@@ -25,6 +25,8 @@ from tests.acceptance.steps.network_versions import *  # noqa: F401, F403
 from tests.acceptance.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_snapshot_weighting_import import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_weighted_solve import *  # noqa: F401, F403
+from tests.acceptance.steps.run_details import *  # noqa: F401, F403
+from tests.acceptance.steps.run_idempotency import *  # noqa: F401, F403
 from tests.acceptance.steps.run_submission import *  # noqa: F401, F403
 from tests.acceptance.steps.series_changes import *  # noqa: F401, F403
 from tests.acceptance.steps.series_lists import *  # noqa: F401, F403

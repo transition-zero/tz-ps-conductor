@@ -31,7 +31,12 @@ from tests.support.waits import wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        ResultsRefusal,
+        SeriesKey,
+        SubmissionRefusal,
+        VersionFinding,
+    )
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
@@ -66,7 +71,14 @@ class HttpRunDriver(HttpDriver):
             self._get_run()
 
     def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self._send_run(project, network, framework, params)
         if self._refusal is not None:
@@ -102,6 +114,39 @@ class HttpRunDriver(HttpDriver):
                 write_next_run_instruction(self._solver_harness, None)
         if self._run_path is not None:
             self._run_instruction, self._instruction = self._instruction, None
+
+    def confirm_names_submitted_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_method(self, method: str) -> None:
+        raise NotImplementedError
+
+    def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_results_refused(self, reason: ResultsRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_failed(self, reason: str) -> None:
+        raise NotImplementedError
+
+    def confirm_times_in_order(self) -> None:
+        raise NotImplementedError
+
+    def confirm_measurements(self, objective: float) -> None:
+        raise NotImplementedError
+
+    def confirm_no_measurements(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_failure(self) -> None:
+        raise NotImplementedError
+
+    def confirm_second_is_first(self) -> None:
+        raise NotImplementedError
+
+    def confirm_second_is_new(self) -> None:
+        raise NotImplementedError
 
     def solve_with_unsaved_component(
         self,

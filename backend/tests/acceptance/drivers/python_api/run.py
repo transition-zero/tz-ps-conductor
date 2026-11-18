@@ -46,7 +46,12 @@ if TYPE_CHECKING:
     from tz_ps_models import DerivedValueResult, VersionId
     from tz_ps_runner import SolveRun
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        ResultsRefusal,
+        SeriesKey,
+        SubmissionRefusal,
+        VersionFinding,
+    )
     from tz_ps_composer import Network
 
 
@@ -76,13 +81,53 @@ class PythonRunDriver:
             self._get_run()
 
     def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self._send_run(project, network, params, None)
         if self._refusal is not None:
             raise AssertionError(
                 f"expected the run submitted, found it refused: {self._refusal}"
             ) from self._refusal
+
+    def confirm_names_submitted_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_method(self, method: str) -> None:
+        raise NotImplementedError
+
+    def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_results_refused(self, reason: ResultsRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_failed(self, reason: str) -> None:
+        raise NotImplementedError
+
+    def confirm_times_in_order(self) -> None:
+        raise NotImplementedError
+
+    def confirm_measurements(self, objective: float) -> None:
+        raise NotImplementedError
+
+    def confirm_no_measurements(self) -> None:
+        raise NotImplementedError
+
+    def confirm_no_failure(self) -> None:
+        raise NotImplementedError
+
+    def confirm_second_is_first(self) -> None:
+        raise NotImplementedError
+
+    def confirm_second_is_new(self) -> None:
+        raise NotImplementedError
 
     def solve_with_unsaved_component(
         self,
