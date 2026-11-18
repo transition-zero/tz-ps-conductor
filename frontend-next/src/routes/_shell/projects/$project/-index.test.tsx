@@ -159,12 +159,13 @@ test("the project's networks list newest updated first, and Name sorts A to Z, Z
 	expect(router.state.location.search).toEqual({});
 });
 
-test("Last solve sorts succeeded before the rest, with not run last either way", async () => {
+test("Last solve sorts by its word, A to Z first", async () => {
 	// Arrange
 	networks = [
 		network("never", 0),
 		network("bad", 1, { status: "infeasible" }),
 		network("good", 2, { status: "succeeded" }),
+		network("broke", 3, { status: "failed" }),
 	];
 	const { router } = await openPage();
 
@@ -172,10 +173,14 @@ test("Last solve sorts succeeded before the rest, with not run last either way",
 	await clickHeader("Last solve");
 
 	// Assert
-	await waitFor(() => expect(rowNames()).toEqual(["good", "bad", "never"]));
+	await waitFor(() =>
+		expect(rowNames()).toEqual(["broke", "bad", "never", "good"]),
+	);
 	expect(router.state.location.search).toEqual({ sort: "last_solve" });
 	await clickHeader("Last solve");
-	await waitFor(() => expect(rowNames()).toEqual(["bad", "good", "never"]));
+	await waitFor(() =>
+		expect(rowNames()).toEqual(["good", "never", "bad", "broke"]),
+	);
 });
 
 test("rows and Updated order by time, whether or not a second has a fraction", async () => {
@@ -192,14 +197,31 @@ test("rows and Updated order by time, whether or not a second has a fraction", a
 
 	// Assert
 	await waitFor(() =>
-		expect(router.state.location.search).toEqual({ sort: "-updated_at" }),
+		expect(router.state.location.search).toEqual({ sort: "updated_at" }),
 	);
 	expect(
 		screen.getByRole("columnheader", { name: /^Updated/ }),
-	).toHaveAttribute("aria-sort", "descending");
-	expect(rowNames()).toEqual(["half", "whole"]);
-	await clickHeader("Updated");
+	).toHaveAttribute("aria-sort", "ascending");
 	await waitFor(() => expect(rowNames()).toEqual(["whole", "half"]));
+	await clickHeader("Updated");
+	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
+	expect(router.state.location.search).toEqual({ sort: "-updated_at" });
+});
+
+test("a count's first click sorts fewest first", async () => {
+	// Arrange
+	networks = [
+		network("many", 0, { component_counts: { buses: 9 } }),
+		network("few", 1, { component_counts: { buses: 2 } }),
+	];
+	const { router } = await openPage();
+
+	// Act
+	await clickHeader("Buses");
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["few", "many"]));
+	expect(router.state.location.search).toEqual({ sort: "buses" });
 });
 
 test("a sort in the address orders the rows when the page opens", async () => {
@@ -560,7 +582,7 @@ test("an unknown project shows Not found", async () => {
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
-test("a failed read of the networks shows the server's detail in place of the table, with no search", async () => {
+test("a failed read of the networks shows the server's detail alone in place of the table, and keeps the search", async () => {
 	// Arrange
 	server.use(
 		getListNetworksMockHandler(() => {
@@ -574,9 +596,11 @@ test("a failed read of the networks shows the server's detail in place of the ta
 	// Assert
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
+	expect(screen.queryByText("Could not load networks")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 	expect(
-		screen.queryByRole("searchbox", { name: "Search networks" }),
-	).toBeNull();
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toBeVisible();
 });
 
 test("an empty project offers Import and Blank bare, with no search", async () => {
@@ -780,29 +804,6 @@ test("a search still being typed stays with its project when another opens", asy
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toHaveValue("");
-});
-
-test("Retry after a failed read shows the networks once the server answers", async () => {
-	// Arrange
-	let reads = 0;
-	server.use(
-		getListNetworksMockHandler(() => {
-			reads += 1;
-			if (reads === 1) throw problem(500, "The warehouse is locked.");
-			return { ...empty, items: networks, total: networks.length };
-		}),
-	);
-	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
-	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
-
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-
-	// Assert
-	expect(
-		await screen.findByRole("grid", { name: "Networks" }),
-	).toBeInTheDocument();
-	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {

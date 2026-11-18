@@ -22,8 +22,7 @@ import { networkRow } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { Button } from "@/ui/button";
-import { CircleAlertIcon, SearchIcon } from "@/ui/icons";
+import { SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -40,7 +39,7 @@ export function ProjectPage() {
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
-	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
+	const { data, error } = useQuery(projectNetworksQueryOptions(name));
 	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
 	const rows = useMemo(
@@ -62,19 +61,12 @@ export function ProjectPage() {
 			: { colId: sort, direction: "asc" }
 		: null;
 
-	const failed = error && !data;
 	let body: ReactNode;
-	if (failed) {
+	if (error && !data) {
 		body = (
-			<EmptyState
-				icon={<CircleAlertIcon />}
-				title={t`Could not load networks`}
-				description={problemOf(error)?.detail ?? t`Try again.`}
-			>
-				<Button variant="outline" onClick={() => void refetch()}>
-					{t`Retry`}
-				</Button>
-			</EmptyState>
+			<p className="text-sm text-destructive">
+				{problemOf(error)?.detail ?? t`Could not load the networks. Try again.`}
+			</p>
 		);
 	} else if (!matches) {
 		body = <NetworksTableSkeleton />;
@@ -133,7 +125,7 @@ export function ProjectPage() {
 							}}
 						/>
 					)}
-					{!failed && rows?.length !== 0 && (
+					{rows?.length !== 0 && (
 						<SearchBox
 							key={name}
 							kind="networks"
@@ -148,6 +140,7 @@ export function ProjectPage() {
 					)}
 					{project && (
 						<NewNetworkButton
+							size="lg"
 							onBlank={() => openNewNetwork("blank", name)}
 							onImport={() => openNewNetwork("import", name)}
 						/>
