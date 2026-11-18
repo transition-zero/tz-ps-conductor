@@ -1864,11 +1864,6 @@ msgstr "Use a length"
 msgid "v{0}"
 msgstr "v{0}"
 
-#. placeholder {0}: i18n.number(number)
-#: src/features/shell/crumbs.tsx
-msgid "V{0}"
-msgstr "V{0}"
-
 #. placeholder {0}: i18n.number(shown.version_number)
 #. placeholder {0}: i18n.number(version.version_number)
 #. placeholder {1}: shown.title
@@ -1884,16 +1879,19 @@ msgstr "v{0} · {1}"
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
 
-#. placeholder {0}: i18n.number(number)
-#: src/features/shell/crumbs.tsx
-msgid "V{0} · Read-only"
-msgstr "V{0} · Read-only"
-
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#: src/features/shell/crumbs.tsx
+msgid "V{shown}"
+msgstr "V{shown}"
+
+#: src/features/shell/crumbs.tsx
+msgid "V{shown} · {title}"
+msgstr "V{shown} · {title}"
 
 #: src/features/runs/option-rows.tsx
 msgid "Value"
@@ -1903,10 +1901,13 @@ msgstr "Value"
 msgid "Version"
 msgstr "Version"
 
-#. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx
-msgid "Version {0}, open versions"
-msgstr "Version {0}, open versions"
+msgid "Version {shown}, open versions"
+msgstr "Version {shown}, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "Version {shown}, read-only, open versions"
+msgstr "Version {shown}, read-only, open versions"
 
 #: src/features/networks/version-history.tsx
 msgid "Version history"
