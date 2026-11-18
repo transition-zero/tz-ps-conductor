@@ -35,6 +35,13 @@ const DISPOSABLE = new Set([
 ]);
 const LOCK_POLL_MS = 250;
 const COPY_ATTEMPTS = 3;
+const COPY_RETRY = new Set(
+	process.platform === "win32" ? ["ENOENT", "EBUSY", "EPERM"] : ["ENOENT"],
+);
+// ImportantFileWriter's: `.org.chromium.*` on macOS and Linux, `<name><uuid>.tmp` held
+// open on Windows.
+const CHROMIUM_TEMPORARY =
+	/^\.org\.chromium\.|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 // Defender or the indexer can hold a fresh tree's handles for a moment on Windows.
 const RENAME_RETRY_MS = 3_000;
 const RENAME_BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
@@ -69,7 +76,7 @@ export async function copyOldUserData(
 	}
 	const partial = path.join(parent, `${partialPrefix}${process.pid}`);
 	try {
-		copyProfile(old, partial);
+		await copyProfile(old, partial);
 		await renameIntoPlace(partial, userData);
 	} catch (error) {
 		rmSync(partial, { recursive: true, force: true });
@@ -82,9 +89,10 @@ export async function copyOldUserData(
 	return "copied";
 }
 
-/** An old app that has just let go of its lock may still be renaming Chromium's
- * temporary files into place, so a file that vanishes mid-copy starts the copy again. */
-function copyProfile(old: string, partial: string): void {
+/** An old app that has just let go of its lock may still be writing Chromium's
+ * temporary files and renaming them into place, so a file that vanishes or is held
+ * mid-copy starts the copy again. */
+async function copyProfile(old: string, partial: string): Promise<void> {
 	for (let attempt = 1; ; attempt++) {
 		try {
 			cpSync(old, partial, {
@@ -92,7 +100,7 @@ function copyProfile(old: string, partial: string): void {
 				filter: (from) => {
 					const name = path.basename(from);
 					return !(
-						name.startsWith(".org.chromium.") ||
+						CHROMIUM_TEMPORARY.test(name) ||
 						(path.dirname(from) === old &&
 							(name.startsWith("Singleton") || DISPOSABLE.has(name)))
 					);
@@ -100,12 +108,13 @@ function copyProfile(old: string, partial: string): void {
 			});
 			return;
 		} catch (error) {
-			const code = (error as NodeJS.ErrnoException).code;
-			if (code !== "ENOENT" || attempt >= COPY_ATTEMPTS) {
+			const code = (error as NodeJS.ErrnoException).code ?? "";
+			if (!COPY_RETRY.has(code) || attempt >= COPY_ATTEMPTS) {
 				throw error;
 			}
 			rmSync(partial, { recursive: true, force: true });
 		}
+		await sleep(100);
 	}
 }
 

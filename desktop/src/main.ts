@@ -72,6 +72,7 @@ if (!app.commandLine.hasSwitch("user-data-dir")) {
 	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
 }
 const userData = app.getPath("userData");
+const oldUserData = path.join(path.dirname(userData), OLD_USER_DATA_FOLDER);
 let copy: UserDataCopy | Error;
 try {
 	// Electron emits `ready` only once this top-level await settles.
@@ -86,7 +87,7 @@ if (copy === "old-app-running") {
 } else if (copy instanceof Error) {
 	// The next launch tries again, unless the user starts without the old settings.
 	stopBeforeStart(
-		`${PRODUCT_NAME} could not copy the settings in ${path.join(path.dirname(userData), OLD_USER_DATA_FOLDER)}`,
+		`${PRODUCT_NAME} could not copy the settings in ${oldUserData}`,
 		copy.message,
 		() => skipOldUserData(userData),
 	);
@@ -129,8 +130,17 @@ function stopBeforeStart(
 			cancelId: 0,
 		});
 		if (response === 1 && startFresh !== undefined) {
-			startFresh();
-			app.relaunch();
+			try {
+				startFresh();
+				app.relaunch();
+			} catch (error) {
+				await dialog.showMessageBox({
+					type: "error",
+					message: `${PRODUCT_NAME} could not start without the old settings`,
+					detail: `Remove ${oldUserData} by hand, then open ${PRODUCT_NAME} again.\n\n${(error as Error).message}`,
+					buttons: ["Quit"],
+				});
+			}
 		}
 		app.quit();
 	});

@@ -35,7 +35,11 @@ test.beforeEach(() => {
 });
 
 test.afterEach(async () => {
-	if (holder !== undefined && holder.exitCode === null) {
+	if (
+		holder !== undefined &&
+		holder.exitCode === null &&
+		holder.signalCode === null
+	) {
 		const exited = new Promise((resolve) => holder?.once("exit", resolve));
 		holder.kill("SIGKILL");
 		await exited;
@@ -65,17 +69,11 @@ function seedOldProfile(): void {
 }
 
 /** Starts Electron holding the single-instance lock in the old folder, as a running old
- * app does, and lets go after `releaseAfterMs` when given. */
-async function holdOldLock(releaseAfterMs?: number): Promise<void> {
-	holder = spawn(
-		require("electron") as string,
-		[
-			holdLock,
-			old,
-			...(releaseAfterMs === undefined ? [] : [String(releaseAfterMs)]),
-		],
-		{ stdio: ["ignore", "pipe", "inherit"] },
-	);
+ * app does. */
+async function holdOldLock(): Promise<void> {
+	holder = spawn(require("electron") as string, [holdLock, old], {
+		stdio: ["pipe", "pipe", "inherit"],
+	});
 	let said = "";
 	holder.stdout?.setEncoding("utf8");
 	await new Promise<void>((resolve, reject) => {
@@ -113,6 +111,10 @@ test("a first launch with only the old folder copies it, without the lock files,
 	writeFileSync(
 		path.join(old, "Local Storage", ".org.chromium.Chromium.abc123"),
 		"x",
+	);
+	writeFileSync(
+		path.join(old, "Local State8e533878-9d32-4568-9290-054679d84f24.tmp"),
+		"{}",
 	);
 	// What the old app leaves when it stops without cleaning up: nothing listens.
 	if (process.platform === "win32") {
@@ -192,11 +194,12 @@ test("waits for the old app to quit, and refuses to copy while it does not", asy
 	needsDisplay();
 	// Arrange
 	seedOldProfile();
-	await holdOldLock(2_000);
+	await holdOldLock();
 
 	// Act
 	const whileHeld = await copyOldUserData(current, { lockWaitMs: 500 });
 	const copiedWhileHeld = existsSync(current);
+	holder?.stdin?.write("quit\n");
 	const afterRelease = await copyOldUserData(current, { lockWaitMs: 10_000 });
 
 	// Assert
