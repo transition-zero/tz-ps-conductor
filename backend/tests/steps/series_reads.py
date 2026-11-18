@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-import contextlib
 import json
-import uuid
-from collections.abc import Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,8 +17,6 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import series_read
-from tz_ps_composer.dependencies import build_logging_config
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 
@@ -102,31 +96,9 @@ def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContex
     )
 
 
-@when("every series query fails")
-def _(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(series_read, "_build_series_query", lambda: "SELECT * FROM no_such_table")
-
-
-@when("the version the write answered is remembered")
-def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.version_id = _body(lifecycle_context)["version_id"]
-
-
 @when("the series of the read network are read")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), _series_url())
-
-
-@when(parsers.parse('the series of the read network are read with "{query}"'))
-def _(lifecycle_context: LifecycleContext, query: str) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), f"{_series_url()}?{query}")
-
-
-@when("the series of the read network are read at the remembered version")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert lifecycle_context.version_id, "no version was remembered"
-    url = f"{_series_url()}?version={lifecycle_context.version_id}"
-    lifecycle_context.response = get(_client(lifecycle_context), url)
 
 
 @when(parsers.parse('the series of network "{network}" of "{project}" are read'))
@@ -154,120 +126,15 @@ def _(lifecycle_context: LifecycleContext, held: str) -> None:
     assert _list_held(_body(lifecycle_context)["series"]) == expected, _body(lifecycle_context)
 
 
-@then("the read's timesteps are the network's own")
-def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContext) -> None:
-    assert _body(lifecycle_context)["timesteps"] == series_read_context.timesteps
-
-
-@then(parsers.parse('the read\'s timesteps are "{label}"'))
-def _(lifecycle_context: LifecycleContext, label: str) -> None:
-    assert _body(lifecycle_context)["timesteps"] == [label]
-
-
-@then("the read's timesteps are empty")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert _body(lifecycle_context)["timesteps"] == []
-
-
-@then("every series of the read is empty")
-def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContext) -> None:
-    series = _body(lifecycle_context)["series"]
-    assert _list_held(series) == _list_held(series_read_context.written), series
-    assert all(
-        values == []
-        for attributes in series.values()
-        for components in attributes.values()
-        for values in components.values()
-    ), series
-
-
 def _find_values(context: LifecycleContext, kind: str, name: str, attribute: str) -> list[Any]:
     held: list[Any] = _body(context)["series"][_KIND_TOKENS[kind]][attribute][name]
     return held
 
 
-@then(parsers.parse('the read gives {kind} "{name}" a {attribute} of "{sentinel}"'))
-def _(
-    lifecycle_context: LifecycleContext, kind: str, name: str, attribute: str, sentinel: str
-) -> None:
-    assert _find_values(lifecycle_context, kind, name, attribute) == [sentinel]
-
-
-@then(parsers.parse('the read gives {kind} "{name}" a {attribute} of {value:g}'))
-def _(
-    lifecycle_context: LifecycleContext, kind: str, name: str, attribute: str, value: float
-) -> None:
-    assert _find_values(lifecycle_context, kind, name, attribute) == [value]
-
-
-@then(parsers.parse('the read gives {kind} "{name}" a {attribute} of {first:g} then {second:g}'))
-def _(
-    lifecycle_context: LifecycleContext,
-    kind: str,
-    name: str,
-    attribute: str,
-    first: float,
-    second: float,
-) -> None:
-    assert _find_values(lifecycle_context, kind, name, attribute) == [first, second]
-
-
-def _assert_names_version(context: LifecycleContext, version_id: str) -> None:
-    assert context.response is not None
-    assert _body(context)["version_id"] == version_id, _body(context)
-    assert context.response.headers["ETag"] == f'"{version_id}"'
-
-
-@then("the read names the network's current version, in its body and its ETag")
-def _(lifecycle_context: LifecycleContext) -> None:
-    current = get(_client(lifecycle_context), network_url("acme", "baseline")).json()
-    _assert_names_version(lifecycle_context, current["version_id"])
-
-
 @then("the read names the remembered version, in its body and its ETag")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.version_id, "no version was remembered"
-    _assert_names_version(lifecycle_context, lifecycle_context.version_id)
-
-
-_FIXED_CORRELATION_ID = uuid.UUID("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f")
-
-
-class _SeriesReadBrokeError(Exception):
-    pass
-
-
-@when("every series after the first fails as it is read")
-def _(monkeypatch: pytest.MonkeyPatch) -> None:
-    rendered = series_read._iterate_series_json
-
-    def _break_after_the_first(found: Any) -> Iterator[bytes]:
-        chunks = rendered(found)
-        yield next(chunks)
-        raise _SeriesReadBrokeError("the stream broke")
-
-    monkeypatch.setattr(series_read, "_iterate_series_json", _break_after_the_first)
-    monkeypatch.setattr("tz_ps_http.correlation.uuid.uuid4", lambda: _FIXED_CORRELATION_ID)
-
-
-@when("the series of the read network are read, and the stream breaks")
-def _(lifecycle_context: LifecycleContext) -> None:
-    # Whether the client re-raises a failure inside a streamed body is the test client's
-    # choice, not the app's; the log is what this asserts.
-    with contextlib.suppress(_SeriesReadBrokeError):
-        get(_client(lifecycle_context), _series_url())
-
-
-@then("the log names the broken read with the request's correlation id")
-def _() -> None:
-    log_file = build_logging_config().file
-    assert log_file is not None
-    assert log_file.path is not None
-    lines = Path(log_file.path).read_text(encoding="utf-8").splitlines()
-    named = [
-        index
-        for index, line in enumerate(lines)
-        if " ERROR tz_ps_http" in line and f"[request={_FIXED_CORRELATION_ID}]" in line
-    ]
-    assert named, lines
-    assert lines[named[0] + 1].startswith("Traceback"), lines
+    assert lifecycle_context.response is not None
+    version_id = lifecycle_context.version_id
+    assert _body(lifecycle_context)["version_id"] == version_id, _body(lifecycle_context)
+    assert lifecycle_context.response.headers["ETag"] == f'"{version_id}"'

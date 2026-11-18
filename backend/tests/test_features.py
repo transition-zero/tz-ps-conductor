@@ -22,7 +22,6 @@ from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_outputs import *  # noqa: F401, F403
-from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
@@ -68,9 +67,6 @@ from tests.steps.run_logs import *  # noqa: F401, F403
 from tests.steps.run_measures import *  # noqa: F401, F403
 from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.runs_that_change_inputs import *  # noqa: F401, F403
-from tests.steps.series_csv import *  # noqa: F401, F403
-from tests.steps.series_index import *  # noqa: F401, F403
-from tests.steps.series_items import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403

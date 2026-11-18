@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from httpx import Response
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 from starlette.testclient import TestClient
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -17,9 +18,73 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
 
-from tests.steps.api_client import components_url, get, network_url, post
+from tests.steps.api_client import (
+    JSON_MEDIA_TYPE,
+    add_components,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    patch_bytes,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _client
 from tz_ps_composer import Project
+
+# 600 timesteps is past the 512 values a stored version keeps in its document, so the
+# series here are held apart from it.
+_TIMESTEP_COUNT = 600
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{network}" with a long series on its generators '
+        "and load"
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(
+        client, project, network, timesteps=[f"t{index}" for index in range(_TIMESTEP_COUNT)]
+    )
+    bodies = (
+        {"component_type": "Bus", "name": "zone_1"},
+        {"component_type": "Bus", "name": "zone_2", "v_nom": 110.0},
+        {
+            "component_type": "Generator",
+            "name": "gas",
+            "bus": "zone_1",
+            "p_nom": 100.0,
+            "marginal_cost": 50.0,
+        },
+        {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom_extendable": True},
+        {"component_type": "Load", "name": "demand", "bus": "zone_2"},
+        {
+            "component_type": "Link",
+            "name": "ccgt",
+            "bus0": "zone_1",
+            "bus1": "zone_2",
+            "p_nom": 200.0,
+            "efficiency": {"0.0": 0.0, "0.5": 0.5, "1.0": 0.6},
+        },
+    )
+    for response in add_components(client, bodies, project, network):
+        assert response.status_code == 201, response.text
+    series = {
+        "generators": {
+            "p_max_pu": {"gas": [0.5] * _TIMESTEP_COUNT, "wind": [0.25] * _TIMESTEP_COUNT}
+        },
+        "loads": {"p_set": {"demand": [80.0] * _TIMESTEP_COUNT}},
+    }
+    response = patch_bytes(
+        client,
+        f"{network_url(project, network)}/series",
+        json.dumps(series).encode("utf-8"),
+        JSON_MEDIA_TYPE,
+    )
+    assert response.status_code == 200, response.text
 
 
 def _send_merge_patch(client: TestClient, url: str, body: str) -> Response:
