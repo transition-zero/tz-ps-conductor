@@ -60,7 +60,7 @@ class PythonNetworkDriver:
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
         self._slice_warnings: list[str] = []
-        self._copied_from: VersionId | None = None
+        self._copied_from: CopiedFrom | None = None
         self._read: NetworkRecord | None = None
 
     def has_network(
@@ -378,7 +378,7 @@ class PythonNetworkDriver:
         except (NetworkAlreadyExistsError, VersionNotFoundError) as refusal:
             self._refusal = refusal
             return
-        self._copied_from = source
+        self._copied_from = CopiedFrom(project=project.name, network=self._name, version_id=source)
         self._copy_name = to_name
 
     def has_other_network(
@@ -517,11 +517,7 @@ class PythonNetworkDriver:
                 f"expected the first version described as {description!r}, found {first}"
             )
         if copied_from_source:
-            expected = CopiedFrom(
-                project=self._get_project().name,
-                network=self._name,
-                version_id=self._get_copied_from(),
-            )
+            expected = self._get_copied_from()
             if first.copied_from != expected:
                 raise AssertionError(
                     f"expected the first version copied from {expected}, found {first}"
@@ -637,7 +633,7 @@ class PythonNetworkDriver:
             raise AssertionError("expected a version read, found none")
         return self._read
 
-    def _get_copied_from(self) -> VersionId:
+    def _get_copied_from(self) -> CopiedFrom:
         if self._copied_from is None:
             raise AssertionError("expected a copy of the network, found none")
         return self._copied_from

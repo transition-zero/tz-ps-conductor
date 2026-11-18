@@ -42,7 +42,7 @@ class HttpNetworkDriver(HttpDriver):
         self._refusal: httpx.Response | None = None
         self._comparison: dict[str, Any] | None = None
         self._slice_warnings: list[str] = []
-        self._copied_from: str | None = None
+        self._copied_from: dict[str, str] | None = None
         self._read: dict[str, Any] | None = None
 
     def has_network(
@@ -441,7 +441,7 @@ class HttpNetworkDriver(HttpDriver):
             self._refusal = response
             return
         expect(response, httpx.codes.CREATED)
-        self._copied_from = source
+        self._copied_from = {"project": self._project, "network": self._name, "version_id": source}
         self._copy_name = to_name
 
     def has_other_network(
@@ -582,11 +582,7 @@ class HttpNetworkDriver(HttpDriver):
                 f"expected the first version described as {description!r}, found {first}"
             )
         if copied_from_source:
-            expected = {
-                "project": self._project,
-                "network": self._name,
-                "version_id": self._copied_from,
-            }
+            expected = self._get_copied_from()
             if first["copied_from"] != expected:
                 raise AssertionError(
                     f"expected the first version copied from {expected}, found {first}"
@@ -702,6 +698,11 @@ class HttpNetworkDriver(HttpDriver):
         if version == "before last change":
             return held[-2]
         return held[-1]
+
+    def _get_copied_from(self) -> dict[str, str]:
+        if self._copied_from is None:
+            raise AssertionError("expected a copy of the network, found none")
+        return self._copied_from
 
     def _get_read(self) -> dict[str, Any]:
         if self._read is None:
