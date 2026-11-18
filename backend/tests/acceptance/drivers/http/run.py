@@ -389,6 +389,11 @@ class HttpRunDriver(HttpDriver):
         if found:
             raise AssertionError(f"expected no solved version that failed, found {found}")
 
+    def confirm_no_solved_version(self) -> None:
+        found = self._list_versions({"solved": True})
+        if found:
+            raise AssertionError(f"expected no solved version, found {found}")
+
     def confirm_listed_as_updated_by_run(self) -> None:
         run = self._get_run()
         network: dict[str, Any] = run["network"]

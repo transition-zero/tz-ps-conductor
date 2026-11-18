@@ -3,7 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tests.acceptance.drivers.interfaces import ListingOrder
+from tz_ps_datawarehouse import WarehouseKind
+
+from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT, ListingOrder
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
 from tests.acceptance.support.alias import optional
 from tests.acceptance.support.clock import wait_for_next_second
@@ -21,6 +23,8 @@ _FRAMEWORK = "PyPSA"
 _BUS = "electricity"
 _LOAD = "demand"
 _RENAMED_PROJECT = "renamed"
+_UNASSIGNED = "the unassigned project"
+_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED}
 LISTING_ORDERS: Mapping[str, ListingOrder] = {
     "by name": "name",
     "with the last updated first": "last updated first",
@@ -57,8 +61,20 @@ class ProjectDsl:
         self._network = network
 
     def find_name(self, project: str | None) -> str:
-        """None is the scenario's own project."""
-        return self.name if project is None else self._root.alias(project)
+        """None is the scenario's own project. The unassigned project is one for every
+        scenario, so it has no alias."""
+        if project is None:
+            return self.name
+        if project == _UNASSIGNED:
+            return UNASSIGNED_PROJECT
+        return self._root.alias(project)
+
+    def find_network_name(self, network: str, project: str | None) -> str:
+        """Every scenario shares the unassigned project, so a network there has an alias."""
+        return self._root.alias(network) if project == _UNASSIGNED else network
+
+    def has_empty_warehouse(self, kind: str) -> None:
+        self._root.start_own_server(self._root.write_empty_warehouse(_WAREHOUSE_KINDS[kind]))
 
     def has_project(self) -> None:
         self._root.drivers.project.has_project(self.name)
@@ -126,7 +142,10 @@ class ProjectDsl:
         if later:
             wait_for_next_second()
         self._root.drivers.network.has_other_network(
-            self.find_name(project), network, _FRAMEWORK, optional(description, default="")
+            self.find_name(project),
+            self.find_network_name(network, project),
+            _FRAMEWORK,
+            optional(description, default=""),
         )
 
     def remake_network(self, network: str, template: str | None, *, later: bool) -> None:

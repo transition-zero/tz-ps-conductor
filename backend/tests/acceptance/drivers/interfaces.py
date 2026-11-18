@@ -19,8 +19,12 @@ SeriesKey = tuple[str, str, str]
 RenameRefusal = Literal["taken"]
 """Why a rename is refused: the component's type already holds the new name."""
 
-VersionChoice = Literal["current", "first", "before last change", "missing"]
-"""A version of the network a driver holds. ``missing`` is an id the network does not hold."""
+VersionChoice = Literal["current", "first", "before last change", "read", "missing"]
+"""A version of the network a driver holds. ``read`` is the version ``read`` read, and
+``missing`` is an id the network does not hold."""
+
+UNASSIGNED_PROJECT = "_unassigned"
+"""The name the API gives the unassigned project. The library names it ``""``."""
 
 ListingOrder = Literal["name", "last updated first"]
 
@@ -130,7 +134,8 @@ class NetworkDriver(Protocol):
         description: str,
     ) -> None:
         """None for ``to_project`` is the project of the network the driver holds. A refusal
-        is kept for ``confirm_refused_as_taken``, not raised."""
+        is kept for ``confirm_refused_as_taken`` or ``confirm_refused_as_missing_version``,
+        not raised."""
         ...
 
     def has_other_network(
@@ -233,6 +238,8 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_later_versions_not_copied(self, project: str, network: str) -> None: ...
+
+    def confirm_no_version_copied(self, project: str, network: str) -> None: ...
 
     def confirm_only_first_version(self, project: str, network: str) -> None: ...
 
@@ -414,6 +421,8 @@ class RunDriver(Protocol):
         ...
 
     def confirm_no_failed_solved_version(self) -> None: ...
+
+    def confirm_no_solved_version(self) -> None: ...
 
     def confirm_listed_as_updated_by_run(self) -> None:
         """Every project's listing gives the network the time the run saved its version as

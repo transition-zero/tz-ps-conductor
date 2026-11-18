@@ -25,6 +25,7 @@ _REFUSALS = {httpx.codes.PRECONDITION_FAILED, httpx.codes.UNPROCESSABLE_ENTITY}
 _REFUSED_VALUES = ("invalid-snapshot-weightings", "invalid-network-values")
 _SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
 _RENAME_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.PRECONDITION_FAILED}
+_COPY_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.NOT_FOUND}
 _MISSING_VERSION = "no-such-version"
 _SORTS = {"name": "name", "last updated first": "-updated_at"}
 
@@ -436,7 +437,7 @@ class HttpNetworkDriver(HttpDriver):
         if description:
             body["description"] = description
         response = self._send("POST", f"{self._network_path()}:copy", json=body)
-        if response.status_code == httpx.codes.CONFLICT:
+        if response.status_code in _COPY_REFUSALS:
             self._refusal = response
             return
         expect(response, httpx.codes.CREATED)
@@ -597,6 +598,11 @@ class HttpNetworkDriver(HttpDriver):
                 f"expected later versions of {network!r}, none copied, found {later}"
             )
 
+    def confirm_no_version_copied(self, project: str, network: str) -> None:
+        held = self._list_version_bodies(project, network)
+        if any(version["copied_from"] is not None for version in held):
+            raise AssertionError(f"expected no version of {network!r} copied, found {held}")
+
     def confirm_only_first_version(self, project: str, network: str) -> None:
         held = self._list_version_bodies(project, network)
         if len(held) != 1:
@@ -685,6 +691,10 @@ class HttpNetworkDriver(HttpDriver):
     def _choose_version(self, version: VersionChoice) -> str:
         if version == "missing":
             return _MISSING_VERSION
+        if version == "read":
+            if self._version_read is None:
+                raise AssertionError("expected the network read, found no read")
+            return self._version_read.strip('"')
         held = self._list_versions()
         if version == "first":
             return held[0]

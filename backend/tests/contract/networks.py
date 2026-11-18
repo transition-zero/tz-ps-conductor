@@ -246,6 +246,45 @@ def test_a_copy_answers_its_location_and_its_version(project: _Project) -> None:
     _assert_etag_names_body_version(response)
 
 
+def test_a_copy_into_the_unassigned_project_answers_it_by_its_name_on_the_wire(
+    project: _Project, aliases: Aliases
+) -> None:
+    # Arrange
+    project.create_network("baseline")
+    name = aliases.alias("loose")
+
+    # Act
+    response = project.client.post(
+        f"{project.build_network_path('baseline')}:copy",
+        json={"name": name, "project": "_unassigned"},
+    )
+
+    # Assert
+    assert response.status_code == httpx.codes.CREATED, response.text
+    assert response.headers["location"] == f"/api/projects/_unassigned/networks/{name}"
+    assert response.json()["project"] == "_unassigned"
+
+
+def test_a_copy_out_of_the_unassigned_project_names_it_by_its_name_on_the_wire(
+    project: _Project, aliases: Aliases
+) -> None:
+    # Arrange
+    unassigned = _Project(project.client, "_unassigned")
+    source = aliases.alias("loose")
+    unassigned.create_network(source)
+
+    # Act
+    response = unassigned.client.post(
+        f"{unassigned.build_network_path(source)}:copy",
+        json={"name": "kept", "project": project.name},
+    )
+
+    # Assert
+    assert response.status_code == httpx.codes.CREATED, response.text
+    copied_from = project.list_versions("kept")[0]["copied_from"]
+    assert (copied_from["project"], copied_from["network"]) == ("_unassigned", source)
+
+
 @pytest.mark.parametrize("description", [None, " "], ids=["none sent", "blank"])
 def test_a_copy_sent_no_description_is_described_by_its_request(
     project: _Project, description: str | None

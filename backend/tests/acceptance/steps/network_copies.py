@@ -3,6 +3,7 @@ from pytest_bdd import given, parsers, then, when
 from tests.acceptance.dsl.root import Dsl
 
 _NETWORK = r'network "(?P<network>[^"]+)"(?: of project "(?P<project>[^"]+)")?'
+_UNASSIGNED = "the unassigned project"
 
 
 def _parse_values(text: str) -> list[float]:
@@ -26,10 +27,23 @@ def _has_other_network(
     dsl.project.has_other_network(project, network, description, later=later is not None)
 
 
+@given(parsers.re(r'the unassigned project holds network "(?P<network>[^"]+)"'))
+def _has_unassigned_network(dsl: Dsl, network: str) -> None:
+    dsl.project.has_other_network(_UNASSIGNED, network, None, later=False)
+
+
+@when(
+    parsers.re(r'the modeller copies the network into the unassigned project as "(?P<name>[^"]+)"')
+)
+def _copy_into_unassigned(dsl: Dsl, name: str) -> None:
+    dsl.network.copy(name, _UNASSIGNED)
+
+
 @when(
     parsers.re(
         r"the modeller copies (?P<version>the network|the version before the network's last "
-        r'change)(?: into project "(?P<project>[^"]+)")? as "(?P<name>[^"]+)"'
+        r"change|the version the modeller read)"
+        r'(?: into project "(?P<project>[^"]+)")? as "(?P<name>[^"]+)"'
         r'(?: titled "(?P<title>[^"]+)" and described as "(?P<description>[^"]+)")?'
     )
 )
@@ -61,6 +75,16 @@ def _confirm_holds(
     dsl: Dsl, network: str, project: str | None, component_type: str, name: str
 ) -> None:
     dsl.component.confirm_present_in(network, project, component_type, name)
+
+
+@then(
+    parsers.re(
+        r'network "(?P<network>[^"]+)" of the unassigned project holds '
+        r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+    )
+)
+def _confirm_unassigned_holds(dsl: Dsl, network: str, component_type: str, name: str) -> None:
+    dsl.component.confirm_present_in(network, _UNASSIGNED, component_type, name)
 
 
 @then(
@@ -108,17 +132,27 @@ def _confirm_first_version_described(
 
 @then(
     parsers.re(
-        rf"the first version of {_NETWORK} was copied from the version before the network's "
-        r"last change"
+        rf"the first version of {_NETWORK} was copied from (?:the version before the network's "
+        r"last change|the network)"
     )
 )
 def _confirm_first_version_copied(dsl: Dsl, network: str, project: str | None) -> None:
     dsl.network.confirm_first_version_copied(network, project)
 
 
+@then(parsers.re(rf"no version of {_NETWORK} was copied from anything"))
+def _confirm_no_version_copied(dsl: Dsl, network: str, project: str | None) -> None:
+    dsl.network.confirm_no_version_copied(network, project)
+
+
 @then(parsers.re(rf"no later version of {_NETWORK} was copied from anything"))
 def _confirm_later_versions_not_copied(dsl: Dsl, network: str, project: str | None) -> None:
     dsl.network.confirm_later_versions_not_copied(network, project)
+
+
+@then(parsers.re(rf"{_NETWORK} holds one version"))
+def _confirm_one_version(dsl: Dsl, network: str, project: str | None) -> None:
+    dsl.network.confirm_only_first_version(network, project)
 
 
 @then(parsers.re(r"the copy is refused because (?P<reason>.+)"))

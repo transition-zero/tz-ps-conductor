@@ -380,6 +380,11 @@ class PythonRunDriver:
         if found:
             raise AssertionError(f"expected no solved version that failed, found {found}")
 
+    def confirm_no_solved_version(self) -> None:
+        found = self._get_project().list_versions(self._network, solved=True)
+        if found:
+            raise AssertionError(f"expected no solved version, found {found}")
+
     def confirm_listed_as_updated_by_run(self) -> None:
         saved, _ = self._read_run_versions()
         project = self._get_project()

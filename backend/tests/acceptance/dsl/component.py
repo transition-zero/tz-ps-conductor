@@ -112,7 +112,10 @@ class ComponentDsl:
         bus: str | None = None,
     ) -> None:
         held_type = _COMPONENT_TYPES[component_type]
-        located = (self._root.project.find_name(project), network)
+        located = (
+            self._root.project.find_name(project),
+            self._root.project.find_network_name(network, project),
+        )
         self._driver.confirm_present(*located, held_type, name)
         if bus is not None:
             self._driver.confirm_refers_to(*located, held_type, name, "bus", bus)

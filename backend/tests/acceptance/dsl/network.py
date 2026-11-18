@@ -26,12 +26,14 @@ _COMPONENT_TYPE_BY_WORD = {
 }
 _NO_COMPONENTS = "no components"
 _TAKEN = "the name is taken"
+_NO_LONGER_HELD = "the warehouse no longer holds that version"
 _VERSIONS: Mapping[str, VersionChoice] = {
     "the network": "current",
     "current version": "current",
     "first version": "first",
     "the version before the network's last change": "before last change",
     "version before its last change": "before last change",
+    "the version the modeller read": "read",
     "missing": "missing",
 }
 _STATUSES = {"not run": "not_run", "succeeded": "succeeded"}
@@ -184,7 +186,7 @@ class NetworkDsl:
     ) -> None:
         self._driver.copy(
             None if project is None else self._root.project.find_name(project),
-            name,
+            self._root.project.find_network_name(name, project),
             _VERSIONS[version],
             title,
             optional(description, default=""),
@@ -234,6 +236,8 @@ class NetworkDsl:
             self._driver.confirm_refused_as_stale()
         elif reason == _TAKEN:
             self._driver.confirm_refused_as_taken()
+        elif reason == _NO_LONGER_HELD:
+            self._driver.confirm_refused_as_missing_version()
         else:
             raise ValueError(f"no refusal is known as {reason!r}")
 
@@ -271,6 +275,9 @@ class NetworkDsl:
 
     def confirm_later_versions_not_copied(self, network: str, project: str | None) -> None:
         self._driver.confirm_later_versions_not_copied(*self._find_network(network, project))
+
+    def confirm_no_version_copied(self, network: str, project: str | None) -> None:
+        self._driver.confirm_no_version_copied(*self._find_network(network, project))
 
     def confirm_only_first_version(self, network: str, project: str | None) -> None:
         self._driver.confirm_only_first_version(*self._find_network(network, project))
@@ -314,9 +321,11 @@ class NetworkDsl:
 
     def _find_network(self, network: str | None, project: str | None) -> tuple[str, str]:
         """None for ``network`` is the scenario's network, and for ``project`` its project."""
+        if network is None:
+            return self._root.project.find_name(project), self._root.project.network_name
         return (
             self._root.project.find_name(project),
-            optional(network, default=self._root.project.network_name),
+            self._root.project.find_network_name(network, project),
         )
 
 

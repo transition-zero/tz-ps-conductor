@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tz_ps_composer import DuplicateComponentError, Network, Project
+from tests.acceptance.drivers.python_api.project import get_project
+from tz_ps_composer import DuplicateComponentError, Network
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ class PythonComponentDriver:
 
 
 def _get_network(project: str, network: str) -> Network:
-    return Project.get(project).get_network(network)
+    return get_project(project).get_network(network)
 
 
 def _get_component(project: str, network: str, component_type: str, name: str) -> ComponentModel:
@@ -101,4 +102,4 @@ def _get_component(project: str, network: str, component_type: str, name: str) -
 
 
 def _count_versions(project: str, network: str) -> int:
-    return len(Project.get(project).list_versions(network))
+    return len(get_project(project).list_versions(network))

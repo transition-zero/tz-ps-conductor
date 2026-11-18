@@ -1,4 +1,4 @@
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
@@ -45,6 +45,16 @@ def _confirm_found_only_the_saved_version(dsl: Dsl, finding: str) -> None:
 @then("the network's unsolved versions are every version but the run's, and none names a run")
 def _confirm_unsolved_versions(dsl: Dsl) -> None:
     dsl.run.confirm_unsolved_versions_name_no_run()
+
+
+@given(parsers.re(r"an empty (?P<kind>\S+) warehouse"))
+def _has_empty_warehouse(dsl: Dsl, kind: str) -> None:
+    dsl.project.has_empty_warehouse(kind)
+
+
+@then("the network has no solved version")
+def _confirm_no_solved_version(dsl: Dsl) -> None:
+    dsl.run.confirm_no_solved_version()
 
 
 @then("the network has no solved version that failed")

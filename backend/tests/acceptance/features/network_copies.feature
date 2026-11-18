@@ -34,6 +34,18 @@ Feature: Copying a network
     When the modeller copies the network into project "zeta" as "baseline"
     Then network "baseline" of project "zeta" holds bus "zone_1"
 
+  Scenario: A copy goes into the unassigned project
+    Given a project with an empty network
+    And the network holds bus "zone_1"
+    When the modeller copies the network into the unassigned project as "loose"
+    Then network "loose" of the unassigned project holds bus "zone_1"
+
+  Scenario: A copy of a network in the unassigned project names that network as its source
+    Given the unassigned project holds network "loose"
+    And project "zeta"
+    When the modeller copies the network into project "zeta" as "kept"
+    Then the first version of network "kept" of project "zeta" was copied from the network
+
   Scenario: A copy of a solved network holds no results
     Given a project with the "single-snapshot dispatch" network
     When the modeller solves the network

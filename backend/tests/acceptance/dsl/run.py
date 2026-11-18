@@ -146,6 +146,9 @@ class RunDsl:
     def confirm_no_failed_solved_version(self) -> None:
         self._driver.confirm_no_failed_solved_version()
 
+    def confirm_no_solved_version(self) -> None:
+        self._driver.confirm_no_solved_version()
+
     def confirm_listed_as_updated_by_run(self) -> None:
         self._driver.confirm_listed_as_updated_by_run()
 

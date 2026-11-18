@@ -2,12 +2,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT
 from tz_ps_composer import Project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from tests.acceptance.drivers.interfaces import ListingOrder
+
+
+def find_library_name(project: str) -> str:
+    return "" if project == UNASSIGNED_PROJECT else project
+
+
+def get_project(project: str) -> Project:
+    return Project.get(find_library_name(project))
 
 
 class PythonProjectDriver:
