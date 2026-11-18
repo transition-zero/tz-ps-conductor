@@ -32,6 +32,13 @@ import { storedWorkflowListQueryOptions } from "./stored-workflow";
 import { draftKey } from "./workflow-draft-store";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
+	output: {
+		kind: "model",
+		is_optional: false,
+		fields: [
+			{ name: "is_feasible", type: { kind: "boolean", is_optional: false } },
+		],
+	},
 	label: "Solve",
 	group: "Model",
 	parameters: [

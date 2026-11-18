@@ -21,6 +21,9 @@ export interface NodePanelProps {
 	// The refusal the check answered, which belongs to one node and one of its parameters.
 	refusal?: WorkflowRefusal;
 	description: WorkflowStepDescription | undefined;
+	// Every step the server lists, by its name, so a loop knows which of its own steps
+	// answers whether the network is feasible.
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>;
 	variables: readonly WorkflowVariable[];
 	onKeyword: (name: string, value: WorkflowValue) => void;
 	// The flattened entries of a `**` parameter: every keyword the step does not declare.
@@ -56,6 +59,7 @@ export function WorkflowNodePanel(props: NodePanelProps) {
 function NodeControls({
 	node,
 	description,
+	descriptions,
 	variables,
 	onKeyword,
 	onChanges,
@@ -68,6 +72,7 @@ function NodeControls({
 		return (
 			<LoopControls
 				node={node}
+				descriptions={descriptions}
 				onPasses={onPasses}
 				onFinishedWhen={onFinishedWhen}
 				refusal={readRefusal(refusal, node.id, "max_passes")}
@@ -106,22 +111,28 @@ function NodeControls({
 	);
 }
 
+const NO_STOPPING_STEP =
+	"No step of this loop answers whether the network is feasible, so the loop has no test to stop on. Add a Solve step to the loop.";
+
 const EMPTY_LOOP =
 	"This loop holds no step, so it cannot stop. Add a step to the loop, then choose the step that stops it.";
 
 function LoopControls({
 	node,
+	descriptions,
 	onPasses,
 	onFinishedWhen,
 	refusal,
 }: {
 	node: WorkflowLoopUntilNode;
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>;
 	onPasses: (value: WorkflowValue) => void;
 	onFinishedWhen: (stepId: string) => void;
 	refusal: string | undefined;
 }) {
 	const held = findFinishedWhen(node);
-	const steps = listBodyStepIds(node);
+	const steps = listStoppingStepIds(node, descriptions);
+	const hasStep = node.body.some((part) => part.kind === "step");
 	return (
 		<>
 			<StepValueField
@@ -135,7 +146,9 @@ function LoopControls({
 			<div className="flex flex-col gap-1">
 				<p className="font-medium text-sm">Finished when</p>
 				{steps.length === 0 ? (
-					<p className="text-muted-foreground text-sm">{EMPTY_LOOP}</p>
+					<p className="text-muted-foreground text-sm">
+						{hasStep ? NO_STOPPING_STEP : EMPTY_LOOP}
+					</p>
 				) : held === undefined ? (
 					<p className="text-muted-foreground text-sm">
 						The loop runs to its pass limit.
@@ -167,10 +180,27 @@ function findFinishedWhen(
 	return node.body.find((held) => held.kind === "finished_when");
 }
 
-function listBodyStepIds(node: WorkflowLoopUntilNode): string[] {
+/** The steps a loop can stop on: those whose output answers whether the network is
+ * feasible, which is the test `set_finished_when` reads. A step such as `save` answers a
+ * network reference and could never stop the loop. */
+function listStoppingStepIds(
+	node: WorkflowLoopUntilNode,
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>,
+): string[] {
 	return node.body
 		.filter((held) => held.kind === "step")
+		.filter((held) => answersFeasible(descriptions[held.step]))
 		.map((held) => held.id);
+}
+
+function answersFeasible(
+	description: WorkflowStepDescription | undefined,
+): boolean {
+	const output = description?.output;
+	return (
+		output?.kind === "model" &&
+		(output.fields ?? []).some((field) => field.name === "is_feasible")
+	);
 }
 
 function describeFinishedWhen(held: WorkflowFinishedWhenNode): string {
