@@ -14,13 +14,20 @@ import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
 const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
-// FAKE_BACKEND_MIGRATE=in-use answers as a backend does while another holds the old root;
+// FAKE_BACKEND_MIGRATE=in-use answers as a backend does while another holds the old root,
+// and =failed as one whose move failed;
 // otherwise the old default folder is renamed, as the real move does, but only under a
 // home a test made, never a developer's own.
 if (process.argv[2] === "migrate-root") {
 	record("migrate-root");
 	if (process.env.FAKE_BACKEND_MIGRATE === "in-use") {
 		process.exit(4);
+	}
+	if (process.env.FAKE_BACKEND_MIGRATE === "failed") {
+		process.stderr.write(
+			"tz-ps-conductor: error: the storage root /tmp/old was not moved: renaming it failed\n",
+		);
+		process.exit(5);
 	}
 	if (!realpathSync(homedir()).startsWith(realpathSync(tmpdir()))) {
 		process.exit(1);

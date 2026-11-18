@@ -70,6 +70,8 @@ Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it 
 `config.json`, unless the config or `--root` names a root of its own. When both folders
 exist, the new one is used and the log says that the old one remains. Nothing moves while
 another Conductor runs on the old folder: the start refuses, and the next one moves it.
+Close every notebook and every older `serve` before you upgrade: a process that takes no
+lock on the folder, as a notebook does not, is not seen, and the move goes ahead under it.
 
 
 | Path | Holds |

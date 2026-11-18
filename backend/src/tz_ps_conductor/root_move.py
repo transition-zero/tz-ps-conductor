@@ -16,7 +16,7 @@ from typing import BinaryIO
 
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH, STATE_DIRECTORY
 
-from tz_ps_conductor.errors import StorageRootInUseError
+from tz_ps_conductor.errors import StorageRootInUseError, StorageRootNotMovedError
 from tz_ps_conductor.root_lock import RootLock
 
 FORMER_DEFAULT_ROOT_PATH = "~/tz-ps-composer"
@@ -24,6 +24,9 @@ CONFIG_FILENAME = "config.json"
 # Beside both roots, so that it exists before and after the move.
 _MOVE_LOCK_PATH = "~/.tz-ps-conductor-move.lock"
 _MOVE_LOCK_POLL_SECONDS = 0.05
+# A move is a lock, a small file write and a rename, so a minute means the other process
+# is stuck. The desktop app gives migrate-root twice this before it gives up.
+_MOVE_LOCK_DEADLINE_SECONDS = 60.0
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +57,10 @@ class RootMove(StrEnum):
 
 
 def migrate_default_root() -> RootMove | None:
-    """Raises StorageRootInUseError, moving nothing, while a backend holds the old root.
-    The caller decides that no override names the root, and logs the answer with
-    ``log_root_move`` once logging is configured. ``None`` when there is no old root."""
+    """Raises StorageRootInUseError, moving nothing, while a backend holds the old root,
+    and StorageRootNotMovedError when the move cannot be made safely. The caller decides
+    that no override names the root, and logs the answer with ``log_root_move`` once
+    logging is configured. ``None`` when there is no old root."""
     old = Path(FORMER_DEFAULT_ROOT_PATH).expanduser()
     if not old.is_dir():
         return None
@@ -85,7 +89,14 @@ def _open_move_lock() -> BinaryIO:
         lock_file.seek(0)
         if not _can_lock_now(lock_file.fileno()):
             logger.warning("waiting for another process to move %s", FORMER_DEFAULT_ROOT_PATH)
+            deadline = time.monotonic() + _MOVE_LOCK_DEADLINE_SECONDS
             while not _can_lock_now(lock_file.fileno()):
+                if time.monotonic() > deadline:
+                    raise StorageRootNotMovedError(
+                        Path(FORMER_DEFAULT_ROOT_PATH).expanduser(),
+                        f"another process has held {lock_file.name} for "
+                        f"{_MOVE_LOCK_DEADLINE_SECONDS:.0f} seconds",
+                    )
                 time.sleep(_MOVE_LOCK_POLL_SECONDS)
     except BaseException:
         lock_file.close()
@@ -94,8 +105,9 @@ def _open_move_lock() -> BinaryIO:
 
 
 def _rename_root(old: Path, new: Path) -> None:
-    """The config file is rewritten before the rename, so a crash between the two leaves
-    an old root whose config no longer names it, which the next start moves."""
+    """The config file is rewritten before the rename, so a crash or a failed rename
+    between the two leaves an old root whose config no longer names it, which the next
+    start moves."""
     lock = RootLock(old, old / STATE_DIRECTORY)
     try:
         _write_moved_config(old / CONFIG_FILENAME, old)
@@ -107,26 +119,46 @@ def _rename_root(old: Path, new: Path) -> None:
             except OSError as exc:
                 raise StorageRootInUseError(old) from exc
         else:
-            old.rename(new)
+            try:
+                old.rename(new)
+            except OSError as exc:
+                raise StorageRootNotMovedError(old, f"renaming it to {new} failed: {exc}") from exc
     finally:
         lock.stop()
 
 
 def _write_moved_config(path: Path, old: Path) -> None:
     """Points a ``storage.root_path`` that names the old root at the new default, so the
-    next start does not create an empty old root. A file that cannot be read is left for
-    the config read to report."""
+    next start does not create an empty old root. A file that cannot be read stops the
+    move, since whether it names the old root cannot be told. A symbolic link stays one:
+    its target is rewritten."""
+    if not path.exists():
+        return
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    storage = document.get("storage") if isinstance(document, dict) else None
-    if not isinstance(storage, dict):
-        return
-    root_path = storage.get("root_path")
-    if not isinstance(root_path, str) or Path(root_path).expanduser() != old:
+    except (OSError, ValueError) as exc:
+        raise StorageRootNotMovedError(old, f"{path} cannot be read: {exc}") from exc
+    if not isinstance(document, dict):
+        raise StorageRootNotMovedError(old, f"{path} must hold a mapping of config keys")
+    storage = document.get("storage")
+    if not isinstance(storage, dict) or not _is_old_root(storage.get("root_path"), old):
         return
     storage["root_path"] = DEFAULT_ROOT_PATH
-    partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    partial.write_text(f"{json.dumps(document, indent=2)}\n", encoding="utf-8")
-    os.replace(partial, path)
+    target = path.resolve()
+    partial = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    try:
+        partial.write_text(f"{json.dumps(document, indent=2)}\n", encoding="utf-8")
+        os.replace(partial, target)
+    except OSError as exc:
+        partial.unlink(missing_ok=True)
+        raise StorageRootNotMovedError(old, f"rewriting {path} failed: {exc}") from exc
+
+
+def _is_old_root(root_path: object, old: Path) -> bool:
+    """A relative path is read against the working folder, as the config read reads it."""
+    if not isinstance(root_path, str):
+        return False
+    try:
+        return os.path.samefile(Path(root_path).expanduser(), old)
+    except OSError:
+        return False

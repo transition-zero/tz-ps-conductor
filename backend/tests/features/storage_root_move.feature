@@ -8,10 +8,12 @@ Feature: The default storage root moves to its new name
 
   Scenario: An old root alone moves to the new name and keeps its settings
     Given an old root whose config file sets 3 solves at once
-    When the config is first read
+    When a start given only a port first reads the config
     Then the new root holds the old root's files
     And no old root remains
     And the config sets 3 solves at once
+    When the warehouse is opened, which configures logging
+    Then the log says that the root moved
 
   Scenario: When both roots exist the new one is used and the old one is left
     Given an old root whose config file sets 3 solves at once
@@ -35,11 +37,12 @@ Feature: The default storage root moves to its new name
       | from before the rename |
       | of this version        |
 
-  Scenario: A config file that names the old root names the new one once moved
-    Given an old root whose config file names it as the storage root
+  Scenario: An old root whose config file cannot be read is not moved, and the start is refused
+    Given an old root whose config file is not JSON
     When the config is first read
-    Then the storage root is the new root
-    And the new root's config file names the new root
+    Then the start is refused because the old root's config file cannot be read
+    And the old root remains
+    And no new root exists
 
   Scenario Outline: Nothing moves while <override> names the root
     Given an old root whose config file sets 3 solves at once
@@ -63,8 +66,8 @@ Feature: The default storage root moves to its new name
     And the new root holds the old root's files
     And no old root remains
 
-  Scenario: A start that stops between the config rewrite and the rename moves the root at the next start
-    Given an old root whose config file names it as the storage root
+  Scenario Outline: A start that stops between the config rewrite and the rename moves the root at the next start
+    Given an old root whose config file names it as the storage root as "<spelling>"
     And a start that stops between rewriting the config file and renaming the root
     When the config is first read
     Then the start stopped before the rename
@@ -73,3 +76,8 @@ Feature: The default storage root moves to its new name
     When the config is read by the next start
     Then the new root holds the old root's files
     And the storage root is the new root
+
+    Examples:
+      | spelling                           |
+      | ~/tz-ps-composer                   |
+      | ~/tz-ps-composer/../tz-ps-composer |

@@ -23,6 +23,7 @@ from tz_ps_app.seed import SAMPLE_PROJECT, seed
 from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
+    StorageRootNotMovedError,
     get_config,
     run_measures_backfill,
     start_root_lock,
@@ -30,20 +31,16 @@ from tz_ps_conductor import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_conductor.dependencies import (
-    DEFAULT_CONFIG_DIRECTORY,
-    DEFAULT_CONFIG_FILENAME,
-    ENV_VAR,
-    load_config,
-)
+from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
 from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
-from tz_ps_conductor.root_move import log_root_move, migrate_default_root
+from tz_ps_conductor.root_move import log_root_move
 
 if sys.platform == "win32":
     import ctypes
     import msvcrt
 
 ROOT_IN_USE_EXIT_CODE = 4
+ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
@@ -59,6 +56,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except StorageRootInUseError as exc:
         parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
+    except StorageRootNotMovedError as exc:
+        parser.exit(ROOT_NOT_MOVED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -100,8 +99,6 @@ def configure_run(
 ) -> None:
     """Must run before anything reads config, which is read once per process. The flags
     are laid over the default config file, which the variable would otherwise hide."""
-    if root is None and ENV_VAR not in os.environ:
-        migrate_default_root()
     overrides: dict[str, dict[str, object]] = {}
     if root is not None:
         overrides["storage"] = {"root_path": str(root.expanduser().resolve())}
@@ -114,31 +111,11 @@ def configure_run(
             flag for flag, value in (("--root", root), ("--port", port)) if value is not None
         )
         parser.error(f"{flags} cannot be used while {ENV_VAR} is set; set it in that document")
-    document = _read_default_document(parser)
-    for key, values in overrides.items():
-        section = document.get(key, {})
-        if not isinstance(section, dict):
-            parser.error(f"{_build_default_config_path()}: {key!r} must be a mapping")
-        document[key] = {**section, **values}
-    os.environ[ENV_VAR] = json.dumps(document)
-
-
-def _build_default_config_path() -> Path:
-    return Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-
-
-def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]:
-    path = _build_default_config_path()
-    if not path.is_file():
-        return {}
     try:
-        text = path.read_text(encoding="utf-8")
-        document = json.loads(text) if text.strip() else {}
-    except (OSError, json.JSONDecodeError) as exc:
-        parser.error(f"{path} is not a readable JSON document: {exc}")
-    if not isinstance(document, dict):
-        parser.error(f"{path} must hold a mapping of config keys")
-    return document
+        document = build_default_document(overrides)
+    except InvalidConfigError as exc:
+        parser.error(str(exc))
+    os.environ[ENV_VAR] = json.dumps(document)
 
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

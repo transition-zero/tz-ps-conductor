@@ -1601,58 +1601,38 @@ function listFiles(folder: string): string[] {
 		.sort();
 }
 
-test("moves the old default folder before it reads the config, and the settings window shows the moved folder", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
+for (const [migrate, said] of [
+	["in-use", "Conductor is already running"],
+	["failed", "Conductor could not move"],
+] as const) {
+	test(`refuses to start, making no new folder, when the move answers ${migrate}`, async () => {
+		// Arrange
+		const home = homeWithOldRoot();
+		const { executablePath, args } = commandLine(
+			path.join(scratch, "user-data"),
+		);
 
-	// Act
-	const { app, page, backendPids } = await launch({
-		...fakeBackendEnvironment(),
-		HOME: home,
-		[ROOT_VARIABLE]: undefined,
+		// Act
+		const refused = spawn(executablePath, args, {
+			env: environment(path.join(scratch, "root"), {
+				...fakeBackendEnvironment(),
+				HOME: home,
+				[ROOT_VARIABLE]: undefined,
+				FAKE_BACKEND_MIGRATE: migrate,
+			}),
+			stdio: ["ignore", "ignore", "pipe"],
+		});
+		await untilSaid(refused, "stderr", said);
+		await kill(refused);
+
+		// Assert
+		expect(fakeBackendEvents()).toEqual(["migrate-root"]);
+		expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
+			true,
+		);
+		expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
 	});
-
-	// Assert
-	await expect.poll(() => backendPids().length).toBe(1);
-	await expect(page.getByText("fake backend")).toBeVisible();
-	const events = fakeBackendEvents();
-	expect(events[0]).toBe("migrate-root");
-	expect(events).toContainEqual(expect.stringMatching(/^start 1 serve /));
-	expect(events.find((event) => event.startsWith("document "))).toContain(
-		'"worker_concurrency":3',
-	);
-	const settings = await openSettings(app);
-	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
-		path.join(home, "tz-ps-conductor"),
-	);
-	await app.close();
-});
-
-test("refuses to start while another Conductor holds the old default folder, and moves nothing", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
-	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
-
-	// Act
-	const refused = spawn(executablePath, args, {
-		env: environment(path.join(scratch, "root"), {
-			...fakeBackendEnvironment(),
-			HOME: home,
-			[ROOT_VARIABLE]: undefined,
-			FAKE_BACKEND_MIGRATE: "in-use",
-		}),
-		stdio: ["ignore", "ignore", "pipe"],
-	});
-	await untilSaid(refused, "stderr", "Conductor is already running");
-	await kill(refused);
-
-	// Assert
-	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
-	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
-		true,
-	);
-	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
-});
+}
 
 test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
 	// Arrange

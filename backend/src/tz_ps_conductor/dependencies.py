@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
 
@@ -583,21 +584,41 @@ def _read_raw_sections() -> dict[str, object]:
 
 
 def _read_sections() -> dict[str, object]:
-    """Moves the old default root first, unless the document names a root of its own."""
-    global _root_move
     raw = os.environ.get(ENV_VAR)
     if raw is None:
-        _root_move = migrate_default_root()
+        _migrate_unless_named({})
         return _read_default_file()
     sections = _validate_sections(_parse(raw))
-    if not _has_root_path(sections):
-        _root_move = migrate_default_root()
+    _migrate_unless_named(sections)
     return sections
 
 
-def _has_root_path(sections: dict[str, object]) -> bool:
+def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str, object]:
+    """The default config file with each section of ``overrides`` laid over its own, read
+    as the first config read would be: after the old default root moves."""
+    _migrate_unless_named(overrides)
+    document = _read_default_file()
+    for key, values in overrides.items():
+        section = document.get(key, {})
+        if not isinstance(section, dict):
+            path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
+            raise InvalidConfigError(f"{path}: {key!r} must be a mapping")
+        document[key] = {**section, **values}
+    return document
+
+
+def _migrate_unless_named(sections: Mapping[str, object]) -> None:
+    """The one place that decides whether the old default root moves: unless the document
+    names a root of its own. A later read that finds nothing to move keeps the answer an
+    earlier one gave, for the log."""
+    global _root_move
     storage = sections.get(StorageConfig.key)
-    return isinstance(storage, dict) and "root_path" in storage
+    if isinstance(storage, dict) and "root_path" in storage:
+        return
+    with _lock:
+        move = migrate_default_root()
+        if move is not None:
+            _root_move = move
 
 
 def _read_default_file() -> dict[str, object]:

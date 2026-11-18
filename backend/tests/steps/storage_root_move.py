@@ -25,7 +25,7 @@ from tz_ps_conductor.dependencies import (
     get_config,
     get_persistence,
 )
-from tz_ps_conductor.errors import StorageRootInUseError
+from tz_ps_conductor.errors import StorageRootInUseError, StorageRootNotMovedError
 
 _OLD_ROOT = "tz-ps-composer"
 _NEW_ROOT = "tz-ps-conductor"
@@ -42,7 +42,7 @@ class _StoppedBeforeRename(BaseException):
 class RootMoveContext:
     home: Path
     storage: StorageConfig | None = None
-    refusal: StorageRootInUseError | None = None
+    refusal: StorageRootInUseError | StorageRootNotMovedError | None = None
     stopped: bool = False
     children: list[subprocess.Popen[str]] = field(default_factory=list)
     pipe: int | None = None
@@ -118,12 +118,18 @@ def _(root_move_context: RootMoveContext, solves: int) -> None:
     _write_root(root_move_context.new_root, {"durable": {"worker_concurrency": solves}})
 
 
-@given("an old root whose config file names it as the storage root")
-def _(root_move_context: RootMoveContext) -> None:
+@given(parsers.parse('an old root whose config file names it as the storage root as "{spelling}"'))
+def _(root_move_context: RootMoveContext, spelling: str) -> None:
     _write_root(
         root_move_context.old_root,
-        {"storage": {"root_path": f"~/{_OLD_ROOT}"}, "durable": {"worker_concurrency": 3}},
+        {"storage": {"root_path": spelling}, "durable": {"worker_concurrency": 3}},
     )
+
+
+@given("an old root whose config file is not JSON")
+def _(root_move_context: RootMoveContext) -> None:
+    _write_root(root_move_context.old_root, {})
+    (root_move_context.old_root / "config.json").write_text("{", encoding="utf-8")
 
 
 @given("an old root whose config file the test writes only once a reader opens it")
@@ -180,10 +186,17 @@ def _(root_move_context: RootMoveContext) -> None:
     clear_dependencies()
     try:
         root_move_context.storage = get_config(StorageConfig)
-    except StorageRootInUseError as exc:
+    except (StorageRootInUseError, StorageRootNotMovedError) as exc:
         root_move_context.refusal = exc
     except _StoppedBeforeRename:
         pass
+
+
+@when("a start given only a port first reads the config")
+def _(root_move_context: RootMoveContext) -> None:
+    clear_dependencies()
+    configure_run(build_parser(), root=None, port=0)
+    root_move_context.storage = get_config(StorageConfig)
 
 
 @when("a migrator starts and opens the old root's config file")
@@ -266,9 +279,27 @@ def _(root_move_context: RootMoveContext) -> None:
     assert any("WARNING" in line and str(root_move_context.old_root) in line for line in lines)
 
 
+@then("the log says that the root moved")
+def _(root_move_context: RootMoveContext) -> None:
+    log = root_move_context.new_root / LOG_DIRECTORY / LOG_FILENAME
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert any("moved the storage root" in line for line in lines), lines
+
+
+@then("the start is refused because the old root's config file cannot be read")
+def _(root_move_context: RootMoveContext) -> None:
+    assert isinstance(root_move_context.refusal, StorageRootNotMovedError)
+    assert str(root_move_context.old_root / "config.json") in str(root_move_context.refusal)
+
+
+@then("the old root remains")
+def _(root_move_context: RootMoveContext) -> None:
+    assert (root_move_context.old_root / _KEPT_FILE).read_text(encoding="utf-8") == _OLD_ROOT
+
+
 @then("the start is refused because the old root is in use")
 def _(root_move_context: RootMoveContext) -> None:
-    assert root_move_context.refusal is not None
+    assert isinstance(root_move_context.refusal, StorageRootInUseError)
     assert root_move_context.refusal.root == root_move_context.old_root
 
 
@@ -282,14 +313,6 @@ def _(root_move_context: RootMoveContext) -> None:
 def _(root_move_context: RootMoveContext) -> None:
     assert root_move_context.storage is not None
     assert root_move_context.storage.resolved_root_path == root_move_context.other_root
-
-
-@then("the new root's config file names the new root")
-def _(root_move_context: RootMoveContext) -> None:
-    assert _read_config_file(root_move_context.new_root) == {
-        "storage": {"root_path": f"~/{_NEW_ROOT}"},
-        "durable": {"worker_concurrency": 3},
-    }
 
 
 @then("the old root's config file names the new root")
