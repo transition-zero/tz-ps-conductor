@@ -58,12 +58,12 @@ def build_run_history(retention: RunRetention) -> Capability:
         return Capability(
             True,
             CapabilityReason.PAID_PLAN,
-            f"This plan keeps every run of each workflow, for {days} days.",
+            f"Every run of each workflow is kept, for {days} days.",
         )
     return Capability(
         False,
         CapabilityReason.FREE_PLAN,
-        f"The free plan keeps only the latest run of each workflow, for {days} days.",
+        f"Only the latest run of each workflow is kept, for {days} days.",
     )
 
 
