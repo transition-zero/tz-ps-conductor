@@ -9,8 +9,8 @@ from pathlib import Path
 import duckdb
 import pytest
 from pydantic import ValidationError
-from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import ObjectKey, SolveOptions
+from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_models import RUN_VALUES_COLUMNS, ObjectKey, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -93,6 +93,16 @@ def _read_series(handover: NetworkHandover) -> list[tuple[object, ...]]:
         ).fetchall()
 
 
+def _read_run_values(handover: NetworkHandover) -> tuple[list[str], list[tuple[object, ...]]]:
+    assert handover.run_values is not None
+    with duckdb.connect() as connection:
+        connection.register_filesystem(
+            StoredObjectFileSystem(series=handover.series, run_values=handover.run_values)
+        )
+        read = connection.execute(f"SELECT * FROM read_parquet('{RUN_VALUES_URL}')")
+        return [column[0] for column in read.description], read.fetchall()
+
+
 @pytest.fixture
 def configure(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[dict[str, object]], None]]:
     """Replaces the config, which on a developer's machine may name a control directory."""
@@ -138,6 +148,26 @@ def test_the_next_run_reports_what_it_is_told_and_solves_nothing(tmp_path: Path)
         ("Generator", "gas", "p", 0, 7.0),
         ("Generator", "gas", "p", 1, 8.0),
     ]
+
+
+def test_a_reported_run_writes_an_empty_set_of_run_values(tmp_path: Path) -> None:
+    # Arrange
+    harness = SolverHarness(_WrappedSolver(), tmp_path)
+    write_next_run_instruction(tmp_path, _REPORT)
+    store = InMemoryObjectStore()
+    request = _build_request(store, "run-1")
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("run-1/out.json"),
+        series=ObjectKey("run-1/out.parquet"),
+        run_values=ObjectKey("run-1/run_values.parquet"),
+    )
+
+    # Act
+    solved = harness.solve(replace(request, output_handover=output))
+
+    # Assert
+    assert _read_run_values(solved) == (list(RUN_VALUES_COLUMNS), [])
 
 
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])

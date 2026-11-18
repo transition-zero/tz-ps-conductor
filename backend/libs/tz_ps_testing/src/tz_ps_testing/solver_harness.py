@@ -21,8 +21,9 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
 
+from pandas import DataFrame
 from pydantic import BaseModel, Field, TypeAdapter
-from tz_ps_models import Config, FailureReason, SeriesIdentity
+from tz_ps_models import RUN_VALUES_COLUMNS, Config, FailureReason, SeriesIdentity
 from tz_ps_ports import (
     MeasuresWriter,
     SolveCancelledError,
@@ -30,6 +31,7 @@ from tz_ps_ports import (
     SolveOptionsBuilder,
     Solver,
 )
+from tz_ps_solver_support import write_run_values
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tz_ps_composer.dependencies import get_config
@@ -136,7 +138,7 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
 def _write_reported_handover(request: SolveRequest, report: Report) -> NetworkHandover:
     with request.input_handover.open_topology_for_read() as stream:
         given = json.loads(stream.read())
-    return write_solved_handover(
+    handover = write_solved_handover(
         request.output_handover,
         metadata=given.get("metadata", {}),
         timesteps=tuple(given.get("timesteps", ())),
@@ -148,3 +150,6 @@ def _write_reported_handover(request: SolveRequest, report: Report) -> NetworkHa
             for output in report.outputs
         },
     )
+    if handover.run_values is not None:
+        write_run_values(handover, DataFrame(columns=list(RUN_VALUES_COLUMNS)), (), None)
+    return handover
