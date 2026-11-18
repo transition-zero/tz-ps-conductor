@@ -12,7 +12,6 @@ import { CopyButton } from "#/features/runs/copy-button";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
-import type { FlowPlace } from "#/lib/flow/flow-layout";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import { EditableText } from "#/ui/components/editable-text";
@@ -63,7 +62,6 @@ import {
 	setFinishedWhen,
 	setKeyword,
 } from "./workflow-edits";
-import { reconcileLayout } from "./workflow-layout";
 import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { SaveWorkflowButton } from "./workflow-save";
@@ -175,11 +173,7 @@ export function WorkflowEditorPage({
 	};
 	// The code wins, so a place whose node the change removed goes with it.
 	const changeForm = (form: WorkflowForm) =>
-		change({
-			...draft,
-			workflow: form,
-			layout: reconcileLayout(form, draft.layout),
-		});
+		change({ ...draft, workflow: form });
 	return (
 		<>
 			<PageHeader>
@@ -351,12 +345,6 @@ export function WorkflowEditorPage({
 										}
 										selectedId={selectedId}
 										onSelect={setSelectedId}
-										onMove={(id, place) =>
-											change({
-												...draft,
-												layout: { ...draft.layout, [id]: place },
-											})
-										}
 										onOrder={(parentId, orderedIds) =>
 											changeForm(
 												orderNodes(draft.workflow, parentId, orderedIds),
@@ -513,7 +501,6 @@ function EditorGraph({
 	onPass,
 	selectedId,
 	onSelect,
-	onMove,
 	onOrder,
 }: {
 	draft: WorkflowDraft;
@@ -523,7 +510,6 @@ function EditorGraph({
 	onPass: (loopKey: string, pass: number) => void;
 	selectedId: string | undefined;
 	onSelect: (id: string | undefined) => void;
-	onMove: (id: string, place: FlowPlace) => void;
 	onOrder: (parentId: string | undefined, orderedIds: string[]) => void;
 }) {
 	const { items, links } = useMemo(
@@ -545,9 +531,7 @@ function EditorGraph({
 			items={items}
 			links={links}
 			editing={{
-				places: draft.layout,
 				selectedId,
-				onMove,
 				onOrder,
 				onSelect,
 			}}

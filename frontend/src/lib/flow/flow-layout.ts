@@ -90,12 +90,11 @@ export interface FlowPlace {
 	y: number;
 }
 
-// The graph a modeller edits: where each moved node sits, which node is selected, and a
-// report of each move and each selection.
+// The graph a modeller edits: which node is selected, and a report of each selection and
+// of each order a drop makes. The graph places every node itself, so a drag changes the
+// order of the steps and never where a node sits.
 export interface FlowEditing {
-	places: Readonly<Record<string, FlowPlace>>;
 	selectedId?: string;
-	onMove: (id: string, place: FlowPlace) => void;
 	onSelect: (id: string | undefined) => void;
 	// The nodes of one column, top to bottom, after a move changed their order. The column
 	// is the graph's own, so `parentId` names the group that holds it, or nothing for the
@@ -178,20 +177,10 @@ export function withEditing(
 	return nodes.map(
 		(node): FlowNode => ({
 			...node,
-			position: readPlace(editing.places, node.id) ?? node.position,
 			selected: node.id === editing.selectedId,
 			domAttributes: withEditingHelp(node),
 		}),
 	);
-}
-
-// Own property only: a node id such as `constructor` would otherwise read a property of
-// Object, and the node would take a function as its place.
-function readPlace(
-	places: Readonly<Record<string, FlowPlace>>,
-	id: string,
-): FlowPlace | undefined {
-	return Object.hasOwn(places, id) ? places[id] : undefined;
 }
 
 /** The node carries one accessible description, because `aria-describedby` wins over
