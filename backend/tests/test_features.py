@@ -18,7 +18,6 @@ from tests.steps.capabilities import *  # noqa: F401, F403
 from tests.steps.commitment_cost_series import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
-from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
@@ -55,7 +54,6 @@ from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
 from tests.steps.output_series_reads import *  # noqa: F401, F403
-from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
@@ -79,12 +77,10 @@ from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
-from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
-from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")
