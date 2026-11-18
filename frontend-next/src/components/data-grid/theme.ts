@@ -48,3 +48,7 @@ export const gridTheme = themeQuartz.withPart(overrides).withParams({
 	browserColorScheme: "inherit",
 	autoHeightMinBodyHeight: 0,
 });
+
+export const noRowsGridTheme = gridTheme.withParams({
+	autoHeightMinBodyHeight: 240,
+});

@@ -489,6 +489,10 @@ msgstr "Could not import {0}"
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
 
+#: src/features/projects/project-page.tsx
+msgid "Could not load networks"
+msgstr "Could not load networks"
+
 #: src/features/projects/projects-page.tsx
 msgid "Could not load projects"
 msgstr "Could not load projects"
@@ -1077,6 +1081,10 @@ msgstr "No description."
 msgid "no header"
 msgstr "no header"
 
+#: src/features/projects/project-page.tsx
+msgid "No networks found"
+msgstr "No networks found"
+
 #. placeholder {0}: query.trim()
 #. placeholder {0}: search.trim()
 #: src/features/networks/copy-network-picker.tsx
@@ -1333,6 +1341,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -1383,12 +1392,13 @@ msgstr "Saved v{0}"
 msgid "Saving components"
 msgstr "Saving components"
 
+#: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
 
-#: src/features/projects/projects-page.tsx
+#: src/components/search-box.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
@@ -1564,6 +1574,11 @@ msgstr "To"
 msgid "Try a different name, or start a new project."
 msgstr "Try a different name, or start a new project."
 
+#: src/features/projects/project-page.tsx
+msgid "Try a different name."
+msgstr "Try a different name."
+
+#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."

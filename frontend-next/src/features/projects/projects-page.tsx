@@ -9,13 +9,15 @@ import {
 	getDeleteProjectMutationKey,
 	getListProjectsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { ListPager } from "@/components/list-pager";
 import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderTitle,
 } from "@/components/page-header";
+import { SearchBox } from "@/components/search-box";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
 import { ProjectCard } from "@/features/projects/project-card";
 import { ProjectsTable } from "@/features/projects/projects-table";
@@ -26,21 +28,12 @@ import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/ui/empty";
-import {
 	CircleAlertIcon,
 	FolderPlusIcon,
 	LayoutGridIcon,
 	ListIcon,
 	SearchIcon,
 } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
@@ -70,14 +63,6 @@ export function ProjectsPage() {
 	const view = useProjectsView((state) =>
 		state.view === "table" ? "table" : "cards",
 	);
-	const [typed, setTyped] = useState(search ?? "");
-	const [shown, setShown] = useState(search);
-	const [written, setWritten] = useState<string | null | undefined>(null);
-	if (search !== shown) {
-		setShown(search);
-		if (search !== written) setTyped(search ?? "");
-		else setWritten(null);
-	}
 	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
 	);
@@ -85,19 +70,6 @@ export function ProjectsPage() {
 	const deleting = useIsMutating({
 		mutationKey: getDeleteProjectMutationKey(),
 	});
-
-	useEffect(() => {
-		const next = typed.trim() || undefined;
-		if (next === search) return;
-		const timer = setTimeout(() => {
-			setWritten(next);
-			void navigate({
-				search: (prev) => ({ ...prev, search: next, page: undefined }),
-				replace: true,
-			});
-		}, 150);
-		return () => clearTimeout(timer);
-	}, [typed, search, navigate]);
 
 	const clearSearch = () => {
 		void navigate({
@@ -116,7 +88,7 @@ export function ProjectsPage() {
 	let body: ReactNode;
 	if (error && !data) {
 		body = (
-			<ProjectsEmpty
+			<EmptyState
 				icon={<CircleAlertIcon />}
 				title={t`Could not load projects`}
 				description={problemOf(error)?.detail ?? t`Try again.`}
@@ -130,7 +102,7 @@ export function ProjectsPage() {
 				>
 					{t`Retry`}
 				</Button>
-			</ProjectsEmpty>
+			</EmptyState>
 		);
 	} else if (
 		!data ||
@@ -160,7 +132,7 @@ export function ProjectsPage() {
 		);
 	} else if (data.total === 0 && search) {
 		body = (
-			<ProjectsEmpty
+			<EmptyState
 				icon={<SearchIcon />}
 				title={t`No projects found`}
 				description={t`Try a different name, or start a new project.`}
@@ -168,17 +140,17 @@ export function ProjectsPage() {
 				<Button variant="outline" onClick={clearSearch}>
 					{t`Clear search`}
 				</Button>
-			</ProjectsEmpty>
+			</EmptyState>
 		);
 	} else if (data.total === 0) {
 		body = (
-			<ProjectsEmpty
+			<EmptyState
 				icon={<FolderPlusIcon />}
 				title={t`No projects yet`}
 				description={t`A project holds your networks and their versions.`}
 			>
 				{newProject}
-			</ProjectsEmpty>
+			</EmptyState>
 		);
 	} else {
 		body = (
@@ -216,23 +188,21 @@ export function ProjectsPage() {
 				<PageHeaderTitle>{t`Projects`}</PageHeaderTitle>
 				<PageHeaderActions>
 					<div className="order-last flex w-full items-center gap-2 sm:order-none sm:w-auto">
-						<InputGroup
-							variant="filled"
-							className="h-10 min-w-0 flex-1 rounded-md sm:w-65 sm:flex-none"
-						>
-							<InputGroupAddon className="ps-3 text-foreground-secondary">
-								<SearchIcon />
-							</InputGroupAddon>
-							<InputGroupInput
-								ref={searchBox}
-								type="search"
-								value={typed}
-								onChange={(event) => setTyped(event.target.value)}
-								placeholder={t`Search projects`}
-								aria-label={t`Search projects`}
-								className="text-sm"
-							/>
-						</InputGroup>
+						<SearchBox
+							ref={searchBox}
+							kind="projects"
+							search={search}
+							onSearch={(next) =>
+								void navigate({
+									search: (prev) => ({
+										...prev,
+										search: next,
+										page: undefined,
+									}),
+									replace: true,
+								})
+							}
+						/>
 						<ToggleGroup
 							aria-label={t`View`}
 							size="lg"
@@ -270,33 +240,5 @@ function ProjectsGrid({ children }: { children: ReactNode }) {
 		<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 			{children}
 		</div>
-	);
-}
-
-function ProjectsEmpty({
-	icon,
-	title,
-	description,
-	children,
-}: {
-	icon: ReactNode;
-	title: string;
-	description: string;
-	children: ReactNode;
-}) {
-	return (
-		<Empty className="py-16">
-			<EmptyHeader>
-				<EmptyMedia
-					variant="icon"
-					className="size-10 border border-border-strong bg-card text-muted-foreground"
-				>
-					{icon}
-				</EmptyMedia>
-				<EmptyTitle>{title}</EmptyTitle>
-				<EmptyDescription>{description}</EmptyDescription>
-			</EmptyHeader>
-			<EmptyContent>{children}</EmptyContent>
-		</Empty>
 	);
 }

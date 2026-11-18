@@ -1,14 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getGetProjectQueryKey,
 	useDeleteProject,
-	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
+import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -23,28 +26,29 @@ import { toast } from "@/ui/toast";
 export function ProjectMenu({
 	project,
 	className,
+	onDeleted,
 }: {
 	project: Project;
 	className?: string;
+	onDeleted?: () => Promise<void>;
 }) {
 	const { t } = useLingui();
+	const queryClient = useQueryClient();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
-	const updateProject = useUpdateProject();
+	const renameProject = useRenameProject();
 	const deleteProject = useDeleteProject();
 	const refresh = useRefreshLists();
 	const { name, network_count: count } = project;
 
 	const rename = async (to: string) => {
 		try {
-			await updateProject.mutateAsync({ project: name, data: { name: to } });
+			await renameProject(name, to);
 		} catch (error) {
-			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`
 			);
 		}
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
 	};
 
 	const remove = async () => {
@@ -60,6 +64,8 @@ export function ProjectMenu({
 			);
 		}
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		await onDeleted?.();
+		removePath(queryClient, getGetProjectQueryKey(name)[0]);
 		void refresh();
 	};
 

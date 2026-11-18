@@ -19,7 +19,7 @@ import {
 import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
-import { gridTheme } from "@/components/data-grid/theme";
+import { gridTheme, noRowsGridTheme } from "@/components/data-grid/theme";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
@@ -50,7 +50,10 @@ interface DataGridProps<TRow> {
 	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
+	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	// Shown under the header when there are no rows; `empty` replaces the whole grid.
+	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	ref?: Ref<DataGridHandle>;
 }
@@ -74,7 +77,9 @@ export function DataGrid<TRow>({
 	rowClasses,
 	onRowOpen,
 	sort,
+	sortOnClient = false,
 	onSortChange,
+	noRows,
 	onSelectionChange,
 	ref,
 }: DataGridProps<TRow>) {
@@ -117,11 +122,11 @@ export function DataGrid<TRow>({
 								(def.colId ?? def.field) === sortColId
 									? sortDirection
 									: null,
-							comparator: () => 0,
+							...(sortOnClient ? {} : { comparator: () => 0 }),
 						}
 					: def;
 			}),
-		[columns, edition, controlled, sortColId, sortDirection],
+		[columns, edition, controlled, sortOnClient, sortColId, sortDirection],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -157,7 +162,11 @@ export function DataGrid<TRow>({
 		>
 			<AgGridReact<TRow>
 				ref={grid}
-				theme={gridTheme}
+				theme={
+					rows.length === 0 && noRows !== undefined
+						? noRowsGridTheme
+						: gridTheme
+				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
 				rowData={rows}
@@ -165,6 +174,8 @@ export function DataGrid<TRow>({
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
+				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
+				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
@@ -232,4 +243,8 @@ export function DataGrid<TRow>({
 			/>
 		</div>
 	);
+}
+
+function NoRows({ children }: { children: ReactNode }) {
+	return children;
 }

@@ -1,0 +1,144 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, notFound } from "@tanstack/react-router";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { type ReactNode, useMemo } from "react";
+import type { DataGridSort } from "@/components/data-grid";
+import { EmptyState } from "@/components/empty-state";
+import {
+	PageHeader,
+	PageHeaderActions,
+	PageHeaderTitle,
+} from "@/components/page-header";
+import { SearchBox } from "@/components/search-box";
+import { NewNetworkButton } from "@/features/home/new-network-button";
+import { StartCards } from "@/features/home/start-cards";
+import {
+	NetworksTable,
+	NetworksTableSkeleton,
+} from "@/features/networks/networks-table";
+import { useNewNetwork } from "@/features/networks/use-new-network";
+import { networkRow } from "@/features/networks/utils";
+import { ProjectMenu } from "@/features/projects/project-menu";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import { CircleAlertIcon, SearchIcon } from "@/ui/icons";
+
+const routeApi = getRouteApi("/_shell/projects/$project/");
+
+export const projectNetworksQueryOptions = (project: string) =>
+	getListNetworksQueryOptions(project, { query: { retryOnMount: false } });
+
+export function ProjectPage() {
+	const { t } = useLingui();
+	const { project: name } = routeApi.useParams();
+	const { search, sort } = routeApi.useSearch();
+	const navigate = routeApi.useNavigate();
+	const openNewNetwork = useNewNetwork((state) => state.open);
+	const project = useQuery(getGetProjectQueryOptions(name)).data;
+	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
+	if (isApiNotFound(error)) throw notFound();
+
+	const rows = useMemo(
+		() =>
+			data?.items
+				.map(networkRow)
+				.sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+		[data],
+	);
+	const matches = useMemo(() => {
+		const wanted = search?.toLowerCase();
+		return wanted
+			? rows?.filter((row) => row.name.toLowerCase().includes(wanted))
+			: rows;
+	}, [rows, search]);
+	const gridSort: DataGridSort | null = sort
+		? sort.startsWith("-")
+			? { colId: sort.slice(1), direction: "desc" }
+			: { colId: sort, direction: "asc" }
+		: null;
+
+	let body: ReactNode;
+	if (error && !data) {
+		body = (
+			<EmptyState
+				icon={<CircleAlertIcon />}
+				title={t`Could not load networks`}
+				description={problemOf(error)?.detail ?? t`Try again.`}
+			>
+				<Button variant="outline" onClick={() => void refetch()}>
+					{t`Retry`}
+				</Button>
+			</EmptyState>
+		);
+	} else if (!matches) {
+		body = <NetworksTableSkeleton />;
+	} else if (rows?.length === 0) {
+		body = (
+			<StartCards
+				heading={false}
+				onImport={() => openNewNetwork("import", name)}
+				onBlank={() => openNewNetwork("blank", name)}
+			/>
+		);
+	} else {
+		body = (
+			<NetworksTable
+				networks={matches}
+				showProject={false}
+				sort={gridSort}
+				onSortChange={(next) =>
+					void navigate({
+						search: (prev) => ({
+							...prev,
+							sort: next
+								? `${next.direction === "desc" ? "-" : ""}${next.colId}`
+								: undefined,
+						}),
+					})
+				}
+				noRows={
+					<EmptyState
+						icon={<SearchIcon />}
+						title={t`No networks found`}
+						description={t`Try a different name.`}
+					/>
+				}
+			/>
+		);
+	}
+
+	return (
+		<div>
+			<PageHeader>
+				<PageHeaderTitle>{name}</PageHeaderTitle>
+				<PageHeaderActions>
+					{project && (
+						<ProjectMenu
+							project={project}
+							onDeleted={() => navigate({ to: "/projects" })}
+						/>
+					)}
+					{rows?.length !== 0 && (
+						<SearchBox
+							kind="networks"
+							search={search}
+							onSearch={(next) =>
+								void navigate({
+									search: (prev) => ({ ...prev, search: next }),
+									replace: true,
+								})
+							}
+						/>
+					)}
+					<NewNetworkButton
+						onBlank={() => openNewNetwork("blank", name)}
+						onImport={() => openNewNetwork("import", name)}
+					/>
+				</PageHeaderActions>
+			</PageHeader>
+			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
+		</div>
+	);
+}
