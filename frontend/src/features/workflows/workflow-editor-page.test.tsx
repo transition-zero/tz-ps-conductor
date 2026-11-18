@@ -6,7 +6,10 @@ import {
 } from "@tanstack/react-router";
 import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListWorkflowRunNodesMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getGetWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
@@ -16,6 +19,7 @@ import { expect, test, vi } from "vitest";
 import {
 	project,
 	storedWorkflow,
+	workflowRun,
 	workflowRunGraph,
 	workflowRunNode,
 	workflowRunNodes,
@@ -660,6 +664,7 @@ test("the editor says when the statuses could not be refreshed", async () => {
 	server.use(
 		getGetProjectMockHandler(project("Demo")),
 		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getGetWorkflowRunMockHandler(workflowRun("run-1")),
 		getListWorkflowRunNodesMockHandler(
 			workflowRunNodes({
 				status: "running",
@@ -670,7 +675,9 @@ test("the editor says when the statuses could not be refreshed", async () => {
 	);
 	seedSolveDraft();
 	renderEditorInRouter({ runId: "run-1" });
-	await screen.findByText("Running");
+	// The node's own pill, not the header's: the run and the node both read Running.
+	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+	await within(solve).findByText("Running");
 
 	// Act
 	server.use(
@@ -685,7 +692,7 @@ test("the editor says when the statuses could not be refreshed", async () => {
 			timeout: 10_000,
 		}),
 	).toBeVisible();
-	expect(screen.getByText("Running")).toBeVisible();
+	expect(within(solve).getByText("Running")).toBeVisible();
 	// The poll runs every 5 seconds, so this test waits longer than the default 5.
 }, 20_000);
 
