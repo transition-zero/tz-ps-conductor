@@ -50,6 +50,7 @@ class PythonRunDriver:
     def __init__(self, solver_harness: Path) -> None:
         self._solver_harness = solver_harness
         self._instruction: Instruction | None = None
+        self._run_instruction: Instruction | None = None
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
@@ -79,8 +80,9 @@ class PythonRunDriver:
 
     def _send_run(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
         self._run = None
+        self._run_instruction = None
         self._refusal = None
-        self._project = Project.get(project)
+        self._project = self._find_project(project)
         self._network = network
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
@@ -90,14 +92,22 @@ class PythonRunDriver:
         finally:
             if self._run is None:
                 write_next_run_instruction(self._solver_harness, None)
+        if self._run is not None:
+            self._run_instruction, self._instruction = self._instruction, None
+
+    def _find_project(self, project: str) -> Project:
+        return Project.get(project)
+
+    def _is_run_claimed(self, run_id: str) -> bool:
+        return is_run_instruction_claimed(self._solver_harness, run_id)
 
     def cancel(self) -> None:
         run = self._run
         if run is None:
             raise AssertionError("expected a run of the network, found none")
-        if isinstance(self._instruction, SolveUntilCancelled):
+        if isinstance(self._run_instruction, SolveUntilCancelled):
             wait_until(
-                lambda: is_run_instruction_claimed(self._solver_harness, run.run_id),
+                lambda: self._is_run_claimed(run.run_id),
                 f"the solver to start the run {run.run_id!r}",
             )
         run.cancel()

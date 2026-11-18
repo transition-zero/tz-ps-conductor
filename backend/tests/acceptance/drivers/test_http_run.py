@@ -1,4 +1,3 @@
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +102,8 @@ def test_a_second_submission_reads_its_own_run(tmp_path: Path) -> None:
         request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
         if method == "POST":
             return httpx.Response(httpx.codes.ACCEPTED, json={"id": "run-2"}, request=request)
+        if path != "/runs/run-2":
+            return httpx.Response(httpx.codes.NOT_FOUND, request=request)
         return httpx.Response(
             httpx.codes.OK, json={"id": "run-2", "status": "cancelled"}, request=request
         )
@@ -139,27 +140,72 @@ def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure(tmp_path: Pa
     assert "opex of Generator 'gas' in every snapshot" in str(failed.value)
 
 
-def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(
-    tmp_path: Path,
-) -> None:
-    # Arrange
-    claimed = tmp_path / "run-2.json"
-    cancelled_after_claim: list[bool] = []
-    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
-    driver.has_solver_solving_until_cancelled()
+def _build_accepting_driver(solver_harness: Path, events: list[str]) -> HttpRunDriver:
+    driver = HttpRunDriver("http://127.0.0.1:1/", solver_harness)
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
         request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
         if path.endswith("/cancel"):
-            cancelled_after_claim.append(claimed.exists())
+            events.append("cancelled")
         return httpx.Response(httpx.codes.ACCEPTED, json={"id": "run-2"}, request=request)
 
     driver._send = send  # type: ignore[method-assign]
+    return driver
+
+
+def _claim_on_second_probe(events: list[str]) -> Any:
+    def is_run_claimed(run_id: str) -> bool:
+        claimed = any(event.startswith("unclaimed") for event in events)
+        events.append(f"{'claimed' if claimed else 'unclaimed'} {run_id}")
+        return claimed
+
+    return is_run_claimed
+
+
+def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    events: list[str] = []
+    driver = _build_accepting_driver(tmp_path, events)
+    driver._is_run_claimed = _claim_on_second_probe(events)  # type: ignore[method-assign]
+    driver.has_solver_solving_until_cancelled()
     driver.submit("acme", "baseline", "PyPSA", {})
-    threading.Timer(0.2, claimed.touch).start()
 
     # Act
     driver.cancel()
 
     # Assert
-    assert cancelled_after_claim == [True]
+    assert events == ["unclaimed run-2", "claimed run-2", "cancelled"]
+
+
+def test_a_run_waits_for_its_own_instruction_to_be_claimed_before_it_is_cancelled(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    events: list[str] = []
+    driver = _build_accepting_driver(tmp_path, events)
+    driver._is_run_claimed = _claim_on_second_probe(events)  # type: ignore[method-assign]
+    driver.has_solver_solving_until_cancelled()
+    driver.submit("acme", "baseline", "PyPSA", {})
+    driver.has_solver_reporting({("Generator", "gas", "p"): [7.0]})
+
+    # Act
+    driver.cancel()
+
+    # Assert
+    assert events == ["unclaimed run-2", "claimed run-2", "cancelled"]
+
+
+def test_a_second_submission_does_not_replay_the_first_runs_instruction(tmp_path: Path) -> None:
+    # Arrange
+    driver = _build_accepting_driver(tmp_path, [])
+    driver.has_solver_solving_until_cancelled()
+    driver.submit("acme", "baseline", "PyPSA", {})
+    (tmp_path / "next.json").rename(tmp_path / "run-2.json")
+
+    # Act
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Assert
+    assert not (tmp_path / "next.json").exists()

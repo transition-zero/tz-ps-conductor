@@ -42,6 +42,7 @@ class HttpRunDriver(HttpDriver):
         super().__init__(base_url)
         self._solver_harness = solver_harness
         self._instruction: Instruction | None = None
+        self._run_instruction: Instruction | None = None
         self._run_path: str | None = None
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
@@ -74,6 +75,7 @@ class HttpRunDriver(HttpDriver):
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
         self._run_path = None
+        self._run_instruction = None
         self._run = None
         self._results = None
         self._refusal = None
@@ -94,13 +96,15 @@ class HttpRunDriver(HttpDriver):
         finally:
             if self._run_path is None:
                 write_next_run_instruction(self._solver_harness, None)
+        if self._run_path is not None:
+            self._run_instruction, self._instruction = self._instruction, None
 
     def cancel(self) -> None:
         path = self._get_run_path()
-        if isinstance(self._instruction, SolveUntilCancelled):
+        if isinstance(self._run_instruction, SolveUntilCancelled):
             run_id = path.removeprefix("/runs/")
             wait_until(
-                lambda: is_run_instruction_claimed(self._solver_harness, run_id),
+                lambda: self._is_run_claimed(run_id),
                 f"the solver to start the run {run_id!r}",
             )
         response = self._send("POST", f"{path}/cancel")
@@ -234,6 +238,9 @@ class HttpRunDriver(HttpDriver):
             raise AssertionError(
                 f"expected an error at {location} naming {label!r}, found {errors}"
             )
+
+    def _is_run_claimed(self, run_id: str) -> bool:
+        return is_run_instruction_claimed(self._solver_harness, run_id)
 
     def _get_run_path(self) -> str:
         if self._run_path is None:

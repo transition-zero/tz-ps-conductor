@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,32 +8,32 @@ import pytest
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_models.snapshot_weightings import WeightingProblem
 
-from tests.acceptance.drivers.python_api import run as run_module
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
 
 _REFUSAL = InvalidSnapshotWeightingsError([WeightingProblem("objective[1]", "at 01:00")])
 
 
 class _Run:
-    def __init__(self, run_id: str = "run-1", claimed: Path | None = None) -> None:
+    def __init__(self, events: list[str], run_id: str = "run-1") -> None:
         self.run_id = run_id
-        self.asked = 0
-        self._claimed = claimed
-        self.cancelled_after_claim: list[bool] = []
+        self._events = events
 
     def cancel(self) -> None:
-        self.cancelled_after_claim.append(self._claimed is not None and self._claimed.exists())
+        self._events.append("cancelled")
 
     def find_outcome(self) -> object:
-        self.asked += 1
+        self._events.append("polled")
         return "ended"
 
 
 class _Project:
     """Answers each solve in turn: a run, or a refusal to raise."""
 
-    def __init__(self, answers: list[_Run | InvalidSnapshotWeightingsError]) -> None:
+    def __init__(
+        self, answers: list[_Run | InvalidSnapshotWeightingsError], events: list[str]
+    ) -> None:
         self._answers = answers
+        self._events = events
 
     def get_network(self, network: str) -> Any:
         return SimpleNamespace(solve=self._solve)
@@ -46,19 +45,32 @@ class _Project:
         return answer
 
     def get_results(self, network: str) -> Any:
+        self._events.append("read")
         return SimpleNamespace(find_component=lambda component_type, name: SimpleNamespace(p=[7.0]))
 
 
-def _use_project(monkeypatch: pytest.MonkeyPatch, project: _Project) -> None:
-    monkeypatch.setattr(run_module, "Project", SimpleNamespace(get=lambda name: project))
+def _build_driver(solver_harness: Path, answering: _Project) -> PythonRunDriver:
+    driver = PythonRunDriver(solver_harness)
+
+    def find_project(project: str) -> Any:
+        return answering
+
+    driver._find_project = find_project  # type: ignore[method-assign]
+    return driver
 
 
-def test_a_refused_submission_fails_and_leaves_no_instruction(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _claim_on_second_probe(events: list[str]) -> Any:
+    def is_run_claimed(run_id: str) -> bool:
+        claimed = any(event.startswith("unclaimed") for event in events)
+        events.append(f"{'claimed' if claimed else 'unclaimed'} {run_id}")
+        return claimed
+
+    return is_run_claimed
+
+
+def test_a_refused_submission_fails_and_leaves_no_instruction(tmp_path: Path) -> None:
     # Arrange
-    _use_project(monkeypatch, _Project([_REFUSAL]))
-    driver = PythonRunDriver(tmp_path / "solver_harness")
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_REFUSAL], []))
     driver.has_solver_solving_until_cancelled()
 
     # Act
@@ -70,12 +82,9 @@ def test_a_refused_submission_fails_and_leaves_no_instruction(
     assert list((tmp_path / "solver_harness").iterdir()) == []
 
 
-def test_a_refused_solve_is_kept_as_the_refusal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_refused_solve_is_kept_as_the_refusal(tmp_path: Path) -> None:
     # Arrange
-    _use_project(monkeypatch, _Project([_REFUSAL]))
-    driver = PythonRunDriver(tmp_path / "solver_harness")
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_REFUSAL], []))
 
     # Act
     driver.solve("acme", "baseline", "PyPSA", {})
@@ -84,12 +93,10 @@ def test_a_refused_solve_is_kept_as_the_refusal(
     driver.confirm_solve_refused("objective[1]", "01:00")
 
 
-def test_a_second_submission_refused_forgets_the_first_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_second_submission_refused_forgets_the_first_run(tmp_path: Path) -> None:
     # Arrange
-    _use_project(monkeypatch, _Project([_Run(), _REFUSAL]))
-    driver = PythonRunDriver(tmp_path / "solver_harness")
+    events: list[str] = []
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_Run(events), _REFUSAL], events))
     driver.has_solver_solving_until_cancelled()
     driver.submit("acme", "baseline", "PyPSA", {})
 
@@ -103,37 +110,65 @@ def test_a_second_submission_refused_forgets_the_first_run(
         driver.cancel()
 
 
-def test_an_output_is_read_once_the_submitted_run_ends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_second_submission_does_not_replay_the_first_runs_instruction(tmp_path: Path) -> None:
     # Arrange
-    run = _Run()
-    _use_project(monkeypatch, _Project([run]))
-    driver = PythonRunDriver(tmp_path / "solver_harness")
+    events: list[str] = []
+    solver_harness = tmp_path / "solver_harness"
+    driver = _build_driver(solver_harness, _Project([_Run(events), _Run(events)], events))
+    driver.has_solver_solving_until_cancelled()
+    driver.submit("acme", "baseline", "PyPSA", {})
+    (solver_harness / "next.json").rename(solver_harness / "run-1.json")
+
+    # Act
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Assert
+    assert not (solver_harness / "next.json").exists()
+
+
+def test_an_output_is_read_once_the_submitted_run_ends(tmp_path: Path) -> None:
+    # Arrange
+    events: list[str] = []
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_Run(events)], events))
     driver.submit("acme", "baseline", "PyPSA", {})
 
     # Act
     driver.confirm_output("Generator", "gas", "p", [7.0])
 
     # Assert
-    assert run.asked > 0
+    assert events == ["polled", "read"]
 
 
 def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     # Arrange
-    solver_harness = tmp_path / "solver_harness"
-    claimed = solver_harness / "run-2.json"
-    run = _Run("run-2", claimed)
-    _use_project(monkeypatch, _Project([run]))
-    driver = PythonRunDriver(solver_harness)
+    events: list[str] = []
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_Run(events, "run-2")], events))
+    driver._is_run_claimed = _claim_on_second_probe(events)  # type: ignore[method-assign]
     driver.has_solver_solving_until_cancelled()
     driver.submit("acme", "baseline", "PyPSA", {})
-    threading.Timer(0.2, claimed.touch).start()
 
     # Act
     driver.cancel()
 
     # Assert
-    assert run.cancelled_after_claim == [True]
+    assert events == ["unclaimed run-2", "claimed run-2", "cancelled"]
+
+
+def test_a_run_waits_for_its_own_instruction_to_be_claimed_before_it_is_cancelled(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    events: list[str] = []
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_Run(events, "run-2")], events))
+    driver._is_run_claimed = _claim_on_second_probe(events)  # type: ignore[method-assign]
+    driver.has_solver_solving_until_cancelled()
+    driver.submit("acme", "baseline", "PyPSA", {})
+    driver.has_solver_reporting({("Generator", "gas", "p"): [7.0]})
+
+    # Act
+    driver.cancel()
+
+    # Assert
+    assert events == ["unclaimed run-2", "claimed run-2", "cancelled"]
