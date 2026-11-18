@@ -86,12 +86,15 @@ def solve(template: BuiltTemplate, constraints: Constraints) -> pypsa.Network:
         for name in constraints:
             _CONSTRAINTS[name](n, snapshots)
 
+    params = dict(template.solve_params)
+    if (algorithm := params.pop("algorithm", None)) is not None:
+        params["solver_options"] = {"solver": algorithm}
     status, _ = network.optimize(
         solver_name="highs",
         extra_functionality=add_constraints,
         include_objective_constant=False,
         log_to_console=False,
-        **template.solve_params,
+        **params,
     )
     if status != "ok":
         raise RuntimeError(f"PyPSA did not solve the template with constraints {constraints}")
