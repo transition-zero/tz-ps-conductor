@@ -6,6 +6,7 @@ import {
 	useId,
 	useLayoutEffect,
 	useRef,
+	useState,
 } from "react";
 import {
 	everyProblem,
@@ -173,6 +174,13 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
+	// Once timed, Starts stays timed, so clearing it does not drop the time of day.
+	const [keepsTime, setKeepsTime] = useState(false);
+	const startTimed =
+		underADay ||
+		keepsTime ||
+		(value.start !== "" && !value.start.endsWith("T00:00"));
+	if (startTimed && !underADay && !keepsTime) setKeepsTime(true);
 	const limitError = limitProblem(value);
 	const startError = startProblem(value);
 	const lengthError = lengthProblem(value) ?? limitError;
@@ -272,15 +280,15 @@ export function TimeAxisFields({
 						</Label>
 						<Input
 							id={`${id}-start`}
-							type={underADay ? "datetime-local" : "date"}
-							className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
-							value={underADay ? value.start : value.start.slice(0, 10)}
+							type={startTimed ? "datetime-local" : "date"}
+							className={`${CONTROL} ${startTimed ? "w-46" : "w-40"}`}
+							value={startTimed ? value.start : value.start.slice(0, 10)}
 							aria-invalid={startError !== undefined}
 							aria-describedby={describedBy("start", startError)}
 							onChange={(event) =>
 								set({
 									start:
-										underADay || event.target.value === ""
+										startTimed || event.target.value === ""
 											? event.target.value
 											: `${event.target.value}T00:00`,
 								})
