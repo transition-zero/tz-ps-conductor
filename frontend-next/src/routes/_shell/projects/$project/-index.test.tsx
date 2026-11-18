@@ -12,6 +12,7 @@ import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
@@ -183,14 +184,20 @@ test("rows and Updated order by time, whether or not a second has a fraction", a
 		network("whole", 0, { updated_at: "2026-11-18T13:10:00Z" }),
 		network("half", 0, { updated_at: "2026-11-18T13:10:00.500000Z" }),
 	];
-	await openPage();
+	const { router } = await openPage();
 	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
 
 	// Act
 	await clickHeader("Updated");
 
 	// Assert
-	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ sort: "-updated_at" }),
+	);
+	expect(
+		screen.getByRole("columnheader", { name: /^Updated/ }),
+	).toHaveAttribute("aria-sort", "descending");
+	expect(rowNames()).toEqual(["half", "whole"]);
 	await clickHeader("Updated");
 	await waitFor(() => expect(rowNames()).toEqual(["whole", "half"]));
 });
@@ -299,7 +306,7 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	// Assert
 	expect(
 		await screen.findByTestId(gridTestId.cell("Aurelia/A", "snapshot_count")),
-	).toHaveTextContent("7");
+	).toHaveTextContent(/^7$/);
 });
 
 async function renameTo(name: string) {
@@ -383,14 +390,7 @@ test("a name already taken keeps the rename dialog open with the server's word",
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
 });
 
-test("Delete project… goes to the Projects overview and says so", async () => {
-	// Arrange
-	server.use(
-		getDeleteProjectMockHandler(({ params }) => {
-			projects = projects.filter((p) => p.name !== params.project);
-		}),
-	);
-	const { router } = await openPage();
+async function confirmDelete() {
 	await userEvent.click(
 		screen.getByRole("button", { name: "Actions for Aurelia" }),
 	);
@@ -404,14 +404,152 @@ test("Delete project… goes to the Projects overview and says so", async () => 
 		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
 		"Aurelia",
 	);
+	return dialog.getByRole("button", { name: "Delete" });
+}
+
+test("Delete project… goes to the Projects overview and says so", async () => {
+	// Arrange
+	server.use(
+		getDeleteProjectMockHandler(({ params }) => {
+			projects = projects.filter((p) => p.name !== params.project);
+		}),
+	);
+	const { router } = await openPage();
+	const remove = await confirmDelete();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	await userEvent.click(remove);
 
 	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
 	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
 	expect(screen.queryByText("Page not found")).toBeNull();
+});
+
+test("a delete that lands after the person has left leaves them where they went", async () => {
+	// Arrange
+	let release = () => {};
+	server.use(
+		getDeleteProjectMockHandler(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		),
+	);
+	const { router } = await openPage();
+	await userEvent.click(await confirmDelete());
+	await act(() => router.navigate({ to: "/" }));
+
+	// Act
+	release();
+
+	// Assert
+	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
+	expect(router.state.location.pathname).toBe("/");
+});
+
+test("a project whose own read answers 404 shows Not found", async () => {
+	// Arrange
+	const { queryClient } = await openPage();
+	server.use(
+		getGetProjectMockHandler(() => {
+			throw problem(404, "No such project.");
+		}),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeVisible();
+});
+
+test("while the project is read, nothing offers to make a network in it", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Taken",
+	});
+	await screen.findByRole("button", { name: "New network" });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetProjectMockHandler(async () => {
+			await held;
+			return getGetProjectResponseMock({ name: "Aurelia", network_count: 3 });
+		}),
+	);
+
+	// Act
+	const navigated = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Aurelia" },
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "New network" })).toBeNull();
+	release();
+	await act(() => navigated);
+	expect(
+		await screen.findByRole("button", { name: "New network" }),
+	).toBeVisible();
+});
+
+test("under a base path, renaming moves the page to the new name under it", async () => {
+	// Arrange
+	vi.stubEnv("BASE_URL", "/projects/");
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	server.use(
+		getUpdateProjectMockHandler(async ({ request, params }) => {
+			const { name } = (await request.json()) as { name: string };
+			const renamed = getGetProjectResponseMock({ name, network_count: 3 });
+			projects = projects.map((p) => (p.name === params.project ? renamed : p));
+			networks = networks.map((n) => ({ ...n, project: name }));
+			return renamed;
+		}),
+	);
+	const { router } = await openPage("/projects/projects/Aurelia");
+
+	// Act
+	await renameTo("Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/projects/Aurelia%20v2",
+		),
+	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
+	).toBeVisible();
+});
+
+test("a search that matches nothing is announced without leaving the box", async () => {
+	// Arrange
+	await openPage();
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"offshore",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("status")).toHaveTextContent("No networks found"),
+	);
+	expect(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toHaveFocus();
 });
 
 test("an unknown project shows Not found", async () => {
@@ -567,7 +705,8 @@ test("a network imported into an empty project goes with it when the project is 
 		getImportNetworkMockHandler(() => current),
 		getGetImportMockHandler(() => current),
 		getDeleteProjectMockHandler(({ request }) => {
-			deleted = new URL(request.url).search;
+			const { pathname, search } = new URL(request.url);
+			deleted = `${pathname.slice(pathname.indexOf("/projects/"))}${search}`;
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
@@ -588,23 +727,10 @@ test("a network imported into an empty project goes with it when the project is 
 	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Actions for Aurelia" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete project…" }),
-	);
-	const confirm = within(
-		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
-	);
-	await userEvent.type(
-		confirm.getByRole("textbox", { name: "Type Aurelia to confirm" }),
-		"Aurelia",
-	);
-	await userEvent.click(confirm.getByRole("button", { name: "Delete" }));
+	await userEvent.click(await confirmDelete());
 
 	// Assert
-	await waitFor(() => expect(deleted).toBe("?cascade=true"));
+	await waitFor(() => expect(deleted).toBe("/projects/Aurelia?cascade=true"));
 });
 
 test("Import from New network's menu opens with this project chosen", async () => {
@@ -637,6 +763,7 @@ test("a search still being typed stays with its project when another opens", asy
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"wind",
 	);
+	expect(router.state.location.search).toEqual({});
 
 	// Act
 	await act(() =>
@@ -680,10 +807,23 @@ test("Retry after a failed read shows the networks once the server answers", asy
 
 test("while the networks load, placeholder rows stand in for the table", async () => {
 	// Arrange
-	server.use(getListNetworksMockHandler(() => new Promise(() => {})));
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListNetworksMockHandler(async () => {
+			await held;
+			return { ...empty, items: networks, total: networks.length };
+		}),
+	);
 
 	// Act
-	void renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	const rendered = renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	onTestFinished(async () => {
+		release();
+		await rendered;
+	});
 
 	// Assert
 	expect(
@@ -696,4 +836,9 @@ test("while the networks load, placeholder rows stand in for the table", async (
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toBeVisible();
+	release();
+	await rendered;
+	expect(
+		await screen.findByRole("grid", { name: "Networks" }),
+	).toBeInTheDocument();
 });

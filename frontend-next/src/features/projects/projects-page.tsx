@@ -10,7 +10,6 @@ import {
 	getListProjectsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useRef } from "react";
-import { EmptyState } from "@/components/empty-state";
 import { ListPager } from "@/components/list-pager";
 import {
 	PageHeader,
@@ -19,6 +18,7 @@ import {
 } from "@/components/page-header";
 import { SearchBox } from "@/components/search-box";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
+import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectCard } from "@/features/projects/project-card";
 import { ProjectsTable } from "@/features/projects/projects-table";
 import { useNewProject } from "@/features/projects/use-new-project";
