@@ -66,11 +66,53 @@ def test_a_refused_submission_leaves_no_instruction_for_the_next_run(tmp_path: P
     driver.has_solver_solving_until_cancelled()
 
     # Act
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError) as failed:
         driver.submit("acme", "baseline", "PyPSA", {})
 
     # Assert
+    assert "/problems/invalid-solve-params" in str(failed.value)
     assert list(solver_harness.iterdir()) == []
+
+
+def test_a_submission_refused_for_its_snapshot_weightings_fails_naming_the_refusal(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    solver_harness = tmp_path / "solver_harness"
+    driver = _build_driver_answering(
+        {"type": "/problems/invalid-snapshot-weightings", "errors": []}, solver_harness
+    )
+    driver.has_solver_solving_until_cancelled()
+
+    # Act
+    with pytest.raises(AssertionError) as failed:
+        driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Assert
+    assert "/problems/invalid-snapshot-weightings" in str(failed.value)
+    assert list(solver_harness.iterdir()) == []
+
+
+def test_a_second_submission_reads_its_own_run(tmp_path: Path) -> None:
+    # Arrange
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
+    driver._run = {"id": "run-1", "status": "succeeded"}
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
+        if method == "POST":
+            return httpx.Response(httpx.codes.ACCEPTED, json={"id": "run-2"}, request=request)
+        return httpx.Response(
+            httpx.codes.OK, json={"id": "run-2", "status": "cancelled"}, request=request
+        )
+
+    driver._send = send  # type: ignore[method-assign]
+
+    # Act
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Assert
+    driver.confirm_cancelled()
 
 
 def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure(tmp_path: Path) -> None:

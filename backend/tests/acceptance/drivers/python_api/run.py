@@ -63,13 +63,22 @@ class PythonRunDriver:
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
-        self.submit(project, network, framework, params)
+        self._send_run(project, network, params)
         if self._run is not None:
             self._get_run()
 
     def submit(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
+        self._send_run(project, network, params)
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the run submitted, found it refused: {self._refusal}"
+            ) from self._refusal
+
+    def _send_run(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+        self._run = None
+        self._refusal = None
         self._project = Project.get(project)
         self._network = network
         write_next_run_instruction(self._solver_harness, self._instruction)
@@ -278,6 +287,7 @@ class PythonRunDriver:
     def _get_solved(self) -> Network:
         if self._project is None:
             raise AssertionError("expected a solved network, found none")
+        self._get_run()
         return self._project.get_results(self._network)
 
 

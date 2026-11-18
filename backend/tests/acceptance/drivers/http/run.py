@@ -56,13 +56,26 @@ class HttpRunDriver(HttpDriver):
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
-        self.submit(project, network, framework, params)
+        self._send_run(project, network, framework, params)
         if self._run_path is not None:
             self._get_run()
 
     def submit(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
+        self._send_run(project, network, framework, params)
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the run submitted, found it refused: {self._refusal.json()}"
+            )
+
+    def _send_run(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._run_path = None
+        self._run = None
+        self._results = None
+        self._refusal = None
         self._framework = framework
         self._network_path = f"/projects/{project}/networks/{network}"
         write_next_run_instruction(self._solver_harness, self._instruction)
