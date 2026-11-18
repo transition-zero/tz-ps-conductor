@@ -489,6 +489,54 @@ test("a saved write closes the dialog without waiting for the reads it refreshes
 	);
 });
 
+test("reopening at once after a save opens on the saved weightings and their version", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const landed = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			networkReads += 1;
+			if (written.length > 0) await landed;
+			return current;
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	await waitFor(() => expect(written).toHaveLength(1));
+	setTimeout(release, 100);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit snapshot weightings" }),
+		).not.toBeInTheDocument(),
+	);
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Weightings/ }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit snapshot weightings" }),
+	);
+
+	// Assert
+	expect(await reopened.findByLabelText("Objective")).toHaveValue("2");
+
+	// Act
+	const stores = reopened.getByLabelText("Stores");
+	await user.clear(stores);
+	await user.type(stores, "1");
+	await user.click(reopened.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(2));
+	expect(written[1]?.ifMatch).toBe('"v3"');
+});
+
 test("a saved write reads the weightings and the network again, and not the runs or the projects", async () => {
 	// Arrange
 	let runsReads = 0;
@@ -585,6 +633,41 @@ test.each([
 		expect(written[0]?.ifMatch).toBe('"v9"');
 	},
 );
+
+test("Reload then Cancel leaves the side panel on the version Reload read", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			current = { ...current, version_id: "v9" };
+			versions = [...versions, version("v9", 9)];
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	const alert = await dialog.findByRole("alert");
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+	await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit snapshot weightings" }),
+		).not.toBeInTheDocument(),
+	);
+	const list = await facts();
+	await waitFor(() =>
+		expect(list.getByRole("link", { name: /^Version/ })).toHaveTextContent(
+			"v9",
+		),
+	);
+});
 
 test("Weight by spacing refused as stale shows Reload", async () => {
 	// Arrange

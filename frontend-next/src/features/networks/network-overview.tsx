@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useState } from "react";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { ImportedTile } from "@/features/networks/imported-tile";
 import { InstalledCapacity } from "@/features/networks/installed-capacity";
@@ -33,6 +34,18 @@ export function NetworkOverview({
 	version?: string;
 }) {
 	const { t } = useLingui();
+	// The header keeps its open edits through its own rename, and drops them for
+	// another network.
+	const [identity, setIdentity] = useState<{
+		name: string;
+		key: string;
+		renamedTo?: string;
+	}>({ name, key: name });
+	let headerKey = identity.key;
+	if (identity.name !== name) {
+		headerKey = identity.renamedTo === name ? identity.key : name;
+		setIdentity({ name, key: headerKey });
+	}
 	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
@@ -44,9 +57,10 @@ export function NetworkOverview({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<OverviewHeader
-				key={`${project}/${name}/${version ?? ""}`}
+				key={`${project}/${headerKey}/${version ?? ""}`}
 				network={network}
 				readOnly={version !== undefined}
+				onRenamed={(to) => setIdentity((was) => ({ ...was, renamedTo: to }))}
 			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">
 				<div className="flex w-full min-w-0 flex-1 flex-col gap-4">

@@ -26,8 +26,11 @@ import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import {
+	getGetRunResponseMock,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	act,
@@ -286,6 +289,45 @@ test("renaming in place lands on the new name's URL", async () => {
 	]);
 	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
 	expect(screen.getByText("Network renamed")).toBeVisible();
+});
+
+test("a new network under a renamed one's old name does not show the renamed one's run", async () => {
+	// Arrange
+	let renamed = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			const network = new URL(request.url).searchParams.get("network");
+			if (renamed && network === "zonal") await delay("infinite");
+			const solving = getGetRunResponseMock({
+				id: "r1",
+				status: "running",
+				started_at: new Date().toISOString(),
+				network: { project: "gb", name: network ?? "", version_id: "v2" },
+			});
+			return page([solving]);
+		}),
+	);
+	updateSucceeds();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Cancel solve" });
+	await renameTo("zonal-2030");
+	await screen.findByRole("heading", { level: 1, name: "zonal-2030" });
+	renamed = true;
+	current = { ...current, name: "zonal", version_id: "v1" };
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "zonal" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
 });
 
 test("a rename that lands after the person has left keeps them where they went", async () => {
@@ -826,6 +868,91 @@ test("a new description is saved on the version it was opened at, and still show
 			ifMatch: '"v2"',
 			name: "zonal",
 			data: { description: "Twenty zones, one day." },
+		},
+	]);
+});
+
+test("a rename straight after a description is guarded on the version the description saved", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const description = screen.getByRole("textbox", { name: "Description" });
+	await userEvent.clear(description);
+	await userEvent.type(description, "Twenty zones.");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "zonal" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await waitFor(() =>
+		expect(header().getByText("Twenty zones.")).toBeVisible(),
+	);
+	const input = screen.getByRole("textbox", { name: "Network name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "zonal-2030{Enter}");
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent).toEqual([
+		{ ifMatch: '"v2"', name: "zonal", data: { description: "Twenty zones." } },
+		{ ifMatch: '"v3"', name: "zonal", data: { name: "zonal-2030" } },
+	]);
+});
+
+test("a description opened while a rename is saved keeps its draft, and is guarded on the version the rename saved", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const sent: Sent[] = [];
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request, params }) => {
+			const data = await request.json();
+			sent.push({
+				ifMatch: request.headers.get("If-Match"),
+				name: String(params.name),
+				data,
+			});
+			if (sent.length === 1) await answered;
+			current = { ...current, ...data, version_id: `v${sent.length + 2}` };
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+	const name = screen.getByRole("textbox", { name: "Network name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, "zonal-2030");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const description = screen.getByRole("textbox", { name: "Description" });
+	await userEvent.clear(description);
+	await userEvent.type(description, "Twenty zones.");
+	await act(async () => answer());
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	await screen.findByRole("heading", { level: 1, name: "zonal-2030" });
+
+	// Assert
+	const kept = screen.getByRole("textbox", { name: "Description" });
+	expect(kept).toHaveValue("Twenty zones.");
+	await userEvent.type(kept, "{Enter}");
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent).toEqual([
+		{ ifMatch: '"v2"', name: "zonal", data: { name: "zonal-2030" } },
+		{
+			ifMatch: '"v3"',
+			name: "zonal-2030",
+			data: { description: "Twenty zones." },
 		},
 	]);
 });

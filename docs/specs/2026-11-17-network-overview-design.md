@@ -6,12 +6,12 @@ Epic: #2236. Its `## Decisions` section holds the settled decisions this design 
 
 In `frontend-next/`, a network's **Overview** tab (`/projects/$project/networks/$name`, and `versions/$version` for an earlier version) stops being a "Coming soon" placeholder. A modeller who opens a network sees, on one page:
 
-- its **name and description**, edited in place, with **Make a copy** and a ⋯ menu (Rename…, Move to project…, Delete…);
+- its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…;
 - a **Network** card with the bus and branch counts and Open map;
 - its **constraints**, custom and global, read-only;
-- its **version history**: the last 3 versions and a count, with Open history;
+- its **version history**: the last 3 versions and a count, with Open history; on an earlier version, that version with up to two older and two newer around it;
 - a **side panel** with:
-  - the count of each component type, each a link;
+  - the count of each component type, each a link, and Show all types;
   - the facts: project, copied from, version, the time axis with weightings, last solve and last updated;
   - the **installed capacity** by carrier;
 - the **time axis and weightings**, edited from the side panel's Snapshots and Weightings links;
@@ -59,7 +59,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 | 5. An earlier version, read-only. The Overview header has no actions and no editing; the tab bar shows Restore this version and still offers Make a copy… (Design change 16). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/read-only.png?raw=true" alt="Mockup: read-only version" width="420"> |
 | 6. Loading skeletons for each card, and a card whose read failed (decision 12). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/loading.png?raw=true" alt="Mockup: loading and error" width="420"> |
 | 7. Just imported: the Imported tile with the values left out (decision 11). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/imported.png?raw=true" alt="Mockup: just imported" width="420"> |
-| 8. Rename in place, and the header's ⋯ menu, dark (decisions 9, 10). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/menu-edit.png?raw=true" alt="Mockup: rename and menu" width="420"> |
+| 8. Rename in place, and the ⋯ menu, dark (decisions 9, 10). The menu is the tab bar's ⋯, not the header's (Design change 10). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/menu-edit.png?raw=true" alt="Mockup: rename and menu" width="420"> |
 | 9. A Calliope network: one component row per declared type (nodes, techs, tech nodes), as decision 17 settles; no global constraints. Its capacity limits are **ideas only**, not decided. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/calliope.png?raw=true" alt="Mockup: Calliope ideas" width="420"> |
 | 10. The Snapshots link: Edit time axis, prefilled with the current axis (decision 5). | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/edit-axis.png?raw=true" alt="Mockup: edit time axis" width="420"> |
 | 11. The Snapshots link when series are held: why it cannot replace, the series in the way, and Slice to a range. | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-network-overview/mockups/axis-slice.png?raw=true" alt="Mockup: slice to a range" width="420"> |
@@ -96,10 +96,11 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - The copies count and popover are dropped, because no endpoint lists a network's copies.
    - The hover Changes button and the header's Compare versions are dropped until there is a compare page.
    - On an earlier version the card shows the viewed version with up to two older and two newer around it (decision 14, revised 18 Nov 2026).
+   - The ring and "version shown" mark the version being displayed: on an earlier version, that version's row, not the current one (owner, 18 Nov 2026).
    - The card is hidden on a server without history, as #1571's Design change 4.
    - Pictures 1, 3.
 9. **No Draft badge, Draft row or draft history row** until drafts exist, as #1571's Design change 6 and #1684's Design change 3.
-10. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8.
+10. **One ⋯, in the tab bar, holds the network's actions; the Overview header has none** (decision 9, revised by the owner on 18 Nov 2026). On the current version it holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; on an earlier version, Make a copy… and Export netCDF. Rename… on another tab opens the Overview with its title open for editing. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8.
 11. **Loading and error states,** which the design does not draw:
    - what the route already loaded (name, description, counts, time axis) draws at once;
    - each card with its own read draws a skeleton of its own shape;
@@ -115,6 +116,8 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - custom constraints show the first 5, then "N more" as plain text, since there is no custom constraints page until the editor lands;
    - global constraints show the first 5, then "All N →" to the table.
 16. **The tab bar's Make a copy… on an earlier version copies that version** (`copy_network` takes `version_id`, `core-api.yaml:4861`). The read-only Overview's header still has no actions.
+17. **Show all types** expands the side panel's component rows. Collapsed, the rows are unchanged; expanded, the design's rows come first, then every other type the framework declares, in its order (owner, 18 Nov 2026).
+18. **On an earlier version the tab bar's version switcher shows the version's title** in place of Read-only. The lock stays, a long title truncates and reads in full in the trigger's title, and the switcher's name still says read-only (owner, 18 Nov 2026).
 
 ## Behaviour `frontend/` has
 

@@ -228,7 +228,6 @@ function WeightingsForm({
 				data: { weightings: sent, title },
 			});
 			const refreshed: QueryKey[] = [
-				getGetNetworkQueryKey(project, name),
 				getListNetworkVersionsQueryKey(project, name),
 				getGetNetworkSnapshotWeightingsQueryKey(project, name),
 				getListAllNetworksQueryKey(),
@@ -236,6 +235,10 @@ function WeightingsForm({
 			];
 			for (const queryKey of refreshed)
 				void queryClient.invalidateQueries({ queryKey });
+			// A reopen takes its If-Match from this read, so it must land first.
+			await queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey(project, name),
+			});
 			toast.add({ title: t`Weightings saved`, type: "success" });
 			onDone();
 		} catch (error) {

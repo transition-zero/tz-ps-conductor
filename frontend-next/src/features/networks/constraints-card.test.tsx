@@ -458,7 +458,7 @@ test("the Constraints card sits between the Network card and Version history", a
 	expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
-test("when the framework's types fail to load, the card shows its custom constraints and no second error", async () => {
+test("when the framework's types fail to load, the card shows its custom constraints, and the failure and Try again under Global", async () => {
 	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 	server.use(
@@ -471,17 +471,40 @@ test("when the framework's types fail to load, the card shows its custom constra
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByText("The registry is down.")).toBeVisible();
 	const body = await card();
 	expect(await body.findByRole("list", { name: "Custom" })).toBeVisible();
-	await waitFor(() =>
-		expect(
-			body.queryByRole("status", { name: "Loading global constraints" }),
-		).not.toBeInTheDocument(),
-	);
-	expect(body.queryByText("The registry is down.")).not.toBeInTheDocument();
+	expect(await body.findByText("The registry is down.")).toBeVisible();
+	expect(body.getByRole("heading", { name: "Global" })).toBeVisible();
+	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
 	expect(body.queryByRole("list", { name: "Global" })).not.toBeInTheDocument();
 	expect(globalReads).toHaveLength(0);
+});
+
+test("when the framework's types fail to load and there are no custom constraints, the card shows the failure, not No constraints.", async () => {
+	// Arrange
+	let typesFail = true;
+	globals = [global("CO2 cap")];
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (typesFail)
+				throw problem(503, "/problems/unavailable", "The registry is down.");
+			return { items: declared.map(typeSummary) };
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const body = await card();
+
+	// Assert
+	expect(await body.findByText("The registry is down.")).toBeVisible();
+	expect(body.getByRole("heading", { name: "Global" })).toBeVisible();
+	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
+
+	// Act
+	typesFail = false;
+	await userEvent.click(body.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await (await section("Global")).findByText("CO2 cap")).toBeVisible();
 });
 
 test("a sparse global constraint reads its type, carrier attribute and sense from the type's defaults", async () => {

@@ -2,7 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef, useState } from "react";
 import {
 	type DialogRefusal,
@@ -11,6 +14,7 @@ import {
 	refusalAfter,
 } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
+import { invalidateUnder } from "@/lib/query-client";
 
 // Reload reads the network, then what the dialog shows at the version it now holds,
 // so the next write's If-Match names a version the person has seen. A network gone
@@ -48,6 +52,10 @@ export function useStaleReload<T>(
 				...getGetNetworkQueryOptions(project, name),
 				staleTime: 0,
 			});
+			void invalidateUnder(
+				queryClient,
+				getGetNetworkQueryKey(project, name)[0],
+			);
 			read = await readAt(fresh.version_id ?? undefined);
 		} catch (error) {
 			if (isRetired(error)) setRefusal({ stale: true });

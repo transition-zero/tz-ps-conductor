@@ -38,9 +38,11 @@ import { toast } from "@/ui/toast";
 export function OverviewHeader({
 	network,
 	readOnly,
+	onRenamed,
 }: {
 	network: Network;
 	readOnly: boolean;
+	onRenamed?: (to: string) => void;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -95,6 +97,7 @@ export function OverviewHeader({
 		const renamed = await title.save({ name: to }, (error) =>
 			refusalOf(error, t`Could not rename the network. Try again.`, to),
 		);
+		description.follow(renamed);
 		queryClient.setQueryData(
 			getGetNetworkQueryKey(project, renamed.name),
 			renamed,
@@ -102,6 +105,9 @@ export function OverviewHeader({
 		setTyped(undefined);
 		await followRename(renamed.name);
 		removePath(queryClient, networkPath);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
 		toast.add({ title: t`Network renamed`, type: "success" });
 		for (const queryKey of [
 			getListAllNetworksQueryKey(),
@@ -121,6 +127,7 @@ export function OverviewHeader({
 		}).pathname;
 		const { pathname, searchStr, hash } = router.state.location;
 		if (pathname !== oldPath && !pathname.startsWith(`${oldPath}/`)) return;
+		onRenamed?.(to);
 		const newPath = router.buildLocation({
 			to: overview,
 			params: { project, name: to },
@@ -135,6 +142,7 @@ export function OverviewHeader({
 		const updated = await description.save({ description: text }, (error) =>
 			refusalOf(error, t`Could not save the description. Try again.`),
 		);
+		title.follow(updated);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
 		for (const queryKey of [
 			getGetNetworkQueryKey(project, name),

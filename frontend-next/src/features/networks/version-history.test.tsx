@@ -120,7 +120,7 @@ async function card() {
 
 async function rows() {
 	const list = await (await card()).findByRole("list", {
-		name: "Newest versions",
+		name: /^(Newest versions|Versions)$/,
 	});
 	return within(list).getAllByRole("listitem");
 }
@@ -244,6 +244,30 @@ test("an earlier version shows two newer and two older around it, then 2 more of
 		["v2", "Edit 2"],
 	);
 	expect((await card()).getByText("2 more · 7 versions")).toBeVisible();
+});
+
+test("an earlier version's list is named Versions, not Newest versions", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v4` });
+
+	// Assert
+	const body = await card();
+	expect(
+		await body.findByRole("list", { name: "Versions" }),
+	).toBeInTheDocument();
+	expect(
+		body.queryByRole("list", { name: "Newest versions" }),
+	).not.toBeInTheDocument();
+});
+
+test("the current version's list is named Newest versions", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await card()).findByRole("list", { name: "Newest versions" }),
+	).toBeInTheDocument();
 });
 
 test("an early version shows the two newer and the one older there are, then 3 more of 7 versions", async () => {

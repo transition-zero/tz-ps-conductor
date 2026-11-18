@@ -1907,6 +1907,10 @@ msgstr "Version {shown}, read-only, open versions"
 msgid "Version history"
 msgstr "Version history"
 
+#: src/features/networks/version-history.tsx
+msgid "Versions"
+msgstr "Versions"
+
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"

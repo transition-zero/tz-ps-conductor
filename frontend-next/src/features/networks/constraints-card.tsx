@@ -182,9 +182,8 @@ export function ConstraintsCard({
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	const declared =
-		types.data?.items.some((type) => type.url_token === GLOBAL) ??
-		(types.isError ? false : undefined);
+	const declared = types.data?.items.some((type) => type.url_token === GLOBAL);
+	const typesFailed = types.isError && declared === undefined;
 	const globals = useQuery({
 		...getListComponentsQueryOptions(project, name, GLOBAL, {
 			limit: SHOWN,
@@ -203,12 +202,14 @@ export function ConstraintsCard({
 		throw notFound();
 	const custom = network.constraints ?? [];
 	const link = componentTypeLink(project, name, version ?? null, GLOBAL);
-	const failed = declared === true && (globals.isError || description.isError);
+	const failed =
+		typesFailed ||
+		(declared === true && (globals.isError || description.isError));
 	const pending =
-		declared === undefined ||
-		(declared &&
-			!failed &&
-			(globals.data === undefined || description.data === undefined));
+		!failed &&
+		(declared === undefined ||
+			(declared &&
+				(globals.data === undefined || description.data === undefined)));
 	const noGlobal = !failed && (declared === false || globals.data?.total === 0);
 	const defaults = typeDefaults(description.data);
 	const skeleton = (label: string) => (
@@ -226,8 +227,15 @@ export function ConstraintsCard({
 	if (failed)
 		globalBody = (
 			<ReadFailed
-				error={globals.isError ? globals.error : description.error}
+				error={
+					typesFailed
+						? types.error
+						: globals.isError
+							? globals.error
+							: description.error
+				}
 				onRetry={() => {
+					if (typesFailed) void types.refetch();
 					if (globals.isError) void globals.refetch();
 					if (description.isError) void description.refetch();
 				}}
@@ -280,9 +288,9 @@ export function ConstraintsCard({
 								</p>
 							)}
 						</Section>
-						{declared === undefined
+						{declared === undefined && !failed
 							? skeleton(t`Loading global constraints`)
-							: declared && (
+							: (declared || failed) && (
 									<Section
 										label={t({ message: "Global", context: "constraints" })}
 									>

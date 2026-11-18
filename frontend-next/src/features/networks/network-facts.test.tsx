@@ -854,7 +854,7 @@ test("a network without buses draws no Network card until its framework's types 
 	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
 });
 
-test("a network without buses whose framework's types fail to load has no Network card, and one error", async () => {
+test("a network without buses whose framework's types fail to load has no Network card, and the error only in the side panel and the Constraints card", async () => {
 	// Arrange
 	current = { ...current, component_counts: {} };
 	server.use(
@@ -870,7 +870,13 @@ test("a network without buses whose framework's types fail to load has no Networ
 	expect(
 		await (await panel()).findByText("The registry is down."),
 	).toBeVisible();
-	expect(screen.getAllByText("The registry is down.")).toHaveLength(1);
+	const constraints = screen.getByRole("heading", { name: "Constraints" });
+	expect(
+		within(constraints.closest("section") as HTMLElement).getByText(
+			"The registry is down.",
+		),
+	).toBeVisible();
+	expect(screen.getAllByText("The registry is down.")).toHaveLength(2);
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
 });

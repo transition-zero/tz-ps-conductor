@@ -256,7 +256,12 @@ export function VersionHistory({
 			) : (
 				<>
 					{copiedFrom && <CopiedFromLine source={copiedFrom} />}
-					<ol aria-label={t`Newest versions`} className="flex flex-col py-1">
+					<ol
+						aria-label={
+							version === undefined ? t`Newest versions` : t`Versions`
+						}
+						className="flex flex-col py-1"
+					>
 						{rows.map((row, index) => {
 							const current = row.version_id === latest.data?.version_id;
 							return (
