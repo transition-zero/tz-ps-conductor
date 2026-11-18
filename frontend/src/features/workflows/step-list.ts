@@ -27,6 +27,14 @@ export function stepLabel(step: WorkflowStepDescription): string {
 	return step.label ?? step.name;
 }
 
+// Two steps may carry one label, so the name tells them apart where that happens.
+export function isLabelShared(
+	step: WorkflowStepDescription,
+	steps: readonly WorkflowStepDescription[],
+): boolean {
+	return steps.filter((held) => stepLabel(held) === stepLabel(step)).length > 1;
+}
+
 // By group name, each group's steps in the order the server listed them.
 export function groupSteps(
 	steps: readonly WorkflowStepDescription[],

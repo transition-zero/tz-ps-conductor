@@ -25,11 +25,14 @@ export interface StepValueFieldProps {
 	type: WorkflowStepValueType;
 	value: unknown;
 	onChange: (value: unknown) => void;
+	// The names of the variables a reference may name. Without them a reference kind
+	// shows a note alone, because a workflow with no variable has nothing to point at.
+	references?: readonly string[];
 }
 
 export function StepValueField(props: StepValueFieldProps) {
 	const id = useId();
-	const note = noteFor(props.type.kind);
+	const note = noteFor(props);
 	if (note !== undefined) {
 		return (
 			<FieldRow id={id} label={props.label} isLabelled={false}>
@@ -50,6 +53,7 @@ function StepValueControl({
 	type,
 	value,
 	onChange,
+	references,
 }: StepValueFieldProps & { id: string }) {
 	switch (type.kind) {
 		case "boolean":
@@ -79,6 +83,17 @@ function StepValueControl({
 					id={id}
 					label={label}
 					values={type.allowed_values ?? []}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+		case "network_ref":
+			return (
+				<ReferenceControl
+					id={id}
+					label={label}
+					names={references ?? []}
+					isOptional={type.is_optional}
 					value={value}
 					onChange={onChange}
 				/>
@@ -207,11 +222,72 @@ function ModelControl({
 	);
 }
 
-function noteFor(kind: WorkflowStepValueType["kind"]): string | undefined {
-	if (kind === "network" || kind === "network_ref") {
+// A reference the workflow no longer has a variable for keeps its control, or the step
+// holds a name the modeller cannot see and cannot clear.
+function noteFor({
+	type,
+	value,
+	references,
+}: StepValueFieldProps): string | undefined {
+	if (type.kind === "network") {
 		return READS_A_NETWORK;
 	}
-	return kind === "unknown" ? NO_CONTROL : undefined;
+	if (type.kind === "network_ref") {
+		return (references ?? []).length === 0 && readReferenceName(value) === null
+			? READS_A_NETWORK
+			: undefined;
+	}
+	return type.kind === "unknown" ? NO_CONTROL : undefined;
+}
+
+function readReferenceName(value: unknown): string | null {
+	return (value as { $var?: string } | null)?.$var ?? null;
+}
+
+// A step such as `save` takes exactly one of two references, so an optional one must be
+// clearable or both stay set.
+const NO_REFERENCE = "\u0000none";
+
+function ReferenceControl({
+	id,
+	label,
+	names,
+	isOptional,
+	value,
+	onChange,
+}: {
+	id: string;
+	label: string;
+	names: readonly string[];
+	isOptional: boolean;
+	value: unknown;
+	onChange: (value: unknown) => void;
+}) {
+	const held = readReferenceName(value);
+	const shown =
+		held !== null && !names.includes(held) ? [...names, held] : names;
+	return (
+		<Select
+			value={held}
+			onValueChange={(next) => next !== null && onChange(readReference(next))}
+		>
+			<SelectTrigger aria-label={label} id={id}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{isOptional && <SelectItem value={NO_REFERENCE}>None</SelectItem>}
+				{shown.map((name) => (
+					<SelectItem key={name} value={name}>
+						{name}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+function readReference(name: string): unknown {
+	return name === NO_REFERENCE ? null : { $var: name };
 }
 
 // Only a single control takes the label through `for`; a group names itself.
