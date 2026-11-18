@@ -25,6 +25,7 @@ export default defineConfig({
 				"updates.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
+				"user-data.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,
@@ -39,10 +40,11 @@ export default defineConfig({
 			expect: { timeout: 120_000 },
 		},
 		{
-			// Installs one packaged version and updates it to the next; desktop.yml runs it
-			// on Windows and Linux.
+			// Installs one packaged version and updates it to the next, and on Windows
+			// installs the app over the old TZ Power System Composer; desktop.yml runs it on
+			// Windows and Linux.
 			name: "update",
-			testMatch: "update.spec.ts",
+			testMatch: ["update.spec.ts", "upgrade.spec.ts"],
 			workers: 1,
 			timeout: 1_800_000,
 		},

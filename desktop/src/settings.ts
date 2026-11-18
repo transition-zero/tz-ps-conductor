@@ -223,7 +223,7 @@ function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
 function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
 	let directory: string | undefined;
 	try {
-		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-composer-path-"));
+		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-conductor-path-"));
 		const file = path.join(directory, "path");
 		spawnSync(
 			env.SHELL || "/bin/zsh",

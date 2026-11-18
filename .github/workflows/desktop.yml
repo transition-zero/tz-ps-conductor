@@ -91,8 +91,9 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
-    timeout-minutes: 90
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build, and
+    # builds the app twice more for the update and upgrade tests.
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       # A push or same-repository pull_request run has no inputs, so it builds every OS. The
@@ -103,7 +104,7 @@ jobs:
       matrix:
         os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
-      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
+      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
       DISPLAY_WRAPPER: ${{ matrix.os == 'ubuntu-22.04' && 'xvfb-run -a' || '' }}
       # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
@@ -149,9 +150,10 @@ jobs:
       - name: Type-check the app and its tests
         run: pnpm exec tsc --noEmit
 
-      # Runs on every OS so the Windows stop path is exercised on Windows.
+      # Runs on every OS so the Windows stop path is exercised on Windows. One test starts
+      # Electron to hold a single-instance lock, which needs a display on Linux.
       - name: Run the Node tests
-        run: pnpm exec playwright test --project node
+        run: $DISPLAY_WRAPPER pnpm exec playwright test --project node
 
       # The standalone Python with Conductor installed from the lock, and no Calliope,
       # which the wheel leaves out too. Of the
@@ -221,7 +223,7 @@ jobs:
       # damaged.
       - name: Check the app's ad-hoc signature
         if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+        run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
@@ -248,17 +250,28 @@ jobs:
           pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
           bash scripts/latest-metadata.sh release-next nightly
 
+      # An empty nsis.guid makes electron-builder derive it from the old appId, as it did
+      # for the old app.
+      - name: Build the app as the old TZ Power System Composer, for the upgrade test
+        if: runner.os == 'Windows' && env.APP_VERSION == ''
+        run: |
+          pnpm exec electron-builder --publish never -c.appId=org.transitionzero.composer \
+            -c.productName="TZ Power System Composer" \
+            -c.extraMetadata.productName="TZ Power System Composer" \
+            -c.nsis.guid= -c.directories.output=release-old
+
       # An AppImage mounts itself with FUSE 2, which the runner image leaves out.
       - name: Install FUSE 2
         if: runner.os == 'Linux' && env.APP_VERSION == ''
         working-directory: .
         run: sudo apt-get update && sudo apt-get install --yes libfuse2
 
-      - name: Update the installed app to the next version from a local feed
+      - name: Update the installed app to the next version, and on Windows install it over the old app
         if: runner.os != 'macOS' && env.APP_VERSION == ''
         env:
           DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release
           DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release-next
+          DESKTOP_UPGRADE_FROM: ${{ github.workspace }}/desktop/release-old
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"

@@ -1,6 +1,6 @@
 {
   "name": "tz-ps-composer-desktop",
-  "productName": "TZ Power System Composer",
+  "productName": "Conductor",
   "version": "0.0.0",
   "private": true,
   "type": "module",

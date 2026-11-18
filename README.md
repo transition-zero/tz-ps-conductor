@@ -155,17 +155,25 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   anyway**.
 - **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
   Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
-  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
-  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
-  terminal and open the app as usual:
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
 
   ```bash
-  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
 - **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
   then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
+
+**Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
+the old app before you first open Conductor: on that first launch Conductor copies the old
+app's settings, port and browser storage, so your remembered columns and unsaved drafts
+carry over, and it asks you to quit the old app if it is still open. On Windows the new
+installer, or the update, replaces the old app. On Linux the AppImage replaces itself. On
+macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
+opened and shows your data, delete `TZ Power System Composer.app` from Applications.
 
 **Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),

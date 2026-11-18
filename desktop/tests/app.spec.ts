@@ -34,6 +34,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
+import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -139,10 +140,17 @@ function environment(
 	return { ...env, ...extra };
 }
 
-async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
+/** A packaged app is given a `preferences.json` that dismisses its first-run notice,
+ * unless `userData` must start empty. */
+async function launch(
+	extra: NodeJS.ProcessEnv = {},
+	{
+		userData = path.join(scratch, "user-data"),
+		empty = false,
+	}: { userData?: string; empty?: boolean } = {},
+): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	const userData = path.join(scratch, "user-data");
-	if (packaged !== undefined) {
+	if (packaged !== undefined && !empty) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
@@ -366,9 +374,149 @@ test("is named for the product, not the package", async () => {
 	const name = await app.evaluate(({ app }) => app.name);
 
 	// Assert
-	expect(name).toBe("TZ Power System Composer");
+	expect(name).toBe("Conductor");
 	await app.close();
 });
+
+test("keeps the old app's drafts and remembered columns on the first launch", async () => {
+	// Arrange
+	const appData = path.join(scratch, "app-data");
+	const old = await launch(
+		{},
+		{ userData: path.join(appData, OLD_USER_DATA_FOLDER) },
+	);
+	await expectProjectsPage(old.page);
+	const origin = new URL(old.page.url()).origin;
+	await old.page.evaluate(seedStorage);
+	await old.app.close();
+
+	// Act
+	const current = await launch(
+		{},
+		{ userData: path.join(appData, USER_DATA_FOLDER), empty: true },
+	);
+	await expectProjectsPage(current.page);
+
+	// Assert
+	expect(new URL(current.page.url()).origin).toBe(origin);
+	expect(await current.page.evaluate(readStorage)).toEqual({
+		columns: '["p_nom"]',
+		draft: { seeded: true },
+	});
+	await current.app.close();
+});
+
+test("refuses while the old app runs, and copies its profile at the next launch once it has quit", async () => {
+	// Arrange
+	const appData = path.join(scratch, "app-data");
+	const oldUserData = path.join(appData, OLD_USER_DATA_FOLDER);
+	const userData = path.join(appData, USER_DATA_FOLDER);
+	const old = await launch({}, { userData: oldUserData });
+	await expectProjectsPage(old.page);
+	const origin = new URL(old.page.url()).origin;
+	await old.app.close();
+	const holder = spawn(
+		require("electron") as string,
+		[path.join(import.meta.dirname, "fixtures", "hold-lock.mjs"), oldUserData],
+		{ stdio: ["ignore", "pipe", "ignore"] },
+	);
+	await untilSaid(holder, "stdout", "holding");
+
+	// Act
+	const { executablePath, args } = commandLine(userData);
+	const refused = spawn(executablePath, args, {
+		env: environment(old.root),
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	await untilSaid(
+		refused,
+		"stderr",
+		`Quit ${OLD_USER_DATA_FOLDER}, then open Conductor again`,
+	);
+	// Long enough for Chromium, ready and showing the dialog, to write its profile files.
+	await new Promise((resolve) => setTimeout(resolve, 5_000));
+	await stop(refused);
+	await stop(holder);
+	const current = await launch({}, { userData, empty: true });
+	await expectProjectsPage(current.page);
+
+	// Assert
+	expect(new URL(current.page.url()).origin).toBe(origin);
+	await current.app.close();
+});
+
+async function untilSaid(
+	child: ChildProcess,
+	stream: "stdout" | "stderr",
+	text: string,
+): Promise<void> {
+	let said = "";
+	child[stream]?.setEncoding("utf8");
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`Never said "${text}": ${said}`)),
+			60_000,
+		);
+		child[stream]?.on("data", (chunk: string) => {
+			said += chunk;
+			if (said.includes(text)) {
+				clearTimeout(timer);
+				resolve();
+			}
+		});
+	});
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) {
+		return;
+	}
+	const exited = new Promise((resolve) => child.once("exit", resolve));
+	child.kill("SIGKILL");
+	await exited;
+}
+
+/** The frontend's remembered columns and drafts, written as an old build stores them. */
+async function seedStorage(): Promise<void> {
+	localStorage.setItem("composer.columns.PyPSA/generators", '["p_nom"]');
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer", 1);
+		request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	await new Promise<void>((resolve, reject) => {
+		const transaction = database.transaction("drafts", "readwrite");
+		transaction.objectStore("drafts").put({ seeded: true }, "smoke/grid");
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+	});
+	database.close();
+}
+
+async function readStorage(): Promise<{
+	columns: string | null;
+	draft: unknown;
+}> {
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	const draft = await new Promise<unknown>((resolve, reject) => {
+		const request = database
+			.transaction("drafts")
+			.objectStore("drafts")
+			.get("smoke/grid");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	database.close();
+	return {
+		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
+		draft,
+	};
+}
 
 test("a second launch focuses the first window", async () => {
 	// Arrange

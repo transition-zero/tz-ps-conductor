@@ -1,4 +1,5 @@
-import { availableParallelism, homedir, totalmem } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -38,6 +39,12 @@ import {
 	type Updater,
 	type UpdateState,
 } from "./updates.ts";
+import {
+	copyOldUserData,
+	OLD_USER_DATA_FOLDER,
+	USER_DATA_FOLDER,
+	type UserDataCopy,
+} from "./user-data.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -57,10 +64,56 @@ const webPreferences: WebPreferences = {
 	sandbox: true,
 };
 
-if (app.requestSingleInstanceLock()) {
+// A --user-data-dir, as the tests give, names the folder instead; pinning would override
+// it. The old folder is then its sibling.
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
+}
+let copy: UserDataCopy | Error;
+try {
+	copy = copyOldUserData(app.getPath("userData"));
+} catch (error) {
+	copy = error as Error;
+}
+if (copy === "old-app-running") {
+	refuse(`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`);
+} else if (copy instanceof Error) {
+	// Quitting, rather than starting with an empty profile, keeps the copy for next launch.
+	refuse(
+		`${PRODUCT_NAME} could not copy the settings of ${OLD_USER_DATA_FOLDER}`,
+		copy.message,
+	);
+} else if (app.requestSingleInstanceLock()) {
+	if (copy === "copied") {
+		console.log(`Copied the settings of ${OLD_USER_DATA_FOLDER}`);
+	}
 	run();
 } else {
 	app.quit();
+}
+
+/** Chromium writes its profile into userData once ready, and a folder that is not empty
+ * would never be copied into, so a refused launch writes to a throwaway folder. */
+function refuse(message: string, detail?: string): void {
+	const throwaway = mkdtempSync(
+		path.join(tmpdir(), "tz-ps-conductor-refused-"),
+	);
+	app.setPath("userData", throwaway);
+	app.on("quit", () => {
+		try {
+			rmSync(throwaway, { recursive: true, force: true });
+		} catch {}
+	});
+	void app.whenReady().then(async () => {
+		console.error(detail === undefined ? message : `${message}: ${detail}`);
+		await dialog.showMessageBox({
+			type: "warning",
+			message,
+			detail,
+			buttons: ["Quit"],
+		});
+		app.quit();
+	});
 }
 
 function run(): void {
