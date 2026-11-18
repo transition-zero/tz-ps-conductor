@@ -3052,9 +3052,9 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, composer]
+          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `composer` marks a line Conductor wrote itself: that the
+            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
             attempt restarted after a recovery, or how many lines the cap dropped.
         text: {type: string}
 

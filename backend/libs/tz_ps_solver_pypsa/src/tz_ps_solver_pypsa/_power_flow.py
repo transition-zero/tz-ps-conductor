@@ -61,7 +61,7 @@ def solve_power_flow(
     arguments = build_pf_arguments(request.params)
     listed = ", ".join(f"{name}={value!r}" for name, value in arguments.items())
     request.log.write(
-        [LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=f"Running pf({listed})")]
+        [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=f"Running pf({listed})")]
     )
     read = read_input_handover(request.input_handover, limits)
     declared_types = build_component_types_by_name(read.model)
@@ -144,7 +144,7 @@ def _build_convergence_lines(result: Mapping[str, DataFrame]) -> list[LogLine]:
             )
         )
     at = datetime.now(UTC)
-    return [LogLine(at=at, source=LogSource.COMPOSER, text=text) for text in texts]
+    return [LogLine(at=at, source=LogSource.CONDUCTOR, text=text) for text in texts]
 
 
 def _validate_no_dc_lines(network: pypsa.Network) -> None:

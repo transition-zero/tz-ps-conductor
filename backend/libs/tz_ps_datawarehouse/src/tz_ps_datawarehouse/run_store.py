@@ -221,7 +221,7 @@ class RunStore(Protocol):
         ``LogCap``.
 
         Past the cap the lines between the head and the tail are dropped, and one
-        ``COMPOSER`` line where they were counts them. Writes nothing, and does not raise,
+        ``CONDUCTOR`` line where they were counts them. Writes nothing, and does not raise,
         once the job has ended, in the statement that writes, so a line a cancelled solve
         sends late is not kept. Raises UnknownJobError if absent.
         """
@@ -231,7 +231,7 @@ class RunStore(Protocol):
         """Drop every line of this attempt, and no other's, before a recovered step
         writes it again.
 
-        When there was a line to drop, a ``COMPOSER`` line notes the restart and the
+        When there was a line to drop, a ``CONDUCTOR`` line notes the restart and the
         attempt's ``restart`` count rises, so a caller may restart every attempt before
         its first write. Raises UnknownJobError
         if absent.
