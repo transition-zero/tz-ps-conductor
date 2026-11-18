@@ -313,7 +313,9 @@ def test_a_delete_leaves_the_attribute_unset_on_each_warehouse_kind(
 
     # Assert
     _assert_names_version(response, _read_version_id(backend_client))
-    assert "p_set" not in get(backend_client, f"{network_url()}/components/loads/demand").json()
+    loads = get(backend_client, f"{network_url()}/components/loads?name_prefix=demand")
+    assert loads.status_code == 200, loads.text
+    assert [load.get("p_set") for load in loads.json()["items"]] == [None]
     assert get(backend_client, f"{network_url()}/series:index").json()["series"] == {}
     read = get(backend_client, f"{network_url()}/series/{_ITEM}")
     assert read.status_code == 404, read.text
