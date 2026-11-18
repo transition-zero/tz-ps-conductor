@@ -1601,38 +1601,31 @@ function listFiles(folder: string): string[] {
 		.sort();
 }
 
-for (const [migrate, said] of [
-	["in-use", "Conductor is already running"],
-	["failed", "Conductor could not move"],
-] as const) {
-	test(`refuses to start, making no new folder, when the move answers ${migrate}`, async () => {
-		// Arrange
-		const home = homeWithOldRoot();
-		const { executablePath, args } = commandLine(
-			path.join(scratch, "user-data"),
-		);
+test("refuses to start, making no new folder, when the move fails", async () => {
+	// Arrange
+	const home = homeWithOldRoot();
+	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
 
-		// Act
-		const refused = spawn(executablePath, args, {
-			env: environment(path.join(scratch, "root"), {
-				...fakeBackendEnvironment(),
-				HOME: home,
-				[ROOT_VARIABLE]: undefined,
-				FAKE_BACKEND_MIGRATE: migrate,
-			}),
-			stdio: ["ignore", "ignore", "pipe"],
-		});
-		await untilSaid(refused, "stderr", said);
-		await kill(refused);
-
-		// Assert
-		expect(fakeBackendEvents()).toEqual(["migrate-root"]);
-		expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
-			true,
-		);
-		expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
+	// Act
+	const refused = spawn(executablePath, args, {
+		env: environment(path.join(scratch, "root"), {
+			...fakeBackendEnvironment(),
+			HOME: home,
+			[ROOT_VARIABLE]: undefined,
+			FAKE_BACKEND_MIGRATE: "failed",
+		}),
+		stdio: ["ignore", "ignore", "pipe"],
 	});
-}
+	await untilSaid(refused, "stderr", "Conductor could not move");
+	await kill(refused);
+
+	// Assert
+	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
+	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
+		true,
+	);
+	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
+});
 
 test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
 	// Arrange

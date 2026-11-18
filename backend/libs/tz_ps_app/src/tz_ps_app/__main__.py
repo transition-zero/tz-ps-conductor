@@ -39,6 +39,7 @@ if sys.platform == "win32":
     import ctypes
     import msvcrt
 
+CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
 ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
@@ -53,7 +54,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         args.run(parser, args)
     except InvalidConfigError as exc:
-        parser.exit(2, f"{parser.prog}: error: {exc}\n")
+        parser.exit(CONFIG_ERROR_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
     except StorageRootInUseError as exc:
         parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
     except StorageRootNotMovedError as exc:
@@ -61,7 +62,15 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tz-ps-conductor")
+    parser = argparse.ArgumentParser(
+        prog="tz-ps-conductor",
+        epilog=(
+            f"exit codes: {CONFIG_ERROR_EXIT_CODE} the config or the flags are refused; "
+            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root; "
+            f"{ROOT_NOT_MOVED_EXIT_CODE} the old default root ~/tz-ps-composer could not "
+            "be moved, and is left where it was"
+        ),
+    )
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="serve the app and its API on one port")

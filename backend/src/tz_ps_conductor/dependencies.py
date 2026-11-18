@@ -78,7 +78,12 @@ from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagi
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.root_lock import RootLock
-from tz_ps_conductor.root_move import RootMove, log_root_move, migrate_default_root
+from tz_ps_conductor.root_move import (
+    RootMove,
+    find_ignored_old_config,
+    log_root_move,
+    migrate_default_root,
+)
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
 from tz_ps_conductor.visible_memory import read_visible_memory_bytes
@@ -223,10 +228,16 @@ def _discover_on_first_lookup() -> None:
     # discover_frameworks, and would otherwise go to bare stderr. A bad config must not
     # fail a registry read, and would fail it on every read after, because nothing is
     # discovered; get_runner and get_warehouse still raise it.
+    # A refused move of the old default root is not a bad config, and is raised.
     try:
-        _configure_logging(get_config(LoggingConfig))
-    except (InvalidConfigError, OSError) as exc:
+        config = get_config(LoggingConfig)
+    except InvalidConfigError as exc:
         logger.warning("discovering frameworks without the configured logging: %s", exc)
+    else:
+        try:
+            _configure_logging(config)
+        except OSError as exc:
+            logger.warning("discovering frameworks without the configured logging: %s", exc)
     discover_frameworks()
 
 
@@ -613,10 +624,9 @@ def _migrate_unless_named(sections: Mapping[str, object]) -> None:
     earlier one gave, for the log."""
     global _root_move
     storage = sections.get(StorageConfig.key)
-    if isinstance(storage, dict) and "root_path" in storage:
-        return
+    named = isinstance(storage, dict) and "root_path" in storage
     with _lock:
-        move = migrate_default_root()
+        move = find_ignored_old_config() if named else migrate_default_root()
         if move is not None:
             _root_move = move
 

@@ -55,9 +55,18 @@ and ignores the rest; a key no package claims is ignored.
 
 A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
 its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
-and a `storage.root_path` there that names `~/tz-ps-composer` is rewritten to
-`~/tz-ps-conductor`. `tz-ps-conductor migrate-root` makes that move alone; it exits with
-code 4, and moves nothing, while a backend holds the old folder.
+and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
+is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
+file that cannot be read stops the move. When `--root`, or a config that names a
+`storage.root_path`, overrides the root, nothing moves and the log says the old config
+file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
+command, exits with:
+
+- **2** when the config or the flags are refused;
+- **4** when another process holds the storage root, the old one included; nothing moves;
+- **5** when the old root could not be moved, for example after waiting 60 seconds for
+  another process that is moving it. The folder stays where it was, and the message says
+  when its config file was already rewritten.
 
 ### Checking for a newer release
 

@@ -46,6 +46,9 @@ export function migrateDefaultRoot(
 	) {
 		return { outcome: "not-needed" };
 	}
+	console.log(
+		`Moving ${expandHome(FORMER_DEFAULT_ROOT, home)} to ${expandHome(DEFAULT_ROOT, home)}`,
+	);
 	const result = spawnSync(program.command, [...program.args, "migrate-root"], {
 		env,
 		encoding: "utf8",
@@ -74,15 +77,16 @@ export function migrateDefaultRoot(
 	return { outcome, detail, log };
 }
 
-/** The backend moves nothing under such a document either; this only saves the process.
- * One that cannot be read is left for `serve` to report. */
+/** Only a document that reads and names a root: the backend moves nothing under it
+ * either, so this only saves the process. Any other runs the move, and the backend
+ * refuses what it cannot read. */
 function isRootNamedByVariable(env: NodeJS.ProcessEnv, home: string): boolean {
 	if (env[CONFIG_VARIABLE] === undefined) {
 		return false;
 	}
 	const source = readConfigSource(env, home);
 	if (source.kind === "unreadable" || source.document === undefined) {
-		return true;
+		return false;
 	}
 	const storage = source.document.storage;
 	return isMapping(storage) && Object.hasOwn(storage, "root_path");

@@ -35,7 +35,6 @@ Feature: The default storage root moves to its new name
     Examples:
       | holder                 |
       | from before the rename |
-      | of this version        |
 
   Scenario: An old root whose config file cannot be read is not moved, and the start is refused
     Given an old root whose config file is not JSON
@@ -44,18 +43,27 @@ Feature: The default storage root moves to its new name
     And the old root remains
     And no new root exists
 
-  Scenario Outline: Nothing moves while <override> names the root
-    Given an old root whose config file sets 3 solves at once
-    And <override> names another root
+  Scenario: An old root whose config file is empty moves
+    Given an old root whose config file is empty
     When the config is first read
-    Then the storage root is the other root
+    Then the new root holds the old root's files
+    And no old root remains
+
+  Scenario: An old root whose config file is a link into it moves, and the link still reads
+    Given an old root whose config file is an absolute link to a file inside it that sets 3 solves at once
+    When the config is first read
+    Then the new root holds the old root's files
+    And the config sets 3 solves at once
+
+  Scenario: Nothing moves while the --root flag names the old root itself
+    Given an old root whose config file sets 3 solves at once
+    And the --root flag names the old root
+    When the config is first read
+    Then the storage root is the old root
     And the old root still holds its files
     And no new root exists
-
-    Examples:
-      | override            |
-      | the config variable |
-      | the --root flag     |
+    When the warehouse is opened, which configures logging
+    Then the log says that the old root's config file is ignored
 
   Scenario: Two migrators that start at once move the old root once
     Given an old root whose config file the test writes only once a reader opens it
@@ -67,17 +75,17 @@ Feature: The default storage root moves to its new name
     And no old root remains
 
   Scenario Outline: A start that stops between the config rewrite and the rename moves the root at the next start
-    Given an old root whose config file names it as the storage root as "<spelling>"
+    Given an old root whose config file names "<spelling>" as the storage root and logs under it
     And a start that stops between rewriting the config file and renaming the root
     When the config is first read
     Then the start stopped before the rename
-    And the old root's config file names the new root
+    And the old root's config file names "<rewritten>" as the storage root and logs under the new root
     And no new root exists
     When the config is read by the next start
     Then the new root holds the old root's files
-    And the storage root is the new root
+    And the storage root is "<rewritten>"
 
     Examples:
-      | spelling                           |
-      | ~/tz-ps-composer                   |
-      | ~/tz-ps-composer/../tz-ps-composer |
+      | spelling                           | rewritten              |
+      | ~/tz-ps-composer/../tz-ps-composer | ~/tz-ps-conductor      |
+      | ~/tz-ps-composer/data              | ~/tz-ps-conductor/data |

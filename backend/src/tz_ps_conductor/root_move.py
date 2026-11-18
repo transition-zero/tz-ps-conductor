@@ -16,7 +16,7 @@ from typing import BinaryIO
 
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH, STATE_DIRECTORY
 
-from tz_ps_conductor.errors import StorageRootInUseError, StorageRootNotMovedError
+from tz_ps_conductor.errors import StorageRootNotMovedError
 from tz_ps_conductor.root_lock import RootLock
 
 FORMER_DEFAULT_ROOT_PATH = "~/tz-ps-composer"
@@ -54,6 +54,8 @@ else:
 class RootMove(StrEnum):
     MOVED = "MOVED"
     OLD_REMAINS = "OLD_REMAINS"
+    OLD_CONFIG_IGNORED = "OLD_CONFIG_IGNORED"
+    """An override names the root, and the old root still holds a config file."""
 
 
 def migrate_default_root() -> RootMove | None:
@@ -74,16 +76,32 @@ def migrate_default_root() -> RootMove | None:
         return RootMove.MOVED
 
 
+def find_ignored_old_config() -> RootMove | None:
+    """For a start whose config names its own root, so nothing moves."""
+    old_config = Path(FORMER_DEFAULT_ROOT_PATH).expanduser() / CONFIG_FILENAME
+    return RootMove.OLD_CONFIG_IGNORED if old_config.exists() else None
+
+
 def log_root_move(move: RootMove) -> None:
     old, new = (Path(path).expanduser() for path in (FORMER_DEFAULT_ROOT_PATH, DEFAULT_ROOT_PATH))
     if move is RootMove.MOVED:
         logger.info("moved the storage root %s to %s", old, new)
-    else:
+    elif move is RootMove.OLD_REMAINS:
         logger.warning("using %s; %s remains, and nothing in it is read", new, old)
+    else:
+        logger.warning(
+            "the config names the storage root, so %s is ignored and nothing moves",
+            old / CONFIG_FILENAME,
+        )
 
 
 def _open_move_lock() -> BinaryIO:
-    lock_file = Path(_MOVE_LOCK_PATH).expanduser().open("a+b")
+    path = Path(_MOVE_LOCK_PATH).expanduser()
+    try:
+        lock_file = path.open("a+b")
+    except OSError as exc:
+        old = Path(FORMER_DEFAULT_ROOT_PATH).expanduser()
+        raise StorageRootNotMovedError(old, f"{path} cannot be opened: {exc}") from exc
     try:
         # msvcrt locks from the file position, so every process must lock byte 0.
         lock_file.seek(0)
@@ -108,43 +126,62 @@ def _rename_root(old: Path, new: Path) -> None:
     """The config file is rewritten before the rename, so a crash or a failed rename
     between the two leaves an old root whose config no longer names it, which the next
     start moves."""
-    lock = RootLock(old, old / STATE_DIRECTORY)
     try:
-        _write_moved_config(old / CONFIG_FILENAME, old)
+        lock = RootLock(old, old / STATE_DIRECTORY)
+    except OSError as exc:
+        raise StorageRootNotMovedError(old, f"its lock cannot be taken: {exc}") from exc
+    try:
+        rewritten = _write_moved_config(old / CONFIG_FILENAME, old)
         if sys.platform == "win32":
             # Windows refuses to rename a folder that holds an open file.
             lock.stop()
-            try:
-                old.rename(new)
-            except OSError as exc:
-                raise StorageRootInUseError(old) from exc
-        else:
-            try:
-                old.rename(new)
-            except OSError as exc:
-                raise StorageRootNotMovedError(old, f"renaming it to {new} failed: {exc}") from exc
+        try:
+            old.rename(new)
+        except OSError as exc:
+            note = (
+                f"; its {CONFIG_FILENAME} already names {new}, so the next start moves it"
+                if rewritten
+                else ""
+            )
+            raise StorageRootNotMovedError(
+                old, f"renaming it to {new} failed: {exc}{note}"
+            ) from exc
     finally:
         lock.stop()
 
 
-def _write_moved_config(path: Path, old: Path) -> None:
-    """Points a ``storage.root_path`` that names the old root at the new default, so the
-    next start does not create an empty old root. A file that cannot be read stops the
-    move, since whether it names the old root cannot be told. A symbolic link stays one:
-    its target is rewritten."""
+def _write_moved_config(path: Path, old: Path) -> bool:
+    """Points ``storage.root_path`` and ``logging.file.path`` at the same place under the
+    new default when they lie under the old root, so the next start neither creates an
+    empty old root nor logs into one, and answers whether it wrote. A file that cannot be
+    read stops the move, since what it names cannot be told. A link to a file inside the
+    old root is made relative, so it still reads after the rename; any link keeps its
+    target, which is what is rewritten."""
     if not path.exists():
-        return
+        return False
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        document = json.loads(text) if text.strip() else {}
     except (OSError, ValueError) as exc:
         raise StorageRootNotMovedError(old, f"{path} cannot be read: {exc}") from exc
     if not isinstance(document, dict):
         raise StorageRootNotMovedError(old, f"{path} must hold a mapping of config keys")
-    storage = document.get("storage")
-    if not isinstance(storage, dict) or not _is_old_root(storage.get("root_path"), old):
-        return
-    storage["root_path"] = DEFAULT_ROOT_PATH
     target = path.resolve()
+    if path.is_symlink() and target.is_relative_to(old.resolve()):
+        _write_relative_link(path, target, old)
+    changed = False
+    for section, key in (("storage", ("root_path",)), ("logging", ("file", "path"))):
+        holder: object = document.get(section)
+        for name in key[:-1]:
+            holder = holder.get(name) if isinstance(holder, dict) else None
+        if not isinstance(holder, dict):
+            continue
+        moved = _build_moved_path(holder.get(key[-1]), old)
+        if moved is not None:
+            holder[key[-1]] = moved
+            changed = True
+    if not changed:
+        return False
     partial = target.with_name(f"{target.name}.{os.getpid()}.tmp")
     try:
         partial.write_text(f"{json.dumps(document, indent=2)}\n", encoding="utf-8")
@@ -152,13 +189,27 @@ def _write_moved_config(path: Path, old: Path) -> None:
     except OSError as exc:
         partial.unlink(missing_ok=True)
         raise StorageRootNotMovedError(old, f"rewriting {path} failed: {exc}") from exc
+    return True
 
 
-def _is_old_root(root_path: object, old: Path) -> bool:
-    """A relative path is read against the working folder, as the config read reads it."""
-    if not isinstance(root_path, str):
-        return False
+def _write_relative_link(path: Path, target: Path, old: Path) -> None:
+    partial = path.with_name(f"{path.name}.{os.getpid()}.link")
     try:
-        return os.path.samefile(Path(root_path).expanduser(), old)
-    except OSError:
-        return False
+        partial.symlink_to(os.path.relpath(target, path.parent.resolve()))
+        os.replace(partial, path)
+    except OSError as exc:
+        partial.unlink(missing_ok=True)
+        raise StorageRootNotMovedError(old, f"relinking {path} failed: {exc}") from exc
+
+
+def _build_moved_path(value: object, old: Path) -> str | None:
+    """``None`` for a value that does not lie under the old root. A relative path is read
+    against the working folder, as the config read reads it."""
+    if not isinstance(value, str):
+        return None
+    resolved = Path(value).expanduser().resolve()
+    old_resolved = old.resolve()
+    if not resolved.is_relative_to(old_resolved):
+        return None
+    inner = resolved.relative_to(old_resolved).as_posix()
+    return DEFAULT_ROOT_PATH if inner == "." else f"{DEFAULT_ROOT_PATH}/{inner}"

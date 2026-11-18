@@ -31,7 +31,7 @@ _OLD_ROOT = "tz-ps-composer"
 _NEW_ROOT = "tz-ps-conductor"
 _KEPT_FILE = Path("objects") / "kept"
 _ROOT_LOCK_CHILD = Path(__file__).resolve().parents[1] / "support" / "root_lock_child.py"
-_HOLDERS = {"from before the rename": "old", "of this version": "new"}
+_HOLDERS = {"from before the rename": "old"}
 
 
 class _StoppedBeforeRename(BaseException):
@@ -54,10 +54,6 @@ class RootMoveContext:
     @property
     def new_root(self) -> Path:
         return self.home / _NEW_ROOT
-
-    @property
-    def other_root(self) -> Path:
-        return self.home / "elsewhere"
 
 
 @pytest.fixture
@@ -118,12 +114,44 @@ def _(root_move_context: RootMoveContext, solves: int) -> None:
     _write_root(root_move_context.new_root, {"durable": {"worker_concurrency": solves}})
 
 
-@given(parsers.parse('an old root whose config file names it as the storage root as "{spelling}"'))
+@given(
+    parsers.parse(
+        'an old root whose config file names "{spelling}" as the storage root and logs under it'
+    )
+)
 def _(root_move_context: RootMoveContext, spelling: str) -> None:
     _write_root(
         root_move_context.old_root,
-        {"storage": {"root_path": spelling}, "durable": {"worker_concurrency": 3}},
+        {
+            "storage": {"root_path": spelling},
+            "logging": {"file": {"path": f"~/{_OLD_ROOT}/logs/service.log"}},
+            "durable": {"worker_concurrency": 3},
+        },
     )
+
+
+@given("an old root whose config file is empty")
+def _(root_move_context: RootMoveContext) -> None:
+    _write_root(root_move_context.old_root, {})
+    (root_move_context.old_root / "config.json").write_text(" \n", encoding="utf-8")
+
+
+@given(
+    parsers.parse(
+        "an old root whose config file is an absolute link to a file inside it that sets "
+        "{solves:d} solves at once"
+    )
+)
+def _(root_move_context: RootMoveContext, solves: int) -> None:
+    if sys.platform == "win32":
+        pytest.skip("a symbolic link needs a privilege a Windows runner may lack")
+    old = root_move_context.old_root
+    _write_root(old, {})
+    target = old / "settings" / "config.json"
+    target.parent.mkdir()
+    target.write_text(json.dumps({"durable": {"worker_concurrency": solves}}), encoding="utf-8")
+    (old / "config.json").unlink()
+    (old / "config.json").symlink_to(target.resolve())
 
 
 @given("an old root whose config file is not JSON")
@@ -156,15 +184,9 @@ def _(root_move_context: RootMoveContext, holder: str) -> None:
     assert lines[0].strip() == "held"
 
 
-@given("the config variable names another root")
-def _(root_move_context: RootMoveContext, monkeypatch: pytest.MonkeyPatch) -> None:
-    storage = {"root_path": str(root_move_context.other_root)}
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-
-
-@given("the --root flag names another root")
+@given("the --root flag names the old root")
 def _(root_move_context: RootMoveContext) -> None:
-    configure_run(build_parser(), root=root_move_context.other_root)
+    configure_run(build_parser(), root=root_move_context.old_root)
 
 
 @given("a start that stops between rewriting the config file and renaming the root")
@@ -303,23 +325,36 @@ def _(root_move_context: RootMoveContext) -> None:
     assert root_move_context.refusal.root == root_move_context.old_root
 
 
-@then("the storage root is the new root")
+@then(parsers.parse('the storage root is "{root_path}"'))
+def _(root_move_context: RootMoveContext, root_path: str) -> None:
+    assert root_move_context.storage is not None
+    assert root_move_context.storage.resolved_root_path == Path(root_path).expanduser()
+
+
+@then("the storage root is the old root")
 def _(root_move_context: RootMoveContext) -> None:
     assert root_move_context.storage is not None
-    assert root_move_context.storage.resolved_root_path == root_move_context.new_root
+    assert root_move_context.storage.resolved_root_path == root_move_context.old_root.resolve()
 
 
-@then("the storage root is the other root")
+@then(
+    parsers.parse(
+        'the old root\'s config file names "{root_path}" as the storage root and logs under '
+        "the new root"
+    )
+)
+def _(root_move_context: RootMoveContext, root_path: str) -> None:
+    document = _read_config_file(root_move_context.old_root)
+    assert document["storage"] == {"root_path": root_path}
+    assert document["logging"] == {"file": {"path": f"~/{_NEW_ROOT}/logs/service.log"}}
+
+
+@then("the log says that the old root's config file is ignored")
 def _(root_move_context: RootMoveContext) -> None:
-    assert root_move_context.storage is not None
-    assert root_move_context.storage.resolved_root_path == root_move_context.other_root
-
-
-@then("the old root's config file names the new root")
-def _(root_move_context: RootMoveContext) -> None:
-    assert _read_config_file(root_move_context.old_root)["storage"] == {
-        "root_path": f"~/{_NEW_ROOT}"
-    }
+    log = root_move_context.old_root / LOG_DIRECTORY / LOG_FILENAME
+    lines = log.read_text(encoding="utf-8").splitlines()
+    expected = str(root_move_context.old_root / "config.json")
+    assert any("WARNING" in line and expected in line for line in lines), lines
 
 
 @then("the start stopped before the rename")

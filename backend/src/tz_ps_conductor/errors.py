@@ -200,8 +200,8 @@ class StorageRootInUseError(ConductorError):
 
 
 class StorageRootNotMovedError(ConductorError):
-    """The old default root stays where it was, whole, with its config file unchanged
-    unless the message says the rewrite was done."""
+    """The old default root stays where it was, whole. The message says when its config
+    file was already rewritten to name the new root."""
 
     def __init__(self, root: Path, reason: str) -> None:
         super().__init__(f"the storage root {root} was not moved: {reason}")
