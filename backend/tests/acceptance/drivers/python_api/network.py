@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import CopiedFrom, CustomConstraint, NetworkOrder, NetworkStatus, VersionId
 from tz_ps_models.errors import (
+    Inconsistency,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     PartYearInvestmentWarning,
@@ -54,6 +55,9 @@ if TYPE_CHECKING:
 _TITLE = "acceptance"
 _MISSING_VERSION = "no-such-version"
 _ORDERS = {"name": NetworkOrder.NAME, "last updated first": NetworkOrder.LAST_UPDATED_FIRST}
+
+# The words of a series whose length is not the network's count of timesteps.
+_MISFIT_LENGTH = "but the network has"
 
 _SLICE_REASONS: Mapping[SliceRefusal, str] = {
     "not on the axis": "'{label}' is not a timestep of this network",
@@ -327,7 +331,13 @@ class PythonNetworkDriver:
             raise AssertionError(f"expected the slice refused because {reason}, found {reasons}")
 
     def confirm_refused_as_misfit_series(self) -> None:
-        if not isinstance(self._refusal, InvalidNetworkValuesError):
+        problems = (
+            self._refusal.problems if isinstance(self._refusal, InvalidNetworkValuesError) else ()
+        )
+        if not any(
+            isinstance(problem, Inconsistency) and _MISFIT_LENGTH in problem.message
+            for problem in problems
+        ):
             raise AssertionError(
                 f"expected the series refused as not fitting the snapshots, found {self._refusal!r}"
             )
