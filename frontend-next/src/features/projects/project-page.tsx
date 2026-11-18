@@ -167,8 +167,9 @@ export function ProjectPage() {
 				<PageHeaderActions>
 					{project && (
 						<ProjectDetails
+							key={`details-${name}`}
 							project={project}
-							lastUpdated={rows?.[0]}
+							lastUpdated={rows && (rows[0] ?? null)}
 							onRename={() => setRenaming(true)}
 							onDeleted={leaveIfShown}
 						/>

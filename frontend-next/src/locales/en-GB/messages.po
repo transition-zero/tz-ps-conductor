@@ -9,6 +9,7 @@ msgstr ""
 
 #. placeholder {0}: relative(lastUpdated.updated_at)
 #: src/features/projects/project-details.tsx
+msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 

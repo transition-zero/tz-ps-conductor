@@ -40,7 +40,8 @@ export function ProjectDetails({
 	onDeleted,
 }: {
 	project: Project;
-	lastUpdated: NetworkSummary | undefined;
+	/** Null when the project has no networks; undefined while they are unknown. */
+	lastUpdated: NetworkSummary | null | undefined;
 	onRename: () => void;
 	onDeleted: () => Promise<void>;
 }) {
@@ -106,14 +107,19 @@ export function ProjectDetails({
 								{i18n.date(project.created_at, { dateStyle: "medium" })}
 							</Fact>
 							<Fact icon={<ListChecksIcon />} label={t`Last solve`}>
-								{lastUpdated ? (
-									<>
-										<LastSolve network={lastUpdated} />
-										{lastUpdated.status !== "not_run" &&
-											t` · ${relative(lastUpdated.updated_at)}`}
-									</>
-								) : (
+								{lastUpdated === null ? (
 									<span className="text-foreground-faint">{t`Not run`}</span>
+								) : (
+									lastUpdated && (
+										<>
+											<LastSolve network={lastUpdated} />
+											{lastUpdated.status !== "not_run" &&
+												t({
+													context: "Last solve, after its status",
+													message: ` · ${relative(lastUpdated.updated_at)}`,
+												})}
+										</>
+									)
 								)}
 							</Fact>
 						</dl>
@@ -138,7 +144,10 @@ function ProjectDescription({ project }: { project: Project }) {
 				project: project.name,
 				data: { description },
 			});
-			queryClient.setQueryData(getGetProjectQueryKey(project.name), updated);
+			const key = getGetProjectQueryKey(project.name);
+			await queryClient.cancelQueries({ queryKey: key, exact: true });
+
+			queryClient.setQueryData(key, updated);
 		} catch (error) {
 			setRefusal(
 				problemOf(error)?.detail ??

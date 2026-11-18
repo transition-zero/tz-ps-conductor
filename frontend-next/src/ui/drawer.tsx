@@ -7,6 +7,7 @@ type DrawerContextProps = {
 	modal: DrawerPrimitive.Root.Props["modal"];
 	showSwipeHandle: boolean;
 	swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
+	actionsRef: React.RefObject<DrawerPrimitive.Root.Actions | null>;
 };
 
 const DrawerContext = React.createContext<DrawerContextProps | null>(null);
@@ -26,14 +27,23 @@ function Drawer({
 	showSwipeHandle = false,
 	snapPoints,
 	swipeDirection = "down",
+	actionsRef: callerActionsRef,
 	...props
 }: DrawerPrimitive.Root.Props & {
 	showSwipeHandle?: boolean;
 }) {
+	const ownActionsRef = React.useRef<DrawerPrimitive.Root.Actions>(null);
+	const actionsRef = callerActionsRef ?? ownActionsRef;
 	const hasSnapPoints = snapPoints != null && snapPoints.length > 0;
 	const contextValue = React.useMemo(
-		() => ({ hasSnapPoints, modal, showSwipeHandle, swipeDirection }),
-		[hasSnapPoints, modal, showSwipeHandle, swipeDirection],
+		() => ({
+			hasSnapPoints,
+			modal,
+			showSwipeHandle,
+			swipeDirection,
+			actionsRef,
+		}),
+		[hasSnapPoints, modal, showSwipeHandle, swipeDirection, actionsRef],
 	);
 
 	return (
@@ -41,6 +51,7 @@ function Drawer({
 			<DrawerPrimitive.Root
 				data-slot="drawer"
 				modal={modal}
+				actionsRef={actionsRef}
 				snapPoints={snapPoints}
 				swipeDirection={swipeDirection}
 				{...props}
@@ -99,7 +110,8 @@ function DrawerContent({
 	children,
 	...props
 }: DrawerPrimitive.Popup.Props) {
-	const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer();
+	const { hasSnapPoints, modal, showSwipeHandle, swipeDirection, actionsRef } =
+		useDrawer();
 	const swipeAxis =
 		swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
@@ -112,6 +124,10 @@ function DrawerContent({
 				data-slot="drawer-viewport"
 				data-modal={modal}
 				className="pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
+				onClick={(event) => {
+					if (modal === true && event.target === event.currentTarget)
+						actionsRef.current?.close();
+				}}
 			>
 				<DrawerPrimitive.Popup
 					data-slot="drawer-popup"
