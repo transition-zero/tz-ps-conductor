@@ -79,6 +79,36 @@ def test_a_comparison_builds_no_model_and_reads_no_parquet(
     assert comparison.series == SeriesComparison(added=(), removed=(), changed=())
 
 
+def test_a_comparison_of_two_versions_builds_no_model_and_reads_no_parquet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps({"storage": {"warehouse_kind": WarehouseKind.GIT.value}})
+    )
+    clear_dependencies()
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    before = warehouse.networks.add(_build_network(), "create network").version_id
+    body = {"generators": {"p_max_pu": {"gas": [0.5] * _LONG}}}
+    after = (
+        Project.get("acme")
+        .write_series("baseline", [json.dumps(body).encode("utf-8")], title="update series")
+        .version.version_id
+    )
+    monkeypatch.setattr(NetworkModel, "model_validate", _refuse)
+    monkeypatch.setattr(duckdb, "connect", _refuse)
+    monkeypatch.setattr(StoredSeries, "read", _refuse)
+    monkeypatch.setattr(_git, "extract_series", _refuse)
+
+    # Act
+    comparison = Project.get("acme").compare_versions("baseline", before, after)
+
+    # Assert
+    (added,) = comparison.series.added
+    assert (added.item.attribute, added.length) == ("p_max_pu", _LONG)
+
+
 def test_extra_attributes_are_compared_as_json_values(monkeypatch: pytest.MonkeyPatch) -> None:
     """``1`` and ``true`` are equal to Python, and differ as the values a client reads."""
     # Arrange
