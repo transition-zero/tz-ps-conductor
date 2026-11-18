@@ -288,7 +288,7 @@ test("a run with no stored network reads Workflow run and does not link", async 
 	expect((await section("Recent runs")).queryByRole("link")).toBeNull();
 });
 
-test("projects come newest first with their counts, and Unassigned only while it holds networks", async () => {
+test("projects come newest first with their counts, and _unassigned only while it holds networks", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
@@ -310,7 +310,7 @@ test("projects come newest first with their counts, and Unassigned only while it
 	});
 	expect(cards.map((card) => card.textContent)).toEqual([
 		"gb2 networks · Updated 1m ago",
-		"Unassigned1 network · Updated 5m ago",
+		"_unassigned1 network · Updated 5m ago",
 		"vn1 network · Updated 5m ago",
 	]);
 	expect(cards[1]).toHaveAttribute("href", "/projects/_unassigned");
