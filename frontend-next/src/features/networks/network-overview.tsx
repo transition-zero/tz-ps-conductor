@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { NetworkCard } from "@/features/networks/network-card";
 import { NetworkFacts } from "@/features/networks/network-facts";
 import { OverviewHeader } from "@/features/networks/overview-header";
@@ -48,6 +49,7 @@ export function NetworkOverview({
 			<div className="flex flex-col items-start gap-4 lg:flex-row">
 				<div className="flex w-full min-w-0 flex-1 flex-col gap-4">
 					<NetworkCard network={network} version={version} />
+					<ConstraintsCard network={network} version={version} />
 					<VersionHistory network={network} version={version} />
 				</div>
 				<div className="w-full shrink-0 lg:w-96 lg:self-stretch">

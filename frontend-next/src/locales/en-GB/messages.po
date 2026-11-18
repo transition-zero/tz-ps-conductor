@@ -37,6 +37,11 @@ msgstr "{0} kB"
 msgid "{0} MB"
 msgstr "{0} MB"
 
+#. placeholder {0}: i18n.number(constraints.length - SHOWN)
+#: src/features/networks/constraints-card.tsx
+msgid "{0} more"
+msgstr "{0} more"
+
 #. placeholder {0}: i18n.number(total - SHOWN)
 #: src/features/networks/version-history.tsx
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
@@ -245,6 +250,11 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
+#. placeholder {0}: i18n.number(total)
+#: src/features/networks/constraints-card.tsx
+msgid "All {0} constraints"
+msgstr "All {0} constraints"
+
 #: src/features/networks/network-facts.tsx
 msgid "All components"
 msgstr "All components"
@@ -422,6 +432,10 @@ msgstr "Components"
 msgid "Composer"
 msgstr "Composer"
 
+#: src/features/networks/constraints-card.tsx
+msgid "Constraints"
+msgstr "Constraints"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
@@ -558,6 +572,7 @@ msgstr "Create project"
 msgid "Current version"
 msgstr "Current version"
 
+#: src/features/networks/constraints-card.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -808,6 +823,10 @@ msgstr "Generators"
 msgid "Give each option a value."
 msgstr "Give each option a value."
 
+#: src/features/networks/constraints-card.tsx
+msgid "Global"
+msgstr "Global"
+
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
 msgstr "Go to Home"
@@ -958,6 +977,10 @@ msgstr "Lines"
 msgid "Links"
 msgstr "Links"
 
+#: src/features/networks/constraints-card.tsx
+msgid "Loading global constraints"
+msgstr "Loading global constraints"
+
 #: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
@@ -1095,9 +1118,21 @@ msgstr "Next"
 msgid "No buses yet."
 msgstr "No buses yet."
 
+#: src/features/networks/constraints-card.tsx
+msgid "No constraints."
+msgstr "No constraints."
+
+#: src/features/networks/constraints-card.tsx
+msgid "No custom constraints."
+msgstr "No custom constraints."
+
 #: src/features/networks/overview-header.tsx
 msgid "No description."
 msgstr "No description."
+
+#: src/features/networks/constraints-card.tsx
+msgid "No global constraints."
+msgstr "No global constraints."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
@@ -1216,6 +1251,10 @@ msgstr "Open map"
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
+
+#: src/features/networks/constraints-card.tsx
+msgid "Open table"
+msgstr "Open table"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
