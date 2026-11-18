@@ -111,24 +111,24 @@ test("a step's description shows while the pointer is on it", async () => {
 	expect(await screen.findByText("Solves the network.")).toBeVisible();
 });
 
-test("a step the editor cannot build is shown and cannot be added", async () => {
+test("a step the editor cannot build is left out of the steps a modeller can add", async () => {
 	// Arrange
-	const onAdd = vi.fn();
 	answerSteps(
+		workflowStepDescription("workflow.solve", { label: "Solve", group: "Model" }),
 		workflowStepDescription("odd.shift", {
 			label: "Shift",
 			group: "Other",
 			is_editable: false,
 		}),
 	);
-	renderPalette(onAdd);
 
 	// Act
-	const shift = await screen.findByRole("button", { name: /Shift/ });
+	renderPalette();
 
 	// Assert
-	expect(shift).toBeDisabled();
-	expect(onAdd).not.toHaveBeenCalled();
+	await screen.findByRole("button", { name: "Solve" });
+	expect(screen.queryByRole("button", { name: /Shift/ })).toBeNull();
+	expect(screen.getByText("1 step this editor cannot add")).toBeVisible();
 });
 
 test("picking a step reports it", async () => {
@@ -147,7 +147,7 @@ test("picking a step reports it", async () => {
 	await waitFor(() => expect(onAdd).toHaveBeenCalledWith(solve));
 });
 
-test("a step the editor cannot build shows why, and the reason is readable", async () => {
+test("the steps the editor cannot build open, and give their reason once", async () => {
 	// Arrange
 	answerSteps(
 		workflowStepDescription("odd.shift", {
@@ -155,11 +155,21 @@ test("a step the editor cannot build shows why, and the reason is readable", asy
 			group: "Other",
 			is_editable: false,
 		}),
+		workflowStepDescription("odd.bend", {
+			label: "Bend",
+			group: "Other",
+			is_editable: false,
+		}),
 	);
-
-	// Act
 	renderPalette();
 
+	// Act
+	await userEvent.click(
+		await screen.findByText("2 steps this editor cannot add"),
+	);
+
 	// Assert
-	expect(await screen.findByText(/cannot build a control/)).toBeVisible();
+	expect(screen.getAllByText(/cannot build a control/)).toHaveLength(1);
+	expect(screen.getByText("Shift")).toBeVisible();
+	expect(screen.getByText("Bend")).toBeVisible();
 });
