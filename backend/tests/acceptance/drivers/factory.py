@@ -13,6 +13,7 @@ from tests.acceptance.drivers.http.network import HttpNetworkDriver
 from tests.acceptance.drivers.http.network_object import HttpNetworkObjectDriver
 from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.http.run import HttpRunDriver
+from tests.acceptance.drivers.http.series import HttpSeriesDriver
 from tests.acceptance.drivers.interfaces import (
     ComponentDriver,
     ImportDriver,
@@ -20,6 +21,7 @@ from tests.acceptance.drivers.interfaces import (
     NetworkObjectDriver,
     ProjectDriver,
     RunDriver,
+    SeriesDriver,
 )
 from tests.acceptance.drivers.python_api.component import PythonComponentDriver
 from tests.acceptance.drivers.python_api.import_ import PythonImportDriver
@@ -27,6 +29,7 @@ from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
 from tests.acceptance.drivers.python_api.network_object import PythonNetworkObjectDriver
 from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
+from tests.acceptance.drivers.python_api.series import PythonSeriesDriver
 from tests.acceptance.support.server import ComposerServer
 
 PROTOCOL_VARIABLE = "ACCEPTANCE_PROTOCOL"
@@ -45,6 +48,7 @@ class Drivers:
     import_: ImportDriver
     run: RunDriver
     network_object: NetworkObjectDriver
+    series: SeriesDriver
 
 
 def read_protocol(environment: Mapping[str, str]) -> AcceptanceProtocol:
@@ -77,6 +81,7 @@ def build_drivers(
             PythonImportDriver(files),
             PythonRunDriver(find_python_solver_harness(files)),
             PythonNetworkObjectDriver(),
+            PythonSeriesDriver(),
         )
     server = start_server()
     url = server.url
@@ -87,4 +92,5 @@ def build_drivers(
         HttpImportDriver(url, files),
         HttpRunDriver(url, server.solver_harness),
         HttpNetworkObjectDriver(),
+        HttpSeriesDriver(url),
     )

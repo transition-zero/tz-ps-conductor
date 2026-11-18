@@ -51,3 +51,13 @@ Feature: Versions on a JSON warehouse
     And the modeller restores the version noted
     Then the restore is refused because the network holds no such version
     And network "baseline" is described as "For the 2030 run"
+
+  Scenario: A sheet of a version the warehouse no longer holds is refused
+    Given an empty JSON warehouse
+    And a project with a PyPSA network over the snapshots "t0", "t1"
+    And the network holds generator "plain" on bus "electricity"
+    And the network's generator "plain" holds a p_max_pu series
+    When the modeller notes the network's current version
+    And the modeller sets the p_max_pu series of generator "plain" to 9, 9
+    And the modeller downloads the p_max_pu series of generators "plain" as a sheet at the version noted
+    Then the sheet is refused because the network holds no such version
