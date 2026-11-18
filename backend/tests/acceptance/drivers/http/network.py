@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -40,12 +41,12 @@ _RESTORE_REFUSALS = {httpx.codes.NOT_FOUND, httpx.codes.PRECONDITION_FAILED}
 _NOT_SOLVED = "/problems/network-not-solved"
 
 # The body's schema refuses a repeated or an empty keep before the library sees it, in
-# pydantic's words.
+# pydantic's words, which list every repeated label in one message.
 _SLICE_REASONS: Mapping[SliceRefusal, str] = {
-    "not on the axis": "'{label}' is not a timestep of this network",
-    "out of order": "'{label}' comes before the label kept ahead of it on the network's axis",
-    "repeated": "timesteps are not unique: ['{label}']",
-    "empty": "at least 1 item",
+    "not on the axis": r"'{label}' is not a timestep of this network",
+    "out of order": r"'{label}' comes before the label kept ahead of it on the network's axis",
+    "repeated": r"timesteps are not unique: \[[^\]]*'{label}'",
+    "empty": r"at least 1 item",
 }
 
 
@@ -319,9 +320,9 @@ class HttpNetworkDriver(HttpDriver):
         problem = self._get_refusal(
             httpx.codes.UNPROCESSABLE_ENTITY, ("validation-failed",), "the slice was refused"
         )
-        reason = _SLICE_REASONS[refusal].format(label=label)
+        reason = _SLICE_REASONS[refusal].format(label=re.escape(label))
         messages = [error["message"] for error in problem.get("errors", [])]
-        if not any(reason in message for message in messages):
+        if not any(re.search(reason, message) for message in messages):
             raise AssertionError(f"expected the slice refused because {reason}, found {messages}")
 
     def confirm_refused_as_misfit_series(self) -> None:
