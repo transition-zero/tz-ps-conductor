@@ -319,9 +319,10 @@ async function renameTo(name: string) {
 	return dialog;
 }
 
-const acceptRenames = () =>
+const acceptRenames = (answer?: Promise<unknown>) =>
 	server.use(
 		getUpdateProjectMockHandler(async ({ request, params }) => {
+			await answer;
 			const { name } = (await request.json()) as { name: string };
 			const renamed = {
 				...projects.find((p) => p.name === params.project),
@@ -417,7 +418,7 @@ test("clicking the title, typing a new name and pressing Enter moves the page to
 	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
 });
 
-test("a name already taken leaves the title's editor open with the typed name and the server's word", async () => {
+test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -436,6 +437,57 @@ test("a name already taken leaves the title's editor open with the typed name an
 		"A project of that name already exists.",
 	);
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+
+	// Arrange
+	let answer = () => {};
+	acceptRenames(
+		new Promise<void>((resolve) => {
+			answer = resolve;
+		}),
+	);
+
+	// Act
+	await userEvent.type(input, "{Enter}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+	answer();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("an edit left open on one project's title goes no further when another project opens", async () => {
+	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			return getGetProjectResponseMock();
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.click(title());
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Aurelia v2");
+
+	// Act
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Taken" }),
+	).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	await userEvent.keyboard("{Enter}");
+	expect(saves).toBe(0);
 });
 
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
@@ -448,7 +500,9 @@ test("Escape restores the title and sends nothing, and the title opens from the 
 		}),
 	);
 	await openPage();
-	title().focus();
+	for (let i = 0; i < 20 && document.activeElement !== title(); i++)
+		await userEvent.tab();
+	expect(title()).toHaveFocus();
 
 	// Act
 	await userEvent.keyboard("{Enter}");

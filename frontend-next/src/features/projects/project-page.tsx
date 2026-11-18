@@ -116,7 +116,7 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<ProjectTitle name={name} />
+				<ProjectTitle key={name} name={name} />
 				<PageHeaderActions>
 					{project && (
 						<ProjectMenu
@@ -155,6 +155,7 @@ function ProjectTitle({ name }: { name: string }) {
 	const refusalId = useId();
 
 	const rename = async (to: string) => {
+		setRefusal(undefined);
 		try {
 			await renameProject(name, to);
 		} catch (error) {
@@ -171,7 +172,7 @@ function ProjectTitle({ name }: { name: string }) {
 			onSubmit={rename}
 			onCancel={() => setRefusal(undefined)}
 			aria-label={t`Project name`}
-			className="-ms-2 me-auto max-w-130"
+			className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0"
 		>
 			<PageHeaderTitle>
 				<EditablePreview className="truncate whitespace-nowrap" />
