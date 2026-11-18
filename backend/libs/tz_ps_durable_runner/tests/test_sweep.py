@@ -401,7 +401,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
     store: SqliteRunStore,
     runtime_for: Callable[..., DurableRuntime],
     blocking_work: Any,
-    build_workflows_url: str,
+    workflows_database: Path,
     stored_version: StoredVersionInput,
 ) -> None:
     # Arrange
@@ -415,7 +415,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
         assert work.started.wait(timeout=_TIMEOUT_SECONDS)
         workflow_id = store.get_job(job_id).workflow_id
         assert workflow_id is not None
-        move_workflow_to_another_executor(build_workflows_url, workflow_id)
+        move_workflow_to_another_executor(workflows_database, workflow_id)
 
         # Act
         stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
@@ -428,7 +428,7 @@ def test_a_job_whose_workflow_another_executor_runs_is_left_alone(
 
 
 def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
-    imports: ImportStore, import_steps: ImportSteps, build_workflows_url: str
+    imports: ImportStore, import_steps: ImportSteps, workflows_database: Path
 ) -> None:
     # Arrange
     import_id = _submit_import(imports)
@@ -436,7 +436,7 @@ def test_an_import_whose_workflow_another_executor_runs_is_left_alone(
     assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
     workflow_id = imports.get(import_id).workflow_id
     assert workflow_id is not None
-    move_workflow_to_another_executor(build_workflows_url, workflow_id)
+    move_workflow_to_another_executor(workflows_database, workflow_id)
 
     # Act
     submitted = submit_stranded_imports(imports, import_steps)

@@ -123,8 +123,13 @@ def blocking_work() -> type[BlockingWork]:
 
 
 @pytest.fixture
-def build_workflows_url(tmp_path: Path) -> str:
-    return f"sqlite:///{tmp_path / 'dbos.sqlite'}"
+def workflows_database(tmp_path: Path) -> Path:
+    return tmp_path / "dbos.sqlite"
+
+
+@pytest.fixture
+def build_workflows_url(workflows_database: Path) -> str:
+    return f"sqlite:///{workflows_database}"
 
 
 @pytest.fixture

@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from sqlalchemy.engine import URL
     from tz_ps_datawarehouse import (
         DurableRunStore,
         NetworkWarehouse,
@@ -118,7 +117,7 @@ def run_project() -> Project:
 
 
 @pytest.fixture(scope="session")
-def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
+def postgresql_server(duckdb_folder: Path) -> Iterator[str]:
     """One server for each test process, so each pytest-xdist worker starts its own.
 
     DuckDB's ``postgres`` extension is installed here because the first series read would
@@ -134,7 +133,7 @@ def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
 
 
 @pytest.fixture()
-def postgresql_url(postgresql_server: URL) -> Iterator[str]:
+def postgresql_url(postgresql_server: str) -> Iterator[str]:
     """An empty database of its own for each test."""
     from tz_ps_testing.postgresql import create_test_database
 

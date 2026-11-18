@@ -9,11 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from alembic import command
 from pytest_bdd import given, parsers, then, when
-from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import DurableRunStore, RunRequest
-from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -23,12 +20,15 @@ from tz_ps_models import (
     HandoverInput,
     HandoverTarget,
     NetworkModel,
+    NetworkRef,
     Outcome,
     Parameter,
     SeriesIdentity,
+    VersionId,
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.input_handover import write_input_handover
+from tz_ps_testing.runs_before_run_times import RunBeforeRunTimes, write_runs_before_run_times
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import FRAMEWORK, SNAPSHOT, build_handover_keys, get
@@ -41,10 +41,6 @@ from tests.steps.api_lifecycle import (
     _refusing,
     _start_with_solver,
 )
-
-# The last revision before runs kept their times, so a row written at it is one that
-# predates the change.
-_REVISION_BEFORE_TIMES = "0003"
 
 _RECORDED_AT = "2020-01-01T00:00:00+00:00"
 _RECORDED_FINISHED_AT = "2020-01-01T00:05:00+00:00"
@@ -110,48 +106,35 @@ def _(
     run_details_context: RunDetailsContext,
     tmp_path: Path,
 ) -> None:
-    database_url = f"sqlite:///{tmp_path / 'before-times.sqlite'}"
-    configuration = build_migration_config()
-    configuration.set_main_option("sqlalchemy.url", database_url)
-    command.upgrade(configuration, _REVISION_BEFORE_TIMES)
-    with create_engine(database_url).begin() as connection:
-        _insert_old_run(connection, "succeeded", _RECORDED_FINISHED_AT, Outcome.build_success())
-        _insert_old_run(
-            connection,
-            "failed",
-            None,
-            Outcome.build_failure(FailureReason.INFEASIBLE, _RECORDED_ERROR),
-        )
+    database = tmp_path / "before-times.sqlite"
+    write_runs_before_run_times(database, _build_runs_before_run_times())
     run_details_context.by_label = {"succeeded": "before-succeeded", "failed": "before-failed"}
-    store = SqliteRunStore(database_url)
+    store = SqliteRunStore(f"sqlite:///{database}")
     _start_with_solver(lifecycle_context, store, _refusing(FailureReason.INFEASIBLE))
 
 
-def _insert_old_run(
-    connection: Any, status: str, finished_at: str | None, outcome: Outcome
-) -> None:
-    run_id = f"before-{status}"
-    connection.execute(
-        text(
-            "INSERT INTO runs (run_id, network_project, network_name, network_version_id, "
-            "solve_params_json, created_at, finished_at) "
-            "VALUES (:run_id, 'acme', 'baseline', 'v1', '{}', :created_at, :finished_at)"
+def _build_runs_before_run_times() -> list[RunBeforeRunTimes]:
+    network = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+    return [
+        RunBeforeRunTimes(
+            run_id="before-succeeded",
+            job_id="job-succeeded",
+            status="succeeded",
+            outcome=Outcome.build_success(),
+            network=network,
+            created_at=_RECORDED_AT,
+            finished_at=_RECORDED_FINISHED_AT,
         ),
-        {"run_id": run_id, "created_at": _RECORDED_AT, "finished_at": finished_at},
-    )
-    connection.execute(
-        text(
-            "INSERT INTO jobs (job_id, run_id, status, outcome_json, created_at, workflow_id) "
-            "VALUES (:job_id, :run_id, :status, :outcome_json, :created_at, 'workflow')"
+        RunBeforeRunTimes(
+            run_id="before-failed",
+            job_id="job-failed",
+            status="failed",
+            outcome=Outcome.build_failure(FailureReason.INFEASIBLE, _RECORDED_ERROR),
+            network=network,
+            created_at=_RECORDED_AT,
+            finished_at=None,
         ),
-        {
-            "job_id": f"job-{status}",
-            "run_id": run_id,
-            "status": status,
-            "outcome_json": outcome.model_dump_json(),
-            "created_at": _RECORDED_AT,
-        },
-    )
+    ]
 
 
 def _build_gas_network() -> NetworkModel:

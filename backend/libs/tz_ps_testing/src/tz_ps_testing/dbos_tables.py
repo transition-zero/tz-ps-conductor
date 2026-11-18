@@ -7,15 +7,12 @@ other module names them.
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import asynccontextmanager
-from typing import Any
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
 
-from sqlalchemy import create_engine, make_url, text
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
-from sqlalchemy.pool import NullPool
-from sqlalchemy.sql.elements import TextClause
+from tz_ps_testing.postgresql import build_libpq_url, get_server_program
 
 _WORKFLOW_STATUS_TABLE = "workflow_status"
 _WORKFLOW_ID_COLUMN = "workflow_uuid"
@@ -25,63 +22,28 @@ _ANOTHER_EXECUTOR_ID = "another"
 
 
 def list_dbos_workflow_names(url: str) -> list[str]:
-    return list(_read_scalars(url, text(f"SELECT name FROM {_qualify_workflow_status(url)}")))
+    """Reads a PostgreSQL system database through the embedded server's own ``psql``."""
+    answer = subprocess.run(
+        [
+            get_server_program("psql"),
+            "--quiet",
+            "--no-align",
+            "--tuples-only",
+            f"--command=SELECT name FROM {_SYSTEM_SCHEMA}.{_WORKFLOW_STATUS_TABLE}",
+            build_libpq_url(url),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return answer.stdout.split()
 
 
-def move_workflow_to_another_executor(url: str, workflow_id: str) -> None:
+def move_workflow_to_another_executor(database: Path, workflow_id: str) -> None:
     """Hands the workflow to an executor id nothing answers to, as if another process,
     live or stopped, ran it."""
-    statement = text(
-        f"UPDATE {_qualify_workflow_status(url)} SET executor_id = :executor_id "
-        f"WHERE {_WORKFLOW_ID_COLUMN} = :workflow_id"
+    statement = (
+        f"UPDATE {_WORKFLOW_STATUS_TABLE} SET executor_id = ? WHERE {_WORKFLOW_ID_COLUMN} = ?"
     )
-    _execute(url, statement, {"executor_id": _ANOTHER_EXECUTOR_ID, "workflow_id": workflow_id})
-
-
-def _qualify_workflow_status(url: str) -> str:
-    if make_url(url).get_backend_name() == "sqlite":
-        return _WORKFLOW_STATUS_TABLE
-    return f"{_SYSTEM_SCHEMA}.{_WORKFLOW_STATUS_TABLE}"
-
-
-def _read_scalars(url: str, statement: TextClause) -> Sequence[Any]:
-    if _is_async(url):
-        return asyncio.run(_read_scalars_asynchronously(url, statement))
-    with create_engine(url).begin() as connection:
-        return connection.execute(statement).scalars().all()
-
-
-def _execute(url: str, statement: TextClause, parameters: Mapping[str, Any]) -> None:
-    if _is_async(url):
-        asyncio.run(_execute_asynchronously(url, statement, parameters))
-        return
-    with create_engine(url).begin() as connection:
-        connection.execute(statement, parameters)
-
-
-def _is_async(url: str) -> bool:
-    """An asyncpg url cannot build a plain engine, and no async SQLite driver is installed,
-    so the url's own driver decides which engine runs the statement."""
-    return make_url(url).get_dialect().is_async
-
-
-async def _read_scalars_asynchronously(url: str, statement: TextClause) -> Sequence[Any]:
-    async with _begin_asynchronously(url) as connection:
-        return (await connection.execute(statement)).scalars().all()
-
-
-async def _execute_asynchronously(
-    url: str, statement: TextClause, parameters: Mapping[str, Any]
-) -> None:
-    async with _begin_asynchronously(url) as connection:
-        await connection.execute(statement, parameters)
-
-
-@asynccontextmanager
-async def _begin_asynchronously(url: str) -> AsyncIterator[AsyncConnection]:
-    engine = create_async_engine(url, poolclass=NullPool)
-    try:
-        async with engine.begin() as connection:
-            yield connection
-    finally:
-        await engine.dispose()
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(statement, (_ANOTHER_EXECUTOR_ID, workflow_id))

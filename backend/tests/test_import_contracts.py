@@ -394,14 +394,15 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
     ]
 
 
-# The warehouse library owns SQLAlchemy: it holds every engine, statement and migration.
-# The test support builds the test databases with it. import-linter reads a root package
-# alone, and never a `tests/` directory, so this scan is what holds the rule.
-_SQLALCHEMY_IMPORTERS = {
+# The warehouse library owns SQLAlchemy and Alembic: it holds every engine, statement and
+# migration. import-linter reads a root package alone, and never a `tests/` directory, so
+# this scan is what holds the rule.
+_SQL_TOOLKITS = ("sqlalchemy", "alembic")
+_SQL_TOOLKIT_IMPORTERS = {
     "libs/tz_ps_datawarehouse": "owns every engine, statement and migration",
-    "libs/tz_ps_testing": "builds the test databases, and runs the DBOS system-table queries",
-    "tests/steps/run_details.py": (
-        "writes runs at warehouse migration 0003, which no shipped code can write"
+    "libs/tz_ps_testing": (
+        "the answered_numbers fixture listens on SQLAlchemy's own Engine, and the "
+        "run-store writer holds a store at an old revision with Alembic"
     ),
 }
 
@@ -414,7 +415,7 @@ def _list_scanned_roots() -> list[Path]:
     return [root for root in roots if root.is_dir()]
 
 
-def _find_sqlalchemy_imports(root: Path) -> list[str]:
+def _find_sql_toolkit_imports(root: Path) -> list[str]:
     found = []
     for path in sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -425,36 +426,38 @@ def _find_sqlalchemy_imports(root: Path) -> list[str]:
             else:
                 continue
             for name in names:
-                if name == "sqlalchemy" or name.startswith("sqlalchemy."):
+                if any(name == m or name.startswith(f"{m}.") for m in _SQL_TOOLKITS):
                     found.append(f"{path}:{node.lineno}: {name}")
     return found
 
 
-def test_only_the_listed_files_import_sqlalchemy() -> None:
+def test_only_the_listed_files_import_sqlalchemy_or_alembic() -> None:
     backend = _PYPROJECT.parent
     roots = _list_scanned_roots()
     assert backend / "libs" / "tz_ps_durable_runner" / "tests" in roots
-    allowed = [backend / entry for entry in _SQLALCHEMY_IMPORTERS]
+    allowed = [backend / entry for entry in _SQL_TOOLKIT_IMPORTERS]
     assert all(path.exists() for path in allowed), allowed
 
-    found = [hit for root in roots for hit in _find_sqlalchemy_imports(root)]
+    found = [hit for root in roots for hit in _find_sql_toolkit_imports(root)]
 
     assert found, roots
     assert [hit for hit in found if not hit.startswith(tuple(str(p) for p in allowed))] == []
 
 
-def test_the_sqlalchemy_scan_finds_a_sqlalchemy_import(tmp_path: Path) -> None:
+def test_the_sql_toolkit_scan_finds_an_import(tmp_path: Path) -> None:
     (tmp_path / "module.py").write_text(
         "from sqlalchemy import text\n"
         "import sqlalchemy.ext.asyncio\n"
+        "from alembic import command\n"
         "from sqlalchemy_utils import nothing\n"
         "import sqlite3\n",
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_sqlalchemy_imports(tmp_path)] == [
+    assert [hit.split(": ", 1)[1] for hit in _find_sql_toolkit_imports(tmp_path)] == [
         "sqlalchemy",
         "sqlalchemy.ext.asyncio",
+        "alembic",
     ]
 
 
