@@ -899,7 +899,7 @@ export function capabilities(
 		},
 		run_history: {
 			is_available: false,
-			reason: "free-plan",
+			reason: "latest-run-only",
 			detail:
 				"The free plan keeps only the latest run of each workflow, for 30 days.",
 		},

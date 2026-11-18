@@ -89,14 +89,14 @@ Feature: What this server can do
     Given a running API against an empty versioned warehouse
     When the capabilities are read
     Then the API answers 200
-    And run history is not available, because "free-plan"
+    And run history is not available, because "latest-run-only"
     And the run history detail is "Only the latest run of each workflow is kept, for 30 days."
 
   Scenario: A server on the paid plan keeps the earlier runs of each workflow
     Given a running API on the "paid" plan
     When the capabilities are read
     Then the API answers 200
-    And run history is available, because "paid-plan"
+    And run history is available, because "every-run"
     And the run history detail is "Every run of each workflow is kept, for 30 days."
 
   Scenario: A server whose config names a plan nobody offers does not start
