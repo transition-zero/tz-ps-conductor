@@ -30,6 +30,7 @@ const NO_VARIABLE = "This workflow takes no value.";
 // The class the server names for a variable that holds a network.
 const NETWORK_TYPE = "NetworkRef";
 const NO_NETWORK = "This project stores no network of that framework.";
+const READING = "Reading the project's networks.";
 
 interface StartFrom {
 	runId: string;
@@ -229,11 +230,17 @@ function NetworkControl({
 	value: string;
 	onChange: (value: string) => void;
 }) {
-	const { data } = useListNetworks(project);
+	const { data, isPending } = useListNetworks(project);
+	// A framework names itself for a person, as `PyPSA`, and a network keeps the name
+	// normalised, so the two match only without their case.
 	const held = (data?.items ?? []).filter(
 		(network) =>
-			variable.framework == null || network.framework === variable.framework,
+			variable.framework == null ||
+			isSameFramework(network.framework, variable.framework),
 	);
+	if (isPending) {
+		return <p className="text-muted-foreground text-sm">{READING}</p>;
+	}
 	if (held.length === 0) {
 		return <p className="text-muted-foreground text-sm">{NO_NETWORK}</p>;
 	}
@@ -262,6 +269,10 @@ function NetworkControl({
 			</SelectContent>
 		</Select>
 	);
+}
+
+function isSameFramework(held: string, named: string): boolean {
+	return held.toLowerCase() === named.toLowerCase();
 }
 
 function readNetworkName(value: string): string {
