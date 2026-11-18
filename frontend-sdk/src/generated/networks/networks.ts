@@ -93,6 +93,7 @@ import type {
   GetNetworkSeriesIndexParams,
   GetNetworkSeriesItemParams,
   GetNetworkSeriesParams,
+  GetNetworkSnapshotWeightingsParams,
   ListAllNetworksParams,
   ListNetworkVersionsParams,
   Network,
@@ -1156,12 +1157,20 @@ export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
       return useMutation(getWriteNetworkTimestepsMutationOptions(options), queryClient);
     }
     export const getGetNetworkSnapshotWeightingsUrl = (project: string,
-    name: string,) => {
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/snapshot-weightings`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/snapshot-weightings?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/snapshot-weightings`
 }
 
 /**
@@ -1171,9 +1180,10 @@ export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
  * @summary Read a network's snapshot weightings.
  */
 export const getNetworkSnapshotWeightings = async (project: string,
-    name: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSnapshotWeightings> => {
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSnapshotWeightings> => {
 
-  return customFetch<NetworkSnapshotWeightings>(getGetNetworkSnapshotWeightingsUrl(project,name),
+  return customFetch<NetworkSnapshotWeightings>(getGetNetworkSnapshotWeightingsUrl(project,name,params),
   {
     ...options,
     method: 'GET'
@@ -1187,24 +1197,26 @@ export const getNetworkSnapshotWeightings = async (project: string,
 
 
 export const getGetNetworkSnapshotWeightingsQueryKey = (project: string,
-    name: string,) => {
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams,) => {
     return [
-    `/projects/${project}/networks/${name}/snapshot-weightings`
+    `/projects/${project}/networks/${name}/snapshot-weightings`, ...(params ? [params] : [])
     ] as const;
     }
 
 
 export const getGetNetworkSnapshotWeightingsQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(project: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name);
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name,params, { signal, ...requestOptions });
 
 
 
@@ -1225,7 +1237,8 @@ export type GetNetworkSnapshotWeightingsQueryError = ErrorType<Error>
  */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
+    name: string,
+    params: undefined |  GetNetworkSnapshotWeightingsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>,
           TError,
@@ -1242,7 +1255,8 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
  */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>,
           TError,
@@ -1259,7 +1273,8 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
  */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1270,11 +1285,12 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
  */
 export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetNetworkSnapshotWeightingsQueryOptions(project,name,options)
+  const queryOptions = getGetNetworkSnapshotWeightingsQueryOptions(project,name,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1287,16 +1303,17 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
 
 
 export const getGetNetworkSnapshotWeightingsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(project: string,
-    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name);
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name,params, { signal, ...requestOptions });
 
 
 
@@ -1317,7 +1334,8 @@ export type GetNetworkSnapshotWeightingsSuspenseQueryError = ErrorType<Error>
  */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params: undefined |  GetNetworkSnapshotWeightingsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1328,7 +1346,8 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
  */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1339,7 +1358,8 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
  */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1350,11 +1370,12 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
  */
 export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
  project: string,
-    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+    name: string,
+    params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetNetworkSnapshotWeightingsSuspenseQueryOptions(project,name,options)
+  const queryOptions = getGetNetworkSnapshotWeightingsSuspenseQueryOptions(project,name,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
