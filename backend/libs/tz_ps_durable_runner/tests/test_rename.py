@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from dbos import DBOS, SetEnqueueOptions, SetWorkflowID
+from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_durable_runner import (
@@ -116,6 +116,10 @@ def _write_as_the_former_app(url: str, imports: ImportStore) -> str:
         )
         # Ends in an error with a step recorded, as no measures are bound.
         handle = DBOS.start_workflow(write_missing_measures_durably)
+        _wait_until(
+            lambda: handle.get_status().status == WorkflowStatusString.ERROR.value,
+            "the seed workflow's error",
+        )
         with pytest.raises(Exception):  # noqa: B017, PT011
             handle.get_result()
         import_id = imports.submit(

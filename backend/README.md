@@ -428,11 +428,11 @@ unfinished and starts each unfinished import again from its staged file. A Postg
 deployment starts fresh under the new name: nothing is renamed there.
 
 Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
-held, and check that it still names the same `storage.root_path`. The new release reads
-only the new name: without it, it starts on the default settings, finds none of the old
-networks, rows or staged imports, and reports no error. The old root is left as it was, so
-setting the variable and starting again recovers it. An installation that sets no
-variable, and reads `~/tz-ps-composer/config.json`, needs no change.
+held. The new release reads only the new name. With it unset, the release reads
+`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
+reads selects another root than the old variable did, it finds none of the old networks,
+rows or staged imports there, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it.
 
 ### The measures backfill
 

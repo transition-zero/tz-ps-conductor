@@ -78,12 +78,23 @@ serve_app() {
     -v "$volume:/data" -e PGPASSWORD="$password" -e TZ_PS_CONDUCTOR_CONFIG="$config" "$image"
 }
 
+# The app runs with --rm, so it can be gone between the inspect and the removal.
+remove_container() {
+  local output
+  if ! output=$(docker rm -f "$1" 2>&1 >/dev/null); then
+    if [[ "$output" != *"No such container"* ]]; then
+      echo "$output" >&2
+      exit 1
+    fi
+  fi
+}
+
 stop() {
   local container
   # An app still attached to its network makes the network's removal fail.
   for container in "$app" "$database"; do
     if docker container inspect "$container" >/dev/null 2>&1; then
-      docker rm -f "$container" >/dev/null
+      remove_container "$container"
     fi
   done
   if docker network inspect "$network" >/dev/null 2>&1; then
