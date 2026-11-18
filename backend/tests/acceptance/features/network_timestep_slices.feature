@@ -31,6 +31,25 @@ Feature: Slicing a network's time axis
     When the modeller slices the time axis to keep the 2nd snapshot
     Then the network's snapshots are "t1"
 
+  Scenario: A second slice keeps snapshots of the time axis the first slice left
+    Given a project with a PyPSA network over the snapshots "t0", "t1", "t2"
+    When the modeller slices the time axis to keep the 2nd and 3rd snapshots
+    And the modeller slices the time axis to keep the 1st snapshot
+    Then the network's snapshots are "t1"
+
+  Scenario: A slice by label after a slice by position keeps the labels named
+    Given a project with a PyPSA network over the snapshots "t0", "t1", "t2"
+    When the modeller slices the time axis to keep the 1st and 2nd snapshots
+    And the modeller slices the time axis to keep the snapshots "t1"
+    Then the network's snapshots are the ones kept
+
+  Scenario: A slice after a refused change to the snapshots keeps the snapshots held
+    Given a project with a PyPSA network over the snapshots "t0", "t1"
+    And the network's load "demand" demands 30, 20
+    When the modeller replaces the snapshots with "a", "b"
+    And the modeller slices the time axis to keep the 2nd snapshot
+    Then the network's snapshots are "t1"
+
   Scenario: Once sliced, the network has no results until it is solved again
     Given a project with a PyPSA network over the snapshots "t0", "t1"
     And the network holds generator "gas" on bus "electricity"

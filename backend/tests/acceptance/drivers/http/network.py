@@ -239,6 +239,10 @@ class HttpNetworkDriver(HttpDriver):
     def count_snapshots(self) -> int:
         return len(self._read_network(self._name)["timesteps"])
 
+    def read_timesteps(self) -> list[str]:
+        timesteps: list[str] = self._read_network(self._name)["timesteps"]
+        return timesteps
+
     def read_weighting(self, name: str) -> list[float]:
         held = self._read_weightings(self._name).get(name)
         if held is None:

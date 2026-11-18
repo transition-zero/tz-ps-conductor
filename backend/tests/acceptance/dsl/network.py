@@ -73,7 +73,7 @@ class NetworkDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
         self._snapshots: Sequence[str] = ()
-        self._kept: Sequence[int] = ()
+        self._kept: Sequence[int] | None = ()
         self._kept_labels: Sequence[str] = ()
         self._constraint_names: list[str] = []
 
@@ -140,9 +140,10 @@ class NetworkDsl:
         """``keep`` holds the 1-based positions of the snapshots kept."""
         if not self._snapshots:
             raise ValueError("the scenario's network has snapshots the DSL does not know")
-        self._kept = [position - 1 for position in keep]
-        self._kept_labels = [self._snapshots[index] for index in self._kept]
-        self._driver.slice(self._kept_labels)
+        count = len(self._snapshots)
+        if any(not 1 <= position <= count for position in keep):
+            raise ValueError(f"positions run from 1 to {count}, so {list(keep)} cannot be kept")
+        self._slice([self._snapshots[position - 1] for position in keep])
 
     def slice_every(self, rule: str) -> None:
         """``rule`` is ``third snapshot`` or ``snapshot but the 1st and 301st``."""
@@ -155,18 +156,27 @@ class NetworkDsl:
         self.slice(list(range(1, count + 1, step)))
 
     def slice_to(self, labels: Sequence[str]) -> None:
+        self._slice(labels)
+
+    def _slice(self, labels: Sequence[str]) -> None:
+        held = list(self._snapshots)
+        self._kept_labels = list(labels)
+        self._kept = [held.index(label) for label in labels] if set(labels) <= set(held) else None
         self._driver.slice(labels)
+        # The driver keeps a refusal rather than raising it, so only the network knows
+        # which time axis the next step's positions count along.
+        self._snapshots = self._driver.read_timesteps()
 
     def replace_time_axis(
         self, snapshots: int, spacing: str, weightings: float | None = None
     ) -> None:
         labels = build_snapshots(snapshots, parse_spacing_hours(spacing))
         self._driver.replace_time_axis(labels, weightings)
-        self._snapshots = labels
+        self._snapshots = self._driver.read_timesteps()
 
     def replace_timesteps(self, labels: Sequence[str]) -> None:
         self._driver.replace_time_axis(labels, None)
-        self._snapshots = labels
+        self._snapshots = self._driver.read_timesteps()
 
     def set_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
@@ -236,6 +246,8 @@ class NetworkDsl:
         self._driver.confirm_timesteps(self._kept_labels)
 
     def confirm_series_cut(self) -> None:
+        if self._kept is None:
+            raise ValueError(f"the slice named {self._kept_labels}, not all on the time axis")
         self._driver.confirm_series_cut(self._kept)
 
     def confirm_no_series(self, component_type: str, component: str, attribute: str) -> None:

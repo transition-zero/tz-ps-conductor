@@ -259,6 +259,9 @@ class PythonNetworkDriver:
     def count_snapshots(self) -> int:
         return len(self._get_project().get_network_record(self._name).timesteps)
 
+    def read_timesteps(self) -> list[str]:
+        return list(self._get_project().get_network_record(self._name).timesteps)
+
     def read_weighting(self, name: str) -> list[float]:
         network = self._get_project().get_network_without_series_values(self._name)
         held = network.snapshot_weightings.get(name)
