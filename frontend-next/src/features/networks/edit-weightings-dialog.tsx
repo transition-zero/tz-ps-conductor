@@ -6,7 +6,7 @@ import { notFound } from "@tanstack/react-router";
 import type {
 	Network,
 	NetworkSnapshotWeightings,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSnapshotWeightingsQueryKey,
@@ -15,7 +15,7 @@ import {
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
 	useWriteNetworkSnapshotWeightings,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";

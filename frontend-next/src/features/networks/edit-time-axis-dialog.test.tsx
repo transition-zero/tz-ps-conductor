@@ -1,20 +1,20 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	Network,
 	NetworkSeriesIndexSeries,
 	NetworkTimesteps,
 	NetworkVersion,
 	TimestepsSlice,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesItemQueryKey,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -26,15 +26,15 @@ import {
 	getListNetworkVersionsMockHandler,
 	getSliceNetworkTimestepsMockHandler,
 	getWriteNetworkTimestepsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {

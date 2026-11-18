@@ -128,7 +128,7 @@ from tz_ps_workflow.graph import (
     read_run_graph,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
@@ -149,25 +149,25 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.capabilities import Capabilities
-from tz_ps_composer.component_handle import build_value_shape_error
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
     get_export_executor,
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.measures_backfill import read_measure_status
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
-from tz_ps_composer.project import run_in_project
-from tz_ps_composer.release import get_release
-from tz_ps_composer.series_csv import WideSeriesCsv
-from tz_ps_composer.series_read import NetworkSeriesRead
-from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
-from tz_ps_composer.version_comparison import (
+from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.series_csv import WideSeriesCsv
+from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
@@ -3399,7 +3399,7 @@ def _validate_numeric_attributes(
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
     model refuses keeps the model's entry alone."""
-    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # The conductor refuses a boolean too, but a refused build of the values never reaches
     # a curve's breakpoints, so the whole body is checked here.
     booleans = {
         failure.attribute: failure

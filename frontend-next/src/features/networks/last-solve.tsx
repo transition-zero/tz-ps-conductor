@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect } from "react";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { RUN_POLL_MS } from "@/features/runs/constants";

@@ -1,10 +1,10 @@
 import { plural, t } from "@lingui/core/macro";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	ComponentTypeSummary,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";

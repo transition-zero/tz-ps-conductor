@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type {
 	Capabilities,
 	Network,
 	NetworkVersion,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -12,10 +12,10 @@ import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {

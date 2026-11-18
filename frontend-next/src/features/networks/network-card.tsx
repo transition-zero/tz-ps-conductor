@@ -2,8 +2,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { tabLinks } from "@/features/shell/tab-links";
 import {
 	Card,

@@ -8,7 +8,7 @@ from tz_ps_models import ExportOutcome, ExportStatus
 
 
 class ExportSteps(Protocol):
-    """Satisfied structurally by ``tz_ps_composer.NetworkExports``. The workflow goes on
+    """Satisfied structurally by ``tz_ps_conductor.NetworkExports``. The workflow goes on
     from ``mark_running`` only while it answers ``running``."""
 
     def mark_running(self, export_id: str) -> ExportStatus: ...

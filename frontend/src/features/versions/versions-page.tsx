@@ -5,7 +5,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
@@ -13,7 +13,7 @@ import {
 	getListNetworkVersionsSuspenseQueryOptions,
 	getNetwork,
 	listNetworkVersions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {

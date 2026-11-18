@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef, useState } from "react";
 import {
 	type DialogRefusal,

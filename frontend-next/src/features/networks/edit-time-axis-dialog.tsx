@@ -11,7 +11,7 @@ import type {
 	Error as ApiProblem,
 	Network,
 	NetworkSeriesIndex,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryKey,
@@ -23,8 +23,8 @@ import {
 	getListNetworkVersionsQueryKey,
 	useSliceNetworkTimesteps,
 	useWriteNetworkTimesteps,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";

@@ -14,7 +14,7 @@ from tests.steps.api_client import (
     network_url,
     patch,
 )
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 
 @pytest.mark.parametrize("backend", ["versioned", "unversioned"])

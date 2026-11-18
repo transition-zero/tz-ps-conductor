@@ -3,15 +3,15 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import {
 	checkConstraint,

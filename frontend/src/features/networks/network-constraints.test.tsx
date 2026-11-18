@@ -1,6 +1,6 @@
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";

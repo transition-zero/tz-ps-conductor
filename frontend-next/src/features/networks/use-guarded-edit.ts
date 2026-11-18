@@ -1,12 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	updateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef, useState } from "react";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidateUnder } from "@/lib/query-client";

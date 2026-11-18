@@ -1,16 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions, notFound } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBody,
 	Constraint,
 	Network,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {

@@ -5,14 +5,14 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBody,
 	ComponentPage,
 	Network,
-} from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {

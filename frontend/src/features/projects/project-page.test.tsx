@@ -1,16 +1,16 @@
-import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";

@@ -491,8 +491,8 @@ msgid "Components"
 msgstr "Components"
 
 #: src/features/shell/top-bar.tsx
-msgid "Composer"
-msgstr "Composer"
+msgid "Conductor"
+msgstr "Conductor"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Constraints"

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { shortId } from "#/lib/short-id";
 import { formatSolveParam } from "./solve-options";
 

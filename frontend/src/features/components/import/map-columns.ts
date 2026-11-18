@@ -1,6 +1,6 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { readSeriesHeader } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
 import { familyMember, gridFields, type TypeSeries } from "../grid/grid-fields";

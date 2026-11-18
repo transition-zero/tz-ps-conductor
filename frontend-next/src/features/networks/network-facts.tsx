@@ -2,14 +2,14 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions, notFound } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	Network,
 	NetworkStatus,
 	Run,
-} from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useState } from "react";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";

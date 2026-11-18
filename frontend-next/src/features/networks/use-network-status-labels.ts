@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { NetworkStatus } from "@tz-ps-composer/sdk/generated/model";
+import type { NetworkStatus } from "@tz-ps-conductor/sdk/generated/model";
 
 export function useNetworkStatusLabels(): Record<NetworkStatus, string> {
 	const { t } = useLingui();

@@ -318,7 +318,7 @@ class _Forwarder(logging.Handler):
 
 
 def _configure_forwarding(log: SolveProcessLog) -> None:
-    """What the composer's ``configure_forwarded_logging`` does in a real solve process."""
+    """What the conductor's ``configure_forwarded_logging`` does in a real solve process."""
     logging.getLogger().addHandler(_Forwarder(log))
 
 

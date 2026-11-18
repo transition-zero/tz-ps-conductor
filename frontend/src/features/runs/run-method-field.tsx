@@ -1,5 +1,5 @@
-import type { NetworkMethod } from "@tz-ps-composer/sdk/generated/model/networkMethod";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
+import type { NetworkMethod } from "@tz-ps-conductor/sdk/generated/model/networkMethod";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { Field, FieldLabel } from "#/ui/components/field";

@@ -7,8 +7,8 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel, NetworkModel, NetworkStatus, ValueShapeError
 
-from tz_ps_composer import ComponentHandle
-from tz_ps_composer.network import Network
+from tz_ps_conductor import ComponentHandle
+from tz_ps_conductor.network import Network
 
 
 @pytest.mark.inspects_code

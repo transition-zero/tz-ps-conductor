@@ -34,7 +34,7 @@ _NO_VARIABLE: Final = (
 class CompiledConstraint:
     name: str
     model_name: str
-    """Calliope names a constraint with one snake_case word, which a Composer name need not
+    """Calliope names a constraint with one snake_case word, which a Conductor name need not
     be, so each is named by its place in the network's list."""
     left: CompiledSide
     right: CompiledSide

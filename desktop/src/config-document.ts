@@ -422,7 +422,7 @@ export function isProgram(file: string): boolean {
 }
 
 /** That `folder` exists or can be created, can be written to, and does not nest with
- * `previous`. A lock another Composer holds is not checked: the rollback catches it. */
+ * `previous`. A lock another Conductor holds is not checked: the rollback catches it. */
 export function checkStorageFolder(
 	folder: string,
 	previous: string,

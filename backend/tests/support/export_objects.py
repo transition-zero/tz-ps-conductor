@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tz_ps_composer.export_space import ExportSpace
+from tz_ps_conductor.export_space import ExportSpace
 
 _CONTENT = b"held"
 

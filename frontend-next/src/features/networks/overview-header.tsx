@@ -1,16 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notFound, useNavigate, useRouter } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useLayoutEffect, useRef, useState } from "react";
 import { nameRefusal } from "@/features/forms/names";
 import { OverviewActions } from "@/features/networks/overview-actions";

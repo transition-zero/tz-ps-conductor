@@ -303,7 +303,7 @@ class PostgresqlDriverNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
-            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "postgresql extra: tz-ps-conductor[postgresql] from a release, DATABASE=postgresql "
             "for the image or `make serve`. To use the default instead, set "
             "storage.warehouse_kind to GIT."
         )

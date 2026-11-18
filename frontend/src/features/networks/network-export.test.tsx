@@ -1,6 +1,6 @@
-import { getGetCapabilitiesQueryKey } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { NetworkExport } from "@tz-ps-composer/sdk/generated/model/networkExport";
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";

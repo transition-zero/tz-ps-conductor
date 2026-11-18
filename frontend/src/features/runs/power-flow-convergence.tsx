@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkMetadata } from "@tz-ps-composer/sdk/generated/model/networkMetadata";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { NetworkMetadata } from "@tz-ps-conductor/sdk/generated/model/networkMetadata";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { cn } from "cn";
 import { timestepKey } from "#/features/networks/timesteps";
 import {

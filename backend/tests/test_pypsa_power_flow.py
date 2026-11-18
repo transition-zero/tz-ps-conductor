@@ -24,10 +24,10 @@ from tz_ps_testing.paths import BACKEND
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import get_runner
-from tz_ps_composer.measures_backfill import list_missing_measures
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_runner
+from tz_ps_conductor.measures_backfill import list_missing_measures
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _BEYOND_THE_LINE = 5000.0
 """A load the line cannot carry at any voltage, so Newton-Raphson finds no solution."""

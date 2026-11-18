@@ -1,4 +1,4 @@
-"""Tests for tz_ps_composer.logging_config: the pydantic config models and
+"""Tests for tz_ps_conductor.logging_config: the pydantic config models and
 configure_logging()'s handler setup.
 """
 
@@ -18,7 +18,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP, set_log_context
 
-from tz_ps_composer.logging_config import (
+from tz_ps_conductor.logging_config import (
     FileLoggingConfig,
     LoggingConfig,
     clear_logging_handlers,

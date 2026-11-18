@@ -7,21 +7,21 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import {
 	getGetImportQueryKey,
 	getGetImportQueryOptions,
 	useCancelImport,
 	useImportNetwork,
-} from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+} from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";

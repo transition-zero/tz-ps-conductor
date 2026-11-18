@@ -1,9 +1,9 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type ReactElement,
 	type ReactNode,

@@ -40,7 +40,7 @@ source = "src/"
 tests = ["tests/"]
 
 [[packages]]
-name = "tz_ps_composer"
+name = "tz_ps_conductor"
 path = "."
 # These test CI scripts and repository files, not src/, and read them from the checkout.
 ignore_tests = [

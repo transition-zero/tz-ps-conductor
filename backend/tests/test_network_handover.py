@@ -14,9 +14,9 @@ from tz_ps_models import (
 from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import get_object_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _build_keys(prefix: str) -> HandoverKeys:

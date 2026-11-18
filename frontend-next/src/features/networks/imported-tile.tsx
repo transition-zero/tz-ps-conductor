@@ -1,8 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { WriteWarning } from "@tz-ps-conductor/sdk/generated/model/writeWarning";
 import { useId } from "react";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { Button } from "@/ui/button";

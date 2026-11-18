@@ -52,9 +52,9 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_composer.measures_backfill import MeasuresBackfill
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "inputs-fw"
 
@@ -312,7 +312,7 @@ def test_the_backfill_lists_no_fix_run_and_warns_of_none(
     backfill: MeasuresBackfill, fix_run: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_composer.measures_backfill"):
+    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.measures_backfill"):
         listed = backfill.list_runs_missing_measures()
 
     # Assert
