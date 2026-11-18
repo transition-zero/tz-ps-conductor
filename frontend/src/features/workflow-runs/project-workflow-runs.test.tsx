@@ -419,7 +419,7 @@ function arrangePlan(plan: "free" | "paid") {
 	server.use(getGetCapabilitiesMockHandler(capabilities("kept", plan)));
 }
 
-test("on the free plan the runs say that only the latest run of each workflow is kept", async () => {
+test("the runs say that only the latest run of each workflow is kept", async () => {
 	// Arrange
 	arrangeDemo();
 	arrangePlan("free");
@@ -430,7 +430,7 @@ test("on the free plan the runs say that only the latest run of each workflow is
 
 	// Assert
 	expect(await runsSection()).toHaveTextContent(
-		"The free plan keeps only the latest run of each workflow, for 30 days.",
+		"Only the latest run of each workflow is kept, for 30 days.",
 	);
 });
 
