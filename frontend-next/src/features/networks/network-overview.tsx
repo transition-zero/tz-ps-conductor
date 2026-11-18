@@ -58,7 +58,11 @@ export function NetworkOverview({
 						aria-label={t`Network at a glance`}
 						className="flex flex-col rounded-lg border bg-card p-3 lg:sticky lg:top-4"
 					>
-						<NetworkFacts network={network} version={version} />
+						<NetworkFacts
+							key={`${project}/${name}/${version ?? ""}`}
+							network={network}
+							version={version}
+						/>
 						<InstalledCapacity network={network} version={version} />
 					</aside>
 				</div>

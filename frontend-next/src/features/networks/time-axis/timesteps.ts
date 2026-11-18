@@ -126,10 +126,11 @@ export function timestepLabel(value: string): string {
 		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
 }
 
-// The server's `_build_timestep_key`: its text groups, with no calendar check, and a
-// zone compared as written (`Z` and `+0000` as `+00:00`), so 10:00+01:00 is not 09:00Z.
+// The server's `_build_timestep_key`: its text groups of any decimal digits, as Python's
+// `\d` reads them, with no calendar check, and a zone compared as written (`Z` and
+// `+0000` as `+00:00`), so 10:00+01:00 is not 09:00Z.
 const DATE_TIME =
-	/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?$/;
+	/^(\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})[T ](\p{Nd}{2}:\p{Nd}{2})(?::(\p{Nd}{2})(?:\.(\p{Nd}+))?)?(Z|[+-]\p{Nd}{2}:?\p{Nd}{2})?$/u;
 
 export function timestepKey(value: string): string {
 	const match = DATE_TIME.exec(value);

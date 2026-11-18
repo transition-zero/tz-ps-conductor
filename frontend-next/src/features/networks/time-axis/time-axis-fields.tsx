@@ -6,6 +6,7 @@ import {
 	useId,
 	useLayoutEffect,
 	useRef,
+	useState,
 } from "react";
 import {
 	everyProblem,
@@ -173,8 +174,13 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
+	// Once timed, Starts stays timed, so clearing it does not drop the time of day.
+	const [keepsTime, setKeepsTime] = useState(false);
 	const startTimed =
-		underADay || (value.start !== "" && !value.start.endsWith("T00:00"));
+		underADay ||
+		keepsTime ||
+		(value.start !== "" && !value.start.endsWith("T00:00"));
+	if (startTimed && !underADay && !keepsTime) setKeepsTime(true);
 	const limitError = limitProblem(value);
 	const startError = startProblem(value);
 	const lengthError = lengthProblem(value) ?? limitError;

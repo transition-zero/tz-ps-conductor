@@ -143,3 +143,17 @@ test("labels are matched by their text groups, so a date no calendar holds match
 	// Assert
 	expect(result).toBe(true);
 });
+
+test.each([
+	["٢٠١٩-٠١-٠١T٠٠:٠٠", "٢٠١٩-٠١-٠١ ٠٠:٠٠", true],
+	["٢٠١٩-٠١-٠١ ٠٠:٠٠", "2019-01-01 00:00", false],
+])(
+	"labels in other decimal digits are read as the server reads them: %s and %s, %s",
+	(first, second, same) => {
+		// Act
+		const result = isSameTimestep(first, second);
+
+		// Assert
+		expect(result).toBe(same);
+	},
+);

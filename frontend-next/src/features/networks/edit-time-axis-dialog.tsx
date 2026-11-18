@@ -208,6 +208,7 @@ function EditTimeAxis({
 	const [refusal, setRefusal] = useState<Refusal>();
 	const [refused, setRefused] = useState<HeldSeries[]>();
 	const [gone, setGone] = useState(false);
+	const [reloading, setReloading] = useState(false);
 	if (gone) throw notFound();
 	const seriesOptions = (at: string | undefined) =>
 		getGetNetworkSeriesIndexQueryOptions(
@@ -306,7 +307,11 @@ function EditTimeAxis({
 							variant="link"
 							size="xs"
 							className="px-0"
-							onClick={() => void reload()}
+							disabled={reloading}
+							onClick={() => {
+								setReloading(true);
+								void reload().finally(() => setReloading(false));
+							}}
 						>
 							{t`Reload`}
 						</Button>
@@ -643,7 +648,11 @@ function SliceForm({
 						limit={PICKER_LIMIT}
 						value={at(state.state.value) ?? null}
 						inputValue={state.state.value}
-						onInputValueChange={state.handleChange}
+						onInputValueChange={(text, { reason }) => {
+							// Base UI clears the input to the empty selection's label as the picker
+							// closes; a person's own clear arrives as input-change.
+							if (reason !== "input-clear") state.handleChange(text);
+						}}
 						onValueChange={(index) => {
 							if (index !== null) state.handleChange(shown(index));
 						}}
