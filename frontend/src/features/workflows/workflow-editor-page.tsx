@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
+import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
 import type { FlowPlace } from "#/lib/flow/flow-layout";
@@ -18,6 +20,7 @@ import {
 	PageSection,
 } from "#/ui/components/page-header";
 import { DraftVersionBanner } from "./draft-version-banner";
+import { RunVersionBanner } from "./run-version-banner";
 import { stepListQueryOptions } from "./step-list";
 import { StepPalette } from "./step-palette";
 import {
@@ -40,6 +43,7 @@ import {
 } from "./workflow-edits";
 import { reconcileLayout } from "./workflow-layout";
 import { WorkflowNodePanel } from "./workflow-node-panel";
+import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 
 // The one workflow a project can hold a draft of until milestone 4 stores workflows.
@@ -51,16 +55,34 @@ const NO_SAVE =
 export function WorkflowEditorPage({
 	project,
 	currentVersionId,
+	runId,
+	runVersionId,
 }: {
 	project: string;
 	// The version the stored workflow is at. The new-workflow route has none, so the
 	// banner stays silent there; #1993's route for a stored workflow fills it.
 	currentVersionId?: string;
+	// The run whose statuses the nodes show. The new-workflow route starts no run, so it
+	// gives none; the Run dialog of milestone 5 fills both.
+	runId?: string;
+	runVersionId?: string;
 }) {
 	const draft =
 		useWorkflowDraft(project, NEW_WORKFLOW) ?? buildEmptyDraft(NEW_WORKFLOW);
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const { data } = useQuery(stepListQueryOptions());
+	const nodesRead = useQuery(runNodesQueryOptions(runId));
+	const [passes, setPasses] = useState<Record<string, number>>({});
+	// An edit during a run makes a new version, and the run carries on with its own, so the
+	// statuses of a run of another version belong to steps that are no longer these. The
+	// graph on screen is the draft, so the version to compare is the one the draft began on,
+	// never the version the stored workflow has since reached.
+	const openVersionId = draft.baseVersionId;
+	const isRunOfThisVersion =
+		runVersionId === undefined ||
+		openVersionId === undefined ||
+		runVersionId === openVersionId;
+	const statuses = isRunOfThisVersion ? nodesRead.data : undefined;
 	const descriptions = useMemo(
 		() => byStepName(data?.items ?? []),
 		[data?.items],
@@ -88,6 +110,18 @@ export function WorkflowEditorPage({
 				</PageHeaderHeading>
 			</PageHeader>
 			<PageBody>
+				{runId !== undefined && (
+					<RunVersionBanner
+						runId={runId}
+						runVersionId={runVersionId}
+						currentVersionId={openVersionId}
+					/>
+				)}
+				{statuses !== undefined && (
+					<RefreshFailed reads={[nodesRead]}>
+						The statuses could not be refreshed. They show the last answer.
+					</RefreshFailed>
+				)}
 				<DraftVersionBanner
 					draftVersionId={draft.baseVersionId}
 					currentVersionId={currentVersionId}
@@ -152,6 +186,11 @@ export function WorkflowEditorPage({
 							<EditorGraph
 								draft={draft}
 								descriptions={descriptions}
+								statuses={statuses}
+								selectedPasses={passes}
+								onPass={(loopKey, pass) =>
+									setPasses((held) => ({ ...held, [loopKey]: pass }))
+								}
 								selectedId={selectedId}
 								onSelect={setSelectedId}
 								onMove={(id, place) =>
@@ -225,19 +264,34 @@ export function WorkflowEditorPage({
 function EditorGraph({
 	draft,
 	descriptions,
+	statuses,
+	selectedPasses,
+	onPass,
 	selectedId,
 	onSelect,
 	onMove,
 }: {
 	draft: WorkflowDraft;
 	descriptions: Record<string, WorkflowStepDescription>;
+	statuses: WorkflowRunNodes | undefined;
+	selectedPasses: Readonly<Record<string, number>>;
+	onPass: (loopKey: string, pass: number) => void;
 	selectedId: string | undefined;
 	onSelect: (id: string | undefined) => void;
 	onMove: (id: string, place: FlowPlace) => void;
 }) {
 	const { items, links } = useMemo(
-		() => buildWorkflowFlow(draft.workflow, descriptions),
-		[draft.workflow, descriptions],
+		() =>
+			buildWorkflowFlow(
+				draft.workflow,
+				descriptions,
+				statuses && {
+					nodes: statuses,
+					selected: selectedPasses,
+					onSelect: onPass,
+				},
+			),
+		[draft.workflow, descriptions, statuses, selectedPasses, onPass],
 	);
 	return (
 		<FlowGraph
