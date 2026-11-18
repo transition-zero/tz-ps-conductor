@@ -322,7 +322,7 @@ test("a network in the unassigned project names it as received, linked", async (
 	expect(linkOf(project)).toBe("/projects/_unassigned");
 });
 
-test("a copy names the network it was copied from, from its first version", async () => {
+test("a copy names the network it was copied from, from its first version, linked to the source version", async () => {
 	// Arrange
 	versions = [
 		{
@@ -346,7 +346,7 @@ test("a copy names the network it was copied from, from its first version", asyn
 		),
 	);
 	expect(linkOf(await fact("Copied from"))).toBe(
-		"/projects/aurelia/networks/High%20wind%202030",
+		"/projects/aurelia/networks/High%20wind%202030/versions/s3",
 	);
 });
 

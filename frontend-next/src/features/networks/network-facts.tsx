@@ -471,10 +471,11 @@ export function NetworkFacts({
 							label={t`Copied from`}
 							value={<span className="truncate">{copiedFrom.network}</span>}
 							link={{
-								to: "/projects/$project/networks/$name",
+								to: "/projects/$project/networks/$name/versions/$version",
 								params: {
 									project: copiedFrom.project,
 									name: copiedFrom.network,
+									version: copiedFrom.version_id,
 								},
 							}}
 						/>
