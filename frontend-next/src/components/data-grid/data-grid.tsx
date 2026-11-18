@@ -85,8 +85,13 @@ export function DataGrid<TRow>({
 		focus: () => {
 			const api = grid.current?.api;
 			const [column] = api?.getAllDisplayedColumns() ?? [];
-			if (api && column && api.getDisplayedRowCount() > 0)
-				api.setFocusedCell(0, column);
+			const last = (api?.getDisplayedRowCount() ?? 0) - 1;
+			if (!api || !column || last < 0) return;
+			const at = api.getFocusedCell();
+			api.setFocusedCell(
+				Math.min(at?.rowIndex ?? 0, last),
+				at?.column ?? column,
+			);
 		},
 	}));
 

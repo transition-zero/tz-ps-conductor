@@ -860,6 +860,10 @@ msgstr "Interior point (ipm)"
 msgid "Invalid"
 msgstr "Invalid"
 
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "just now"

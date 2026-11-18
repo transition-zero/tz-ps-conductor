@@ -106,17 +106,12 @@ export function ProjectsTable({
 	});
 
 	const dialogOpen = confirming.open;
-	const clear = () => {
-		grid.current?.deselectAll();
-		grid.current?.focus();
-	};
+	const clear = () => grid.current?.deselectAll();
 	useEffect(() => {
 		if (ticked.length === 0 || dialogOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
-			const inBar = Boolean(document.activeElement?.closest("[role=toolbar]"));
 			grid.current?.deselectAll();
-			if (inBar) grid.current?.focus();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);

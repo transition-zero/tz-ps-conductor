@@ -60,9 +60,11 @@ export function DeleteProjectsDialog({
 					)}
 				</ul>
 				<DialogDescription className="text-sm/relaxed text-foreground-secondary">
-					{networks > 0
-						? t`Their ${plural(networks, { one: "# network is", other: "# networks are" })} deleted with them, with every version. This cannot be undone.`
-						: t`This cannot be undone.`}
+					{networks > 0 && count === 1
+						? t`Its ${plural(networks, { one: "# network is", other: "# networks are" })} deleted with it, with every version. This cannot be undone.`
+						: networks > 0
+							? t`Their ${plural(networks, { one: "# network is", other: "# networks are" })} deleted with them, with every version. This cannot be undone.`
+							: t`This cannot be undone.`}
 				</DialogDescription>
 				<DialogFooter>
 					<Button

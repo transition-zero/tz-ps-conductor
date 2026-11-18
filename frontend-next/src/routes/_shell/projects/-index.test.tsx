@@ -742,6 +742,23 @@ test("the dialog lists the projects with their networks and counts them", async 
 	);
 });
 
+test("the dialog for one project says its networks go with it", async () => {
+	// Arrange
+	projects = [{ ...project("gb"), network_count: 4 }];
+	await openTable();
+	await tickRow("gb");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete 1 project" }),
+	).toHaveAccessibleDescription(
+		"Its 4 networks are deleted with it, with every version. This cannot be undone.",
+	);
+});
+
 test("deleting three takes them off at once, and the one the server refuses comes back with a toast", async () => {
 	// Arrange
 	projects = [
@@ -855,10 +872,10 @@ test("a first click on Updated, the order already shown, still clears the ticks"
 	);
 });
 
-test("Clear selection clears the ticks and keeps keyboard focus in the table", async () => {
+test("Clear selection clears the ticks and keeps keyboard focus on the row it was on", async () => {
 	// Arrange
 	await openTable();
-	await tickRow("p1");
+	await tickRow("p40");
 
 	// Act
 	await userEvent.click(
@@ -867,7 +884,9 @@ test("Clear selection clears the ticks and keeps keyboard focus in the table", a
 
 	// Assert
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
-	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
+	expect(
+		document.activeElement?.closest("[role=row]")?.getAttribute("row-id"),
+	).toBe("p40");
 });
 
 test("new rows that clear the ticks move keyboard focus from the bar to the table", async () => {
