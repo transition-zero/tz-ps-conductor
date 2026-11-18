@@ -956,9 +956,27 @@ test("a refresh paused offline keeps a refused delete's page until it lands", as
 	// Act
 	release();
 	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(screen.queryByRole("grid", { name: "Projects" })).toBeNull();
 	onlineManager.setOnline(true);
 
 	// Assert
 	expect(await screen.findByText("49–49 of 49")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
+});
+
+test("new rows that keep the ticked project close the dialog with focus in the table", async () => {
+	// Arrange
+	const { router } = await openTable();
+	await tickRow("p48");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	await screen.findByRole("dialog", { name: "Delete 1 project" });
+
+	// Act
+	await router.navigate({ to: "/projects", search: { search: "p48" } });
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+	);
 });

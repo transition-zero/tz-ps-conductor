@@ -38,6 +38,7 @@ test("View all opens every project, 48 a page, and a search narrows them to the 
 	await expect(cards.first()).toContainText(prefix);
 
 	await page.getByRole("link", { name: "Go to next page" }).click();
+	await expect(cards).toHaveCount(2);
 	await page.getByRole("button", { name: "Table" }).click();
 	await page
 		.locator('.ag-header-cell[col-id="ag-Grid-SelectionColumn"] input')

@@ -23,6 +23,7 @@ import { useNewProject } from "@/features/projects/use-new-project";
 import { useProjectsView } from "@/features/projects/use-projects-view";
 import type { ProjectsSearch } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	Empty,
@@ -247,7 +248,14 @@ export function ProjectsPage() {
 					{newProject}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
+			<div
+				className={cn(
+					"mx-auto max-w-7xl px-8",
+					view === "table" ? "pb-28" : "pb-8",
+				)}
+			>
+				{body}
+			</div>
 		</div>
 	);
 }

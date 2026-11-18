@@ -243,9 +243,12 @@ export function ProjectsTable({
 				onDelete={(chosen) => void remove(chosen)}
 				finalFocus={() => {
 					if (!confirming.deleted && ticked.length > 0) return true;
-					const emptied = projects.every((project) =>
-						confirming.projects.some((gone) => gone.name === project.name),
-					);
+					const emptied =
+						projects.length === 0 ||
+						(confirming.deleted &&
+							projects.every((project) =>
+								confirming.projects.some((gone) => gone.name === project.name),
+							));
 					(emptied ? searchBox.current : grid.current)?.focus();
 					return false;
 				}}
