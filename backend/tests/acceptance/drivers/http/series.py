@@ -38,6 +38,7 @@ class HttpSeriesDriver(HttpDriver):
         self._noted: str | None = None
         self._answer: httpx.Response | None = None
         self._before: str | None = None
+        self._changed_path = ""
         self._change: httpx.Response | None = None
 
     def note_version(self, project: str, network: str) -> None:
@@ -99,14 +100,14 @@ class HttpSeriesDriver(HttpDriver):
     ) -> None:
         body = self._get_body()
         series_reads.confirm_read(
-            series_reads.read_held(body, self._list_component_types()),
+            series_reads.read_held(body, self._list_component_types(self._path)),
             body["timesteps"],
             series,
             snapshots,
         )
 
     def confirm_read_holds_only(self, keys: Collection[SeriesKey]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(self._get_body(), self._list_component_types(self._path))
         series_reads.confirm_holds_only(held, keys, "read")
 
     def confirm_read_one(self, values: Sequence[float], snapshots: Sequence[str]) -> None:
@@ -114,11 +115,11 @@ class HttpSeriesDriver(HttpDriver):
         series_reads.confirm_read_one(body["values"], body["timesteps"], values, snapshots)
 
     def confirm_listed(self, lengths: Mapping[SeriesKey, int]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(self._get_body(), self._list_component_types(self._path))
         series_reads.confirm_listed(held, lengths)
 
     def confirm_listed_only(self, keys: Collection[SeriesKey]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(self._get_body(), self._list_component_types(self._path))
         series_reads.confirm_holds_only(held, keys, "list")
 
     def confirm_version(self, version: VersionChoice) -> None:
@@ -158,7 +159,7 @@ class HttpSeriesDriver(HttpDriver):
 
     def confirm_new_version(self) -> None:
         written = self._get_change()
-        current = self._choose_version(self._path, "current")
+        current = self._choose_version(self._changed_path, "current")
         found = (written["created"], written["parent_version_id"], written["version_id"])
         if (
             found[:2] != (True, self._before)
@@ -172,7 +173,7 @@ class HttpSeriesDriver(HttpDriver):
 
     def confirm_no_new_version(self) -> None:
         written = self._get_change()
-        current = self._choose_version(self._path, "current")
+        current = self._choose_version(self._changed_path, "current")
         found = (written["created"], written["version_id"], current)
         if found != (False, self._before, self._before):
             raise AssertionError(
@@ -184,7 +185,7 @@ class HttpSeriesDriver(HttpDriver):
         self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
     ) -> None:
         written = self._get_change()
-        types = self._list_component_types()
+        types = self._list_component_types(self._changed_path)
 
         def keys(refs: list[dict[str, str]]) -> list[SeriesKey]:
             return [(types[ref["type"]], ref["component"], ref["attribute"]) for ref in refs]
@@ -208,13 +209,14 @@ class HttpSeriesDriver(HttpDriver):
         series_changes.confirm_refused_for(
             [(error["location"], error["message"]) for error in problem["errors"]], key, refusal
         )
-        current = self._choose_version(self._path, "current")
+        current = self._choose_version(self._changed_path, "current")
         if current != self._before:
             raise AssertionError(
                 f"expected the network still at {self._before!r}, found {current!r}"
             )
 
     def _send_change(self, path: str, body: dict[str, Any]) -> None:
+        self._changed_path = path
         self._before = self._choose_version(path, "current")
         self._change = self._send("PATCH", f"{path}/series", json=body)
 
@@ -253,8 +255,8 @@ class HttpSeriesDriver(HttpDriver):
         self._framework = self._read_framework(path)
         return self._get_url_token(component_type)
 
-    def _list_component_types(self) -> dict[str, str]:
-        self._framework = self._read_framework(self._path)
+    def _list_component_types(self, path: str) -> dict[str, str]:
+        self._framework = self._read_framework(path)
         self._get_url_token("Bus")
         return {token: kind for kind, token in self._url_tokens[self._framework].items()}
 

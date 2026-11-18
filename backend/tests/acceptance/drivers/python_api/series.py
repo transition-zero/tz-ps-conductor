@@ -52,6 +52,8 @@ class PythonSeriesDriver:
         self._refusal: Exception | None = None
         self._spellings: ComponentTypeSpellings | None = None
         self._before: VersionId | None = None
+        self._changed: tuple[str, str] = ("", "")
+        self._changed_spellings: ComponentTypeSpellings | None = None
         self._change: SeriesWriteSummary | None = None
 
     def note_version(self, project: str, network: str) -> None:
@@ -161,14 +163,16 @@ class PythonSeriesDriver:
     ) -> None:
         body = self._get_body()
         series_reads.confirm_read(
-            series_reads.read_held(body, self._list_component_types()),
+            series_reads.read_held(body, self._list_component_types(self._get_spellings())),
             body["timesteps"],
             series,
             snapshots,
         )
 
     def confirm_read_holds_only(self, keys: Collection[SeriesKey]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(
+            self._get_body(), self._list_component_types(self._get_spellings())
+        )
         series_reads.confirm_holds_only(held, keys, "read")
 
     def confirm_read_one(self, values: Sequence[float], snapshots: Sequence[str]) -> None:
@@ -176,11 +180,15 @@ class PythonSeriesDriver:
         series_reads.confirm_read_one(body["values"], body["timesteps"], values, snapshots)
 
     def confirm_listed(self, lengths: Mapping[SeriesKey, int]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(
+            self._get_body(), self._list_component_types(self._get_spellings())
+        )
         series_reads.confirm_listed(held, lengths)
 
     def confirm_listed_only(self, keys: Collection[SeriesKey]) -> None:
-        held = series_reads.read_held(self._get_body(), self._list_component_types())
+        held = series_reads.read_held(
+            self._get_body(), self._list_component_types(self._get_spellings())
+        )
         series_reads.confirm_holds_only(held, keys, "list")
 
     def confirm_version(self, version: VersionChoice) -> None:
@@ -219,7 +227,7 @@ class PythonSeriesDriver:
 
     def confirm_new_version(self) -> None:
         written = self._get_change()
-        current = self._choose_version("current")
+        current = self._get_current_version(*self._changed)
         version = written.version
         found = (written.created, version.parent_version_id, version.version_id)
         if (
@@ -234,7 +242,11 @@ class PythonSeriesDriver:
 
     def confirm_no_new_version(self) -> None:
         written = self._get_change()
-        found = (written.created, written.version.version_id, self._choose_version("current"))
+        found = (
+            written.created,
+            written.version.version_id,
+            self._get_current_version(*self._changed),
+        )
         if found != (False, self._before, self._before):
             raise AssertionError(
                 f"expected no new version after {self._before!r}, found "
@@ -245,7 +257,9 @@ class PythonSeriesDriver:
         self, changed: Collection[SeriesKey], unchanged: Collection[SeriesKey]
     ) -> None:
         written = self._get_change()
-        types = self._list_component_types()
+        if self._changed_spellings is None:
+            raise AssertionError("expected a series change, found none")
+        types = self._list_component_types(self._changed_spellings)
 
         def keys(items: Sequence[SeriesItem]) -> list[SeriesKey]:
             return [(types[item.url_token], item.component_name, item.attribute) for item in items]
@@ -264,14 +278,18 @@ class PythonSeriesDriver:
             key,
             refusal,
         )
-        current = self._choose_version("current")
+        current = self._get_current_version(*self._changed)
         if current != self._before:
             raise AssertionError(
                 f"expected the network still at {self._before!r}, found {current!r}"
             )
 
     def _write_change(self, patch: SeriesPatch) -> None:
-        self._before = self._choose_version("current")
+        self._changed, self._changed_spellings = (
+            (self._project, self._network),
+            self._get_spellings(),
+        )
+        self._before = self._get_current_version(*self._changed)
         self._change, self._refusal = None, None
         try:
             self._change = self._get_project().write_series(self._network, patch, title=_TITLE)
@@ -314,10 +332,8 @@ class PythonSeriesDriver:
     def _find_url_token(self, component_type: str) -> str:
         return self._get_spellings().get_declared_type(component_type).url_token
 
-    def _list_component_types(self) -> dict[str, str]:
-        return {
-            declared.url_token: declared.name for declared in self._get_spellings().declared_types
-        }
+    def _list_component_types(self, spellings: ComponentTypeSpellings) -> dict[str, str]:
+        return {declared.url_token: declared.name for declared in spellings.declared_types}
 
     def _find_version(self, version: VersionChoice | None) -> VersionId | None:
         return None if version is None else self._choose_version(version)
@@ -329,13 +345,15 @@ class PythonSeriesDriver:
             if self._noted is None:
                 raise AssertionError("expected a version noted, found none")
             return self._noted
-        project = self._get_project()
         if version == "current":
-            return project.get_network_record(self._network).version.version_id
-        held = [info.version_id for info in project.list_versions(self._network)]
+            return self._get_current_version(self._project, self._network)
+        held = [info.version_id for info in self._get_project().list_versions(self._network)]
         if version == "before last change" and len(held) >= 2:
             return held[-2]
         raise AssertionError(f"expected the network to hold the version {version!r}, found {held}")
+
+    def _get_current_version(self, project: str, network: str) -> VersionId:
+        return get_project(project).get_network_record(network).version.version_id
 
     def _get_body(self) -> dict[str, Any]:
         if not isinstance(self._answer, dict):
