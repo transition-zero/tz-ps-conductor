@@ -32,7 +32,6 @@ export function buildStoredDraft(
 ): WorkflowDraft {
 	return {
 		workflow: form,
-		layout: {},
 		baseVersionId: stored.version.version_id,
 	};
 }

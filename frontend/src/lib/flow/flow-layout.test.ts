@@ -5,7 +5,6 @@ import {
 	type FlowGroup,
 	type FlowItem,
 	layoutFlow,
-	withEditing,
 } from "./flow-layout";
 
 function box(id: string, lines = 0): FlowItem {
@@ -325,14 +324,12 @@ test("a modeller may pan one viewport past the nodes", () => {
 	]);
 });
 
-test("the place a modeller moved a node to moves the limit of the pan", () => {
+test("a node far from the others moves the limit of the pan", () => {
 	// Arrange
 	const { nodes } = layoutFlow([box("load")]);
-	const moved = withEditing(nodes, {
-		places: { load: { x: 1000, y: 600 } },
-		onMove: () => {},
-		onSelect: () => {},
-	});
+	const moved = nodes.map((node) =>
+		node.id === "load" ? { ...node, position: { x: 1000, y: 600 } } : node,
+	);
 
 	// Act
 	const extent = buildPanExtent(moved, { width: 500, height: 400 });
@@ -354,11 +351,9 @@ test("a node inside a group counts for nothing: the group already holds it", () 
 		columns: [[box("solve")]],
 	};
 	const { nodes } = layoutFlow([loop]);
-	const moved = withEditing(nodes, {
-		places: { loop: { x: 1000, y: 0 } },
-		onMove: () => {},
-		onSelect: () => {},
-	});
+	const moved = nodes.map((node) =>
+		node.id === "loop" ? { ...node, position: { x: 1000, y: 0 } } : node,
+	);
 
 	// Act
 	const [[left]] = buildPanExtent(moved, { width: 0, height: 0 });

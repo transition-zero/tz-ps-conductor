@@ -424,33 +424,6 @@ test("a parameter the step leaves out shows the default of the step", async () =
 	).toBeChecked();
 });
 
-test("a moved node keeps its place, and removing it drops the place", async () => {
-	// Arrange
-	await openEditor();
-	await addSolve();
-	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
-	fireEvent.click(solve);
-	solve.focus();
-
-	// Act
-	await userEvent.keyboard("{ArrowRight}");
-
-	// Assert
-	await waitFor(() =>
-		expect(readDraft().layout).toEqual({ solve: { x: 8, y: 0 } }),
-	);
-
-	// Act
-	await userEvent.click(
-		within(screen.getByRole("region", { name: "Node" })).getByRole("button", {
-			name: "Remove",
-		}),
-	);
-
-	// Assert
-	await waitFor(() => expect(readDraft().layout).toEqual({}));
-});
-
 test("the editor tells the modeller when the workflow changed since their draft", async () => {
 	// Arrange
 	server.use(

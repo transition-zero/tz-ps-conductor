@@ -1,6 +1,6 @@
 import { ReactFlowProvider, useStore } from "@xyflow/react";
 import { expect, test, vi } from "vitest";
-import { fireEvent, renderWithQuery, screen, userEvent } from "#/test/render";
+import { fireEvent, renderWithQuery, screen } from "#/test/render";
 import { ThemeProvider } from "#/ui/components/theme-provider";
 import { FlowGraph } from "./flow-graph";
 import type { FlowEditing, FlowItem } from "./flow-layout";
@@ -12,8 +12,6 @@ const ITEMS: FlowItem[] = [
 
 function buildEditing(overrides: Partial<FlowEditing> = {}): FlowEditing {
 	return {
-		places: {},
-		onMove: vi.fn(),
 		onSelect: vi.fn(),
 		...overrides,
 	};
@@ -71,31 +69,6 @@ test("the selected node is the one the editing names", () => {
 	expect(nodeNamed("Save (save)")).toHaveClass("selected");
 	expect(nodeNamed("Load (load)")).not.toHaveClass("selected");
 });
-
-test("a selected node reports its new place when an arrow key moves it", async () => {
-	// Arrange
-	const onMove = vi.fn();
-	renderGraph(buildEditing({ selectedId: "load", onMove }));
-	nodeNamed("Load (load)").focus();
-
-	// Act
-	await userEvent.keyboard("{ArrowRight}");
-
-	// Assert
-	expect(onMove).toHaveBeenCalledWith("load", { x: MOVE_STEP, y: 0 });
-});
-
-test("a node sits at the place the editing keeps for it", () => {
-	// Arrange and act
-	renderGraph(buildEditing({ places: { load: { x: 40, y: 120 } } }));
-
-	// Assert
-	expect(nodeNamed("Load (load)")).toHaveStyle({
-		transform: "translate(40px, 120px)",
-	});
-});
-
-const MOVE_STEP = 8;
 
 test("switching the selection to another node reports that node, not nothing", () => {
 	// Arrange
@@ -187,12 +160,4 @@ test("the graph pans no further than the nodes and one viewport past them", () =
 	// Assert
 	// jsdom measures the graph's box as zero, so the viewport adds nothing here.
 	expect(screen.getByRole("status")).toHaveTextContent("[[0,0],[288,112]]");
-});
-
-test("the limit of the pan follows a node the modeller moved", () => {
-	// Arrange and act
-	renderWithPanLimit(buildEditing({ places: { save: { x: 1000, y: 0 } } }));
-
-	// Assert
-	expect(screen.getByRole("status")).toHaveTextContent("[[0,0],[1288,40]]");
 });

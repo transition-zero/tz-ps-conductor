@@ -1,12 +1,8 @@
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import { useSyncExternalStore } from "react";
-import type { FlowPlace } from "#/lib/flow/flow-layout";
 
 export interface WorkflowDraft {
 	workflow: WorkflowForm;
-	// The place of each node the modeller moved, by node id. A node with none is placed
-	// by the automatic layout.
-	layout: Record<string, FlowPlace>;
 	// The version the draft was built on, which Save sends as its If-Match. A workflow
 	// that was never saved has none.
 	baseVersionId?: string;
@@ -86,7 +82,7 @@ export function useWorkflowDraft(
 }
 
 export function buildEmptyDraft(name: string): WorkflowDraft {
-	return { workflow: { name, variables: [], steps: [] }, layout: {} };
+	return { workflow: { name, variables: [], steps: [] } };
 }
 
 // Another tab writes the same storage, and only the browser's own event says so.
@@ -128,7 +124,7 @@ const NODE_LISTS = ["body", "then", "otherwise"];
 
 function isDraft(value: unknown): value is WorkflowDraft {
 	const held = readObject(value);
-	return held !== undefined && isForm(held.workflow) && isObject(held.layout);
+	return held !== undefined && isForm(held.workflow);
 }
 
 function isForm(value: unknown): value is WorkflowForm {
@@ -153,10 +149,6 @@ function isNode(value: unknown): boolean {
 		NODE_KINDS.includes(held.kind) &&
 		NODE_LISTS.every((name) => held[name] === undefined || areNodes(held[name]))
 	);
-}
-
-function isObject(value: unknown): boolean {
-	return readObject(value) !== undefined;
 }
 
 function readObject(value: unknown): Record<string, unknown> | undefined {

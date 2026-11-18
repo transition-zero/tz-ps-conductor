@@ -1,6 +1,7 @@
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
@@ -50,6 +51,7 @@ export function StepValueField(props: StepValueFieldProps) {
 		return (
 			<FieldRow id={id} label={props.label} isLabelled={false}>
 				<p className="text-muted-foreground text-sm">{note}</p>
+				<StuckReference {...props} />
 			</FieldRow>
 		);
 	}
@@ -111,7 +113,6 @@ function StepValueControl({
 					onChange={onChange}
 				/>
 			);
-		case "network":
 		case "network_ref":
 			return (
 				<ReferenceControl
@@ -263,12 +264,41 @@ function noteFor({
 	value,
 	references,
 }: StepValueFieldProps): string | undefined {
-	if (type.kind === "network" || type.kind === "network_ref") {
+	// A variable holds a NetworkRef, and a `network` parameter takes the network itself,
+	// so only a step before it can fill one.
+	if (type.kind === "network") {
+		return READS_A_NETWORK;
+	}
+	if (type.kind === "network_ref") {
 		return (references ?? []).length === 0 && readReferenceName(value) === null
 			? READS_A_NETWORK
 			: undefined;
 	}
 	return type.kind === "unknown" ? NO_CONTROL : undefined;
+}
+
+/** A value the field draws no control for, which the modeller would otherwise be unable
+ * to remove. A `network` parameter that names a variable is the case that happens. */
+function StuckReference({ type, value, onChange }: StepValueFieldProps) {
+	const held = readReferenceName(value);
+	if (type.kind !== "network" || held === null) {
+		return null;
+	}
+	return (
+		<>
+			<p className="text-muted-foreground text-sm">
+				{`This field names the variable ${held}, which holds a reference and not a network.`}
+			</p>
+			<Button
+				variant="outline"
+				size="sm"
+				className="self-start"
+				onClick={() => onChange(null)}
+			>
+				Clear
+			</Button>
+		</>
+	);
 }
 
 function readReferenceName(value: unknown): string | null {

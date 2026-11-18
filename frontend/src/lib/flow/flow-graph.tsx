@@ -154,11 +154,6 @@ function reportChanges(
 	changes: NodeChange<FlowNode>[],
 	editing: FlowEditing,
 ): void {
-	for (const change of changes) {
-		if (change.type === "position" && change.position !== undefined) {
-			editing.onMove(change.id, change.position);
-		}
-	}
 	reportSelection(changes, editing);
 }
 
