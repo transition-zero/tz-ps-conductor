@@ -1,14 +1,19 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import type {
 	Network,
 	NetworkSnapshotWeightings,
 } from "@tz-ps-composer/sdk/generated/model";
 import {
+	getGetNetworkQueryKey,
+	getGetNetworkSnapshotWeightingsQueryKey,
 	getGetNetworkSnapshotWeightingsQueryOptions,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
 	useWriteNetworkSnapshotWeightings,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
@@ -28,7 +33,6 @@ import {
 	weightingProblem,
 	weightingsFromSpacing,
 } from "@/features/networks/utils";
-import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -190,7 +194,7 @@ function WeightingsForm({
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
-	const refreshLists = useRefreshLists();
+	const queryClient = useQueryClient();
 	const write = useWriteNetworkSnapshotWeightings({
 		request: { headers: ifMatch(version) },
 	});
@@ -214,7 +218,15 @@ function WeightingsForm({
 				name,
 				data: { weightings: sent, title },
 			});
-			void refreshLists();
+			const refreshed: QueryKey[] = [
+				getGetNetworkQueryKey(project, name),
+				getListNetworkVersionsQueryKey(project, name),
+				getGetNetworkSnapshotWeightingsQueryKey(project, name),
+				getListAllNetworksQueryKey(),
+				getListNetworksQueryKey(project),
+			];
+			for (const queryKey of refreshed)
+				void queryClient.invalidateQueries({ queryKey });
 			toast.add({ title: t`Weightings saved`, type: "success" });
 			onDone();
 		} catch (error) {

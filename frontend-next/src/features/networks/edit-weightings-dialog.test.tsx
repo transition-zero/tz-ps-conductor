@@ -489,6 +489,41 @@ test("a saved write closes the dialog without waiting for the reads it refreshes
 	);
 });
 
+test("a saved write reads the weightings and the network again, and not the runs or the projects", async () => {
+	// Arrange
+	let runsReads = 0;
+	let projectsReads = 0;
+	server.use(
+		getListRunsMockHandler(() => {
+			runsReads += 1;
+			return page([]);
+		}),
+		getListProjectsMockHandler(() => {
+			projectsReads += 1;
+			return page([]);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+	const runsBefore = runsReads;
+	const projectsBefore = projectsReads;
+	const weightingsBefore = weightingsReads.length;
+	const networkBefore = networkReads;
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(weightingsReads.length).toBeGreaterThan(weightingsBefore),
+	);
+	await waitFor(() => expect(networkReads).toBeGreaterThan(networkBefore));
+	expect(runsReads).toBe(runsBefore);
+	expect(projectsReads).toBe(projectsBefore);
+});
+
 test("a spacing refusal clears once a field changes", async () => {
 	// Arrange
 	current = { ...current, timesteps: ["peak", "off-peak"] };
