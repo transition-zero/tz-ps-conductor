@@ -26,10 +26,12 @@ import { toast } from "@/ui/toast";
 export function ProjectMenu({
 	project,
 	className,
+	onRename,
 	onDeleted,
 }: {
 	project: Project;
 	className?: string;
+	onRename?: () => void;
 	onDeleted?: () => Promise<void>;
 }) {
 	const { t } = useLingui();
@@ -85,7 +87,9 @@ export function ProjectMenu({
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
-					<DropdownMenuItem onClick={() => setSheet("rename")}>
+					<DropdownMenuItem
+						onClick={() => (onRename ? onRename() : setSheet("rename"))}
+					>
 						<PencilIcon />
 						{t`Rename…`}
 					</DropdownMenuItem>

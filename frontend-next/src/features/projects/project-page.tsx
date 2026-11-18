@@ -39,6 +39,7 @@ import {
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
+import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
@@ -61,6 +62,12 @@ export function ProjectPage() {
 	const { search, sort } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const openNewNetwork = useNewNetwork((state) => state.open);
+	const [renaming, setRenaming] = useState(false);
+	const [renamingIn, setRenamingIn] = useState(name);
+	if (renamingIn !== name) {
+		setRenamingIn(name);
+		setRenaming(false);
+	}
 	const searchBox = useRef<HTMLInputElement>(null);
 	const project = useQuery(getGetProjectQueryOptions(name)).data;
 	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
@@ -142,8 +149,20 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<ProjectTitle name={name} />
+				<ProjectTitle
+					name={name}
+					editing={renaming}
+					onEditingChange={setRenaming}
+				/>
 				<PageHeaderActions>
+					{project && (
+						<ProjectDetails
+							project={project}
+							lastUpdated={rows?.[0]}
+							onRename={() => setRenaming(true)}
+							onDeleted={() => navigate({ to: "/projects" })}
+						/>
+					)}
 					{project && (
 						<ProjectMenu
 							project={project}
@@ -296,17 +315,23 @@ function ProjectNetworks({
 	);
 }
 
-function ProjectTitle({ name }: { name: string }) {
+function ProjectTitle({
+	name,
+	editing,
+	onEditingChange,
+}: {
+	name: string;
+	editing: boolean;
+	onEditingChange: (editing: boolean) => void;
+}) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
 	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
-	const [editing, setEditing] = useState(false);
 	const [shownName, setShownName] = useState(name);
 	const refusalId = useId();
 	if (shownName !== name) {
 		setShownName(name);
-		setEditing(false);
 		setRefusal(undefined);
 	}
 
@@ -332,7 +357,7 @@ function ProjectTitle({ name }: { name: string }) {
 				value={name}
 				onSubmit={rename}
 				editing={editing}
-				onEditingChange={setEditing}
+				onEditingChange={onEditingChange}
 				onCancel={() => setRefusal(undefined)}
 				aria-label={t`Project name`}
 				className="w-fit max-w-full"
