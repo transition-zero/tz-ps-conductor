@@ -312,8 +312,8 @@ def test_load_reads_a_network_named_inline_at_its_version() -> None:
 
 @pytest.mark.parametrize(
     "changed",
-    [Add(True), Scale(False), Add(math.nan), Scale(math.inf)],
-    ids=["add-bool", "scale-bool", "add-nan", "scale-infinity"],
+    [Add(True), Scale(False), Add(math.nan), Scale(math.inf), Add(10**400)],
+    ids=["add-bool", "scale-bool", "add-nan", "scale-infinity", "add-an-int-too-large-for-a-float"],
 )
 def test_change_called_directly_refuses_an_operand_that_is_no_finite_number(
     changed: Add | Scale,

@@ -4171,6 +4171,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse" },
+    { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -4186,6 +4187,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
