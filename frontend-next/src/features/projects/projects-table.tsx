@@ -240,7 +240,7 @@ export function ProjectsTable({
 				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
 				onDelete={(chosen) => void remove(chosen)}
 				finalFocus={() => {
-					if (!confirming.deleted) return true;
+					if (!confirming.deleted && ticked.length > 0) return true;
 					grid.current?.focus();
 					return false;
 				}}

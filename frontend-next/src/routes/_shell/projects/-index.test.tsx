@@ -884,4 +884,48 @@ test("new rows close a delete dialog whose ticks they cleared", async () => {
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	await waitFor(() =>
+		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+	);
+});
+
+test("Back to a search the page opened with shows it again and keeps it", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects?search=p4",
+	});
+	const box = await screen.findByRole("searchbox", { name: "Search projects" });
+	await waitFor(() => expect(box).toHaveValue("p4"));
+	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
+	await waitFor(() => expect(box).toHaveValue(""));
+
+	// Act
+	router.history.back();
+
+	// Assert
+	await waitFor(() => expect(box).toHaveValue("p4"));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(router.state.location.search).toEqual({ search: "p4" });
+});
+
+test("a refused delete on the last page keeps the page it is on", async () => {
+	// Arrange
+	const { release } = holdDeletes({ p49: 409 });
+	const { router } = await openTable("/projects?page=2");
+	await screen.findByText("49–50 of 50");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 projects",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	release();
+
+	// Assert
+	expect(await screen.findByText("49–49 of 49")).toBeVisible();
+	expect(router.state.location.search).toEqual({ page: 2 });
 });

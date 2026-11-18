@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useIsMutating,
+	useQuery,
+} from "@tanstack/react-query";
 import { getRouteApi, Navigate } from "@tanstack/react-router";
-import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	getDeleteProjectMutationKey,
+	getListProjectsQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import {
@@ -64,15 +71,18 @@ export function ProjectsPage() {
 	);
 	const [typed, setTyped] = useState(search ?? "");
 	const [shown, setShown] = useState(search);
-	const [written, setWritten] = useState<string | null | undefined>(search);
+	const [written, setWritten] = useState<string | null | undefined>(null);
 	if (search !== shown) {
 		setShown(search);
 		if (search !== written) setTyped(search ?? "");
 		else setWritten(null);
 	}
-	const { data, error, isPlaceholderData, refetch } = useQuery(
+	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
 		projectsQueryOptions(params),
 	);
+	const deleting = useIsMutating({
+		mutationKey: getDeleteProjectMutationKey(),
+	});
 
 	useEffect(() => {
 		const next = typed.trim() || undefined;
@@ -123,6 +133,8 @@ export function ProjectsPage() {
 		);
 	} else if (
 		data.items.length === 0 &&
+		deleting === 0 &&
+		!isFetching &&
 		page > Math.ceil(data.total / PROJECTS_PAGE_SIZE) &&
 		data.total > 0
 	) {
