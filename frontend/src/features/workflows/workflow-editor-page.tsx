@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
@@ -345,7 +346,8 @@ export function WorkflowEditorPage({
 											setPasses((held) => ({ ...held, [loopKey]: pass }))
 										}
 										selectedId={selectedId}
-										onSelect={setSelectedId}
+										onSelect={(id) => setSelectedId(readNodeId(id))}
+										refusal={checked.check?.refusal ?? undefined}
 										onOrder={(parentId, orderedIds) =>
 											changeForm(
 												orderNodes(draft.workflow, parentId, orderedIds),
@@ -503,6 +505,7 @@ function EditorGraph({
 	selectedId,
 	onSelect,
 	onOrder,
+	refusal,
 }: {
 	draft: WorkflowDraft;
 	descriptions: Record<string, WorkflowStepDescription>;
@@ -512,6 +515,7 @@ function EditorGraph({
 	selectedId: string | undefined;
 	onSelect: (id: string | undefined) => void;
 	onOrder: (parentId: string | undefined, orderedIds: string[]) => void;
+	refusal: WorkflowRefusal | undefined;
 }) {
 	const { items, links } = useMemo(
 		() =>
@@ -523,8 +527,9 @@ function EditorGraph({
 					selected: selectedPasses,
 					onSelect: onPass,
 				},
+				refusal,
 			),
-		[draft.workflow, descriptions, statuses, selectedPasses, onPass],
+		[draft.workflow, descriptions, statuses, selectedPasses, onPass, refusal],
 	);
 	return (
 		<FlowGraph
@@ -538,6 +543,17 @@ function EditorGraph({
 			}}
 		/>
 	);
+}
+
+const FINISHED_WHEN = ":finished-when";
+
+/** The node of the form a graph node belongs to. A loop's stop test is drawn apart and
+ * edited on the loop, so picking it picks the loop. Every other part the graph draws of
+ * its own is no node of the form and anchors nothing. */
+function readNodeId(id: string | undefined): string | undefined {
+	return id?.endsWith(FINISHED_WHEN) === true
+		? id.slice(0, -FINISHED_WHEN.length)
+		: id;
 }
 
 /** A stored workflow opens on the form its code reads back into, at the version read. A

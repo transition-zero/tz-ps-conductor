@@ -795,3 +795,30 @@ test("a workflow the check refuses cannot be saved", async () => {
 	// Assert
 	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
 });
+
+test("the node the check refuses is marked", async () => {
+	// Arrange
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "step 'solve': missing a required argument: 'net'",
+				location: "steps.0",
+				step_id: "solve",
+				parameter: "net",
+			},
+		}),
+	);
+	await openEditor();
+
+	// Act
+	await addSolve();
+
+	// Assert
+	// The check runs after a pause, so the mark waits for its answer.
+	await screen.findByText(/The check refuses this workflow/, undefined, {
+		timeout: 3000,
+	});
+	const node = await screen.findByRole("group", { name: /Solve/ });
+	expect(node.querySelector(".ring-destructive")).not.toBeNull();
+});

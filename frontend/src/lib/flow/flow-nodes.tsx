@@ -42,6 +42,7 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 					? "border-dashed bg-muted/40 text-muted-foreground"
 					: "bg-card text-card-foreground shadow-xs",
 				data.isOpen && "ring-2 ring-ring",
+				data.isRefused === true && "border-destructive ring-2 ring-destructive",
 			)}
 		>
 			<Header
@@ -59,6 +60,7 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 			<Lines
 				lines={data.lines}
 				reason={data.reason}
+				refusedName={data.refusedName}
 				charsPerLine={
 					data.expansion?.isExpanded ? data.charsPerLine : undefined
 				}
@@ -109,7 +111,12 @@ function NoteNode({ data }: NodeProps<FlowNoteNode>) {
 
 function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 	return (
-		<div className="h-full rounded-lg border bg-muted/50">
+		<div
+			className={cn(
+				"h-full rounded-lg border bg-muted/50",
+				data.isRefused === true && "border-destructive",
+			)}
+		>
 			<Header
 				title={<CutText text={data.title} />}
 				aside={data.aside}
@@ -119,6 +126,7 @@ function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 			<Lines
 				lines={data.lines}
 				reason={data.reason}
+				refusedName={data.refusedName}
 				charsPerLine={
 					data.expansion?.isExpanded ? data.charsPerLine : undefined
 				}
@@ -226,10 +234,12 @@ function CutText({ text, className }: { text: string; className?: string }) {
 function Lines({
 	lines = [],
 	reason,
+	refusedName,
 	charsPerLine,
 }: {
 	lines: readonly FlowLine[] | undefined;
 	reason: string | undefined;
+	refusedName?: string;
 	charsPerLine: number | undefined;
 }) {
 	if (lines.length === 0 && reason === undefined) {
@@ -237,7 +247,12 @@ function Lines({
 	}
 	if (charsPerLine !== undefined) {
 		return (
-			<WrappedLines lines={lines} reason={reason} charsPerLine={charsPerLine} />
+			<WrappedLines
+				lines={lines}
+				reason={reason}
+				refusedName={refusedName}
+				charsPerLine={charsPerLine}
+			/>
 		);
 	}
 	return (
@@ -323,16 +338,24 @@ function DotButton({
 function WrappedLines({
 	lines,
 	reason,
+	refusedName,
 	charsPerLine,
 }: {
 	lines: readonly FlowLine[];
 	reason: string | undefined;
+	// The line the check named, drawn apart from the rest.
+	refusedName?: string;
 	charsPerLine: number;
 }) {
 	return (
 		<dl className="px-3 pb-2 text-xs leading-5">
 			{lines.map((line) => (
-				<WrappedLine key={line.name} line={line} charsPerLine={charsPerLine} />
+				<WrappedLine
+					key={line.name}
+					line={line}
+					isRefused={line.name === refusedName}
+					charsPerLine={charsPerLine}
+				/>
 			))}
 			{reason !== undefined && (
 				<WrappedLine
@@ -347,15 +370,22 @@ function WrappedLines({
 // Each value takes rows of exactly `charsPerLine` characters, as `flow-layout.ts` counts them.
 function WrappedLine({
 	line,
+	isRefused,
 	charsPerLine,
 }: {
 	line: FlowLine;
+	isRefused?: boolean;
 	charsPerLine: number;
 }) {
 	return (
 		<div>
 			<dt
-				className="truncate text-muted-foreground"
+				className={cn(
+					"truncate",
+					isRefused === true
+						? "font-medium text-destructive"
+						: "text-muted-foreground",
+				)}
 				title={line.name}
 				style={HOVERABLE}
 			>

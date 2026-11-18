@@ -48,6 +48,9 @@ export interface FlowBox {
 	// A part of the node that holds it, such as a loop's stop test, which the modeller
 	// cannot drag and which is drawn apart from the steps.
 	isFixed?: boolean;
+	// The check refuses this node, so it is marked and its named line with it.
+	isRefused?: boolean;
+	refusedName?: string;
 	// The accessible name of the node.
 	label: string;
 	title: string;
@@ -77,6 +80,8 @@ export interface FlowGroup {
 	id: string;
 	label: string;
 	title: string;
+	isRefused?: boolean;
+	refusedName?: string;
 	aside?: string;
 	status?: FlowStatus;
 	lines?: readonly FlowLine[];
