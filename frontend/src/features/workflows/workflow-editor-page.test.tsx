@@ -748,6 +748,8 @@ test("the Code panel says the check could not run", async () => {
 	// No handler answers the check, so the request fails.
 	await openEditor();
 
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
+
 	// Assert
 	expect(
 		await screen.findByText(
@@ -776,6 +778,7 @@ test("the Code panel keeps the code of the last answer the check gave", async ()
 		}),
 	);
 	await openEditor();
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
 	expect(await screen.findByText(/# raise_gas.py/)).toBeVisible();
 
 	// Act

@@ -10,6 +10,7 @@ import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/reg
 import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { preselectFramework } from "#/features/networks/network-import";
+import { CopyButton } from "#/features/runs/copy-button";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
 import { FlowGraph } from "#/lib/flow/flow-graph";
@@ -26,7 +27,13 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "#/ui/components/resizable";
 import { Skeleton } from "#/ui/components/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { DocumentRefusal } from "./document-refusal";
 import { DraftVersionBanner } from "./draft-version-banner";
 import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
@@ -71,6 +78,9 @@ const UNNAMED = "Unnamed workflow";
 
 const STALE_CODE = "This code is the answer to an earlier draft.";
 const NO_CODE_YET = "The check has not answered yet.";
+const COPY_FAILED = "The code could not be copied.";
+const GENERATED =
+	"The editor writes this code from the graph. It is read-only.";
 const CHECK_FAILED = "The check could not run, so there is no code to show.";
 
 export function WorkflowEditorPage({
@@ -95,6 +105,7 @@ export function WorkflowEditorPage({
 	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
 	const [isVersionsOpen, setVersionsOpen] = useState(false);
+	const [view, setView] = useState("graph");
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
 		enabled: isStored,
@@ -260,140 +271,174 @@ export function WorkflowEditorPage({
 						setSelectedId(undefined);
 					}}
 				/>
-				<div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-					<PageSection title="Steps" className="min-h-0 overflow-y-auto">
-						<StepPalette
-							onAdd={(step) =>
-								changeForm(
-									addNode(
-										draft.workflow,
-										buildStepNode(draft.workflow, step.name),
-										selectedId,
-									),
-								)
-							}
+				<ResizablePanelGroup className="min-h-0 flex-1 gap-0">
+					<ResizablePanel defaultSize="20" minSize="12" className="pr-4">
+						<PageSection
+							title="Steps"
+							className="h-full min-h-0 overflow-y-auto"
 						>
-							<PanelGroup name="Loops">
-								<Button
-									variant="outline"
-									size="sm"
-									className="justify-start"
-									onClick={() =>
-										changeForm(
-											addNode(
-												draft.workflow,
-												buildLoopNode(draft.workflow),
-												selectedId,
-											),
-										)
-									}
-								>
-									Add a loop
-								</Button>
-							</PanelGroup>
-							<PanelGroup name="Variables">
-								<Suspense fallback={<Skeleton className="h-8 w-full" />}>
-									<WorkflowVariablesPanel
-										variables={draft.workflow.variables}
-										onChange={(variables: WorkflowVariable[]) =>
-											changeForm({ ...draft.workflow, variables })
+							<StepPalette
+								onAdd={(step) =>
+									changeForm(
+										addNode(
+											draft.workflow,
+											buildStepNode(draft.workflow, step.name),
+											selectedId,
+										),
+									)
+								}
+							>
+								<PanelGroup name="Loops">
+									<Button
+										variant="outline"
+										size="sm"
+										className="justify-start"
+										onClick={() =>
+											changeForm(
+												addNode(
+													draft.workflow,
+													buildLoopNode(draft.workflow),
+													selectedId,
+												),
+											)
+										}
+									>
+										Add a loop
+									</Button>
+								</PanelGroup>
+								<PanelGroup name="Variables">
+									<Suspense fallback={<Skeleton className="h-8 w-full" />}>
+										<WorkflowVariablesPanel
+											variables={draft.workflow.variables}
+											onChange={(variables: WorkflowVariable[]) =>
+												changeForm({ ...draft.workflow, variables })
+											}
+										/>
+									</Suspense>
+								</PanelGroup>
+							</StepPalette>
+						</PageSection>
+					</ResizablePanel>
+					<ResizableHandle withHandle />
+					<ResizablePanel defaultSize="55" minSize="25" className="px-4">
+						<Tabs
+							value={view}
+							onValueChange={(next) => setView(String(next))}
+							className="flex h-full min-h-0 flex-col gap-2"
+						>
+							<div className="flex items-center justify-between gap-2">
+								<TabsList variant="line">
+									<TabsTrigger value="graph">Graph</TabsTrigger>
+									<TabsTrigger value="code">Code</TabsTrigger>
+								</TabsList>
+								<div className="flex items-center gap-2">
+									<p className="text-muted-foreground text-sm">
+										{countChanges(draft)}
+									</p>
+									<UndoButton history={history} />
+								</div>
+							</div>
+							<TabsContent
+								value="graph"
+								className="flex min-h-0 flex-1 flex-col"
+							>
+								<div className="min-h-[20rem] flex-1 rounded-md border lg:min-h-0">
+									<EditorGraph
+										draft={draft}
+										descriptions={descriptions}
+										statuses={statuses}
+										selectedPasses={passes}
+										onPass={(loopKey, pass) =>
+											setPasses((held) => ({ ...held, [loopKey]: pass }))
+										}
+										selectedId={selectedId}
+										onSelect={setSelectedId}
+										onMove={(id, place) =>
+											change({
+												...draft,
+												layout: { ...draft.layout, [id]: place },
+											})
 										}
 									/>
-								</Suspense>
-							</PanelGroup>
-						</StepPalette>
-					</PageSection>
-					<PageSection
-						className="min-h-0"
-						title="Graph"
-						actions={
-							<div className="flex items-center gap-2">
-								<p className="text-muted-foreground text-sm">
-									{countChanges(draft)}
-								</p>
-								<UndoButton history={history} />
-							</div>
-						}
-					>
-						<div className="min-h-[20rem] flex-1 rounded-md border lg:min-h-0">
-							<EditorGraph
-								draft={draft}
-								descriptions={descriptions}
-								statuses={statuses}
-								selectedPasses={passes}
-								onPass={(loopKey, pass) =>
-									setPasses((held) => ({ ...held, [loopKey]: pass }))
+								</div>
+							</TabsContent>
+							<TabsContent
+								value="code"
+								className="min-h-0 flex-1 overflow-auto"
+							>
+								<WorkflowCode checked={checked} />
+							</TabsContent>
+						</Tabs>
+					</ResizablePanel>
+					<ResizableHandle withHandle />
+					<ResizablePanel defaultSize="25" minSize="15" className="pl-4">
+						<PageSection
+							title="Node"
+							className="h-full min-h-0 overflow-y-auto"
+						>
+							<WorkflowNodePanel
+								onAddNetworkVariable={() =>
+									changeForm(addNetworkVariable(draft.workflow, frameworks))
 								}
-								selectedId={selectedId}
-								onSelect={setSelectedId}
-								onMove={(id, place) =>
-									change({ ...draft, layout: { ...draft.layout, [id]: place } })
+								refusal={check?.refusal ?? undefined}
+								node={
+									selectedId === undefined
+										? undefined
+										: findNode(draft.workflow.steps, selectedId)
 								}
+								description={descriptionOf(draft, descriptions, selectedId)}
+								variables={draft.workflow.variables}
+								onKeyword={(name, value) =>
+									selectedId !== undefined &&
+									changeForm(
+										setKeyword(draft.workflow, selectedId, name, value),
+									)
+								}
+								onChanges={(declared, value) =>
+									selectedId !== undefined &&
+									changeForm(
+										setChanges(draft.workflow, selectedId, declared, value),
+									)
+								}
+								onInput={(value) =>
+									selectedId !== undefined &&
+									changeForm(
+										changeNode(draft.workflow, selectedId, (node) =>
+											node.kind === "step" ? { ...node, input: value } : node,
+										),
+									)
+								}
+								onFinishedWhen={(stepId) =>
+									selectedId !== undefined &&
+									changeForm(
+										setFinishedWhen(
+											draft.workflow,
+											selectedId,
+											{ $output: stepId, attributes: ["is_feasible"] },
+											{ $output: stepId, attributes: ["network"] },
+										),
+									)
+								}
+								onPasses={(value) =>
+									selectedId !== undefined &&
+									changeForm(
+										changeNode(draft.workflow, selectedId, (node) =>
+											node.kind === "loop_until"
+												? { ...node, max_passes: value }
+												: node,
+										),
+									)
+								}
+								onRemove={() => {
+									if (selectedId !== undefined) {
+										changeForm(removeNode(draft.workflow, selectedId));
+										setSelectedId(undefined);
+									}
+								}}
 							/>
-						</div>
-					</PageSection>
-					<PageSection title="Node" className="min-h-0 overflow-y-auto">
-						<WorkflowNodePanel
-							onAddNetworkVariable={() =>
-								changeForm(addNetworkVariable(draft.workflow, frameworks))
-							}
-							refusal={check?.refusal ?? undefined}
-							node={
-								selectedId === undefined
-									? undefined
-									: findNode(draft.workflow.steps, selectedId)
-							}
-							description={descriptionOf(draft, descriptions, selectedId)}
-							variables={draft.workflow.variables}
-							onKeyword={(name, value) =>
-								selectedId !== undefined &&
-								changeForm(setKeyword(draft.workflow, selectedId, name, value))
-							}
-							onChanges={(declared, value) =>
-								selectedId !== undefined &&
-								changeForm(
-									setChanges(draft.workflow, selectedId, declared, value),
-								)
-							}
-							onInput={(value) =>
-								selectedId !== undefined &&
-								changeForm(
-									changeNode(draft.workflow, selectedId, (node) =>
-										node.kind === "step" ? { ...node, input: value } : node,
-									),
-								)
-							}
-							onFinishedWhen={(stepId) =>
-								selectedId !== undefined &&
-								changeForm(
-									setFinishedWhen(
-										draft.workflow,
-										selectedId,
-										{ $output: stepId, attributes: ["is_feasible"] },
-										{ $output: stepId, attributes: ["network"] },
-									),
-								)
-							}
-							onPasses={(value) =>
-								selectedId !== undefined &&
-								changeForm(
-									changeNode(draft.workflow, selectedId, (node) =>
-										node.kind === "loop_until"
-											? { ...node, max_passes: value }
-											: node,
-									),
-								)
-							}
-							onRemove={() => {
-								if (selectedId !== undefined) {
-									changeForm(removeNode(draft.workflow, selectedId));
-									setSelectedId(undefined);
-								}
-							}}
-						/>
-						<WorkflowCode checked={checked} />
-					</PageSection>
-				</div>
+						</PageSection>
+					</ResizablePanel>
+				</ResizablePanelGroup>
 			</PageBody>
 		</>
 	);
@@ -445,7 +490,7 @@ function PanelGroup({ name, children }: { name: string; children: ReactNode }) {
 function WorkflowCode({ checked }: { checked: WorkflowCheckState }) {
 	return (
 		<div className="flex flex-col gap-1">
-			<p className="font-medium text-sm">Code</p>
+			<p className="text-muted-foreground text-sm">{GENERATED}</p>
 			{checked.code === undefined ? (
 				<p className="text-muted-foreground text-sm">
 					{checked.hasFailed ? CHECK_FAILED : NO_CODE_YET}
@@ -460,10 +505,15 @@ function WorkflowCode({ checked }: { checked: WorkflowCheckState }) {
 function WrittenCode({ checked }: { checked: WorkflowCheckState }) {
 	return (
 		<>
+			<CopyButton
+				className="self-start"
+				text={checked.code ?? ""}
+				failure={COPY_FAILED}
+			/>
 			{isOfAnEarlierDraft(checked) && (
 				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
 			)}
-			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
+			<pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border bg-background p-3 text-xs">
 				<code>{checked.code}</code>
 			</pre>
 		</>
