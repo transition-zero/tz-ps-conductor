@@ -1,6 +1,8 @@
 Feature: Refusing a network that is not consistent
-  Each reference of a component must name a component the network holds. A save or a
-  solve of a network with a reference that names nothing is refused, and writes nothing.
+  A required reference of a component that names something must name a component the
+  network holds. A save or a solve of a network with a required reference that names
+  nothing the network holds is refused, and writes nothing. An advisory reference, such
+  as a carrier, may name a component the network does not hold.
 
   Scenario: A save with a reference to a component that does not exist is refused
     Given a project with an empty network
