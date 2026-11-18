@@ -1,9 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import {
-	getDeleteProjectMutationKey,
-	getListProjectsQueryKey,
 	useDeleteProject,
 	useUpdateProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
@@ -12,7 +9,6 @@ import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
-import { removeListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -36,7 +32,6 @@ export function ProjectMenu({
 	const updateProject = useUpdateProject();
 	const deleteProject = useDeleteProject();
 	const refresh = useRefreshLists();
-	const queryClient = useQueryClient();
 	const { name, network_count: count } = project;
 
 	const rename = async (to: string) => {
@@ -53,27 +48,19 @@ export function ProjectMenu({
 	};
 
 	const remove = async () => {
-		const settle = () =>
-			queryClient.isMutating({ mutationKey: getDeleteProjectMutationKey() }) ===
-				0 && void refresh();
 		try {
 			await deleteProject.mutateAsync({
 				project: name,
 				params: count > 0 ? { cascade: true } : undefined,
 			});
 		} catch (error) {
-			settle();
+			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
 			);
 		}
-		removeListItems<Project>(
-			queryClient,
-			getListProjectsQueryKey()[0],
-			(item) => item.name === name,
-		);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
-		settle();
+		void refresh();
 	};
 
 	return (

@@ -4,7 +4,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-composer/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import {
-	getDeleteProjectMutationKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-composer/sdk/generated/projects/projects";
@@ -92,15 +91,6 @@ export function ProjectsTable({
 	}>({ open: false, projects: [] });
 	const deleteProject = useDeleteProject({
 		mutation: {
-			onMutate: async ({ project }) => {
-				const path = getListProjectsQueryKey()[0];
-				await queryClient.cancelQueries({ queryKey: [path] });
-				removeListItems<Project>(
-					queryClient,
-					path,
-					(item) => item.name === project,
-				);
-			},
 			onError: (error, { project }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({
@@ -133,6 +123,11 @@ export function ProjectsTable({
 	const remove = async (chosen: Project[]) => {
 		setConfirming({ open: false, projects: chosen, deleted: true });
 		grid.current?.deselectAll();
+		const path = getListProjectsQueryKey()[0];
+		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Project>(queryClient, path, (item) =>
+			chosen.some((project) => project.name === item.name),
+		);
 		await Promise.allSettled(
 			chosen.map((project) =>
 				deleteProject.mutateAsync({
@@ -141,11 +136,7 @@ export function ProjectsTable({
 				}),
 			),
 		);
-		if (
-			queryClient.isMutating({ mutationKey: getDeleteProjectMutationKey() }) ===
-			0
-		)
-			await refresh();
+		await refresh();
 	};
 	const columns = useMemo<DataGridColumn<Project>[]>(
 		() => [
