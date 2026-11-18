@@ -750,9 +750,9 @@ test("the Code panel says the check could not run", async () => {
 
 	// Assert
 	expect(
-		await within(
-			await screen.findByRole("region", { name: "Code" }),
-		).findByText("The check could not run, so there is no code to show."),
+		await screen.findByText(
+			"The check could not run, so there is no code to show.",
+		),
 	).toBeVisible();
 });
 

@@ -6,7 +6,7 @@ import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRu
 import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { buildWorkflowFlow } from "#/features/workflow-runs/workflow-flow";
@@ -24,6 +24,7 @@ import {
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
 import { DraftVersionBanner } from "./draft-version-banner";
 import { EditorRunStatus, editorRunQueryOptions } from "./editor-run";
 import { RunVersionBanner } from "./run-version-banner";
@@ -198,7 +199,7 @@ export function WorkflowEditorPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-			<PageBody>
+			<PageBody className="lg:overflow-hidden">
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
@@ -234,8 +235,8 @@ export function WorkflowEditorPage({
 						setSelectedId(undefined);
 					}}
 				/>
-				<div className="grid gap-4 lg:grid-cols-[16rem_1fr_20rem]">
-					<PageSection title="Steps">
+				<div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
+					<PageSection title="Steps" className="min-h-0 overflow-y-auto">
 						<StepPalette
 							onAdd={(step) =>
 								changeForm(
@@ -264,14 +265,17 @@ export function WorkflowEditorPage({
 							Add a loop
 						</Button>
 						<p className="font-medium text-sm">Variables</p>
-						<WorkflowVariablesPanel
-							variables={draft.workflow.variables}
-							onChange={(variables: WorkflowVariable[]) =>
-								changeForm({ ...draft.workflow, variables })
-							}
-						/>
+						<Suspense fallback={<Skeleton className="h-8 w-full" />}>
+							<WorkflowVariablesPanel
+								variables={draft.workflow.variables}
+								onChange={(variables: WorkflowVariable[]) =>
+									changeForm({ ...draft.workflow, variables })
+								}
+							/>
+						</Suspense>
 					</PageSection>
 					<PageSection
+						className="min-h-0"
 						title="Graph"
 						actions={
 							<div className="flex items-center gap-2">
@@ -282,7 +286,7 @@ export function WorkflowEditorPage({
 							</div>
 						}
 					>
-						<div className="h-[32rem] rounded-md border">
+						<div className="min-h-[20rem] flex-1 rounded-md border lg:min-h-0">
 							<EditorGraph
 								draft={draft}
 								descriptions={descriptions}
@@ -299,7 +303,7 @@ export function WorkflowEditorPage({
 							/>
 						</div>
 					</PageSection>
-					<PageSection title="Node">
+					<PageSection title="Node" className="min-h-0 overflow-y-auto">
 						<WorkflowNodePanel
 							refusal={check?.refusal ?? undefined}
 							node={
@@ -355,9 +359,9 @@ export function WorkflowEditorPage({
 								}
 							}}
 						/>
+						<WorkflowCode checked={checked} />
 					</PageSection>
 				</div>
-				<WorkflowCodeSection checked={checked} />
 			</PageBody>
 		</>
 	);
@@ -365,25 +369,31 @@ export function WorkflowEditorPage({
 
 /** The code the fluent API writes for the draft, as the check answers it. The modeller
  * reads it and does not edit it: the graph is what they edit. */
-function WorkflowCodeSection({ checked }: { checked: WorkflowCheckState }) {
-	if (checked.code === undefined) {
-		return (
-			<PageSection title="Code">
+function WorkflowCode({ checked }: { checked: WorkflowCheckState }) {
+	return (
+		<div className="flex flex-col gap-1">
+			<p className="font-medium text-sm">Code</p>
+			{checked.code === undefined ? (
 				<p className="text-muted-foreground text-sm">
 					{checked.hasFailed ? CHECK_FAILED : NO_CODE_YET}
 				</p>
-			</PageSection>
-		);
-	}
+			) : (
+				<WrittenCode checked={checked} />
+			)}
+		</div>
+	);
+}
+
+function WrittenCode({ checked }: { checked: WorkflowCheckState }) {
 	return (
-		<PageSection title="Code">
+		<>
 			{isOfAnEarlierDraft(checked) && (
 				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
 			)}
 			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
 				<code>{checked.code}</code>
 			</pre>
-		</PageSection>
+		</>
 	);
 }
 

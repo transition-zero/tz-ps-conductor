@@ -39,6 +39,8 @@ export interface StepValueFieldProps {
 	references?: readonly string[];
 	// Why the check refused this field, shown on its control.
 	refusal?: string;
+	// The framework an expression completes from, which a network variable names.
+	framework?: string;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
@@ -67,6 +69,7 @@ function StepValueControl({
 	value,
 	onChange,
 	references,
+	framework,
 	refusal,
 	...marks
 }: StepValueFieldProps & { id: string }) {
@@ -121,7 +124,14 @@ function StepValueControl({
 				/>
 			);
 		case "expression":
-			return <ExpressionField id={id} value={value} onChange={onChange} />;
+			return (
+				<ExpressionField
+					id={id}
+					framework={framework}
+					value={value}
+					onChange={onChange}
+				/>
+			);
 		case "mapping":
 		case "tuple":
 		case "list":

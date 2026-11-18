@@ -23,6 +23,7 @@ from tz_ps_workflow._step_types import (
     StepValueKind,
     StepValueType,
 )
+from tz_ps_workflow._types import VariableTypeDescription, list_variable_types
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
@@ -165,6 +166,7 @@ __all__ = [
     "UnsupportedVariableTypeError",
     "Var",
     "VariableNotFoundError",
+    "VariableTypeDescription",
     "VariableOrderError",
     "Workflow",
     "WorkflowError",
@@ -172,6 +174,7 @@ __all__ = [
     "for_each",
     "get_workflow_run",
     "list_steps",
+    "list_variable_types",
     "loop_until",
     "step",
 ]

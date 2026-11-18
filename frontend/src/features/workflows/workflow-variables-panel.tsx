@@ -1,4 +1,6 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import type { WorkflowVariableType } from "@tz-ps-composer/sdk/generated/model/workflowVariableType";
 import { useEffect, useState } from "react";
 import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";
@@ -9,9 +11,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-
-// The types a variable takes, as the fluent API spells them.
-const TYPES = ["NetworkRef", "str", "int", "float", "bool"] as const;
+import { variableTypesQueryOptions } from "./variable-types";
 
 const NEW_NAME = "new_variable";
 
@@ -57,6 +57,8 @@ export function WorkflowVariablesPanel({
 	variables: readonly WorkflowVariable[];
 	onChange: (variables: WorkflowVariable[]) => void;
 }) {
+	const { data } = useSuspenseQuery(variableTypesQueryOptions());
+	const types = data.items;
 	// A row keeps its own identity, so a rename does not remount it and lose the focus.
 	const [rows, setRows] = useState<VariableRowState[]>(() =>
 		readRows(variables),
@@ -77,6 +79,7 @@ export function WorkflowVariablesPanel({
 			{rows.map((row, index) => (
 				<VariableRow
 					key={row.id}
+					types={types}
 					variable={row.variable}
 					onChange={(next) =>
 						change(
@@ -108,11 +111,17 @@ export function WorkflowVariablesPanel({
 	);
 }
 
+function labelOf(types: readonly WorkflowVariableType[], name: string): string {
+	return types.find((type) => type.name === name)?.label ?? name;
+}
+
 function VariableRow({
+	types,
 	variable,
 	onChange,
 	onRemove,
 }: {
+	types: readonly WorkflowVariableType[];
 	variable: WorkflowVariable;
 	onChange: (variable: WorkflowVariable) => void;
 	onRemove: () => void;
@@ -133,12 +142,14 @@ function VariableRow({
 				}
 			>
 				<SelectTrigger aria-label={`${variable.name}, type`} size="sm">
-					<SelectValue />
+					{/* The label is named here, not left to the value: Base UI shows the raw
+					    value until its list has mounted, and the raw value is a class name. */}
+					<SelectValue>{() => labelOf(types, variable.type)}</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
-					{TYPES.map((type) => (
-						<SelectItem key={type} value={type}>
-							{type}
+					{types.map((type) => (
+						<SelectItem key={type.name} value={type.name}>
+							{type.label}
 						</SelectItem>
 					))}
 				</SelectContent>
