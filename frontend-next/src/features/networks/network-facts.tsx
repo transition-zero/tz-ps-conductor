@@ -172,7 +172,7 @@ function ComponentRows({
 				types.data === undefined && (
 					<div className="flex flex-col gap-2 p-2">
 						{["a", "b", "c", "d", "e"].map((key) => (
-							<Skeleton key={key} className="h-5 w-full" />
+							<Skeleton key={key} className="h-5 w-full bg-foreground/8" />
 						))}
 					</div>
 				)
@@ -260,7 +260,7 @@ function VersionRow({
 				versions.isError ? (
 					<Failed query={versions} />
 				) : versions.data === undefined ? (
-					<Skeleton className="h-4 w-32" />
+					<Skeleton className="h-4 w-32 bg-foreground/8" />
 				) : (
 					shown && (
 						<span className="truncate">
@@ -309,7 +309,7 @@ function LastSolveRow({
 				) : failed ? (
 					<Failed query={latest} />
 				) : latest.data === undefined ? (
-					<Skeleton className="h-4 w-28" />
+					<Skeleton className="h-4 w-28 bg-foreground/8" />
 				) : (
 					<RunOutcome run={latest.data.items[0]} versions={versions} />
 				)
@@ -389,7 +389,7 @@ function WeightingsRow({
 						weightings.isError ? (
 							<Failed query={weightings} />
 						) : (
-							<Skeleton className="h-4 w-36" />
+							<Skeleton className="h-4 w-36 bg-foreground/8" />
 						)
 					}
 				/>
