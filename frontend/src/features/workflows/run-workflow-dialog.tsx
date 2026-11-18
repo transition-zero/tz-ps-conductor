@@ -27,6 +27,8 @@ import {
 } from "#/ui/components/select";
 
 const NO_VARIABLE = "This workflow takes no value.";
+const UNSAVED =
+	"A run takes the saved workflow, not the draft on screen. Save the workflow to run the changes you made.";
 // The class the server names for a variable that holds a network.
 const NETWORK_TYPE = "NetworkRef";
 const NO_NETWORK = "This project stores no network of that framework.";
@@ -49,6 +51,7 @@ export function RunWorkflowDialog({
 	project,
 	name,
 	variables,
+	isDraftChanged,
 	stepKeys,
 	earlierRun,
 	open,
@@ -57,7 +60,10 @@ export function RunWorkflowDialog({
 }: {
 	project: string;
 	name: string;
+	// The variables of the saved workflow, which is the one a run runs.
 	variables: readonly WorkflowVariable[];
+	// True while the editor holds changes the project does not store.
+	isDraftChanged: boolean;
 	// The keys a run may stop after or start from, newest graph first; empty while the
 	// workflow holds no step the editor can name.
 	stepKeys: readonly string[];
@@ -103,6 +109,9 @@ export function RunWorkflowDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<div className="flex flex-col gap-3">
+					{isDraftChanged && (
+						<p className="text-muted-foreground text-sm">{UNSAVED}</p>
+					)}
 					{variables.length === 0 ? (
 						<p className="text-muted-foreground text-sm">{NO_VARIABLE}</p>
 					) : (
