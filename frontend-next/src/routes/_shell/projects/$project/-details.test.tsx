@@ -372,9 +372,11 @@ test("a read of the project still under way when a description saves cannot brin
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	let started = false;
 	const before = { ...project, network_count: networks.length };
 	server.use(
 		getGetProjectMockHandler(async () => {
+			started = true;
 			await held;
 			return before;
 		}),
@@ -382,6 +384,7 @@ test("a read of the project still under way when a description saves cannot brin
 	void queryClient.invalidateQueries({
 		queryKey: getGetProjectQueryKey("Aurelia"),
 	});
+	await waitFor(() => expect(started).toBe(true));
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
@@ -390,7 +393,10 @@ test("a read of the project still under way when a description saves cannot brin
 	await userEvent.keyboard("Kept{Enter}");
 	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
 	release();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await waitFor(() => {
+		expect(queryClient.isMutating()).toBe(0);
+		expect(queryClient.isFetching()).toBe(0);
+	});
 
 	// Assert
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
@@ -510,10 +516,14 @@ test("a description saved after the project is renamed leaves no entry under the
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	let started = false;
 	server.use(
 		getUpdateProjectMockHandler(async ({ request }) => {
 			const body = (await request.json()) as Partial<Project>;
-			if (body.description !== undefined) await held;
+			if (body.description !== undefined) {
+				started = true;
+				await held;
+			}
 			saved.push(body);
 			project = { ...project, ...body };
 			return project;
@@ -524,6 +534,7 @@ test("a description saved after the project is renamed leaves no entry under the
 		details.getByRole("button", { name: "Add a description" }),
 	);
 	await userEvent.keyboard("Late{Enter}");
+	await waitFor(() => expect(started).toBe(true));
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
@@ -544,7 +555,10 @@ test("a description saved after the project is renamed leaves no entry under the
 	// Act
 	release();
 	await waitFor(() => expect(saved).toContainEqual({ description: "Late" }));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await waitFor(() => {
+		expect(queryClient.isMutating()).toBe(0);
+		expect(queryClient.isFetching()).toBe(0);
+	});
 
 	// Assert
 	expect(
