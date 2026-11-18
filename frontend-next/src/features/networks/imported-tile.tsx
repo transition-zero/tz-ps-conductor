@@ -2,19 +2,12 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
 import { useId } from "react";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { Button } from "@/ui/button";
 import { FileCheck2, X } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-
-declare module "@tanstack/react-router" {
-	interface HistoryState {
-		imported?: NetworkImport;
-	}
-}
 
 function useSummaryLine() {
 	const { t } = useLingui();
@@ -28,12 +21,13 @@ function useSummaryLine() {
 		const last = timesteps[timesteps.length - 1];
 		if (first === undefined || last === undefined)
 			return t`${components} · no time axis`;
-		const snapshots = t`${plural(timesteps.length, { one: "# snapshot", other: "# snapshots" })}`;
+		const snapshots = timesteps.length;
+		const axis = t`${plural(snapshots, { one: "# snapshot", other: "# snapshots" })}`;
 		const from = timestepLabel(first);
 		const to = timestepLabel(last);
 		return from === to
-			? t`${components} · ${snapshots}, ${from}`
-			: t`${components} · ${snapshots}, ${from} to ${to}`;
+			? t`${components} · ${axis}, ${from}`
+			: t`${components} · ${axis}, ${from} to ${to}`;
 	};
 }
 
@@ -94,7 +88,7 @@ export function ImportedTile({ network }: { network: Network }) {
 					<ScrollArea className="mt-1.5 flex max-h-40 min-h-0 flex-col">
 						<ul className="flex flex-col gap-0.5 text-warning">
 							{keyed(warnings).map(({ key, warning }) => (
-								<li key={key}>
+								<li key={key} className="wrap-anywhere whitespace-pre-wrap">
 									{warning.location}: {warning.message}
 								</li>
 							))}

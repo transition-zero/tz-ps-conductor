@@ -838,3 +838,27 @@ test("an Imported tile meant for another network does not show", async () => {
 		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
 	).toBeNull();
 });
+
+test("the toast's Open is used once, so it cannot bring back a dismissed tile", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = importedWithWarnings();
+	await poll();
+	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+	await importedTile();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Open" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
+	).toBeNull();
+});

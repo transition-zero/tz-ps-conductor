@@ -15,11 +15,6 @@ msgstr ".nc file"
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
-#. placeholder {0}: timesteps.length
-#: src/features/networks/imported-tile.tsx
-msgid "{0, plural, one {# snapshot} other {# snapshots}}"
-msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
-
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -92,12 +87,12 @@ msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
 #: src/features/networks/imported-tile.tsx
-msgid "{components} · {snapshots}, {from}"
-msgstr "{components} · {snapshots}, {from}"
+msgid "{components} · {axis}, {from}"
+msgstr "{components} · {axis}, {from}"
 
 #: src/features/networks/imported-tile.tsx
-msgid "{components} · {snapshots}, {from} to {to}"
-msgstr "{components} · {snapshots}, {from} to {to}"
+msgid "{components} · {axis}, {from} to {to}"
+msgstr "{components} · {axis}, {from} to {to}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · no time axis"
@@ -222,6 +217,7 @@ msgid "{s}s"
 msgstr "{s}s"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
