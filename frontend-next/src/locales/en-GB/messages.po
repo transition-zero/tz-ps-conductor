@@ -365,8 +365,8 @@ msgid "Components"
 msgstr "Components"
 
 #: src/features/shell/top-bar.tsx
-msgid "Composer"
-msgstr "Composer"
+msgid "Conductor"
+msgstr "Conductor"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"

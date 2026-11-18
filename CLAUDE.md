@@ -1,4 +1,4 @@
-# TZ Power System Composer
+# Conductor
 
 **A `CLAUDE.md` holds only a rule, trap or constraint that no code, test, docstring,
 comment or config file in the repo states.** A design goes in `docs/specs/`. A contract

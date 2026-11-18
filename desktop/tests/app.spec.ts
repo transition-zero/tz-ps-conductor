@@ -447,7 +447,7 @@ test("restarts a crashed backend and offers its log", async () => {
 		return { offered, opened };
 	});
 	expect(seen).toEqual({
-		offered: ["Composer stopped unexpectedly"],
+		offered: ["Conductor stopped unexpectedly"],
 		opened: [path.join(root, "logs")],
 	});
 	await app.close();
@@ -748,8 +748,8 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		.poll(() => recorded(app))
 		.toEqual({
 			offered: [
-				`Composer ${stable} is available`,
-				`Composer ${nightly} is available`,
+				`Conductor ${stable} is available`,
+				`Conductor ${nightly} is available`,
 			],
 			opened: [`${releasePage}/v${stable}`, `${releasePage}/v${nightly}`],
 		});
@@ -792,7 +792,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 		.toBe("available");
 	await page.waitForTimeout(500);
 	expect((await recorded(app)).offered).toEqual([
-		`Composer ${stable} is available`,
+		`Conductor ${stable} is available`,
 	]);
 	await app.close();
 });
@@ -843,7 +843,7 @@ test("with no gh, does not fail and links the releases page", async () => {
 	await expect
 		.poll(() => recorded(app))
 		.toEqual({
-			offered: ["Composer cannot check for updates"],
+			offered: ["Conductor cannot check for updates"],
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
@@ -1253,7 +1253,7 @@ test("a save the backend refuses is rolled back, and the window says why", async
 
 	// Assert
 	await expect(settings.getByRole("alert")).toHaveText(
-		"The server refused the new Solves at once, so Composer went back to the previous settings.",
+		"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1306,9 +1306,9 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		)
 		.toEqual([
 			expect.objectContaining({
-				message: "Composer could not apply the settings",
+				message: "Conductor could not apply the settings",
 				detail:
-					"The server refused the new Solves at once, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 			}),
 		]);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
@@ -1462,7 +1462,9 @@ test("Change… switches the storage folder: the backend serves from the new one
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
 	await expect(
-		settings.getByText(`Composer does not move your data. It stays in ${old}.`),
+		settings.getByText(
+			`Conductor does not move your data. It stays in ${old}.`,
+		),
 	).toBeVisible();
 	const before = listFiles(old);
 
@@ -1547,7 +1549,7 @@ test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the var
 	await app.close();
 });
 
-test("a folder another Composer holds rolls back, and the window says it is in use", async () => {
+test("a folder another Conductor holds rolls back, and the window says it is in use", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
 	const held = path.join(scratch, "held");
@@ -1565,7 +1567,7 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 
 	// Assert
 	await expect(settings.getByRole("alert")).toContainText(
-		"Another Composer is using that folder, so Composer went back to the previous settings.",
+		"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: old } });
 	await expect.poll(() => backendPids().length).toBe(2);

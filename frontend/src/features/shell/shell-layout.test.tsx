@@ -156,9 +156,9 @@ test("hiding the rail moves the mark and the home link into the header", async (
 
 	// Assert
 	const rail = screen.getByRole("complementary");
-	expect(within(rail).queryByRole("link", { name: "Composer" })).toBeNull();
+	expect(within(rail).queryByRole("link", { name: "Conductor" })).toBeNull();
 	const header = screen.getByRole("banner");
-	const home = within(header).getByRole("link", { name: "Composer" });
+	const home = within(header).getByRole("link", { name: "Conductor" });
 	expect(home.querySelector("svg")).toBeInTheDocument();
 	expect(
 		screen.getByRole("button", { name: "Show sidebar" }),

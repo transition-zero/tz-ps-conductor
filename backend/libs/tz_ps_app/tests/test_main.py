@@ -336,7 +336,7 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
     output = served.output.read_text(encoding="utf-8", errors="replace")
     assert status == 200
-    assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
+    assert f"Serving Conductor at http://127.0.0.1:{served.port}/" in output
     assert "INFO uvicorn.error Application shutdown complete." in _read_log_file(served.root)
 
 
@@ -443,7 +443,7 @@ def test_serve_on_port_0_reports_a_url_that_answers(
     # Assert
     assert not url.endswith(":0/")
     assert _read_status(f"{url}api/projects") == 200
-    assert f"Serving Composer at {url}" in served.read_stdout()
+    assert f"Serving Conductor at {url}" in served.read_stdout()
 
 
 def test_serve_on_a_host_name_reports_the_address_it_bound(

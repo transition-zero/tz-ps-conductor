@@ -1,4 +1,4 @@
-"""What a Calliope model may hold for Composer to represent it, each refusal naming why.
+"""What a Calliope model may hold for Conductor to represent it, each refusal naming why.
 
 The reader refuses; ``import_network`` then trusts the ReadModel it is given. A model for
 another Calliope version imports with a warning instead.
@@ -21,7 +21,7 @@ from tz_ps_calliope.rules import GLOBAL_NAME
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
-# Inputs Calliope works out from the model itself, which Composer does not store.
+# Inputs Calliope works out from the model itself, which Conductor does not store.
 DERIVED_INPUTS: Final[Mapping[str, str]] = {
     "active": "read for the techs active at each node, which the TechNodes hold",
     "timestep_resolution": "Calliope computes it from the timesteps",
@@ -40,12 +40,12 @@ def validate_config(init: Mapping[str, Any], runtime: Mapping[str, Any]) -> None
     for setting in _TIME_SETTINGS:
         if init.get(setting):
             raise _refuse(
-                f"config.init.{setting} is set; Composer stores a model at its own timesteps, "
+                f"config.init.{setting} is set; Conductor stores a model at its own timesteps, "
                 f"so remove {setting} and write the file again"
             )
     mode = init.get("mode") or "base"
     if mode != "base":
-        raise _refuse(f'config.init.mode is "{mode}"; Composer represents mode "base" only')
+        raise _refuse(f'config.init.mode is "{mode}"; Conductor represents mode "base" only')
     _warn_on_other_version(init.get("calliope_version"), "calliope_version")
     _warn_on_other_version(
         runtime.get("calliope_version_initialised"), "calliope_version_initialised"
@@ -59,7 +59,7 @@ def _warn_on_other_version(found: object, attribute: str) -> None:
     if found is None or str(found).startswith(pinned):
         return
     logger.warning(
-        'the model was written by Calliope "%s", and Composer holds Calliope "%s" models; '
+        'the model was written by Calliope "%s", and Conductor holds Calliope "%s" models; '
         "its values and maths are imported as they stand, and Calliope's defaults may differ "
         "between the two versions",
         found,
@@ -92,7 +92,7 @@ def validate_inputs(inputs: xr.Dataset, custom: Collection[str]) -> None:
         if name in custom and "timesteps" in variable.dims:
             raise _refuse(
                 f'"{name}", which only the model\'s custom maths declares, varies over '
-                "timesteps; Composer holds such a value as a constant only"
+                "timesteps; Conductor holds such a value as a constant only"
             )
 
 

@@ -209,7 +209,7 @@ def _get_registered(name: str) -> Framework:
         return Framework.get(name)
     except UnknownFrameworkError as error:
         raise UnknownFrameworkError(
-            f"{error}; to build a network on a framework Composer does not support, "
+            f"{error}; to build a network on a framework Conductor does not support, "
             f"call Framework.register_unsupported({name!r})"
         ) from None
 

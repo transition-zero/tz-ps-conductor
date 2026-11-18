@@ -1992,7 +1992,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	const help = await dialog.findByRole("button", { name: "About Solver" });
 	expect(
 		dialog.queryByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).not.toBeInTheDocument();
 
@@ -2003,7 +2003,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	expect(help).toHaveAttribute("aria-expanded", "true");
 	expect(
 		dialog.getByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).toBeVisible();
 });

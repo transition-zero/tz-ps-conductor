@@ -37,7 +37,7 @@ test("a banner names the newer version, links its notes and gives the upgrade co
 	const banner = await screen.findByRole("status", {
 		name: "Update available",
 	});
-	expect(banner).toHaveTextContent("Composer 1.2.5 is available");
+	expect(banner).toHaveTextContent("Conductor 1.2.5 is available");
 	expect(
 		screen.getByRole("link", { name: "Read the release notes" }),
 	).toHaveAttribute("href", RELEASE_PAGE);
@@ -68,7 +68,7 @@ test("a nightly is installed from its tag and the wheel spelling of its version"
 	const banner = await screen.findByRole("status", {
 		name: "Update available",
 	});
-	expect(banner).toHaveTextContent("Composer 1.2.5.dev20261012 is available");
+	expect(banner).toHaveTextContent("Conductor 1.2.5.dev20261012 is available");
 	expect(banner).toHaveTextContent(
 		"gh release download v1.2.5-nightly.20261012",
 	);
@@ -144,5 +144,5 @@ test("a dismissed banner returns for a later version", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("status", { name: "Update available" }),
-	).toHaveTextContent("Composer 1.2.6 is available");
+	).toHaveTextContent("Conductor 1.2.6 is available");
 });

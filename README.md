@@ -1,4 +1,4 @@
-## Transition Zero Power System Composer
+## Conductor
 
 [![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
 [![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
@@ -30,7 +30,7 @@ options for executing models.
 
 ## Try it
 
-Composer installs as one package, `tz-ps-composer`, that serves the app and its API
+Conductor installs as one package, `tz-ps-composer`, that serves the app and its API
 from one process. A release is a wheel attached to a GitHub release of this repository.
 The repository is private, so downloading one needs a GitHub account with read access
 and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
@@ -60,7 +60,7 @@ uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
 flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
-instead. Only one Composer can run on a storage root at a time: a second `serve` on the
+instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
 `tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
@@ -76,12 +76,12 @@ Everything is kept under `~/tz-ps-composer`:
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
+| `config.json` | Optional, and never written by Conductor. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
-`storage.warehouse_kind` unset, Composer still starts: it keeps one version of each
+`storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
 network, has no `.git/`, and logs a warning saying so. A config that sets
-`warehouse_kind` to `GIT` needs git, and Composer will not start without it.
+`warehouse_kind` to `GIT` needs git, and Conductor will not start without it.
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
 
@@ -115,7 +115,7 @@ failed. To switch the check off, see
 
 ## Desktop app
 
-Composer also ships as a desktop app that carries its own Python, so it needs no `uv` or
+Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
 data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
@@ -147,7 +147,7 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
-**Git.** Composer keeps every version of a network in git, and the app carries none: it
+**Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
 and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
 Command Line Tools are installed (`xcode-select --install`); the app also reads your login
@@ -169,11 +169,11 @@ fail: **Help → Releases Page** opens the releases for a manual download.
 **Channels.** The app follows stable releases. To follow nightly pre-releases too, choose
 **Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
 newest stable release, even when it is older than the nightly you run. A nightly build
-starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
+starts on the Nightly channel. The choice is kept by the app, not in the Conductor config.
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
+Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
 are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and

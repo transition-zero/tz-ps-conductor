@@ -6,7 +6,7 @@ install:
 build:
 	pnpm build
 
-# The standalone Python with Composer installed, without Calliope, in payload/, for this
+# The standalone Python with Conductor installed, without Calliope, in payload/, for this
 # machine's OS and architecture. Needs uv, and the frontend bundled into the backend by
 # the root `make bundle`. VERSION stamps the wheel.
 VERSION ?= 0.0.0+dev

@@ -1,6 +1,6 @@
 # Frontend
 
-Frontend for the TZ Power System Composer — a React SPA built with Vite and
+Frontend for Conductor — a React SPA built with Vite and
 TanStack Router.
 
 | Piece | Choice |

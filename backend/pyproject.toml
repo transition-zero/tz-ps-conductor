@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-composer-backend"
 version = "0.1.0"
-description = "Backend for the TZ Power System Composer."
+description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [

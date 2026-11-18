@@ -10,7 +10,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tz-ps-composer"
-description = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
+description = "Conductor: the app, its API, and the PyPSA framework and solver."
 requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.19.1",

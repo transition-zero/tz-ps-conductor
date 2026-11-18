@@ -29,7 +29,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
 DISTRIBUTION = "tz-ps-composer"
-DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
+DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
 # tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
 # is decided; tests/test_release_manifest.py reads this set.
 _NOT_RELEASED = frozenset(

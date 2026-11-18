@@ -263,7 +263,7 @@ test("Enter on a cell holding a select moves focus into it", async () => {
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
-test("a sortable header announces its hint in Composer's words", async () => {
+test("a sortable header announces its hint in Conductor's words", async () => {
 	// Arrange
 	render(
 		<DataGrid
@@ -282,7 +282,7 @@ test("a sortable header announces its hint in Composer's words", async () => {
 	expect(await screen.findByText(/Press Enter to sort/)).toBeInTheDocument();
 });
 
-test("an empty table says so in Composer's words", async () => {
+test("an empty table says so in Conductor's words", async () => {
 	// Act
 	render(
 		<DataGrid

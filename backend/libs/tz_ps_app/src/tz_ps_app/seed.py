@@ -9,7 +9,7 @@ from tz_ps_composer import Network, Project
 
 SAMPLE_PROJECT = "sample"
 SAMPLE_NETWORK = "dispatch"
-_SAMPLE_DESCRIPTION = "A sample project to explore Composer"
+_SAMPLE_DESCRIPTION = "A sample project to explore Conductor"
 
 
 def seed() -> bool:

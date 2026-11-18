@@ -10,7 +10,7 @@ from tz_ps_models.values import MetadataValue
 
 @dataclass(frozen=True)
 class ReadModel:
-    """A Calliope model as a reader found it, already checked to be one Composer can
+    """A Calliope model as a reader found it, already checked to be one Conductor can
     represent: the reader refuses anything else, so ``import_network`` trusts this.
 
     Each input's index level names are its dimensions and it holds no NaN; a value with

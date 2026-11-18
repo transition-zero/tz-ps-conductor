@@ -161,13 +161,13 @@ test("the version badge reads the current version's number", async () => {
 	expect(await screen.findByText("V1")).toBeVisible();
 });
 
-test("outside a network the bar names Composer over the Home and Projects tabs", async () => {
+test("outside a network the bar names Conductor over the Home and Projects tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
 	const tabs = within(screen.getByRole("navigation", { name: "Workspace" }));
-	expect(screen.getByRole("link", { name: "Composer" })).toHaveAttribute(
+	expect(screen.getByRole("link", { name: "Conductor" })).toHaveAttribute(
 		"href",
 		"/",
 	);

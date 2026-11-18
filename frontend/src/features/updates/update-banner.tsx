@@ -39,7 +39,7 @@ export function UpdateBanner() {
 	return (
 		<Alert role="status" aria-label="Update available" className="shrink-0">
 			<ArrowCircleUpIcon />
-			<AlertTitle>Composer {newer.version} is available</AlertTitle>
+			<AlertTitle>Conductor {newer.version} is available</AlertTitle>
 			<AlertDescription>
 				<p>
 					This is {data.version}.{" "}

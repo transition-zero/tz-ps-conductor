@@ -95,7 +95,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             value_type=SolveOptionType.STRING,
             default=HIGHS,
             description=(
-                "HiGHS comes with Composer. Another solver is offered only when it is "
+                "HiGHS comes with Conductor. Another solver is offered only when it is "
                 "installed and licensed."
             ),
         ),
