@@ -471,9 +471,10 @@ def _confirm_failures(refusal: Exception, refusals: Sequence[ValueRefusal]) -> N
         if expected.cause == "framework":
             continue
         words = _build_refusal_words(expected)
-        if words not in failures[expected.attribute] and words not in str(refusal):
+        if words not in failures[expected.attribute]:
             raise AssertionError(
-                f"expected the {expected.attribute} refused for {words!r}: {refusal}"
+                f"expected the {expected.attribute} refused for {words!r}, found "
+                f"{failures[expected.attribute]!r}"
             )
 
 
