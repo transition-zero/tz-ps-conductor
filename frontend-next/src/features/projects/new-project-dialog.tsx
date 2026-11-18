@@ -9,6 +9,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { nextNewName } from "@/features/forms/names";
+import { useNewProject } from "@/features/projects/use-new-project";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -24,13 +25,10 @@ import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
-export function NewProjectDialog({
-	open,
-	onOpenChange,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}) {
+export function NewProjectDialog() {
+	const open = useNewProject((state) => state.open);
+	const onOpenChange = (next: boolean) =>
+		useNewProject.setState({ open: next });
 	const [submitting, setSubmitting] = useState(false);
 	return (
 		<Dialog
