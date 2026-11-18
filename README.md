@@ -260,7 +260,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | Command | Description |
 | --- | --- |
 | `make install` | Set up both subprojects, hook included. |
-| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. |
+| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. `make dev TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
 | `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
