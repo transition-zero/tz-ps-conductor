@@ -194,8 +194,132 @@ function withEditingHelp(node: FlowNode): Record<string, string | undefined> {
 	};
 }
 
+/** Where the modeller dropped the node: the column it now belongs to, and that column
+ * top to bottom. Dropping a node inside a group's box puts it in that group, and
+ * dropping it outside every group puts it in the outermost column. */
+export function readDroppedColumn(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+): { parentId: string | undefined; orderedIds: string[] } {
+	const boxes = buildBoxes(nodes);
+	const point = centreOf(dropped, boxes);
+	const parentId = findContainer(nodes, boxes, point, dropped.id);
+	const column = nodes
+		.filter((node) => node.parentId === parentId && node.id !== dropped.id)
+		.map((node) => ({
+			id: node.id,
+			y: (boxes.get(node.id)?.y ?? 0) + (node.height ?? 0) / 2,
+		}));
+	column.push({ id: dropped.id, y: point.y });
+	column.sort((left, right) => left.y - right.y);
+	return { parentId, orderedIds: column.map((node) => node.id) };
+}
+
+interface Box {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+// A child's position is its parent's own, so a box of the pane needs every parent added.
+function buildBoxes(nodes: readonly FlowNode[]): Map<string, Box> {
+	const byId = new Map(nodes.map((node) => [node.id, node]));
+	const boxes = new Map<string, Box>();
+	const read = (node: FlowNode): Box => {
+		const held = boxes.get(node.id);
+		if (held !== undefined) {
+			return held;
+		}
+		const parent =
+			node.parentId === undefined ? undefined : byId.get(node.parentId);
+		const origin = parent === undefined ? { x: 0, y: 0 } : read(parent);
+		const box = {
+			x: origin.x + node.position.x,
+			y: origin.y + node.position.y,
+			width: node.width ?? 0,
+			height: node.height ?? 0,
+		};
+		boxes.set(node.id, box);
+		return box;
+	};
+	for (const node of nodes) {
+		read(node);
+	}
+	return boxes;
+}
+
+function centreOf(
+	dropped: FlowNode,
+	boxes: ReadonlyMap<string, Box>,
+): { x: number; y: number } {
+	const held = boxes.get(dropped.id);
+	const origin =
+		held === undefined
+			? dropped.position
+			: {
+					x: held.x - dropped.position.x,
+					y: held.y - dropped.position.y,
+				};
+	return {
+		x: origin.x + dropped.position.x + (dropped.width ?? 0) / 2,
+		y: origin.y + dropped.position.y + (dropped.height ?? 0) / 2,
+	};
+}
+
+/** The innermost group whose box holds the point. A group the dropped node holds is no
+ * target, because a loop cannot run inside itself. */
+function findContainer(
+	nodes: readonly FlowNode[],
+	boxes: ReadonlyMap<string, Box>,
+	point: { x: number; y: number },
+	droppedId: string,
+): string | undefined {
+	const held = nodes
+		.filter((node) => node.type === "frame" && node.id !== droppedId)
+		.filter((node) => !isInside(nodes, node.id, droppedId))
+		.filter((node) => holds(boxes.get(node.id), point));
+	held.sort(
+		(left, right) => areaOf(boxes.get(left.id)) - areaOf(boxes.get(right.id)),
+	);
+	return held[0]?.id;
+}
+
+function isInside(
+	nodes: readonly FlowNode[],
+	id: string,
+	ancestorId: string,
+): boolean {
+	const byId = new Map(nodes.map((node) => [node.id, node]));
+	let held = byId.get(id)?.parentId;
+	while (held !== undefined) {
+		if (held === ancestorId) {
+			return true;
+		}
+		held = byId.get(held)?.parentId;
+	}
+	return false;
+}
+
+function holds(box: Box | undefined, point: { x: number; y: number }): boolean {
+	if (box === undefined) {
+		return false;
+	}
+	return (
+		point.x >= box.x &&
+		point.x <= box.x + box.width &&
+		point.y >= box.y &&
+		point.y <= box.y + box.height
+	);
+}
+
+function areaOf(box: Box | undefined): number {
+	return box === undefined ? Number.POSITIVE_INFINITY : box.width * box.height;
+}
+
 /** How far a modeller may pan: the nodes, and one viewport past them on each side, so
  * part of a node is always on screen. */
+
 export function buildPanExtent(
 	nodes: readonly FlowNode[],
 	viewport: FlowSize,

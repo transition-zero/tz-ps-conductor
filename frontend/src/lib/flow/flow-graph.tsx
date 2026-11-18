@@ -21,8 +21,10 @@ import {
 	type FlowItem,
 	type FlowLink,
 	type FlowNode,
+	type FlowPlace,
 	type FlowSize,
 	layoutFlow,
+	readDroppedColumn,
 	withEditing,
 } from "./flow-layout";
 import { NODE_TYPES } from "./flow-nodes";
@@ -75,6 +77,12 @@ export function FlowGraph({
 	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
+	// Where the node being dragged sits right now. A drag changes the order of the steps
+	// and never a stored place, so the node follows the pointer while it is held and the
+	// layout places it again on the drop.
+	const [dragged, setDragged] = useState<
+		{ id: string; position: FlowPlace } | undefined
+	>(undefined);
 	const { nodes, edges } = useMemo(() => {
 		const onToggle = (id: string) =>
 			setExpandedIds((current) => toggleId(current, id));
@@ -83,8 +91,11 @@ export function FlowGraph({
 		if (editing === undefined) {
 			return laid;
 		}
-		return { ...laid, nodes: withEditing(laid.nodes, editing) };
-	}, [items, links, expandedIds, editing]);
+		return {
+			...laid,
+			nodes: withDragged(withEditing(laid.nodes, editing), dragged),
+		};
+	}, [items, links, expandedIds, editing, dragged]);
 	const isEditable = editing !== undefined;
 	const panExtent = useMemo(
 		() => buildPanExtent(nodes, viewport),
@@ -115,12 +126,18 @@ export function FlowGraph({
 			onNodesChange={
 				editing === undefined
 					? undefined
-					: (changes) => reportChanges(changes, editing)
+					: (changes) => {
+							holdDrag(changes, nodes, editing, setDragged);
+							reportChanges(changes, editing);
+						}
 			}
 			onNodeDragStop={
 				editing === undefined
 					? undefined
-					: (_event, dropped) => reportOrder(nodes, dropped, editing)
+					: (_event, dropped) => {
+							reportOrder(nodes, dropped, editing);
+							setDragged(undefined);
+						}
 			}
 			onPaneClick={
 				editing === undefined ? undefined : () => editing.onSelect(undefined)
@@ -150,6 +167,43 @@ function usePaneSize(pane: RefObject<HTMLDivElement | null>): FlowSize {
 	return size;
 }
 
+function withDragged(
+	nodes: readonly FlowNode[],
+	dragged: { id: string; position: FlowPlace } | undefined,
+): FlowNode[] {
+	if (dragged === undefined) {
+		return [...nodes];
+	}
+	return nodes.map((node) =>
+		node.id === dragged.id ? { ...node, position: dragged.position } : node,
+	);
+}
+
+/** React Flow draws the nodes this component gives it, so a drag moves nothing until the
+ * position it reports is drawn. A move that is over, which an arrow key gives at once,
+ * reorders the column and gives the node back to the layout. */
+function holdDrag(
+	changes: NodeChange<FlowNode>[],
+	nodes: readonly FlowNode[],
+	editing: FlowEditing,
+	hold: (held: { id: string; position: FlowPlace } | undefined) => void,
+): void {
+	for (const change of changes) {
+		if (change.type !== "position" || change.position === undefined) {
+			continue;
+		}
+		if (change.dragging === true) {
+			hold({ id: change.id, position: change.position });
+			continue;
+		}
+		const held = nodes.find((node) => node.id === change.id);
+		if (held !== undefined) {
+			reportOrder(nodes, { ...held, position: change.position }, editing);
+		}
+		hold(undefined);
+	}
+}
+
 function reportChanges(
 	changes: NodeChange<FlowNode>[],
 	editing: FlowEditing,
@@ -157,9 +211,6 @@ function reportChanges(
 	reportSelection(changes, editing);
 }
 
-/** Where the modeller dropped the node: the column it now belongs to, and that column
- * top to bottom. Dropping a node inside a group's box puts it in that group, and
- * dropping it outside every group puts it in the outermost column. */
 function reportOrder(
 	nodes: readonly FlowNode[],
 	dropped: FlowNode,
@@ -168,124 +219,13 @@ function reportOrder(
 	if (editing.onOrder === undefined) {
 		return;
 	}
-	const boxes = buildBoxes(nodes);
-	const point = centreOf(dropped, boxes);
-	const parentId = findContainer(nodes, boxes, point, dropped.id);
-	const column = nodes
-		.filter((node) => node.parentId === parentId && node.id !== dropped.id)
-		.map((node) => ({ id: node.id, y: boxes.get(node.id)?.y ?? 0 }));
-	column.push({ id: dropped.id, y: point.y });
-	column.sort((left, right) => left.y - right.y);
-	editing.onOrder(
-		parentId,
-		column.map((node) => node.id),
-	);
+	const { parentId, orderedIds } = readDroppedColumn(nodes, dropped);
+	editing.onOrder(parentId, orderedIds);
 }
 
-interface Box {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-}
-
-// A child's position is its parent's own, so a box of the pane needs every parent added.
-function buildBoxes(nodes: readonly FlowNode[]): Map<string, Box> {
-	const byId = new Map(nodes.map((node) => [node.id, node]));
-	const boxes = new Map<string, Box>();
-	const read = (node: FlowNode): Box => {
-		const held = boxes.get(node.id);
-		if (held !== undefined) {
-			return held;
-		}
-		const parent =
-			node.parentId === undefined ? undefined : byId.get(node.parentId);
-		const origin = parent === undefined ? { x: 0, y: 0 } : read(parent);
-		const box = {
-			x: origin.x + node.position.x,
-			y: origin.y + node.position.y,
-			width: node.width ?? 0,
-			height: node.height ?? 0,
-		};
-		boxes.set(node.id, box);
-		return box;
-	};
-	for (const node of nodes) {
-		read(node);
-	}
-	return boxes;
-}
-
-function centreOf(
-	dropped: FlowNode,
-	boxes: ReadonlyMap<string, Box>,
-): { x: number; y: number } {
-	const held = boxes.get(dropped.id);
-	const origin =
-		held === undefined
-			? dropped.position
-			: {
-					x: held.x - dropped.position.x,
-					y: held.y - dropped.position.y,
-				};
-	return {
-		x: origin.x + dropped.position.x + (dropped.width ?? 0) / 2,
-		y: origin.y + dropped.position.y + (dropped.height ?? 0) / 2,
-	};
-}
-
-/** The innermost group whose box holds the point. A group the dropped node holds is no
- * target, because a loop cannot run inside itself. */
-function findContainer(
-	nodes: readonly FlowNode[],
-	boxes: ReadonlyMap<string, Box>,
-	point: { x: number; y: number },
-	droppedId: string,
-): string | undefined {
-	const held = nodes
-		.filter((node) => node.type === "frame" && node.id !== droppedId)
-		.filter((node) => !isInside(nodes, node.id, droppedId))
-		.filter((node) => holds(boxes.get(node.id), point));
-	held.sort(
-		(left, right) => areaOf(boxes.get(left.id)) - areaOf(boxes.get(right.id)),
-	);
-	return held[0]?.id;
-}
-
-function isInside(
-	nodes: readonly FlowNode[],
-	id: string,
-	ancestorId: string,
-): boolean {
-	const byId = new Map(nodes.map((node) => [node.id, node]));
-	let held = byId.get(id)?.parentId;
-	while (held !== undefined) {
-		if (held === ancestorId) {
-			return true;
-		}
-		held = byId.get(held)?.parentId;
-	}
-	return false;
-}
-
-function holds(box: Box | undefined, point: { x: number; y: number }): boolean {
-	if (box === undefined) {
-		return false;
-	}
-	return (
-		point.x >= box.x &&
-		point.x <= box.x + box.width &&
-		point.y >= box.y &&
-		point.y <= box.y + box.height
-	);
-}
-
-function areaOf(box: Box | undefined): number {
-	return box === undefined ? Number.POSITIVE_INFINITY : box.width * box.height;
-}
-
-/** One batch holds the node that was picked and the one that was dropped, in an order of
- * React Flow's own, so a selection wins over a deselection in the same batch. */
+/** React Flow draws the nodes this component gives it, so a drag moves nothing until the
+ * position it reports is drawn. A move that is over, which an arrow key gives at once,
+ * reorders the column and gives the node back to the layout. */
 function reportSelection(
 	changes: NodeChange<FlowNode>[],
 	editing: FlowEditing,
