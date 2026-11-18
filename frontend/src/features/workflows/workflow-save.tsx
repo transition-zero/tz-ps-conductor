@@ -8,7 +8,10 @@ import {
 import { readProblem } from "#/features/forms/problem";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
-import { storedWorkflowQueryOptions } from "./stored-workflow";
+import {
+	storedWorkflowListQueryOptions,
+	storedWorkflowQueryOptions,
+} from "./stored-workflow";
 
 const RELOAD =
 	"Someone else saved this workflow while you were editing it. Reload it, and make the edit again.";
@@ -44,6 +47,11 @@ export function SaveWorkflowButton({
 			storedWorkflowQueryOptions(project, stored.name).queryKey,
 			stored,
 		);
+		// A save under another name moves the workflow, so the listing holds a name the
+		// project no longer stores until it is read again.
+		await queryClient.invalidateQueries({
+			queryKey: storedWorkflowListQueryOptions(project).queryKey,
+		});
 		onSaved(stored);
 	};
 	return (

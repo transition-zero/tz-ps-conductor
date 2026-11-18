@@ -23,6 +23,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { storedWorkflowListQueryOptions } from "./stored-workflow";
 import { draftKey } from "./workflow-draft-store";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
@@ -427,5 +428,95 @@ test("a first save keeps the draft of a workflow the modeller named new", async 
 		expect(
 			JSON.parse(localStorage.getItem(draftKey("Demo", "new")) ?? "{}"),
 		).toMatchObject({ baseVersionId: "v1" }),
+	);
+});
+
+const MOVED_NAME = "raise-gas-fast";
+const MOVED_FORM = { ...FORM, name: MOVED_NAME };
+
+async function renameTheWorkflow(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Edit name/ }),
+	);
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, name);
+	await userEvent.keyboard("{Enter}");
+}
+
+test("a save under a new name moves the editor to the new workflow", async () => {
+	// Arrange
+	const { router } = await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`/projects/Demo/workflows/${MOVED_NAME}`,
+		),
+	);
+});
+
+test("a save under a new name leaves the new name holding the version", async () => {
+	// Arrange
+	await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(draftKey("Demo", MOVED_NAME)) ?? "{}"),
+		).toMatchObject({ baseVersionId: "v8" }),
+	);
+	expect(localStorage.getItem(draftKey("Demo", "raise-gas"))).toBeNull();
+});
+
+test("a save onto a name the project holds tells the modeller to pick another", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			problemResponse(
+				409,
+				"workflow-exists",
+				`workflow '${MOVED_NAME}' exists`,
+			),
+		),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"This project already stores a workflow of that name. Give it another name.",
+	);
+});
+
+test("a save under a new name marks the project's workflow listing stale", async () => {
+	// Arrange
+	const { queryClient } = await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	const listing = storedWorkflowListQueryOptions("Demo").queryKey;
+	queryClient.setQueryData(listing, { items: [] });
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(queryClient.getQueryState(listing)?.isInvalidated).toBe(true),
 	);
 });

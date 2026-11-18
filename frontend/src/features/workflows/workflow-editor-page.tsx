@@ -119,21 +119,20 @@ export function WorkflowEditorPage({
 	);
 	const change = (next: WorkflowDraft) =>
 		history.undoable(() => writeWorkflowDraft(project, name, next));
-	// A first save stores the workflow under the name the modeller gave it, so the editor
-	// moves to that workflow's own route: the draft of the new workflow is its draft, and
-	// the next save is a save rather than another create.
+	// A save under another name stores the workflow under that name: a first save stores
+	// the name the modeller gave, and a save of a stored workflow under a new name renames
+	// it. Either way the workflow now lives at another route, so the editor moves there
+	// with its draft.
 	const keepSaved = (saved: StoredWorkflow) => {
 		// The draft is read again here, not taken from the render that started the save: a
 		// modeller edits while the save is in flight, and those edits are the draft now.
 		// The version is not an edit either, so it goes in without the undo history.
 		const held = readWorkflowDraft(project, name) ?? first;
 		const kept = { ...held, baseVersionId: saved.version.version_id };
-		if (isStored) {
+		if (isStored && saved.name === name) {
 			writeWorkflowDraft(project, name, kept);
 			return;
 		}
-		// The route's own draft goes first: a modeller who named the workflow `new` stores
-		// it under the key the route itself uses, and clearing after would drop it.
 		writeWorkflowDraft(project, name, undefined);
 		writeWorkflowDraft(project, saved.name, kept);
 		void navigate({
