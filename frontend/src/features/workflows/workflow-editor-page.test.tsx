@@ -241,7 +241,7 @@ const CHANGE = workflowStepDescription("workflow.change", {
 
 const SAVE = workflowStepDescription("workflow.save", {
 	label: "Save",
-	group: "Storage",
+	group: "Persistence",
 	parameters: [
 		{
 			name: "net",

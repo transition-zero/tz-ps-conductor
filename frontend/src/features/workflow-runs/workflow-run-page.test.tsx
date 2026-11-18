@@ -254,7 +254,7 @@ test("a step with no label shows its name", async () => {
 	const graph = workflowRunGraph(ID);
 	graph.step_descriptions["workflow.save"] = workflowStepDescription(
 		"workflow.save",
-		{ group: "Storage" },
+		{ group: "Persistence" },
 	);
 	answerRun(graph);
 

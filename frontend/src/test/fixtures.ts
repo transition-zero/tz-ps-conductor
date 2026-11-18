@@ -447,7 +447,7 @@ export function workflowRunGraph(
 		step_descriptions: {
 			"workflow.load": workflowStepDescription("workflow.load", {
 				label: "Load",
-				group: "Storage",
+				group: "Persistence",
 				description: "Reads a network at a version.",
 				parameters: [networkRefParameter("version")],
 			}),
@@ -468,7 +468,7 @@ export function workflowRunGraph(
 			}),
 			"workflow.save": workflowStepDescription("workflow.save", {
 				label: "Save",
-				group: "Storage",
+				group: "Persistence",
 				description: "Saves the network as a new version.",
 			}),
 		},
