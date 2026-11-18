@@ -106,8 +106,9 @@ Out of scope, and the milestone that adds it:
   layout;
 - the deletion of code objects, and retention by plan: milestone 9, under the rule of #956,
   decision 11 ("a code object stays while a run or a version names its hash");
-- the rename and the delete of one workflow: no milestone yet. #817 does not ask for them.
-  A project delete must still remove the workflows of the project (decision 12);
+- the delete of one workflow: no milestone yet. #817 does not ask for it. A project delete
+  must still remove the workflows of the project (decision 12). The rename of one workflow
+  is part of the save, under decision 8;
 - a user identity, and log-in: no milestone yet. Decision 9 says what the author of a
   version is until then.
 
@@ -543,15 +544,28 @@ matches `[a-z][a-z0-9]*(-[a-z0-9]+)*` (`_names.py:15`, `:19-22`), which is narro
 network name.
 
 - **Option A: one name.** The stored name is the name in `Workflow(name)` and in the form's
-  `name` field. The route takes it from the path or the create body, and a save whose
-  document names another workflow is refused. A copy rebuilds the graph under the new name
-  and stores new code with a new hash. The copy's first version records `copied_from`.
+  `name` field. The route takes it from the path or the create body. A copy rebuilds the
+  graph under the new name and stores new code with a new hash. The copy's first version
+  records `copied_from`.
 - **Option B: two names.** The stored name is any network-style name and the code keeps its
   own. A copy then stores the same hash, but a notebook that opens the copy sees the old
   name, and a run of the copy writes code under the old name.
 
 **Decided: A**, by Claude (ledger D8). B would have been right if a stored workflow had to
 take a name the Python grammar cannot hold; nothing in #817 asks for that.
+
+**A save whose document names another workflow renames the workflow** (owner, 2026-11-18).
+The first form of A refused such a save, which left no path through the API that renames a
+stored workflow. The save now moves the workflow instead:
+
+- the move takes the workflow's whole version history to the new name, and writes no
+  version of its own. The new version the save writes sits on top of that history;
+- a move to a name the project already stores is refused with 409 `workflow-exists`;
+- `If-Match` keeps its meaning. It names the version the editor read, under the old name.
+  The move keeps every version id, so the save that follows names that same version;
+- `WorkflowWarehouse.rename` is the port's call for the move, named from the verb table.
+  The code of the versions the move took still holds the old name, and the save's new
+  version is the first to hold the new one.
 
 ### 9. #2004 — The author of a version — **Decided**
 
@@ -708,6 +722,8 @@ if no step module declared an enum a variable can hold; `OnInfeasible` is one
 | A save that names a stale version writes nothing | the same suite, with two writers |
 | A restore writes a new version that names the old hash and `restored_from` | the same suite |
 | A copy is a new workflow that records `copied_from` | the same suite |
+| A rename takes a workflow's whole history to the new name and writes no version | the same suite |
+| A rename onto a name the project holds, or from a stale version, moves nothing | the same suite |
 | A project rename moves its workflows, and a delete without cascade refuses them | the same suite, and an HTTP check for 409 `project-has-workflows` |
 | A stored workflow reads back as a `Workflow` that generates the same text | `ProjectWorkflows` tests |
 | The hash of a version equals the hash a run of the same workflow writes | `ProjectWorkflows` tests, against `build_module_text` and `write_module_text` |
@@ -779,11 +795,15 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 ### 4. #1999 — Rename and delete a project with its workflows
 
 - **Goal:** a project rename and a project delete include the workflows of the project.
-- **Scope:** each adapter of `ProjectWarehouse`; `ProjectHasWorkflowsError`.
+- **Scope:** each adapter of `ProjectWarehouse`; `ProjectHasWorkflowsError`;
+  `WorkflowWarehouse.rename`, which moves one workflow within its project, in each adapter
+  and both wrappers.
 - **Acceptance criteria:**
   - A rename moves each workflow and keeps every version id.
   - A delete without cascade raises `ProjectHasWorkflowsError`.
   - A cascade deletes the workflows and leaves the code objects.
+  - A workflow rename takes the whole history to the new name and writes no version.
+  - A workflow rename onto a name the project holds raises `WorkflowAlreadyExistsError`.
 - **Depends on:** #1997, #1998
 - **Size:** M
 
@@ -823,6 +843,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 - **Acceptance criteria:**
   - A save with a stale `If-Match` answers 412 with "Reload" in its detail.
   - A save with no `If-Match` answers 428.
+  - A save whose document names another workflow renames the workflow, and a rename onto a
+    name the project holds answers 409 `workflow-exists`.
   - A read of unreadable code answers the code and `unreadable_reason`.
   - A delete of a project with workflows answers 409 `project-has-workflows`.
   - The contract conformance scenarios pass.

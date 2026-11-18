@@ -9,7 +9,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -161,6 +161,34 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         """The git adapter overrides this to delete the ref as well as the file."""
         path.unlink()
 
+    def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        if new_name == key.name:
+            with self._get_lock(key):
+                document = self._read(key)
+                self._validate_current(document, expected_version_id)
+                return document.build_record(document.current)
+        if not self.exists(key):
+            raise_logged(logger, WorkflowNotFoundError(key))
+        return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
+
+    def _rename_held(
+        self, key: WorkflowKey, moved: WorkflowKey, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        old_path, new_path = self._build_path(key), self._build_path(moved)
+        with _build_rename_lock(old_path, new_path):
+            document = self._read(key)
+            if new_path.exists():
+                raise_logged(logger, WorkflowAlreadyExistsError(moved))
+            self._validate_current(document, expected_version_id)
+            written = document.model_copy(update={"name": moved.name})
+            # The write goes before the delete: the other order loses the workflow when a
+            # stop falls between them.
+            self._write_document(written)
+            self._delete_record(key, old_path)
+            return written.build_record(written.current)
+
     def restore_version(
         self,
         key: WorkflowKey,
@@ -247,6 +275,15 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
 
     def _build_path(self, key: WorkflowKey) -> Path:
         return build_workflow_record_path(self._root, key.project, key.name)
+
+
+@contextmanager
+def _build_rename_lock(old_path: Path, new_path: Path) -> Iterator[None]:
+    """Ordered by path, so a rename each way round cannot deadlock."""
+    with ExitStack() as held:
+        for path in sorted({old_path, new_path}):
+            held.enter_context(record_lock(path))
+        yield
 
 
 def _build_version(

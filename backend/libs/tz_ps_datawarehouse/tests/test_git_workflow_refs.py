@@ -1,4 +1,4 @@
-"""A stopped workflow delete must not leave a ref that a later add would build on."""
+"""What a workflow delete and a workflow rename leave behind in git's refs."""
 
 from __future__ import annotations
 
@@ -94,6 +94,28 @@ def test_a_roll_forward_moves_a_workflows_git_ref_to_the_new_project(tmp_path: P
 
     # Act
     ProjectMirror(tmp_path)
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, old_ref) is None
+    assert _git.find_ref_sha(tmp_path, new_ref) is not None
+
+
+def test_a_rename_moves_a_workflows_ref_to_the_new_name(tmp_path: Path) -> None:
+    """The move writes the document under the new key and clears the old one, and both
+    steps are the hooks this adapter overrides, so the ref follows the document."""
+    # Arrange
+    workflows = _open(tmp_path)
+    held = workflows.add(_save("a" * 64, "First"))
+    moved = WorkflowKey(_KEY.project, "raise-gas-fast")
+    old_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(moved.project), encode_segment(moved.name)
+    )
+
+    # Act
+    workflows.rename(_KEY, moved.name, expected_version_id=held.version.version_id)
 
     # Assert
     assert _git.find_ref_sha(tmp_path, old_ref) is None
