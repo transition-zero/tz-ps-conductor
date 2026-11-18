@@ -12,6 +12,11 @@ build-backend = "hatchling.build"
 name = "tz-ps-conductor"
 description = "Conductor: the app, its API, and the PyPSA framework and solver."
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
+license-files = [
+    "LICENSE",
+    "NOTICE",
+]
 dependencies = [
     "alembic>=1.19.1",
     "antlr4-python3-runtime==4.13.2",

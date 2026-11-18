@@ -25,6 +25,8 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
 COPY backend backend
+# The staged release project takes a copy of each, so the wheel carries both.
+COPY LICENSE NOTICE ./
 COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static backend/libs/tz_ps_app/src/tz_ps_app/static
 # `make release` reaches the backend through `uv run`, which would rewrite a stale lock
 # rather than fail on it.
@@ -67,6 +69,7 @@ RUN extra=""; \
     pip install --no-cache-dir --disable-pip-version-check "$(ls /tmp/dist/*.whl)$extra" \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
+COPY LICENSE NOTICE /app/
 ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]

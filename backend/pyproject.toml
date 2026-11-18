@@ -3,6 +3,7 @@ name = "tz-ps-conductor-backend"
 version = "0.1.0"
 description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.12",

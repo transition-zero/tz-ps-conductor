@@ -2,6 +2,7 @@
 name = "tz-ps-testing"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # Fixtures shared across the members' suites. Never a runtime dependency of anything:
 # a consumer puts it in its dev group.
 dependencies = [

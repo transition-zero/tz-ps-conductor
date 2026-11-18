@@ -82,6 +82,14 @@ def _read_runtime_instructions() -> list[str]:
     return [line.strip() for line in joined.splitlines()]
 
 
+def test_the_image_carries_the_licence_and_the_notice() -> None:
+    # Act
+    instructions = _read_runtime_instructions()
+
+    # Assert
+    assert "COPY LICENSE NOTICE /app/" in instructions
+
+
 def test_the_image_takes_its_database_as_a_build_argument_that_defaults_to_git() -> None:
     # Act
     instructions = _read_runtime_instructions()

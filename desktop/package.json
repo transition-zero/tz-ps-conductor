@@ -3,6 +3,7 @@
   "productName": "TZ Power System Composer",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "main": "dist/main.js",
   "engines": {

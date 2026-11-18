@@ -26,7 +26,12 @@ from pathlib import Path
 from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+REPOSITORY_DIR = BACKEND_DIR.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
+
+LICENCE = "Apache-2.0"
+LICENCE_FILES = ("LICENSE", "NOTICE")
+"""Both sit at the repository root, so ``--stage`` copies each one beside the packages."""
 
 DISTRIBUTION = "tz-ps-conductor"
 DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
@@ -155,6 +160,8 @@ def build_manifest(backend: Path) -> dict[str, Any]:
             "name": DISTRIBUTION,
             "description": DESCRIPTION,
             "requires-python": root["project"]["requires-python"],
+            "license": LICENCE,
+            "license-files": list(LICENCE_FILES),
             "dependencies": _dependencies(members, shipped),
             "optional-dependencies": _optional_dependencies(members),
             "scripts": _scripts(shipped),
@@ -208,6 +215,8 @@ def stage(destination: Path, version: str) -> None:
         raise FileExistsError(f"stage destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
+    for name in LICENCE_FILES:
+        shutil.copy(REPOSITORY_DIR / name, destination / name)
     for package in manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]:
         shutil.copytree(
             BACKEND_DIR / package,

@@ -232,6 +232,29 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
+def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
+    # Act
+    project = _committed()["project"]
+
+    # Assert
+    assert project["license"] == "Apache-2.0"
+    assert project["license-files"] == ["LICENSE", "NOTICE"]
+
+
+def test_staging_copies_every_licence_file_the_manifest_declares(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    # PEP 639 resolves each glob against the project root, which is the staged folder, so
+    # a declared file that is not copied there fails the build.
+    declared = _committed()["project"]["license-files"]
+    assert [name for name in declared if not (destination / name).is_file()] == []
+
+
 @pytest.mark.parametrize(
     "version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "1.2.3.dev", "1.2.3.dev1x", "$(rm)"]
 )

@@ -2,6 +2,7 @@
 name = "tz-ps-durable-runner"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # The only package that declares dbos; the contracts alone, so installing durability
 # does not pull the runner in.
 dependencies = [

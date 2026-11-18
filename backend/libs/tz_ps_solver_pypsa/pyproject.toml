@@ -2,6 +2,7 @@
 name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # No tz-ps-runner dependency: a solver is pure compute. It implements the Solver
 # contract from tz-ps-ports (the shared plug-in contracts), not the runner.
 # tz-ps-pypsa itself stays pypsa-free (its converters are duck-typed). tz-ps-files-pypsa

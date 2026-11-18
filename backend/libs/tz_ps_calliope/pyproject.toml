@@ -2,6 +2,7 @@
 name = "tz-ps-calliope"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # pyyaml, not ruamel.yaml: math_yaml.py adds the YAML 1.2 scalar rules Calliope's maths
 # needs to PyYAML's safe loader, so one YAML library serves the registry generator and
 # the framework.
