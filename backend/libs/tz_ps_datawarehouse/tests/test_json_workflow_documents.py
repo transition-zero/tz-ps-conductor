@@ -138,3 +138,15 @@ def test_an_unfiltered_listing_holds_a_workflow_whose_project_has_no_record(
     workflows.add(_build_save())
 
     assert [record.key for record in workflows.list()] == [_STORED]
+
+
+def test_a_rename_from_a_key_that_was_never_stored_leaves_no_lock_behind(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """A move holds both records' locks, and `record_lock` makes each one's directory, so
+    a move from a name nobody stored would leave two behind."""
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.rename(_KEY, "moved", expected_version_id=VersionId("whatever"))
+
+    assert not build_workflow_record_path(tmp_path, *_KEY).parent.exists()
+    assert not build_workflow_record_path(tmp_path, _KEY.project, "moved").parent.exists()
