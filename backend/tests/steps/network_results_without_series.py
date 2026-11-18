@@ -2,11 +2,22 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from pytest_bdd import parsers, then, when
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
+    GitJsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
+    PostgresqlNetworkWarehouse,
+)
 
 from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.output_series_reads import OutputSeriesContext
+from tz_ps_composer import Project
 
 
 def _read_without_series(
@@ -107,3 +118,13 @@ def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
 @then("the results without series name the remembered version")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["version_id"] == lifecycle_context.version_id
+
+
+@when("a full load of a network is refused from here on")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _refuse(*args: object, **kwargs: object) -> Any:
+        raise AssertionError("this read must load no whole network")
+
+    monkeypatch.setattr(Project, "get_network", _refuse)
+    for warehouse in (GitJsonNetworkWarehouse, JsonNetworkWarehouse, PostgresqlNetworkWarehouse):
+        monkeypatch.setattr(warehouse, "get_version", _refuse)
