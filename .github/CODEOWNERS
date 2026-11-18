@@ -1,2 +1,5 @@
 # A team listed here counts as an owner only if it has write access to the repository.
-/.github/CODEOWNERS @transition-zero/software-team
+# Every pull request goes to the maintainers, including one from a fork, which needs a
+# named reviewer. Team membership is managed in the GitHub org, so this file rarely
+# changes.
+* @transition-zero/software-team

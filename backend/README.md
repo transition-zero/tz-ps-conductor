@@ -17,7 +17,8 @@ make install
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
 every workspace member plus dev tools) and `uv run pre-commit install`. That writes two
 git hooks: the `pre-commit` one that runs the lint and scan hooks, and the
-`prepare-commit-msg` one that adds the `Signed-off-by` trailer every commit needs.
+`prepare-commit-msg` one that adds the `Signed-off-by` trailer every commit needs (see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
 Run `make install` again after a revision adds a git hook type, as the sign-off hook
 did: `pre-commit install` writes one file per hook type, and only another run adds a new

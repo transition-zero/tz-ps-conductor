@@ -245,7 +245,7 @@ make dev        # both dev servers; open http://localhost:3000
 (creating `backend/.venv/` with the backend and its dev tools) and installs the
 repo-wide git hooks — ruff, mypy, biome, secret scanning and the GitHub Actions pin
 check on `pre-commit`, and the `Signed-off-by` trailer every commit needs on
-`prepare-commit-msg`. They then run on every commit; the first commit also fetches the
+`prepare-commit-msg` (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). They then run on every commit; the first commit also fetches the
 TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
 the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if
 you only intend to work on one side — the backend is what wires up the shared git hooks.
@@ -375,6 +375,16 @@ the server cannot import is 422 `unknown-file-format`. `network_files` in
 upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
+
+## Contributing
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to get set up, what a change needs, and how
+  to get it merged. Every commit needs a `Signed-off-by` trailer, which `make install`
+  adds for you.
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — the Contributor Covenant, and where to
+  report a problem.
+- [`SECURITY.md`](SECURITY.md) — where to send a vulnerability, and what is in scope.
+- [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
 
 ## Continuous integration
 
