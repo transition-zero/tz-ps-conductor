@@ -10,7 +10,7 @@ export function RefusalNotice({
 }: {
 	name: string;
 	refusal: DialogRefusal;
-	onReload: () => void;
+	onReload?: () => void;
 	reloading?: boolean;
 }) {
 	const { t } = useLingui();
@@ -24,7 +24,7 @@ export function RefusalNotice({
 						.filter(Boolean)
 						.join(" ")
 				: refusal.detail}
-			{refusal.stale && (
+			{refusal.stale && onReload !== undefined && (
 				<Button
 					variant="link"
 					size="xs"

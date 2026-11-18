@@ -650,6 +650,144 @@ test("a network gone when Reload reads its weightings draws Not found", async ()
 	).toBeVisible();
 });
 
+test("a retry that fails after a 412 keeps the stale notice and Reload beside its detail", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			tries += 1;
+			throw tries === 1
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	await waitFor(() => expect(alert).toHaveTextContent("Storage is down."));
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(
+		within(alert).getByRole("button", { name: "Reload" }),
+	).toBeInTheDocument();
+});
+
+test("Reload is off while a Reload runs", async () => {
+	// Arrange
+	let reloading = false;
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkMockHandler(async () => {
+			if (reloading) await delay("infinite");
+			return current;
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+	reloading = true;
+
+	// Act
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Reload" })).toBeDisabled(),
+	);
+});
+
+test("a field refused twice shows its first message, and a message at no field goes to the banner", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-snapshot-weightings",
+				"A weighting cannot be used.",
+				[
+					{ location: "objective[1]", message: "First." },
+					{ location: "objective[2]", message: "Second." },
+					{ location: "line_loss", message: "Not a weighting here." },
+				],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "9");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	expect(await dialog.findByText("First.")).toBeInTheDocument();
+	expect(dialog.queryByText("Second.")).toBeNull();
+	expect(dialog.getByText("Not a weighting here.")).toBeInTheDocument();
+});
+
+test("a project gone when the dialog opens draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v2")
+				throw problem(404, "/problems/project-not-found", "No such project.");
+			return { version_id: "v2", weightings: held };
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Weightings/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a project gone when Reload reads its weightings draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			current = { ...current, version_id: "v9" };
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v9")
+				throw problem(404, "/problems/project-not-found", "No such project.");
+			return { version_id: version ?? "v2", weightings: held };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	const alert = await dialog.findByRole("alert");
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
 test("a weighting refused at a snapshot shows its message under the field", async () => {
 	// Arrange
 	server.use(

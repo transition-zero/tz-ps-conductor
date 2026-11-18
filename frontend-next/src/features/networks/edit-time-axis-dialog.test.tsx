@@ -564,6 +564,55 @@ test.each([
 	},
 );
 
+test("a retry that fails after a 412 keeps the stale notice and Reload beside its detail", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			tries += 1;
+			throw tries === 1
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	await waitFor(() => expect(alert).toHaveTextContent("Storage is down."));
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(
+		within(alert).getByRole("button", { name: "Reload" }),
+	).toBeInTheDocument();
+});
+
+test("a project gone when the series are read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/project-not-found", "No such project.");
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
 test("a failed Reload shows the problem and keeps Reload", async () => {
 	// Arrange
 	series = held(2);

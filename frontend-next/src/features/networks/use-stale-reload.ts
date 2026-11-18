@@ -3,9 +3,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useState } from "react";
-import { type DialogRefusal, isRetired } from "@/features/networks/utils";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { useRef, useState } from "react";
+import {
+	type DialogRefusal,
+	isGone,
+	isRetired,
+	refusalAfter,
+} from "@/features/networks/utils";
+import { problemOf } from "@/lib/errors";
 
 // Reload reads the network, then what the dialog shows at the version it now holds,
 // so the next write's If-Match names a version the person has seen. A network gone
@@ -19,14 +24,18 @@ export function useStaleReload<T>(
 	const [refusal, setRefusal] = useState<DialogRefusal>();
 	const [gone, setGone] = useState(false);
 	const [reloading, setReloading] = useState(false);
+	const running = useRef(false);
 	if (gone) throw notFound();
 	const { project, name } = network;
 
 	const reload = async () => {
+		if (running.current) return undefined;
+		running.current = true;
 		setReloading(true);
 		try {
 			return await readFresh();
 		} finally {
+			running.current = false;
 			setReloading(false);
 		}
 	};
@@ -42,7 +51,7 @@ export function useStaleReload<T>(
 			read = await readAt(fresh.version_id ?? undefined);
 		} catch (error) {
 			if (isRetired(error)) setRefusal({ stale: true });
-			else if (isApiNotFound(error)) setGone(true);
+			else if (isGone(error)) setGone(true);
 			else
 				setRefusal({
 					stale: true,
@@ -56,5 +65,12 @@ export function useStaleReload<T>(
 		return { network: fresh, read };
 	};
 
-	return { refusal, setRefusal, reload, reloading };
+	return {
+		refusal,
+		setRefusal,
+		refuse: (next: DialogRefusal | undefined) =>
+			setRefusal((shown) => refusalAfter(shown, next)),
+		reload,
+		reloading,
+	};
 }

@@ -7,7 +7,7 @@ import type {
 } from "@tz-ps-composer/sdk/generated/model";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 
 const PYPSA_ROWS: readonly { token: string; always: boolean }[] = [
 	{ token: "buses", always: true },
@@ -185,10 +185,23 @@ export function refusalOf(error: unknown, fallback: string): DialogRefusal {
 		: { stale: false, detail: problemOf(error)?.detail ?? fallback };
 }
 
+// A stale notice keeps Reload until Reload succeeds: a later refusal shows beside it.
+export function refusalAfter(
+	shown: DialogRefusal | undefined,
+	next: DialogRefusal | undefined,
+): DialogRefusal | undefined {
+	if (!shown?.stale) return next;
+	return { stale: true, detail: next?.detail };
+}
+
 // The file-backed warehouse keeps only the latest version, so a read pinned to a
 // version retired since the dialog opened answers 404 version-not-found.
 export function isRetired(error: unknown): boolean {
 	return problemOf(error)?.type === "/problems/version-not-found";
+}
+
+export function isGone(error: unknown): boolean {
+	return isApiNotFound(error) && !isRetired(error);
 }
 
 export type FieldDefaults = Readonly<Record<string, unknown>>;

@@ -46,10 +46,11 @@ import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
 	type DialogRefusal,
 	ifMatch,
+	isGone,
 	isRetired,
 	refusalOf,
 } from "@/features/networks/utils";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -212,11 +213,7 @@ function EditTimeAxis({
 		);
 	const index = useQuery(seriesOptions(version));
 	if (series === undefined && index.data !== undefined) setSeries(index.data);
-	if (
-		isApiNotFound(index.error) &&
-		problemOf(index.error)?.type !== "/problems/version-not-found"
-	)
-		throw notFound();
+	if (isGone(index.error)) throw notFound();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -231,7 +228,7 @@ function EditTimeAxis({
 	const total = Math.max(inTheWay?.length ?? 0, held?.length ?? 0);
 	const readSeries = (at: string | undefined) =>
 		queryClient.fetchQuery({ ...seriesOptions(at), staleTime: 0 });
-	const { refusal, setRefusal, reload, reloading } = useStaleReload(
+	const { refusal, refuse, reload, reloading } = useStaleReload(
 		network,
 		readSeries,
 	);
@@ -255,7 +252,7 @@ function EditTimeAxis({
 		network,
 		version,
 		timesteps,
-		onRefused: setRefusal,
+		onRefused: refuse,
 		onSubmittingChange,
 		onDone,
 	};

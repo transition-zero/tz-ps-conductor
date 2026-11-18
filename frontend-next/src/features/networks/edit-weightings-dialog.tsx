@@ -19,6 +19,7 @@ import {
 	type DialogRefusal,
 	describeWeighting,
 	ifMatch,
+	isGone,
 	isRetired,
 	matchesSpacing,
 	refusalOf,
@@ -28,7 +29,7 @@ import {
 	weightingsFromSpacing,
 } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -110,13 +111,10 @@ function EditWeightings({
 		);
 	const read = useQuery(weightingsOptions(opened.version));
 	if (held === undefined && read.data !== undefined) setHeld(read.data);
-	if (
-		isApiNotFound(read.error) &&
-		problemOf(read.error)?.type === "/problems/network-not-found"
-	)
-		throw notFound();
-	const { refusal, setRefusal, reload } = useStaleReload(network, (at) =>
-		queryClient.fetchQuery({ ...weightingsOptions(at), staleTime: 0 }),
+	if (isGone(read.error)) throw notFound();
+	const { refusal, setRefusal, refuse, reload, reloading } = useStaleReload(
+		network,
+		(at) => queryClient.fetchQuery({ ...weightingsOptions(at), staleTime: 0 }),
 	);
 
 	const reloadWeightings = async () => {
@@ -146,6 +144,7 @@ function EditWeightings({
 					name={name}
 					refusal={shownRefusal}
 					onReload={() => void reloadWeightings()}
+					reloading={reloading}
 				/>
 			)}
 			{retired ? null : held === undefined && read.isError ? (
@@ -159,7 +158,7 @@ function EditWeightings({
 					version={held.version_id}
 					timesteps={opened.timesteps}
 					weightings={held.weightings}
-					onRefused={setRefusal}
+					onRefused={refuse}
 					onEdited={() =>
 						setRefusal((shown) => (shown?.stale ? shown : undefined))
 					}
@@ -219,17 +218,22 @@ function WeightingsForm({
 			toast.add({ title: t`Weightings saved`, type: "success" });
 			onDone();
 		} catch (error) {
-			const located = Object.fromEntries(
-				(problemOf(error)?.errors ?? []).flatMap(({ location, message }) => {
-					const field = location.replace(/\[\d+\]$/, "");
-					return names.includes(field) ? [[field, message]] : [];
-				}),
-			);
-			if (Object.keys(located).length > 0) setRefused(located);
-			else
+			const located: Record<string, string> = {};
+			const unplaced: string[] = [];
+			for (const { location, message } of problemOf(error)?.errors ?? []) {
+				const field = location.replace(/\[\d+\]$/, "");
+				if (names.includes(field)) located[field] ??= message;
+				else unplaced.push(message);
+			}
+			if (Object.keys(located).length === 0)
 				onRefused(
 					refusalOf(error, t`Could not save the weightings. Try again.`),
 				);
+			else {
+				setRefused(located);
+				if (unplaced.length > 0)
+					onRefused({ stale: false, detail: unplaced.join(" ") });
+			}
 		} finally {
 			onSubmittingChange(false);
 		}
@@ -303,7 +307,6 @@ function WeightingsForm({
 				<RefusalNotice
 					name={name}
 					refusal={{ stale: false, detail: spacingProblem }}
-					onReload={() => undefined}
 				/>
 			)}
 			<div className="grid gap-3">
