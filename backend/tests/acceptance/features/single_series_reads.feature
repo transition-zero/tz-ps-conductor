@@ -29,6 +29,7 @@ Feature: Reading one series
 
   Scenario: A series the network does not hold cannot be read
     Given a project with a PyPSA network over the snapshots "t0", "t1"
+    And the network's load "demand" holds a p_set of 10
     When the modeller reads the p_set series of load "demand"
     Then the series read is refused because the network holds no such series
 
