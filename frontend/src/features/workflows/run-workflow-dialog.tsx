@@ -1,8 +1,9 @@
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
+import { isWorkflowRunInFlight } from "#/features/workflow-runs/workflow-run-status";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -19,11 +20,23 @@ import { Label } from "#/ui/components/label";
 
 const NO_VARIABLE = "This workflow takes no value.";
 
+interface StartFrom {
+	runId: string;
+	stepKey: string;
+}
+
+interface Refusal {
+	text: string;
+	// The step the refused run was to start from, not the one the dialog now holds.
+	stepKey?: string;
+}
+
 export function RunWorkflowDialog({
 	project,
 	name,
 	variables,
 	stepKeys,
+	earlierRun,
 	open,
 	onOpenChange,
 	onStarted,
@@ -31,9 +44,12 @@ export function RunWorkflowDialog({
 	project: string;
 	name: string;
 	variables: readonly WorkflowVariable[];
-	// The keys a run may stop after, newest graph first; empty while the workflow holds no
-	// step the editor can name.
+	// The keys a run may stop after or start from, newest graph first; empty while the
+	// workflow holds no step the editor can name.
 	stepKeys: readonly string[];
+	// The run the editor shows. A run that it can start from must have ended, so a run in
+	// flight offers no start from a step.
+	earlierRun?: WorkflowRun;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onStarted: (run: WorkflowRun) => void;
@@ -41,6 +57,27 @@ export function RunWorkflowDialog({
 	const start = useCreateWorkflowRun();
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [upTo, setUpTo] = useState<string>("");
+	const [fromStepKey, setFromStepKey] = useState<string>("");
+	const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
+	// Each submission takes a number, and a refusal of an older one is dropped: an answer
+	// in flight would otherwise come back after an edit cleared the message.
+	const submission = useRef(0);
+	const canStartFromAStep =
+		earlierRun !== undefined && !isWorkflowRunInFlight(earlierRun);
+	// A save changes the steps under a pick the modeller made before it, and a key the
+	// workflow no longer holds is one the server refuses.
+	const stopAfter = offered(stepKeys, upTo);
+	const startFromStep = offered(stepKeys, fromStepKey);
+	// One value answers both fields, which the server refuses apart, and a start the
+	// dialog does not offer is no start at all.
+	const startFrom: StartFrom | undefined =
+		canStartFromAStep && startFromStep !== ""
+			? { runId: earlierRun.id, stepKey: startFromStep }
+			: undefined;
+	const forget = () => {
+		submission.current += 1;
+		setRefusal(undefined);
+	};
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
@@ -60,22 +97,40 @@ export function RunWorkflowDialog({
 								key={variable.name}
 								variable={variable}
 								value={values[variable.name] ?? ""}
-								onChange={(next) =>
-									setValues((held) => ({ ...held, [variable.name]: next }))
-								}
+								onChange={(next) => {
+									forget();
+									setValues((held) => ({ ...held, [variable.name]: next }));
+								}}
 							/>
 						))
 					)}
 					{stepKeys.length > 0 && (
 						<StopAfterField
 							stepKeys={stepKeys}
-							value={upTo}
-							onChange={setUpTo}
+							value={stopAfter}
+							onChange={(next) => {
+								forget();
+								setUpTo(next);
+							}}
 						/>
 					)}
-					{start.isError && (
+					{stepKeys.length > 0 && canStartFromAStep && (
+						<StartFromField
+							stepKeys={stepKeys}
+							value={startFromStep}
+							onChange={(next) => {
+								forget();
+								setFromStepKey(next);
+							}}
+						/>
+					)}
+					{refusal !== undefined && (
 						<Alert variant="destructive">
-							<AlertDescription>{readRefusal(start.error)}</AlertDescription>
+							<AlertDescription>
+								{refusal.text}
+								{refusal.stepKey !== undefined &&
+									` The run starts from ${refusal.stepKey}.`}
+							</AlertDescription>
 						</Alert>
 					)}
 				</div>
@@ -84,17 +139,29 @@ export function RunWorkflowDialog({
 					<Button
 						disabled={start.isPending}
 						onClick={() => {
+							forget();
+							const mine = submission.current;
 							start
 								.mutateAsync({
 									project,
 									name,
 									data: {
 										values: readValues(variables, values),
-										up_to: upTo === "" ? null : upTo,
+										up_to: stopAfter === "" ? null : stopAfter,
+										from_run_id: startFrom?.runId ?? null,
+										from_step_key: startFrom?.stepKey ?? null,
 									},
 								})
 								.then(onStarted)
-								.catch(() => undefined);
+								.catch((refused: unknown) => {
+									if (submission.current !== mine) {
+										return;
+									}
+									setRefusal({
+										text: readRefusal(refused),
+										stepKey: startFrom?.stepKey,
+									});
+								});
 						}}
 					>
 						Run
@@ -145,6 +212,40 @@ function StopAfterField({
 				onChange={(event) => onChange(event.target.value)}
 			>
 				<option value="">The whole workflow</option>
+				{stepKeys.map((key) => (
+					<option key={key} value={key}>
+						{key}
+					</option>
+				))}
+			</select>
+		</div>
+	);
+}
+
+/** The pick, or none when the workflow no longer holds the step it names. */
+function offered(stepKeys: readonly string[], picked: string): string {
+	return stepKeys.includes(picked) ? picked : "";
+}
+
+function StartFromField({
+	stepKeys,
+	value,
+	onChange,
+}: {
+	stepKeys: readonly string[];
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<div className="flex flex-col gap-1">
+			<Label htmlFor="run-from-step">Start from</Label>
+			<select
+				id="run-from-step"
+				className="h-8 rounded-md border bg-background px-2 text-sm"
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+			>
+				<option value="">The first step</option>
 				{stepKeys.map((key) => (
 					<option key={key} value={key}>
 						{key}
