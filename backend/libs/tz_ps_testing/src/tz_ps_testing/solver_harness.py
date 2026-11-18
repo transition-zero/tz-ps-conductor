@@ -1,6 +1,6 @@
 """A solver an acceptance test scripts through the server's own config.
 
-``tz_ps_composer`` applies ``adapt_solver`` to every solver it registers, through the
+``tz_ps_composer`` applies ``build_harnessed_solver`` to every solver it registers, through the
 ``tz_ps_composer.solver_adapters`` entry point. It wraps a solver only when the config
 holds a ``solver_harness`` section naming a control directory, and the image never
 installs this package.
@@ -70,7 +70,7 @@ Instruction = Annotated[Report | SolveUntilCancelled, Field(discriminator="kind"
 _INSTRUCTION: TypeAdapter[Instruction] = TypeAdapter(Instruction)
 
 
-def instruct_next_run(control_directory: Path, instruction: Instruction | None) -> None:
+def write_next_run_instruction(control_directory: Path, instruction: Instruction | None) -> None:
     """None takes back an instruction no run has taken, so the next run is solved."""
     target = control_directory / _NEXT_RUN
     if instruction is None:
@@ -83,7 +83,7 @@ def instruct_next_run(control_directory: Path, instruction: Instruction | None) 
     os.replace(written, target)
 
 
-def adapt_solver(solver: Solver) -> Solver:
+def build_harnessed_solver(solver: Solver) -> Solver:
     control_directory = get_config(SolverHarnessConfig).control_directory
     return solver if control_directory is None else SolverHarness(solver, control_directory)
 
@@ -114,16 +114,16 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._solver.write_measures(request)
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        instruction = self._claim_instruction(request.solve_id)
+        instruction = self._find_instruction(request.solve_id)
         if instruction is None:
             return self._solver.solve(request)
         if isinstance(instruction, Report):
-            return _report(request, instruction)
+            return _write_reported_handover(request, instruction)
         while not request.cancellation.is_cancelled():
             time.sleep(_CANCEL_POLL_SECONDS)
         raise SolveCancelledError
 
-    def _claim_instruction(self, run_id: str) -> Instruction | None:
+    def _find_instruction(self, run_id: str) -> Instruction | None:
         claimed = self._control_directory / f"{run_id}.json"
         if not claimed.exists():
             with suppress(FileNotFoundError):
@@ -133,7 +133,7 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
         return _INSTRUCTION.validate_json(claimed.read_bytes())
 
 
-def _report(request: SolveRequest, report: Report) -> NetworkHandover:
+def _write_reported_handover(request: SolveRequest, report: Report) -> NetworkHandover:
     with request.input_handover.open_topology_for_read() as stream:
         given = json.loads(stream.read())
     return write_solved_handover(

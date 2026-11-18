@@ -411,13 +411,13 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     discard_left_solve_directories(settings.work_directory)
     adapters = _load_solver_adapters()
 
-    def adapt(solver: Solver) -> Solver:
+    def build_adapted_solver(solver: Solver) -> Solver:
         adapted: Solver = LocalProcessSolver(solver, settings)
         for adapter in adapters:
             adapted = adapter(adapted)
         return adapted
 
-    solvers = SolverRegistry(build_solver_dependencies(storage, object_store), adapt)
+    solvers = SolverRegistry(build_solver_dependencies(storage, object_store), build_adapted_solver)
     solvers.discover()
     return solvers
 

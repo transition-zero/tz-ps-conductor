@@ -15,7 +15,11 @@ from tz_ps_models import (
     RunValuesQuery,
 )
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
-from tz_ps_testing.solver_harness import Instruction, SolveUntilCancelled, instruct_next_run
+from tz_ps_testing.solver_harness import (
+    Instruction,
+    SolveUntilCancelled,
+    write_next_run_instruction,
+)
 
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
@@ -68,14 +72,14 @@ class PythonRunDriver:
     ) -> None:
         self._project = Project.get(project)
         self._network = network
-        instruct_next_run(self._solver_harness, self._instruction)
+        write_next_run_instruction(self._solver_harness, self._instruction)
         try:
             self._run = self._project.get_network(network).solve(params=dict(params))
         except InvalidSnapshotWeightingsError as refusal:
             self._refusal = refusal
         finally:
             if self._run is None:
-                instruct_next_run(self._solver_harness, None)
+                write_next_run_instruction(self._solver_harness, None)
 
     def cancel(self) -> None:
         if self._run is None:

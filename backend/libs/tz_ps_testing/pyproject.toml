@@ -41,7 +41,7 @@ testing = "tz_ps_testing.workflow_steps"
 # The acceptance tests script the solver through the server's own config. The image does
 # not install this package, so it never ships.
 [project.entry-points."tz_ps_composer.solver_adapters"]
-harness = "tz_ps_testing.solver_harness:adapt_solver"
+harness = "tz_ps_testing.solver_harness:build_harnessed_solver"
 
 [tool.uv.sources]
 tz-ps-composer-backend = { workspace = true }

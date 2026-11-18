@@ -23,8 +23,8 @@ from tz_ps_testing.solver_harness import (
     ReportedOutput,
     SolverHarness,
     SolveUntilCancelled,
-    adapt_solver,
-    instruct_next_run,
+    build_harnessed_solver,
+    write_next_run_instruction,
 )
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -119,7 +119,7 @@ def test_the_next_run_reports_what_it_is_told_and_solves_nothing(tmp_path: Path)
     # Arrange
     wrapped = _WrappedSolver()
     harness = SolverHarness(wrapped, tmp_path)
-    instruct_next_run(tmp_path, _REPORT)
+    write_next_run_instruction(tmp_path, _REPORT)
     request = _build_request(InMemoryObjectStore(), "run-1")
 
     # Act
@@ -142,7 +142,7 @@ def test_an_attempt_of_the_same_run_finds_its_instruction_again(tmp_path: Path) 
     # Arrange
     wrapped = _WrappedSolver()
     harness = SolverHarness(wrapped, tmp_path)
-    instruct_next_run(tmp_path, _REPORT)
+    write_next_run_instruction(tmp_path, _REPORT)
     store = InMemoryObjectStore()
     harness.solve(_build_request(store, "run-1"))
 
@@ -160,10 +160,10 @@ def test_an_instruction_taken_back_leaves_the_next_run_to_the_wrapped_solver(
     # Arrange
     wrapped = _WrappedSolver()
     harness = SolverHarness(wrapped, tmp_path)
-    instruct_next_run(tmp_path, _REPORT)
+    write_next_run_instruction(tmp_path, _REPORT)
 
     # Act
-    instruct_next_run(tmp_path, None)
+    write_next_run_instruction(tmp_path, None)
     harness.solve(_build_request(InMemoryObjectStore(), "run-1"))
 
     # Assert
@@ -174,7 +174,7 @@ def test_a_run_told_to_solve_until_cancelled_ends_when_it_is_cancelled(tmp_path:
     # Arrange
     wrapped = _WrappedSolver()
     harness = SolverHarness(wrapped, tmp_path)
-    instruct_next_run(tmp_path, SolveUntilCancelled())
+    write_next_run_instruction(tmp_path, SolveUntilCancelled())
     cancellation = _CancelledAtTheSecondAsk()
     request = replace(_build_request(InMemoryObjectStore(), "run-1"), cancellation=cancellation)
 
@@ -215,7 +215,7 @@ def test_a_config_with_no_harness_section_leaves_the_solver_as_it_is(
     wrapped = _WrappedSolver()
 
     # Act
-    adapted = adapt_solver(wrapped)
+    adapted = build_harnessed_solver(wrapped)
 
     # Assert
     assert adapted is wrapped
@@ -228,7 +228,7 @@ def test_a_config_naming_a_control_directory_wraps_the_solver(
     configure({"solver_harness": {"control_directory": str(tmp_path)}})
 
     # Act
-    adapted = adapt_solver(_WrappedSolver())
+    adapted = build_harnessed_solver(_WrappedSolver())
 
     # Assert
     assert isinstance(adapted, SolverHarness)

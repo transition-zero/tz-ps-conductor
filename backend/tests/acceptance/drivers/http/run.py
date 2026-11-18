@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import JsonValue
-from tz_ps_testing.solver_harness import Instruction, SolveUntilCancelled, instruct_next_run
+from tz_ps_testing.solver_harness import (
+    Instruction,
+    SolveUntilCancelled,
+    write_next_run_instruction,
+)
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.solved_values import (
@@ -61,7 +65,7 @@ class HttpRunDriver(HttpDriver):
     ) -> None:
         self._framework = framework
         self._network_path = f"/projects/{project}/networks/{network}"
-        instruct_next_run(self._solver_harness, self._instruction)
+        write_next_run_instruction(self._solver_harness, self._instruction)
         try:
             response = self._send(
                 "POST",
@@ -75,7 +79,7 @@ class HttpRunDriver(HttpDriver):
                 self._run_path = f"/runs/{response.json()['id']}"
         finally:
             if self._run_path is None:
-                instruct_next_run(self._solver_harness, None)
+                write_next_run_instruction(self._solver_harness, None)
 
     def cancel(self) -> None:
         response = self._send("POST", f"{self._get_run_path()}/cancel")
