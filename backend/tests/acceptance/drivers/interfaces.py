@@ -1082,7 +1082,8 @@ class RunDriver(Protocol):
         ...
 
     def confirm_second_is_first(self) -> None:
-        """The second submission of the scenario answered the first submission's run."""
+        """The second submission of the scenario answered the first submission's run. Does
+        not wait until the run ends."""
         ...
 
     def confirm_second_is_new(self) -> None:

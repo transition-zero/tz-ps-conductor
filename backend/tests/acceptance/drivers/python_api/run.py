@@ -193,7 +193,6 @@ class PythonRunDriver:
             raise AssertionError(f"expected no failure, found {outcome}")
 
     def confirm_second_is_first(self) -> None:
-        self._wait_until_every_run_ended()
         first, second = self._get_run_id(0), self._get_run_id(1)
         if second != first:
             raise AssertionError(
