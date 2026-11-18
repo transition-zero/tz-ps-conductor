@@ -137,7 +137,7 @@ function stopBeforeStart(
 				await dialog.showMessageBox({
 					type: "error",
 					message: `${PRODUCT_NAME} could not start without the old settings`,
-					detail: `Remove ${oldUserData} by hand, then open ${PRODUCT_NAME} again.\n\n${(error as Error).message}`,
+					detail: `Make sure ${userData} can be written, for example by freeing disk space, then open ${PRODUCT_NAME} again. Keep ${oldUserData}: it still holds the old settings.\n\n${(error as Error).message}`,
 					buttons: ["Quit"],
 				});
 			}

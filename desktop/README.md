@@ -31,7 +31,10 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 - The app was TZ Power System Composer, whose folder was "TZ Power System Composer" beside
   that one. On its first launch, when `tz-ps-conductor` is empty, the app copies the old
   folder into it, leaving out Chromium's `Singleton*` lock files and its caches, so the
-  port, the preferences and the web app's browser storage carry over. While the old app is
+  port, the preferences and the web app's browser storage carry over. The browser storage
+  belongs to the web app's address, port included, so it shows only if the old port is free
+  at that launch; if another program holds it, the app takes a new port and the web app
+  starts with empty browser storage. While the old app is
   open its profile is in use: the app waits a few seconds for it to quit, then says "Quit
   TZ Power System Composer, then open Conductor again" and quits without copying. If the
   copy fails, the app quits and tries again at the next launch, or, if you choose **Start

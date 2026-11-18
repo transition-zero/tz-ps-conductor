@@ -7,6 +7,7 @@ import {
 	openSync,
 	readdirSync,
 	readlinkSync,
+	realpathSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
@@ -96,15 +97,17 @@ export async function copyOldUserData(
  * temporary files and renaming them into place, so a file that vanishes or is held
  * mid-copy starts the copy again. */
 async function copyProfile(old: string, partial: string): Promise<void> {
+	// The contents, not the link, when the old folder was moved behind a symlink.
+	const source = realpathSync(old);
 	for (let attempt = 1; ; attempt++) {
 		try {
-			cpSync(old, partial, {
+			cpSync(source, partial, {
 				recursive: true,
 				filter: (from) => {
 					const name = path.basename(from);
 					return !(
 						CHROMIUM_TEMPORARY.test(name) ||
-						(path.dirname(from) === old &&
+						(path.dirname(from) === source &&
 							(name.startsWith("Singleton") || DISPOSABLE.has(name)))
 					);
 				},
