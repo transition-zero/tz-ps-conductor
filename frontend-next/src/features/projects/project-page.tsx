@@ -1,11 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
+import {
+	getRouteApi,
+	notFound,
+	useMatchRoute,
+	useRouter,
+} from "@tanstack/react-router";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type { DataGridSort } from "@/components/data-grid";
-import { EmptyState } from "@/components/empty-state";
 import {
 	PageHeader,
 	PageHeaderActions,
@@ -20,6 +24,7 @@ import {
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
+import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -38,10 +43,13 @@ export function ProjectPage() {
 	const { project: name } = routeApi.useParams();
 	const { search, sort } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
+	const matchRoute = useMatchRoute();
 	const openNewNetwork = useNewNetwork((state) => state.open);
-	const project = useQuery(getGetProjectQueryOptions(name)).data;
+	const { data: project, error: projectError } = useQuery(
+		getGetProjectQueryOptions(name),
+	);
 	const { data, error, refetch } = useQuery(projectNetworksQueryOptions(name));
-	if (isApiNotFound(error)) throw notFound();
+	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
 	const rows = useMemo(
 		() =>
@@ -121,7 +129,16 @@ export function ProjectPage() {
 					{project && (
 						<ProjectMenu
 							project={project}
-							onDeleted={() => navigate({ to: "/projects" })}
+							onDeleted={async () => {
+								if (
+									matchRoute({
+										to: "/projects/$project",
+										params: { project: name },
+										fuzzy: true,
+									})
+								)
+									await navigate({ to: "/projects" });
+							}}
 						/>
 					)}
 					{!failed && rows?.length !== 0 && (
@@ -137,13 +154,22 @@ export function ProjectPage() {
 							}
 						/>
 					)}
-					<NewNetworkButton
-						onBlank={() => openNewNetwork("blank", name)}
-						onImport={() => openNewNetwork("import", name)}
-					/>
+					{project && (
+						<NewNetworkButton
+							onBlank={() => openNewNetwork("blank", name)}
+							onImport={() => openNewNetwork("import", name)}
+						/>
+					)}
 				</PageHeaderActions>
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
+			<p role="status" className="sr-only">
+				{rows?.length !== 0 && matches?.length === 0 && (
+					<>
+						{t`No networks found`} {t`Try a different name.`}
+					</>
+				)}
+			</p>
 		</div>
 	);
 }
