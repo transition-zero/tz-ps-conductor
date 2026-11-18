@@ -309,22 +309,47 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	).toHaveTextContent(/^7$/);
 });
 
-async function renameTo(name: string) {
+async function openRenameFromMenu() {
 	await userEvent.click(
 		screen.getByRole("button", { name: "Actions for Aurelia" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Rename project" }),
-	);
-	const input = dialog.getByRole("textbox", { name: "Name" });
-	await userEvent.clear(input);
-	await userEvent.type(input, name);
-	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
-	return dialog;
+	return screen.findByRole("textbox", { name: "Project name" });
 }
+
+async function renameTo(name: string) {
+	const input = await openRenameFromMenu();
+	await userEvent.clear(input);
+	await userEvent.type(input, `${name}{Enter}`);
+	return input;
+}
+
+test("Rename… in the ⋯ opens the title's editor with the name selected, and keeps focus there once the menu closes", async () => {
+	// Arrange
+	let saves = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saves += 1;
+			return getGetProjectResponseMock();
+		}),
+	);
+	await openPage();
+
+	// Act
+	const input = (await openRenameFromMenu()) as HTMLInputElement;
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(input).toBeInTheDocument();
+	expect(input).toHaveFocus();
+	expect(input).toHaveValue("Aurelia");
+	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 7]);
+	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(saves).toBe(0);
+});
 
 const acceptRenames = (answer?: Promise<unknown>) =>
 	server.use(
@@ -368,14 +393,14 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
 	).toEqual([]);
 });
 
-test("a name already taken keeps the rename dialog open with the server's word", async () => {
+test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -385,12 +410,16 @@ test("a name already taken keeps the rename dialog open with the server's word",
 	const { router } = await openPage();
 
 	// Act
-	const dialog = await renameTo("Taken");
+	await renameTo("Taken");
 
 	// Assert
-	expect(
-		await dialog.findByText("A project of that name already exists."),
-	).toBeVisible();
+	const input = await screen.findByRole("textbox", { name: "Project name" });
+	await waitFor(() =>
+		expect(input).toHaveAccessibleDescription(
+			"A project of that name already exists.",
+		),
+	);
+	expect(input).toHaveValue("Taken");
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
 });
 

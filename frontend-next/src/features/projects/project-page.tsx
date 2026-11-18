@@ -45,6 +45,12 @@ export function ProjectPage() {
 	const navigate = routeApi.useNavigate();
 	const matchRoute = useMatchRoute();
 	const openNewNetwork = useNewNetwork((state) => state.open);
+	const [renaming, setRenaming] = useState(false);
+	const [renamingIn, setRenamingIn] = useState(name);
+	if (renamingIn !== name) {
+		setRenamingIn(name);
+		setRenaming(false);
+	}
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
@@ -124,11 +130,16 @@ export function ProjectPage() {
 	return (
 		<div>
 			<PageHeader>
-				<ProjectTitle name={name} />
+				<ProjectTitle
+					name={name}
+					editing={renaming}
+					onEditingChange={setRenaming}
+				/>
 				<PageHeaderActions>
 					{project && (
 						<ProjectMenu
 							project={project}
+							onRename={() => setRenaming(true)}
 							onDeleted={async () => {
 								if (
 									matchRoute({
@@ -174,17 +185,23 @@ export function ProjectPage() {
 	);
 }
 
-function ProjectTitle({ name }: { name: string }) {
+function ProjectTitle({
+	name,
+	editing,
+	onEditingChange,
+}: {
+	name: string;
+	editing: boolean;
+	onEditingChange: (editing: boolean) => void;
+}) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
 	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
-	const [editing, setEditing] = useState(false);
 	const [shownName, setShownName] = useState(name);
 	const refusalId = useId();
 	if (shownName !== name) {
 		setShownName(name);
-		setEditing(false);
 		setRefusal(undefined);
 	}
 
@@ -210,7 +227,7 @@ function ProjectTitle({ name }: { name: string }) {
 				value={name}
 				onSubmit={rename}
 				editing={editing}
-				onEditingChange={setEditing}
+				onEditingChange={onEditingChange}
 				onCancel={() => setRefusal(undefined)}
 				aria-label={t`Project name`}
 				className="w-fit max-w-full"
