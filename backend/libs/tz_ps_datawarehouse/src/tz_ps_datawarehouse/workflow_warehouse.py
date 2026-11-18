@@ -90,6 +90,26 @@ class WorkflowWarehouse(Protocol):
         """
         ...
 
+    def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        """Move the workflow and every version of it to ``new_name`` within its project,
+        answering the record at the current version.
+
+        Keeps ``created_at`` and every version id, and writes no version of its own, so
+        the version an editor read is still the current one and the save that follows the
+        move names it as ``expected_version_id``. The code of the versions the move took
+        still holds the old name; the caller writes the code of ``new_name`` in that next
+        save (#1438, decision 8). ``new_name == key.name`` writes nothing.
+
+        Raises WorkflowNotFoundError for an absent ``key`` before it checks ``new_name``,
+        WorkflowAlreadyExistsError when the project holds ``new_name``, and
+        WorkflowChangedError when the current version is not ``expected_version_id``. A
+        taken name is answered before a stale version, so every backend refuses a move
+        that breaks both guards the same way. A refused move writes nothing.
+        """
+        ...
+
     def restore_version(
         self,
         key: WorkflowKey,
@@ -134,6 +154,10 @@ class AsyncWorkflowWarehouse(Protocol):
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]: ...
 
     async def delete(self, key: WorkflowKey) -> None: ...
+
+    async def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord: ...
 
     async def restore_version(
         self,

@@ -35,7 +35,7 @@ import {
 	buildStoredDraft,
 	storedWorkflowQueryOptions,
 } from "./stored-workflow";
-import { useWorkflowCheck } from "./workflow-check";
+import { useWorkflowCheck, type WorkflowCheckState } from "./workflow-check";
 import {
 	buildEmptyDraft,
 	readWorkflowDraft,
@@ -63,8 +63,9 @@ import { WorkflowVariablesPanel } from "./workflow-variables-panel";
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
 
-const STALE_CODE =
-	"The check could not run, so this code is the answer to an earlier draft.";
+const STALE_CODE = "This code is the answer to an earlier draft.";
+const NO_CODE_YET = "The check has not answered yet.";
+const CHECK_FAILED = "The check could not run, so there is no code to show.";
 
 export function WorkflowEditorPage({
 	project,
@@ -124,7 +125,8 @@ export function WorkflowEditorPage({
 		() => byStepName(data?.items ?? []),
 		[data?.items],
 	);
-	const { check, hasFailed } = useWorkflowCheck(project, draft.workflow);
+	const checked = useWorkflowCheck(project, draft.workflow);
+	const { check } = checked;
 	const history = useUndoHistory(
 		`${project}/${name}`,
 		draft,
@@ -133,20 +135,22 @@ export function WorkflowEditorPage({
 	);
 	const change = (next: WorkflowDraft) =>
 		history.undoable(() => writeWorkflowDraft(project, name, next));
-	// A first save stores the workflow under the name the modeller gave it, so the editor
-	// moves to that workflow's own route: the draft of the new workflow is its draft, and
-	// the next save is a save rather than another create.
+	// A save under another name stores the workflow under that name: a first save stores
+	// the name the modeller gave, and a save of a stored workflow under a new name renames
+	// it. Either way the workflow now lives at another route, so the editor moves there
+	// with its draft.
 	const keepSaved = (saved: StoredWorkflow) => {
 		// The draft is read again here, not taken from the render that started the save: a
 		// modeller edits while the save is in flight, and those edits are the draft now.
 		// The version is not an edit either, so it goes in without the undo history.
 		const held = readWorkflowDraft(project, name) ?? first;
 		const kept = { ...held, baseVersionId: saved.version.version_id };
-		writeWorkflowDraft(project, saved.name, kept);
-		if (saved.name === name) {
+		if (isStored && saved.name === name) {
+			writeWorkflowDraft(project, name, kept);
 			return;
 		}
 		writeWorkflowDraft(project, name, undefined);
+		writeWorkflowDraft(project, saved.name, kept);
 		void navigate({
 			to: "/projects/$project/workflows/$name",
 			params: { project, name: saved.name },
@@ -352,10 +356,7 @@ export function WorkflowEditorPage({
 								}
 							}}
 						/>
-						<WorkflowCode
-							code={check?.code ?? undefined}
-							hasFailed={hasFailed}
-						/>
+						<WorkflowCode checked={checked} />
 					</PageSection>
 				</div>
 			</PageBody>
@@ -365,27 +366,37 @@ export function WorkflowEditorPage({
 
 /** The code the fluent API writes for the draft, as the check answers it. The modeller
  * reads it and does not edit it: the graph is what they edit. */
-function WorkflowCode({
-	code,
-	hasFailed,
-}: {
-	code: string | undefined;
-	hasFailed: boolean;
-}) {
-	if (code === undefined) {
-		return null;
-	}
+function WorkflowCode({ checked }: { checked: WorkflowCheckState }) {
 	return (
 		<div className="flex flex-col gap-1">
 			<p className="font-medium text-sm">Code</p>
-			{hasFailed && (
+			{checked.code === undefined ? (
+				<p className="text-muted-foreground text-sm">
+					{checked.hasFailed ? CHECK_FAILED : NO_CODE_YET}
+				</p>
+			) : (
+				<WrittenCode checked={checked} />
+			)}
+		</div>
+	);
+}
+
+function WrittenCode({ checked }: { checked: WorkflowCheckState }) {
+	return (
+		<>
+			{isOfAnEarlierDraft(checked) && (
 				<p className="text-muted-foreground text-sm">{STALE_CODE}</p>
 			)}
 			<pre className="overflow-x-auto rounded-md border bg-background p-3 text-xs">
-				<code>{code}</code>
+				<code>{checked.code}</code>
 			</pre>
-		</div>
+		</>
 	);
+}
+
+// A check that failed or refused the draft answers no code, so the code kept is older.
+function isOfAnEarlierDraft({ check, hasFailed }: WorkflowCheckState): boolean {
+	return hasFailed || check?.code == null;
 }
 
 function EditorGraph({
@@ -442,7 +453,8 @@ function buildFirstDraft(
 	stored: StoredWorkflow | undefined,
 ): WorkflowDraft {
 	if (stored?.workflow == null) {
-		return buildEmptyDraft(name);
+		// The route segment of a new workflow is not a name a modeller chose.
+		return buildEmptyDraft(name === NEW_WORKFLOW ? "" : name);
 	}
 	return buildStoredDraft(stored, stored.workflow);
 }

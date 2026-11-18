@@ -123,17 +123,8 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         async with self._engine.connect() as connection:
             held = await _read(connection, key)
             wanted = held.current_version_id if version_id == VersionId.LATEST else version_id
-            row = (
-                await connection.execute(
-                    select(*_VERSION_COLUMNS).where(
-                        WORKFLOW_VERSION.c.workflow_id == held.workflow_id,
-                        WORKFLOW_VERSION.c.version_id == wanted,
-                    )
-                )
-            ).first()
-            if row is None:
-                raise_logged(logger, VersionNotFoundError(key, VersionId(wanted)))
-            return _build_record(key, held, _build_version_info(row))
+            version = await _read_version(connection, key, held.workflow_id, VersionId(wanted))
+            return _build_record(key, held, version)
 
     async def exists(self, key: WorkflowKey) -> bool:
         async with self._engine.connect() as connection:
@@ -200,6 +191,19 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             if removed is None:
                 raise_logged(logger, WorkflowNotFoundError(key))
 
+    async def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        async with self._engine.begin() as connection:
+            held = await _read(connection, key)
+            if new_name == key.name:
+                _validate_current(key, held, expected_version_id)
+            else:
+                await _rename_the_row(connection, key, held, new_name, expected_version_id)
+            current = VersionId(held.current_version_id)
+            version = await _read_version(connection, key, held.workflow_id, current)
+            return _build_record(WorkflowKey(key.project, new_name), held, version)
+
     async def restore_version(
         self,
         key: WorkflowKey,
@@ -210,17 +214,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
-            row = (
-                await connection.execute(
-                    select(*_VERSION_COLUMNS).where(
-                        WORKFLOW_VERSION.c.workflow_id == held.workflow_id,
-                        WORKFLOW_VERSION.c.version_id == version_id,
-                    )
-                )
-            ).first()
-            if row is None:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
-            restored = _build_version_info(row)
+            restored = await _read_version(connection, key, held.workflow_id, version_id)
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
@@ -268,6 +262,45 @@ async def _append(
     )
 
 
+async def _rename_the_row(
+    connection: AsyncConnection,
+    key: WorkflowKey,
+    held: Row[Any],
+    new_name: str,
+    expected: VersionId,
+) -> None:
+    """One guarded UPDATE, so a move that lost its race, or onto a name the project holds,
+    changes no row."""
+    taken = WORKFLOW.alias("taken")
+    moved = await connection.execute(
+        update(WORKFLOW)
+        .where(
+            WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.current_version_id == expected,
+            ~select(taken.c.workflow_id)
+            .where(taken.c.project_id == held.project_id, taken.c.name == new_name)
+            .exists(),
+        )
+        .values(name=new_name)
+    )
+    if moved.rowcount == 0:
+        await _validate_the_rename(connection, key, held, new_name, expected)
+
+
+async def _validate_the_rename(
+    connection: AsyncConnection,
+    key: WorkflowKey,
+    held: Row[Any],
+    new_name: str,
+    expected: VersionId,
+) -> NoReturn:
+    """The UPDATE matched no row, so the project holds ``new_name``, the workflow moved
+    on, or it was deleted meanwhile."""
+    if await _find_workflow_id(connection, held.project_id, new_name) is not None:
+        raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
+    await _validate_current_version(connection, key, held.workflow_id, expected)
+
+
 async def _validate_current_version(
     connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
 ) -> NoReturn:
@@ -309,6 +342,7 @@ def _build_held_query(key: WorkflowKey) -> Select[Any]:
     return (
         select(
             WORKFLOW.c.workflow_id,
+            WORKFLOW.c.project_id,
             WORKFLOW.c.name,
             WORKFLOW.c.created_at,
             WORKFLOW.c.current_version_number,
@@ -325,6 +359,22 @@ async def _read(connection: AsyncConnection, key: WorkflowKey) -> Row[Any]:
     if row is None:
         raise_logged(logger, WorkflowNotFoundError(key))
     return row
+
+
+async def _read_version(
+    connection: AsyncConnection, key: WorkflowKey, workflow_id: int, version_id: VersionId
+) -> WorkflowVersionInfo:
+    row = (
+        await connection.execute(
+            select(*_VERSION_COLUMNS).where(
+                WORKFLOW_VERSION.c.workflow_id == workflow_id,
+                WORKFLOW_VERSION.c.version_id == version_id,
+            )
+        )
+    ).first()
+    if row is None:
+        raise_logged(logger, VersionNotFoundError(key, version_id))
+    return _build_version_info(row)
 
 
 async def _find_workflow_id(connection: AsyncConnection, project_id: int, name: str) -> int | None:

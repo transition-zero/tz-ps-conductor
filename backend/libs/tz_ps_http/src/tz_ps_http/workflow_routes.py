@@ -1,8 +1,9 @@
 """The HTTP routes of a stored workflow.
 
-Each route calls the `ProjectWorkflows` method of the same name, so the HTTP API is a
+Each route calls the `ProjectWorkflows` methods of the same name, so the HTTP API is a
 translation of the fluent API and nothing here reaches the warehouse: that is what #817
-asks for.
+asks for. The save is the one route that calls two, because a document under another name
+moves the workflow before the save writes its version.
 
 **Every write to a workflow carries ``If-Match``.** A network write takes it or leaves it,
 and a write without it writes over the current version. #817 says one person edits a
@@ -28,7 +29,6 @@ from tz_ps_http.errors import (
     InvalidWorkflowError,
     PreconditionRequiredError,
     UnconvertibleGraphError,
-    WorkflowNameMismatchError,
 )
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import parse_if_match, parse_project_segment
@@ -139,12 +139,15 @@ def _build_refusal(refused: InvalidWorkflowError) -> schemas.WorkflowRefusal:
     "/projects/{project}/workflows/{name}",
     operation_id="save_workflow",
     response_model=schemas.StoredWorkflow,
-    responses=schemas.build_problem_responses(404, 412, 422, 428),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 428),
     tags=_TAGS,
     description=(
         "Store a new version of the workflow. `If-Match` names the version the editor "
         "read, and is required: a write without it could lose another person's edit with "
-        "no message."
+        "no message. A document that names another workflow renames this one: the move "
+        "takes the whole version history to the new name, the new version sits on top of "
+        "it, and the old name then answers 404. A move onto a name the project already "
+        "stores is refused."
     ),
 )
 def save_workflow(
@@ -156,12 +159,12 @@ def save_workflow(
 ) -> schemas.StoredWorkflow:
     workflows = _get_workflows(project)
     expected = _get_if_match(name, if_match)
-    _validate_one_name(name, body.workflow)
+    # The build goes before the move, so a document the fluent API refuses answers 422 and
+    # moves nothing.
+    workflow = build_workflow(body.workflow)
+    _rename_if_the_name_changed(workflows, name, body.workflow, expected)
     stored = workflows.save(
-        build_workflow(body.workflow),
-        title=body.title,
-        description=body.description,
-        expected_version_id=expected,
+        workflow, title=body.title, description=body.description, expected_version_id=expected
     )
     return _build_answer(workflows, stored, response)
 
@@ -409,9 +412,14 @@ def _get_if_match(name: str, if_match: VersionId | None) -> VersionId:
     return if_match
 
 
-def _validate_one_name(name: str, form: WorkflowForm) -> None:
+def _rename_if_the_name_changed(
+    workflows: ProjectWorkflows, name: str, form: WorkflowForm, expected: VersionId
+) -> None:
+    """The document's name is the workflow's name, so a document under another name moves
+    the workflow and its whole history there: decision 8 of #1438. The move writes no
+    version, so the save that follows still names ``expected`` as the version it read."""
     if form.name != name:
-        raise WorkflowNameMismatchError(name, form.name)
+        workflows.rename(name, to_name=form.name, expected_version_id=expected)
 
 
 def _build_version_id(given: str | None) -> VersionId:

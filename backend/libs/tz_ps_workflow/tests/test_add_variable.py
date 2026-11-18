@@ -36,6 +36,11 @@ def test_a_workflow_refuses_a_name_that_is_a_python_keyword(name: str) -> None:
         Workflow(name)
 
 
+def test_a_workflow_refuses_a_name_the_editor_takes_for_a_route() -> None:
+    with pytest.raises(ReservedNameError, match="'new'"):
+        Workflow("new")
+
+
 @pytest.mark.parametrize("name", ["Base", "step-mw", "_base", "base_", "step__mw", "1base", ""])
 def test_add_variable_refuses_a_malformed_name(name: str) -> None:
     with pytest.raises(MalformedNameError, match=repr(name)):

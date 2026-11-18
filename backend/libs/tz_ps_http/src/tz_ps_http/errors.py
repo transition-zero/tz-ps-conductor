@@ -117,14 +117,3 @@ class PreconditionRequiredError(HttpError):
             f"a write to the workflow {name!r} carries an If-Match naming the version it "
             "read; read the workflow, and send its version_id back"
         )
-
-
-class WorkflowNameMismatchError(HttpError):
-    """The document names one workflow and the path another. One workflow has one name
-    everywhere: decision 8 of #1438."""
-
-    def __init__(self, in_the_path: str, in_the_document: str) -> None:
-        super().__init__(
-            f"the path names the workflow {in_the_path!r} and the document names "
-            f"{in_the_document!r}; a workflow has one name"
-        )

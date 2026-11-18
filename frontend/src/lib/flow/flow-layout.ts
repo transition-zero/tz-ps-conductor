@@ -1,4 +1,5 @@
 import {
+	type CoordinateExtent,
 	type Edge,
 	MarkerType,
 	type Node,
@@ -152,7 +153,7 @@ const DASHED = { strokeDasharray: "4 4" };
 const FOCUS_RING =
 	"rounded-md focus-visible:outline-2! focus-visible:outline-offset-2 focus-visible:outline-ring!";
 
-interface Size {
+export interface FlowSize {
 	width: number;
 	height: number;
 }
@@ -200,6 +201,39 @@ function withEditingHelp(node: FlowNode): Record<string, string | undefined> {
 	};
 }
 
+/** How far a modeller may pan: the nodes, and one viewport past them on each side, so
+ * part of a node is always on screen. */
+export function buildPanExtent(
+	nodes: readonly FlowNode[],
+	viewport: FlowSize,
+): CoordinateExtent {
+	const [[left, top], [right, bottom]] = boundNodes(nodes);
+	return [
+		[left - viewport.width, top - viewport.height],
+		[right + viewport.width, bottom + viewport.height],
+	];
+}
+
+// A node inside a group is placed against the group, which the bounds already hold.
+function boundNodes(nodes: readonly FlowNode[]): CoordinateExtent {
+	const placed = nodes.filter((node) => node.parentId === undefined);
+	if (placed.length === 0) {
+		return [
+			[0, 0],
+			[0, 0],
+		];
+	}
+	const rights = placed.map((node) => node.position.x + (node.width ?? 0));
+	const bottoms = placed.map((node) => node.position.y + (node.height ?? 0));
+	return [
+		[
+			Math.min(...placed.map((node) => node.position.x)),
+			Math.min(...placed.map((node) => node.position.y)),
+		],
+		[Math.max(...rights), Math.max(...bottoms)],
+	];
+}
+
 export function layoutFlow(
 	items: readonly FlowItem[],
 	links: readonly FlowLink[] = [],
@@ -245,7 +279,7 @@ function placeGroupColumns(group: FlowGroup, layout: FlowLayout) {
 	}
 }
 
-function measure(item: FlowItem): Size {
+function measure(item: FlowItem): FlowSize {
 	switch (item.kind) {
 		case "note":
 			return { width: NOTE_WIDTH, height: NOTE_HEIGHT };
@@ -256,7 +290,7 @@ function measure(item: FlowItem): Size {
 	}
 }
 
-function measureGroup(group: FlowGroup): Size {
+function measureGroup(group: FlowGroup): FlowSize {
 	const columns = group.columns.map(measureColumn);
 	const widths = columns.map((column) => column.width);
 	const width =
@@ -272,7 +306,7 @@ function measureGroup(group: FlowGroup): Size {
 	};
 }
 
-function measureColumn(items: readonly FlowItem[]): Size {
+function measureColumn(items: readonly FlowItem[]): FlowSize {
 	const sizes = items.map(measure);
 	return {
 		width: Math.max(BOX_WIDTH, ...sizes.map((size) => size.width)),
@@ -328,7 +362,7 @@ function sum(values: readonly number[]): number {
 
 function buildNode(
 	item: FlowItem,
-	size: Size,
+	size: FlowSize,
 	position: Point,
 	parentId: string | undefined,
 ): FlowNode {
@@ -368,7 +402,7 @@ function buildNode(
 	};
 }
 
-function buildHandles({ width, height }: Size): NodeHandle[] {
+function buildHandles({ width, height }: FlowSize): NodeHandle[] {
 	return [
 		{
 			id: HANDLE.in,

@@ -760,6 +760,11 @@ export const getSaveWorkflowUrl = (project: string,
  * `If-Match` names the version the editor read, and is required. A write without it
  * could lose another person's edit with no message, and one person edits a workflow
  * at a time.
+ *
+ * A document that names another workflow renames this one. The move takes the whole
+ * version history to the new name and writes no version of its own, the new version
+ * sits on top of that history, and the old name then answers 404. `If-Match` still
+ * names the version the editor read, under the old name.
  * @summary Store a new version of a workflow.
  */
 export const saveWorkflow = async (project: string,
@@ -831,6 +836,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `If-Match` names the version the editor read, and is required. A write without it
  * could lose another person's edit with no message, and one person edits a workflow
  * at a time.
+ *
+ * A document that names another workflow renames this one. The move takes the whole
+ * version history to the new name and writes no version of its own, the new version
+ * sits on top of that history, and the old name then answers 404. `If-Match` still
+ * names the version the editor read, under the old name.
  * @summary Store a new version of a workflow.
  */
 export const useSaveWorkflow = <TError = ErrorType<Error>,

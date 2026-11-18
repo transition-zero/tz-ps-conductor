@@ -16,12 +16,14 @@ from tests.steps.api_client import build_client_on, create_project, get, post, p
 
 _PROJECT = "Demo"
 _NAME = "raise-gas"
+_MOVED_NAME = "raise-gas-fast"
 _WORKFLOWS = f"/api/projects/{_PROJECT}/workflows"
 _WORKFLOW = f"{_WORKFLOWS}/{_NAME}"
+_MOVED = f"{_WORKFLOWS}/{_MOVED_NAME}"
 
 _FORM: Mapping[str, Any] = {
     "name": _NAME,
-    "variables": [{"name": "base", "type": "NetworkRef"}],
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
     "steps": [
         {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
         {
@@ -105,18 +107,82 @@ def test_a_save_with_a_stale_if_match_answers_412_and_says_to_reload(
     assert body["detail"].endswith("Reload it, and make the edit again.")
 
 
-def test_a_save_whose_document_names_another_workflow_answers_422(
-    client: TestClient,
-) -> None:
+def test_a_save_whose_document_names_another_workflow_moves_it(client: TestClient) -> None:
     first = _create(client).json()["version"]["version_id"]
 
     answered = client.put(
         _WORKFLOW,
-        json={"title": "Wrong", "workflow": {**_FORM, "name": "another"}},
+        json={
+            "title": "Renamed",
+            "workflow": {**_FORM, "name": _MOVED_NAME},
+        },
         headers={"If-Match": f'"{first}"'},
     )
 
-    assert answered.status_code == 422
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert (body["name"], body["version"]["version_number"]) == (_MOVED_NAME, 2)
+    assert body["code"].startswith("# raise_gas_fast.py")
+    assert get(client, _WORKFLOW).status_code == 404
+    held = get(client, f"{_MOVED}/versions").json()["items"]
+    assert [version["version_number"] for version in held] == [1, 2]
+
+
+def test_a_save_whose_document_name_the_fluent_api_refuses_answers_422_and_moves_nothing(
+    client: TestClient,
+) -> None:
+    """The build goes before the move, or the move's own name check raises unmapped."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = client.put(
+        _WORKFLOW,
+        json={"title": "Wrong", "workflow": {**_FORM, "name": "class"}},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/invalid-workflow")
+    assert get(client, _WORKFLOW).status_code == 200
+
+
+def test_a_move_onto_a_name_the_project_holds_answers_409_and_moves_nothing(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+    taken = post(client, _WORKFLOWS, {"title": "Taken", "workflow": {**_FORM, "name": _MOVED_NAME}})
+    assert taken.status_code == 201, taken.text
+
+    answered = client.put(
+        _WORKFLOW,
+        json={"title": "Renamed", "workflow": {**_FORM, "name": _MOVED_NAME}},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert answered.status_code == 409
+    assert answered.json()["type"].endswith("/workflow-exists")
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
+    assert len(get(client, f"{_MOVED}/versions").json()["items"]) == 1
+
+
+def test_a_move_with_a_stale_if_match_answers_412_and_moves_nothing(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+    client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    answered = client.put(
+        _WORKFLOW,
+        json={"title": "Late", "workflow": {**_FORM, "name": _MOVED_NAME}},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert answered.status_code == 412
+    assert get(client, _WORKFLOW).status_code == 200
+    assert get(client, _MOVED).status_code == 404
 
 
 def test_a_document_the_fluent_api_refuses_answers_422_invalid_workflow(
@@ -258,7 +324,24 @@ def test_a_document_whose_workflow_name_is_reserved_answers_422(client: TestClie
     answered = post(client, _WORKFLOWS, body)
 
     assert answered.status_code == 422, answered.text
-    assert answered.json()["type"].endswith("/invalid-workflow")
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    locations = [held["location"] for held in body.get("errors", [])]
+    assert locations == ["body.workflow.name"], "a per-field failure gives one LocatedError"
+
+
+def test_a_create_named_for_the_editors_own_route_answers_422_and_says_to_rename(
+    client: TestClient,
+) -> None:
+    body = _build_create()
+    body["workflow"] = {**_FORM, "name": "new"}
+
+    answered = post(client, _WORKFLOWS, body)
+
+    assert answered.status_code == 422, answered.text
+    answer = answered.json()
+    assert answer["type"].endswith("/invalid-workflow")
+    assert answer["detail"].endswith("choose another name")
 
 
 def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
@@ -280,14 +363,3 @@ def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
     assert body["workflow"] is None
     assert "announce" in body["unreadable_reason"]
     assert body["code"].startswith("# raise_gas.py")
-
-
-def test_a_name_mismatch_names_the_field_that_is_wrong(client: TestClient) -> None:
-    _create(client)
-    body = {"title": "Renamed", "workflow": {**_FORM, "name": "other-gas"}}
-
-    answered = client.put(_WORKFLOW, json=body, headers={"If-Match": '"ignored"'})
-
-    assert answered.status_code == 422, answered.text
-    locations = [held["location"] for held in answered.json().get("errors", [])]
-    assert locations, "a per-field failure gives one LocatedError in errors"

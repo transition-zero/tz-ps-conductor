@@ -494,6 +494,13 @@ class ThreadedWorkflowWarehouse:
     async def delete(self, key: WorkflowKey) -> None:
         await to_thread(self._workflows.delete, key)
 
+    async def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        return await to_thread(
+            self._workflows.rename, key, new_name, expected_version_id=expected_version_id
+        )
+
     async def restore_version(
         self,
         key: WorkflowKey,

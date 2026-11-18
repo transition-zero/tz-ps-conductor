@@ -3,7 +3,6 @@ import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects
 import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getCheckWorkflowMockHandler,
-	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
@@ -26,6 +25,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { storedWorkflowListQueryOptions } from "./stored-workflow";
 import { draftKey } from "./workflow-draft-store";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
@@ -611,23 +611,21 @@ test("a new workflow's first paint holds the variables panel", async () => {
 	expect(screen.getByRole("button", { name: "Add a variable" })).toBeVisible();
 });
 
-test("a first save moves the editor to the workflow it stored", async () => {
+test("a first save stores the name the modeller gave, and moves the editor to it", async () => {
 	// Arrange
-	server.use(
-		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
-		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
-		getCreateWorkflowMockHandler(storedWorkflow("raise-gas", "v1", FORM)),
+	let sent: { workflow?: { name?: unknown } } | undefined;
+	await openNew(
+		http.post("*/projects/:project/workflows", async ({ request }) => {
+			sent = (await request.json()) as { workflow?: { name?: unknown } };
+			return HttpResponse.json(storedWorkflow("raise-gas", "v1", FORM), {
+				status: 201,
+			});
+		}),
 		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v1", FORM)),
 	);
-	localStorage.removeItem(draftKey("Demo", "new"));
-	localStorage.removeItem(draftKey("Demo", "raise-gas"));
-	await renderWithRouter({ initialLocation: "/projects/Demo/workflows/new" });
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Save workflow" }),
-	);
+	await save();
 
 	// Assert
 	await waitFor(() =>
@@ -636,6 +634,7 @@ test("a first save moves the editor to the workflow it stored", async () => {
 		).toMatchObject({ baseVersionId: "v1" }),
 	);
 	expect(localStorage.getItem(draftKey("Demo", "new"))).toBeNull();
+	expect(sent?.workflow?.name).toBe("raise-gas");
 });
 
 test("a workflow the project does not hold shows the not-found page", async () => {
@@ -715,6 +714,242 @@ test("a save keeps the edit a modeller makes while it is in flight", async () =>
 		localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}",
 	);
 	expect(held.workflow.steps).toHaveLength(2);
+});
+
+async function nameTheWorkflow(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Edit name/ }),
+	);
+	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), name);
+	await userEvent.keyboard("{Enter}");
+}
+
+async function openNew(...handlers: Parameters<typeof server.use>) {
+	server.use(
+		...handlers,
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
+	);
+	localStorage.removeItem(draftKey("Demo", "new"));
+	localStorage.removeItem(draftKey("Demo", "raise-gas"));
+	const rendered = await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/new",
+	});
+	await nameTheWorkflow("raise-gas");
+	return rendered;
+}
+
+async function save() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save workflow" }),
+	);
+}
+
+test("a first save of a name the project holds tells the modeller to pick another", async () => {
+	// Arrange
+	await openNew(
+		http.post("*/projects/:project/workflows", () =>
+			problemResponse(409, "workflow-exists", "workflow 'raise-gas' exists"),
+		),
+	);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"This project already stores a workflow of that name. Give it another name.",
+	);
+});
+
+test("a save the builder refuses shows the sentence the server gives", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			problemResponse(
+				422,
+				"invalid-workflow",
+				"step 'solve': missing a required argument: 'net'",
+			),
+		),
+	);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"step 'solve': missing a required argument: 'net'",
+	);
+});
+
+test("a save of a workflow the project no longer holds shows the sentence the server gives", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			problemResponse(404, "workflow-not-found", "no workflow 'raise-gas'"),
+		),
+	);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"no workflow 'raise-gas'",
+	);
+});
+
+test("a save that names no version tells the modeller to reload the page", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			problemResponse(428, "precondition-required", "If-Match is required"),
+		),
+	);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The editor does not know which version it opened. Reload the page, and make the edit again.",
+	);
+});
+
+test("a save refused for a reason the editor does not know says the save failed", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			HttpResponse.json({}, { status: 503 }),
+		),
+	);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The workflow could not be saved.",
+	);
+});
+
+test("a first save keeps the draft of a workflow the modeller named new", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/workflows", () =>
+			HttpResponse.json(storedWorkflow("new", "v1", { ...FORM, name: "new" }), {
+				status: 201,
+			}),
+		),
+		getGetProjectMockHandler(project("Demo")),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getCheckWorkflowMockHandler({ code: "# new.py\n", refusal: null }),
+	);
+	localStorage.removeItem(draftKey("Demo", "new"));
+	await renderWithRouter({ initialLocation: "/projects/Demo/workflows/new" });
+	await nameTheWorkflow("new");
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(draftKey("Demo", "new")) ?? "{}"),
+		).toMatchObject({ baseVersionId: "v1" }),
+	);
+});
+
+const MOVED_NAME = "raise-gas-fast";
+const MOVED_FORM = { ...FORM, name: MOVED_NAME };
+
+async function renameTheWorkflow(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Edit name/ }),
+	);
+	const input = screen.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, name);
+	await userEvent.keyboard("{Enter}");
+}
+
+test("a save under a new name moves the editor to the new workflow", async () => {
+	// Arrange
+	const { router } = await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`/projects/Demo/workflows/${MOVED_NAME}`,
+		),
+	);
+});
+
+test("a save under a new name leaves the new name holding the version", async () => {
+	// Arrange
+	await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(draftKey("Demo", MOVED_NAME)) ?? "{}"),
+		).toMatchObject({ baseVersionId: "v8" }),
+	);
+	expect(localStorage.getItem(draftKey("Demo", "raise-gas"))).toBeNull();
+});
+
+test("a save onto a name the project holds tells the modeller to pick another", async () => {
+	// Arrange
+	await openStored(
+		http.put("*/projects/:project/workflows/:name", () =>
+			problemResponse(
+				409,
+				"workflow-exists",
+				`workflow '${MOVED_NAME}' exists`,
+			),
+		),
+	);
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"This project already stores a workflow of that name. Give it another name.",
+	);
+});
+
+test("a save under a new name marks the project's workflow listing stale", async () => {
+	// Arrange
+	const { queryClient } = await openStored(
+		getSaveWorkflowMockHandler(storedWorkflow(MOVED_NAME, "v8", MOVED_FORM)),
+	);
+	const listing = storedWorkflowListQueryOptions("Demo").queryKey;
+	queryClient.setQueryData(listing, { items: [] });
+	await renameTheWorkflow(MOVED_NAME);
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() =>
+		expect(queryClient.getQueryState(listing)?.isInvalidated).toBe(true),
+	);
 });
 
 test("the stop-after list holds the saved steps and no step inside a loop", async () => {
