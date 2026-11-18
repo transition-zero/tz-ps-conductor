@@ -37,6 +37,19 @@ class _Project:
         versions: list[dict[str, Any]] = response.json()["items"]
         return versions
 
+    def get_listed_summary(self, network: str) -> dict[str, Any]:
+        offset = 0
+        while True:
+            response = self.client.get("/networks", params={"limit": 200, "offset": offset})
+            assert response.status_code == httpx.codes.OK, response.text
+            page = response.json()
+            for summary in page["items"]:
+                if (summary["project"], summary["name"]) == (self.name, network):
+                    found: dict[str, Any] = summary
+                    return found
+            offset += len(page["items"])
+            assert page["items"] and offset < page["total"], f"{network!r} is not listed"
+
 
 @pytest.fixture
 def project(client: httpx.Client, aliases: Aliases) -> _Project:
@@ -382,10 +395,6 @@ def test_every_networks_listing_pages_counts_them_all_and_holds_no_time_axis(
     page = response.json()
     assert (page["limit"], page["offset"], page["total"]) == (1, 1, whole["total"])
     assert page["items"] == whole["items"][1:2]
-    listed = next(
-        summary
-        for summary in project.client.get("/networks", params={"limit": 200}).json()["items"]
-        if (summary["project"], summary["name"]) == (project.name, "baseline")
-    )
+    listed = project.get_listed_summary("baseline")
     assert listed["snapshot_count"] == 3
     assert "timesteps" not in listed
