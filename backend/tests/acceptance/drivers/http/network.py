@@ -481,6 +481,7 @@ class HttpNetworkDriver(HttpDriver):
         self._name = new_name
 
     def delete(self) -> None:
+        self._start_action()
         expect(self._send("DELETE", self._network_path()), httpx.codes.NO_CONTENT)
 
     def read_version(self, version: VersionChoice) -> None:

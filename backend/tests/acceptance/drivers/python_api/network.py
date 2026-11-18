@@ -424,6 +424,7 @@ class PythonNetworkDriver:
         self._name = new_name
 
     def delete(self) -> None:
+        self._start_action()
         self._get_project().delete_network(self._name)
 
     def read_version(self, version: VersionChoice) -> None:
