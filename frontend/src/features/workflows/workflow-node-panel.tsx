@@ -30,8 +30,6 @@ export interface NodePanelProps {
 	// The loop's stop test: the output it reads, and the value it then gives.
 	onFinishedWhen: (stepId: string) => void;
 	onRemove: () => void;
-	// Adds a network variable, offered on a field that needs one while the workflow has none.
-	onAddNetworkVariable: () => void;
 }
 
 export function WorkflowNodePanel(props: NodePanelProps) {
@@ -64,7 +62,6 @@ function NodeControls({
 	onInput,
 	onPasses,
 	onFinishedWhen,
-	onAddNetworkVariable,
 	refusal,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
@@ -96,7 +93,6 @@ function NodeControls({
 					)}
 					refusal={readRefusal(refusal, node.id, parameter.name)}
 					framework={readFramework(variables)}
-					onAddNetworkVariable={onAddNetworkVariable}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
