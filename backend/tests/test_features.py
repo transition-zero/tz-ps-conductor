@@ -25,8 +25,6 @@ from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_outputs import *  # noqa: F401, F403
 from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
-from tests.steps.component_referrers import *  # noqa: F401, F403
-from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
@@ -38,7 +36,6 @@ from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.frameworks_methods import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
-from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403

@@ -11,6 +11,7 @@ from tests.acceptance.drivers.pypsa_import import (
     LOCATIONS_BY_TOPIC,
     WEIGHTING_OTHER_THAN_ONE,
 )
+from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
 from tests.acceptance.support.pypsa_files import write_pypsa_file
 
 if TYPE_CHECKING:
@@ -36,10 +37,16 @@ class HttpImportDriver(HttpDriver):
         weightings: Mapping[str, Weighting],
         generator: tuple[str, float] | None = None,
     ) -> None:
-        self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)
+        self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings, generator)
 
     def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
-        raise NotImplementedError
+        confirm_warned(
+            warnings,
+            [
+                FoundWarning(None, warning["location"], warning["message"])
+                for warning in self._warnings
+            ],
+        )
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]

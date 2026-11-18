@@ -2,3 +2,6 @@
 # under the reason it fails. Each of their scenarios is a strict expected failure, so a
 # scenario that starts to pass fails the run until its line goes. The format is in
 # tests/support/expected_failures.py.
+
+## the HTTP series writes store a series under a name that is neither a port nor a declared attribute
+multi_port_series_refusals.feature

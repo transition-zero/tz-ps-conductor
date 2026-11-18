@@ -222,6 +222,33 @@ class TestRemoveWithDependents:
         ]
         assert network.components == ()
 
+    def test_the_dependents_follow_a_chain_of_required_references(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        chain = _ChainFramework()
+        monkeypatch.setitem(framework_registry._frameworks, chain.normalised_name, chain)
+        network = Network.parse_model(NetworkModel(name="n", framework_name=chain.name))
+        for data in (
+            {"component_type": "Bus", "name": "b"},
+            {"component_type": "Generator", "name": "g", "bus": "b"},
+            {"component_type": "Meter", "name": "m", "generator": "g"},
+        ):
+            network.add_component(ComponentModel.model_validate(data))
+
+        # Act
+        referrers = network.list_referrers("Bus", "b")
+        dependents = network.list_dependents("Bus", "b")
+
+        # Assert
+        assert [(referrer.component_type, referrer.name) for referrer in referrers] == [
+            ("Generator", "g")
+        ]
+        assert [(component.component_type, component.name) for component in dependents] == [
+            ("Generator", "g"),
+            ("Meter", "m"),
+        ]
+
 
 class TestLookup:
     def test_list_components_accepts_component_type(self) -> None:
@@ -1131,6 +1158,24 @@ class TestSetParameter:
         # PyPSA does declare as series-capable.
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
         assert generic.find_parameter("p_max_pu") is not None
+
+    def test_a_series_on_a_name_that_is_neither_a_port_nor_declared_is_refused(self) -> None:
+        # Arrange
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("2025", "2026")
+        for name in ("elec", "h2", "heat"):
+            network.add_component(Bus(name=name))
+        link = Link(name="electrolyser", bus0="elec", bus1="h2", bus2="heat")
+        network.add_component(link)
+
+        # Act
+        with pytest.raises(ValueError, match="not series-capable") as refusal:
+            network.set_parameter(link, Parameter(attribute="marginal_cost2x", values=(1.0, 2.0)))
+
+        # Assert
+        assert not isinstance(refusal.value, InvalidComponentAttributesError)
+        network.set_parameter(link, Parameter(attribute="efficiency2", values=(0.4, 0.5)))
+        assert link.find_parameter("efficiency2") is not None
 
 
 def _three_bus_network() -> Network:

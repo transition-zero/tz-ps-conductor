@@ -640,6 +640,27 @@ def test_a_batch_whose_operations_undo_each_other_writes_nothing(
     assert dispatch.read_version_id() == before
 
 
+@pytest.mark.parametrize(
+    "body",
+    [{"carrier": "nope"}, {"p_nom": -5.0}],
+    ids=["advisory reference naming nothing", "capacity below zero"],
+)
+def test_a_batch_that_changes_nothing_answers_no_warning_of_what_it_leaves_alone(
+    dispatch: _Network, body: dict[str, Any]
+) -> None:
+    # Arrange
+    update = {"op": "update", "type": "generators", "name": "gas", "body": body}
+    before = dispatch.apply([update])
+
+    # Act
+    response = dispatch.send({"operations": [update]})
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    assert response.json()["version_id"] == before
+    assert response.json()["warnings"] == []
+
+
 def test_a_stale_if_match_is_answered_before_an_operations_refusal(dispatch: _Network) -> None:
     # Arrange
     read = dispatch.read_version_id()

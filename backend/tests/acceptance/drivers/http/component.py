@@ -7,15 +7,18 @@ from urllib.parse import quote
 
 import httpx
 
+from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.interfaces import ComponentEdit
+from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         AttributeRefusal,
-        ComponentEdit,
         ComponentReference,
         ComponentRefusal,
         ReferrerKind,
+        WarningKind,
         WriteWarning,
     )
 
@@ -33,7 +36,12 @@ _REFUSALS = {
 }
 _UNRESOLVED = "/problems/invalid-network-values"
 _NEEDED = "/problems/component-has-referrers"
-_ADVISORY = "unresolved-advisory-reference"
+_INVALID_ATTRIBUTES = "/problems/invalid-component-attributes"
+_WARNING_KINDS: Mapping[str, WarningKind] = {
+    "unresolved-advisory-reference": "names nothing",
+    "negative-capacity": "below zero",
+}
+_REFERRERS_BY_KIND: Mapping[ReferrerKind, str] = {"needs": "required", "names": "advisory"}
 _OPERATIONS = {"add": "create", "change": "update", "rename": "update"}
 
 
@@ -46,6 +54,8 @@ class HttpComponentDriver(HttpDriver):
         self._versions_read: dict[tuple[str, str], str] = {}
         self._written_by: dict[tuple[str, str], int] = {}
         self._warnings: list[dict[str, Any]] = []
+        self._referrers: dict[str, Any] = {}
+        self._created: tuple[str, str] | None = None
 
     def has_component(
         self,
@@ -95,6 +105,7 @@ class HttpComponentDriver(HttpDriver):
         attributes: Mapping[str, object],
     ) -> None:
         self._start_change(project, network)
+        self._created = (component_type, name)
         url_token = self._find_url_token(project, network, component_type)
         response = self._send(
             "POST",
@@ -102,11 +113,7 @@ class HttpComponentDriver(HttpDriver):
             json={"component_type": component_type, "name": name, **attributes},
             headers=self._expect_version_read(project, network),
         )
-        if response.status_code in _REFUSALS:
-            self._refusal = response
-            return
-        expect(response, httpx.codes.CREATED)
-        self._warnings = response.json()["warnings"]
+        self._keep_answer(response, httpx.codes.CREATED)
 
     def change(
         self,
@@ -117,20 +124,8 @@ class HttpComponentDriver(HttpDriver):
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
-        self._start_change(project, network)
-        operation = {
-            "op": "update",
-            "type": self._find_url_token(project, network, component_type),
-            "name": name,
-            "body": {**attributes, **dict.fromkeys(cleared)},
-        }
-        response = self._send(
-            "POST",
-            f"{_network_path(project, network)}/components:batch",
-            json={"operations": [operation]},
-            headers=self._expect_version_read(project, network),
-        )
-        self._keep_answer(response)
+        edit = ComponentEdit("change", component_type, name, attributes, cleared)
+        self.save_edits(project, network, [edit])
 
     def remove(
         self,
@@ -172,6 +167,9 @@ class HttpComponentDriver(HttpDriver):
                 written = str(constants.get("name", edit.name))
                 self._written_by[(edit.component_type, written)] = len(operations)
             operations.append(operation)
+        if series and not operations:
+            self._write_series_alone(project, network, series)
+            return
         path = f"{_network_path(project, network)}/components:batch"
         batch = json.dumps({"operations": operations})
         guard = self._expect_version_read(project, network)
@@ -186,6 +184,25 @@ class HttpComponentDriver(HttpDriver):
                 headers={"Content-Type": "application/json", **guard},
             )
         self._keep_answer(response)
+
+    def _write_series_alone(
+        self,
+        project: str,
+        network: str,
+        series: Mapping[str, Mapping[str, Mapping[str, list[float]]]],
+    ) -> None:
+        """A batch takes at least one operation, so a change of series alone goes to the
+        series route, which warns of nothing."""
+        response = self._send(
+            "PATCH",
+            f"{_network_path(project, network)}/series",
+            json=series,
+            headers=self._expect_version_read(project, network),
+        )
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
         self._get_component(project, network, component_type, name)
@@ -251,26 +268,64 @@ class HttpComponentDriver(HttpDriver):
             )
 
     def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
-        raise NotImplementedError
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the write to land, found {self._refusal.status_code}: "
+                f"{self._refusal.text}"
+            )
+        found = [
+            FoundWarning(_WARNING_KINDS[warning["type"]], warning["location"], warning["message"])
+            for warning in self._warnings
+        ]
+        confirm_warned(warnings, found)
 
     def read_referrers(self, project: str, network: str, component_type: str, name: str) -> None:
-        raise NotImplementedError
+        url_token = self._find_url_token(project, network, component_type)
+        response = self._send(
+            "GET",
+            f"{_network_path(project, network)}/components:referrers",
+            params={"type": url_token, "name": name},
+        )
+        expect(response, httpx.codes.OK)
+        self._referrers = response.json()
 
     def confirm_unset(
         self, project: str, network: str, component_type: str, name: str, attribute: str
     ) -> None:
-        raise NotImplementedError
+        found = self._get_component(project, network, component_type, name).get(attribute)
+        if found is not None:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold no {attribute}, found {found!r}"
+            )
 
     def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
-        raise NotImplementedError
+        errors = self._get_problem_errors(_INVALID_ATTRIBUTES)
+        expected = self._locate_in_request(location)
+        found = [(error["location"], error["message"]) for error in errors]
+        if len(found) != 1 or not is_attribute_refusal(expected, cause, *found[0]):
+            raise AssertionError(f"expected one refusal at {expected} for {cause}, found {found}")
 
     def confirm_referrers(
         self, kind: ReferrerKind, references: Sequence[ComponentReference]
     ) -> None:
-        raise NotImplementedError
+        found = sorted(
+            (entry["type"], entry["name"], entry["attribute"])
+            for entry in self._referrers[_REFERRERS_BY_KIND[kind]]
+        )
+        expected = sorted(
+            (self._get_url_token(component_type), name, attribute)
+            for component_type, name, attribute in references
+        )
+        if found != expected:
+            raise AssertionError(f"expected {expected} to refer by {kind}, found {found}")
 
     def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
-        raise NotImplementedError
+        found = sorted((entry["type"], entry["name"]) for entry in self._referrers["cascade"])
+        expected = sorted(
+            (self._get_url_token(component_type), name) for component_type, name in components
+        )
+        if found != expected:
+            raise AssertionError(f"expected a removal to take {expected}, found {found}")
 
     def _build_operation(
         self, edit: ComponentEdit, url_token: str, constants: Mapping[str, object]
@@ -281,11 +336,19 @@ class HttpComponentDriver(HttpDriver):
             if edit.kind == "remove with dependents":
                 operation["cascade"] = True
             return operation
-        if edit.kind == "change" and not constants:
+        if edit.kind == "change" and not constants and not edit.cleared:
             return None
         operation["op"] = _OPERATIONS[edit.kind]
-        operation["body"] = dict(constants)
+        operation["body"] = {**constants, **dict.fromkeys(edit.cleared)}
         return operation
+
+    def _locate_in_request(self, location: str) -> str:
+        """A create locates a refused attribute in its body, as ``body.bus1``."""
+        component_type, rest = location.split(".", 1)
+        name, attribute = rest.rsplit(".", 1)
+        if self._created == (component_type, name):
+            return f"body.{attribute}"
+        return self._locate_in_batch(location)
 
     def _locate_in_batch(self, location: str) -> str:
         """A batch locates a problem of a component it wrote at the operation that wrote it,
@@ -303,11 +366,11 @@ class HttpComponentDriver(HttpDriver):
         errors: list[dict[str, Any]] = refusal.json().get("errors", [])
         return errors
 
-    def _keep_answer(self, response: httpx.Response) -> None:
+    def _keep_answer(self, response: httpx.Response, landed: httpx.codes = httpx.codes.OK) -> None:
         if response.status_code in _REFUSALS:
             self._refusal = response
             return
-        expect(response, httpx.codes.OK)
+        expect(response, landed)
         self._warnings = response.json()["warnings"]
 
     def _expect_version_read(self, project: str, network: str) -> dict[str, str]:
@@ -355,6 +418,7 @@ class HttpComponentDriver(HttpDriver):
         self._changed_in = (project, network)
         self._versions_before = self._count_versions(project, network)
         self._refusal = None
+        self._created = None
         self._written_by = {}
         self._warnings = []
 
