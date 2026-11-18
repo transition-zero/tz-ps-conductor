@@ -179,6 +179,7 @@ interface FormProps {
 	version: string | undefined;
 	timesteps: readonly string[];
 	onRefused: (refusal: DialogRefusal | undefined) => void;
+	reloading: boolean;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }
@@ -232,6 +233,9 @@ function EditTimeAxis({
 		network,
 		readSeries,
 	);
+	// A write and a Reload never overlap: a write's late 412 would mark stale the
+	// version Reload installed.
+	const [writing, setWriting] = useState(false);
 
 	const reloadAxis = async () => {
 		const fresh = await reload();
@@ -253,7 +257,11 @@ function EditTimeAxis({
 		version,
 		timesteps,
 		onRefused: refuse,
-		onSubmittingChange,
+		reloading,
+		onSubmittingChange: (next) => {
+			setWriting(next);
+			onSubmittingChange(next);
+		},
 		onDone,
 	};
 
@@ -267,7 +275,7 @@ function EditTimeAxis({
 					name={name}
 					refusal={shownRefusal}
 					onReload={() => void reloadAxis()}
-					reloading={reloading}
+					busy={reloading || writing}
 				/>
 			)}
 			{retired ? null : series === undefined && index.isError ? (
@@ -387,6 +395,7 @@ function ReplaceForm({
 	version,
 	timesteps,
 	onRefused,
+	reloading,
 	onSeriesHeld,
 	onSubmittingChange,
 	onDone,
@@ -456,7 +465,7 @@ function ReplaceForm({
 			</p>
 			<Footer
 				submitting={submitting}
-				disabled={timeAxisProblem(axis) !== undefined || unchanged}
+				disabled={timeAxisProblem(axis) !== undefined || unchanged || reloading}
 				label={t`Save time axis`}
 				onCancel={onDone}
 			/>
@@ -495,6 +504,7 @@ function SliceForm({
 	timesteps,
 	seriesTotal,
 	onRefused,
+	reloading,
 	onSubmittingChange,
 	onDone,
 }: FormProps & { seriesTotal: number }) {
@@ -674,7 +684,8 @@ function SliceForm({
 				disabled={
 					kept === undefined ||
 					kept === labels.length ||
-					unkeepable !== undefined
+					unkeepable !== undefined ||
+					reloading
 				}
 				label={t`Slice to range`}
 				onCancel={onDone}

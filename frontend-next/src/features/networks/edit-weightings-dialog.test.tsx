@@ -242,7 +242,7 @@ test("Set weightings sends each field, keeps one left blank, and refreshes the W
 			"v3",
 		),
 	);
-	expect(list.getByText("2.5 at every snapshot")).toBeInTheDocument();
+	expect(await list.findByText("2.5 at every snapshot")).toBeInTheDocument();
 });
 
 test("a varying weighting given a value is set at every snapshot", async () => {
@@ -740,6 +740,107 @@ test("Reload is off while a Reload runs", async () => {
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: "Reload" })).toBeDisabled(),
 	);
+});
+
+test("Reload is off while a retried write runs, and the writes are off while Reload runs", async () => {
+	// Arrange
+	let tries = 0;
+	let release = () => {};
+	const writing = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(async () => {
+			tries += 1;
+			if (tries > 1) await writing;
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+
+	// Act
+	release();
+	await waitFor(() => expect(reload).toBeEnabled());
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
+	expect(
+		dialog.getByRole("button", { name: "Weight by spacing" }),
+	).toBeDisabled();
+});
+
+test("the fields are read-only while a write runs, and editable again once it fails", async () => {
+	// Arrange
+	let release = () => {};
+	const writing = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(async () => {
+			await writing;
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() => expect(objective).toHaveAttribute("readonly"));
+
+	// Act
+	release();
+
+	// Assert
+	await dialog.findByText("Storage is down.");
+	expect(objective).not.toHaveAttribute("readonly");
+});
+
+test("a refusal whose messages are at no field shows them in the banner, not its detail", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-snapshot-weightings",
+				"A weighting cannot be used.",
+				[{ location: "line_loss", message: "Not a weighting here." }],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "9");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("Not a weighting here.");
+	expect(alert).not.toHaveTextContent("A weighting cannot be used.");
 });
 
 test("a field refused twice shows its first message, and a message at no field goes to the banner", async () => {

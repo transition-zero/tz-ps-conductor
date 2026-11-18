@@ -120,6 +120,9 @@ function EditWeightings({
 		network,
 		(at) => queryClient.fetchQuery({ ...weightingsOptions(at), staleTime: 0 }),
 	);
+	// A write and a Reload never overlap: a write's late 412 would mark stale the
+	// version Reload installed.
+	const [writing, setWriting] = useState(false);
 
 	const reloadWeightings = async () => {
 		const fresh = await reload();
@@ -148,7 +151,7 @@ function EditWeightings({
 					name={name}
 					refusal={shownRefusal}
 					onReload={() => void reloadWeightings()}
-					reloading={reloading}
+					busy={reloading || writing}
 				/>
 			)}
 			{retired ? null : held === undefined && read.isError ? (
@@ -166,7 +169,11 @@ function EditWeightings({
 					onEdited={() =>
 						setRefusal((shown) => (shown?.stale ? shown : undefined))
 					}
-					onSubmittingChange={onSubmittingChange}
+					reloading={reloading}
+					onSubmittingChange={(next) => {
+						setWriting(next);
+						onSubmittingChange(next);
+					}}
 					onDone={onDone}
 				/>
 			)}
@@ -181,6 +188,7 @@ function WeightingsForm({
 	weightings,
 	onRefused,
 	onEdited,
+	reloading,
 	onSubmittingChange,
 	onDone,
 }: {
@@ -190,6 +198,7 @@ function WeightingsForm({
 	weightings: Readonly<Record<string, number[]>>;
 	onRefused: (refusal: DialogRefusal | undefined) => void;
 	onEdited: () => void;
+	reloading: boolean;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -237,15 +246,13 @@ function WeightingsForm({
 				if (names.includes(field)) located[field] ??= message;
 				else unplaced.push(message);
 			}
-			if (Object.keys(located).length === 0)
+			setRefused(located);
+			if (unplaced.length > 0)
+				onRefused({ stale: false, detail: unplaced.join(" ") });
+			else if (Object.keys(located).length === 0)
 				onRefused(
 					refusalOf(error, t`Could not save the weightings. Try again.`),
 				);
-			else {
-				setRefused(located);
-				if (unplaced.length > 0)
-					onRefused({ stale: false, detail: unplaced.join(" ") });
-			}
 		} finally {
 			onSubmittingChange(false);
 		}
@@ -275,7 +282,7 @@ function WeightingsForm({
 	const values = useStore(form.store, (state) => state.values.weightings);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const [busy, setBusy] = useState(false);
-	const working = submitting || busy;
+	const working = submitting || busy || reloading;
 	const invalid = values.some(({ value }) => weightingProblem(value));
 	const changed = values.some(({ name: each, value }) => {
 		if (value.trim() === "") return false;
@@ -336,6 +343,7 @@ function WeightingsForm({
 										inputMode="decimal"
 										placeholder={t`Kept as is · ${describeWeighting(weightings[each] ?? [])}`}
 										value={field.state.value}
+										readOnly={working}
 										aria-invalid={error !== undefined}
 										aria-describedby={error ? `${id}-error` : undefined}
 										onChange={(event) => {

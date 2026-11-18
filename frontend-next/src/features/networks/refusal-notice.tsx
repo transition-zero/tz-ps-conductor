@@ -6,12 +6,12 @@ export function RefusalNotice({
 	name,
 	refusal,
 	onReload,
-	reloading = false,
+	busy = false,
 }: {
 	name: string;
 	refusal: DialogRefusal;
 	onReload?: () => void;
-	reloading?: boolean;
+	busy?: boolean;
 }) {
 	const { t } = useLingui();
 	return (
@@ -29,7 +29,7 @@ export function RefusalNotice({
 					variant="link"
 					size="xs"
 					className="px-0"
-					disabled={reloading}
+					disabled={busy}
 					onClick={onReload}
 				>
 					{t`Reload`}

@@ -592,6 +592,75 @@ test("a retry that fails after a 412 keeps the stale notice and Reload beside it
 	).toBeInTheDocument();
 });
 
+test("Reload is off while a retried Save runs, and Save is off while Reload runs", async () => {
+	// Arrange
+	let tries = 0;
+	let release = () => {};
+	const writing = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			tries += 1;
+			if (tries > 1) await writing;
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+
+	// Act
+	release();
+	await waitFor(() => expect(reload).toBeEnabled());
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Slice is off while Reload runs", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await typeLabel(user, dialog.getByLabelText("From"), "2019-01-01 12:00");
+	const slice = dialog.getByRole("button", { name: "Slice to range" });
+	await user.click(slice);
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+
+	// Act
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(slice).toBeDisabled();
+});
+
 test("a project gone when the series are read draws Not found", async () => {
 	// Arrange
 	server.use(
