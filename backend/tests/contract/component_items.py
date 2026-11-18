@@ -195,6 +195,7 @@ def test_a_create_guarded_by_the_version_the_last_create_answered_lands_and_a_st
     # Assert
     assert landed.status_code == httpx.codes.CREATED, landed.text
     _assert_problem(stale, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
+    assert network.read_version_id() == landed.json()["version_id"]
 
 
 def test_a_list_of_one_type_reports_the_version_it_was_read_at_under_an_etag_of_its_own(
@@ -401,6 +402,7 @@ def test_a_delete_with_a_stale_if_match_answers_412(dispatch: _Network, cascade:
     # Arrange
     read = dispatch.read_version_id()
     dispatch.update("generators", "gas", {"marginal_cost": 40.0})
+    current = dispatch.read_version_id()
 
     # Act
     response = dispatch.delete(
@@ -410,6 +412,7 @@ def test_a_delete_with_a_stale_if_match_answers_412(dispatch: _Network, cascade:
     # Assert
     _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
     assert dispatch.list_names("loads") == ["demand"]
+    assert dispatch.read_version_id() == current
 
 
 def test_a_stale_if_match_is_answered_before_the_referrers_that_would_block_the_delete(

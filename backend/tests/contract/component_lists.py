@@ -70,15 +70,15 @@ def test_a_list_without_a_limit_answers_every_component_past_its_offset(
     network: _Network,
 ) -> None:
     # Arrange
-    network.add_buses(*(f"bus_{index:03d}" for index in range(201)))
+    network.add_buses(*(f"bus_{index:03d}" for index in range(202)))
 
     # Act
     response = network.list_buses("?offset=1")
 
     # Assert
     names, paging = _read_page(response)
-    assert len(names) == 200
-    assert paging == {"total": 201, "limit": None, "offset": 1}
+    assert names == [f"bus_{index:03d}" for index in range(1, 202)]
+    assert paging == {"total": 202, "limit": None, "offset": 1}
 
 
 def test_an_offset_past_the_end_answers_no_items_and_the_total(network: _Network) -> None:
@@ -129,7 +129,7 @@ def test_a_name_prefix_matches_full_width_and_half_width_forms_alike(network: _N
 
 def test_a_name_prefix_pages_within_what_it_kept(network: _Network) -> None:
     # Arrange
-    network.add_buses("north_1", "south_1", "north_2", "north_3")
+    network.add_buses("north_1", "aardvark", "north_2", "north_3")
 
     # Act
     response = network.list_buses("?name_prefix=north&limit=1&offset=1")

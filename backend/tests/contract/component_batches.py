@@ -297,6 +297,9 @@ def test_a_title_that_is_blank_or_not_one_line_is_refused_and_nothing_is_written
 
 
 def test_a_failing_operation_is_named_in_the_refusal(dispatch: _Network) -> None:
+    # Arrange
+    before = dispatch.read_version_id()
+
     # Act
     response = dispatch.send(
         {
@@ -324,6 +327,11 @@ def test_a_failing_operation_is_named_in_the_refusal(dispatch: _Network) -> None
     )
     assert _list_locations(problem) == ["operations[2].p_nom"]
     assert problem["detail"].startswith("operations[2]")
+    assert dispatch.read_version_id() == before
+    assert dispatch.find_component("buses", "b") is None
+    gas = dispatch.find_component("generators", "gas")
+    assert gas is not None
+    assert gas["marginal_cost"] == 50.0
 
 
 @pytest.mark.parametrize(
@@ -852,6 +860,8 @@ def test_a_form_answers_each_component_and_the_version_that_holds_them_and_their
     assert _list_answered(body) == ["Generator solar", "Load city", None]
     assert response.headers["etag"] == f'"{body["version_id"]}"'
     assert body["version_id"] == dispatch_over_two.read_version_id()
+    assert dispatch_over_two.read_series("generators", "p_max_pu", "solar") == [0.25, 0.75]
+    assert dispatch_over_two.read_series("loads", "p_set", "city") == [30.0, 20.0]
 
 
 @pytest.mark.parametrize(
@@ -914,7 +924,7 @@ def test_a_form_that_changes_nothing_answers_the_current_version(
     dispatch_over_two: _Network,
 ) -> None:
     # Arrange
-    dispatch_over_two.send_with_series(
+    first = dispatch_over_two.send_with_series(
         {
             "operations": [
                 {
@@ -927,7 +937,8 @@ def test_a_form_that_changes_nothing_answers_the_current_version(
         },
         {"loads": {"p_set": {"demand": [30.0, 20.0]}}},
     )
-    before = dispatch_over_two.read_version_id()
+    assert first.status_code == httpx.codes.OK, first.text
+    before = first.json()["version_id"]
 
     # Act
     response = dispatch_over_two.send_with_series(

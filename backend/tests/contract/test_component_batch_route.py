@@ -61,6 +61,7 @@ class _NetworksMovedOnBeforeASeriesWrite:
 
     def __init__(self, networks: NetworkWarehouse) -> None:
         self._networks = networks
+        self.written: list[str] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._networks, name)
@@ -69,7 +70,7 @@ class _NetworksMovedOnBeforeASeriesWrite:
         holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
         held = holder.get_network(NETWORK)
         held.remove_component("Generator", "gas")
-        holder.save_network(held, title="another writer")
+        self.written.append(holder.save_network(held, title="another writer").version_id)
         return self._networks.write_series(*args, **kwargs)
 
 
@@ -341,7 +342,8 @@ def test_a_form_under_an_if_match_that_loses_to_another_writer_answers_412(
     _create_network(client, ("t0", "t1"))
     assert _send(client, {"operations": _DISPATCH}).status_code == 200
     read = _read_version_id(client)
-    _wrap_networks(client, _NetworksMovedOnBeforeASeriesWrite(get_warehouse().networks))
+    racing = _NetworksMovedOnBeforeASeriesWrite(get_warehouse().networks)
+    _wrap_networks(client, racing)
 
     # Act
     response = _send_with_series(client, batch, series, if_match=read)
@@ -349,3 +351,4 @@ def test_a_form_under_an_if_match_that_loses_to_another_writer_answers_412(
     # Assert
     assert response.status_code == 412, response.text
     assert response.json()["type"] == "/problems/precondition-failed"
+    assert [_read_version_id(client)] == racing.written
