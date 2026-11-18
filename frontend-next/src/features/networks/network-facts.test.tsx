@@ -427,6 +427,33 @@ test("Weightings that differ by kind read so, with a line for each", async () =>
 	]);
 });
 
+test("Weightings that differ by kind are listed Objective, Stores, Generators, then any other as read", async () => {
+	// Arrange
+	weightings = {
+		line_loss: hourly(24).map(() => 2),
+		objective: hourly(24).map(() => 3),
+		generators: hourly(24).map(() => 1),
+		stores: hourly(24).map(() => 4),
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Weightings")).toHaveTextContent("Differ by kind"),
+	);
+	const kinds = within((await fact("Weightings")) as HTMLElement)
+		.getAllByRole("listitem")
+		.map((kind) => kind.textContent);
+	expect(kinds).toEqual([
+		"Objective 3 at every snapshot",
+		"Stores 4 at every snapshot",
+		"Generators 1 at every snapshot",
+		"Line loss 2 at every snapshot",
+	]);
+});
+
 test("a framework that declares no weighting has no Weightings row", async () => {
 	// Arrange
 	weightings = {};

@@ -18,10 +18,12 @@ import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
 	type DialogRefusal,
 	describeWeighting,
+	ifMatch,
 	isRetired,
-	isSameWeighting,
+	matchesSpacing,
 	refusalOf,
 	weightingLabel,
+	weightingNames,
 	weightingProblem,
 	weightingsFromSpacing,
 } from "@/features/networks/utils";
@@ -48,12 +50,6 @@ function uniformValue(values: readonly number[]): number | undefined {
 	return first !== undefined && values.every((value) => value === first)
 		? first
 		: undefined;
-}
-
-const DRAWN_ORDER = ["objective", "stores", "generators"];
-
-function ifMatch(version: string | undefined): Record<string, string> {
-	return version === undefined ? {} : { "If-Match": `"${version}"` };
 }
 
 export function EditWeightingsDialog({
@@ -200,10 +196,8 @@ function WeightingsForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const names = [
-		...DRAWN_ORDER.filter((each) => each in weightings),
-		...Object.keys(weightings).filter((each) => !DRAWN_ORDER.includes(each)),
-	];
+	const names = weightingNames(weightings);
+	const [spacingProblem, setSpacingProblem] = useState<string>();
 	const [refused, setRefused] = useState<Record<string, string>>({});
 	const [spacing] = useState(() => weightingsFromSpacing(timesteps));
 
@@ -213,6 +207,7 @@ function WeightingsForm({
 	): Promise<void> => {
 		onRefused(undefined);
 		setRefused({});
+		setSpacingProblem(undefined);
 		onSubmittingChange(true);
 		try {
 			await write.mutateAsync({
@@ -274,7 +269,7 @@ function WeightingsForm({
 
 	const weightBySpacing = async () => {
 		if ("problem" in spacing) {
-			onRefused({ stale: false, detail: spacing.problem });
+			setSpacingProblem(spacing.problem);
 			return;
 		}
 		setBusy(true);
@@ -291,7 +286,7 @@ function WeightingsForm({
 	const offStep =
 		"hours" in spacing &&
 		names.some(
-			(each) => !isSameWeighting(weightings[each] ?? [], spacing.hours),
+			(each) => !matchesSpacing(weightings[each] ?? [], spacing.hours),
 		);
 	const step = "hours" in spacing ? uniformValue(spacing.hours) : undefined;
 
@@ -304,6 +299,13 @@ function WeightingsForm({
 			}}
 			className="grid min-w-0 gap-4"
 		>
+			{spacingProblem !== undefined && (
+				<RefusalNotice
+					name={name}
+					refusal={{ stale: false, detail: spacingProblem }}
+					onReload={() => undefined}
+				/>
+			)}
 			<div className="grid gap-3">
 				{names.map((each, index) => (
 					<form.Field key={each} name={`weightings[${index}].value`}>
@@ -323,6 +325,7 @@ function WeightingsForm({
 										aria-describedby={error ? `${id}-error` : undefined}
 										onChange={(event) => {
 											setRefused(({ [each]: _, ...rest }) => rest);
+											setSpacingProblem(undefined);
 											onEdited();
 											field.handleChange(event.target.value);
 										}}

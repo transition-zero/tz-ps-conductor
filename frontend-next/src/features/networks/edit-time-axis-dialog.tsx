@@ -45,6 +45,7 @@ import {
 import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
 	type DialogRefusal,
+	ifMatch,
 	isRetired,
 	refusalOf,
 } from "@/features/networks/utils";
@@ -382,10 +383,6 @@ function Footer({
 			</Button>
 		</DialogFooter>
 	);
-}
-
-function ifMatch(version: string | undefined): Record<string, string> {
-	return version === undefined ? {} : { "If-Match": `"${version}"` };
 }
 
 function ReplaceForm({

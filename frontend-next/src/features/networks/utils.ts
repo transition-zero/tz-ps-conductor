@@ -135,6 +135,37 @@ export function weightingsFromSpacing(
 	return { hours: [...hours, hours[hours.length - 1] ?? 1] };
 }
 
+const DRAWN_ORDER = ["objective", "stores", "generators"];
+
+export function weightingNames(
+	weightings: Readonly<Record<string, unknown>>,
+): string[] {
+	return [
+		...DRAWN_ORDER.filter((each) => each in weightings),
+		...Object.keys(weightings).filter((each) => !DRAWN_ORDER.includes(each)),
+	];
+}
+
+export function matchesSpacing(
+	values: readonly number[],
+	hours: readonly number[],
+): boolean {
+	return (
+		values.length === hours.length &&
+		values.every((value, at) => {
+			const step = hours[at] ?? Number.NaN;
+			return (
+				Math.abs(value - step) <=
+				1e-9 * Math.max(Math.abs(value), Math.abs(step))
+			);
+		})
+	);
+}
+
+export function ifMatch(version: string | undefined): Record<string, string> {
+	return version === undefined ? {} : { "If-Match": `"${version}"` };
+}
+
 export type DialogRefusal =
 	| { stale: true; detail?: string }
 	| { stale: false; detail: string };

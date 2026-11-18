@@ -24,6 +24,7 @@ import {
 	isSameWeighting,
 	typeLabel,
 	weightingLabel,
+	weightingNames,
 } from "@/features/networks/utils";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
@@ -390,9 +391,10 @@ function WeightingsRow({
 				/>
 			</li>
 		);
-	const kinds = Object.entries(weightings.data.weightings).filter(
-		([, values]) => values.length > 0,
-	);
+	const held = weightings.data.weightings;
+	const kinds = weightingNames(held)
+		.map((kind) => [kind, held[kind] ?? []] as const)
+		.filter(([, values]) => values.length > 0);
 	const [first] = kinds;
 	if (first === undefined) return null;
 	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));

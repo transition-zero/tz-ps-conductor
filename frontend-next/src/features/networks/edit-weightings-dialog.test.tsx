@@ -571,6 +571,85 @@ test("Weight by spacing refused as stale shows Reload", async () => {
 	).toBeInTheDocument();
 });
 
+test("a spacing refusal after a 412 keeps the stale notice and Reload", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["peak", "off-peak"] };
+	held = { objective: [1, 1] };
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	await dialog.findByText("zonal changed since you opened it.");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The snapshots must be dates and times to set weightings from their spacing.",
+		),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText("zonal changed since you opened it."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+});
+
+test("weightings of 0 differ from a spacing of 1 millisecond", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: ["2019-01-01T00:00:00.000", "2019-01-01T00:00:00.001"],
+	};
+	held = { objective: [0, 0] };
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(
+		dialog.getByText(/^Weightings differ from the spacing/),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByRole("button", { name: "Weight by spacing" }),
+	).toBeEnabled();
+});
+
+test("a network gone when Reload reads its weightings draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			current = { ...current, version_id: "v9" };
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v9")
+				throw problem(404, "/problems/network-not-found", "No such network.");
+			return { version_id: version ?? "v2", weightings: held };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	const alert = await dialog.findByRole("alert");
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
 test("a weighting refused at a snapshot shows its message under the field", async () => {
 	// Arrange
 	server.use(
