@@ -503,3 +503,53 @@ test("a long unbroken description wraps inside the details", async () => {
 		"wrap-anywhere",
 	);
 });
+
+test("a description saved after the project is renamed leaves no entry under the old name", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async ({ request }) => {
+			const body = (await request.json()) as Partial<Project>;
+			if (body.description !== undefined) await held;
+			saved.push(body);
+			project = { ...project, ...body };
+			return project;
+		}),
+	);
+	const { router, queryClient, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+	await userEvent.keyboard("Late{Enter}");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Project details" }),
+		).toBeNull(),
+	);
+	await userEvent.click(
+		within(screen.getByRole("heading", { level: 1 })).getByRole("button", {
+			name: "Aurelia",
+		}),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Project name" }));
+	await userEvent.keyboard("Borealis{Enter}");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Borealis"),
+	);
+
+	// Act
+	release();
+	await waitFor(() => expect(saved).toContainEqual({ description: "Late" }));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		queryClient
+			.getQueryCache()
+			.find({ queryKey: getGetProjectQueryKey("Aurelia"), exact: true }),
+	).toBeUndefined();
+});

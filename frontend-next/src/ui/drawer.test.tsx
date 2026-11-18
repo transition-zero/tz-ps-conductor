@@ -1,18 +1,23 @@
 import { useState } from "react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { Drawer, DrawerContent, DrawerTitle } from "@/ui/drawer";
 
 function Sheet({
 	disablePointerDismissal = false,
+	onOpenChange,
 }: {
 	disablePointerDismissal?: boolean;
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const [open, setOpen] = useState(true);
 	return (
 		<Drawer
 			open={open}
-			onOpenChange={setOpen}
+			onOpenChange={(next) => {
+				onOpenChange?.(next);
+				setOpen(next);
+			}}
 			swipeDirection="right"
 			disablePointerDismissal={disablePointerDismissal}
 		>
@@ -34,7 +39,8 @@ const viewport = () => {
 
 test("a press that starts inside and ends on the scrim leaves the drawer open", async () => {
 	// Arrange
-	renderWithQuery(<Sheet />);
+	const onOpenChange = vi.fn();
+	renderWithQuery(<Sheet onOpenChange={onOpenChange} />);
 	const inside = await screen.findByText("Inside");
 
 	// Act
@@ -47,11 +53,34 @@ test("a press that starts inside and ends on the scrim leaves the drawer open", 
 
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
+	expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+test("a press that starts on the scrim and ends inside leaves the drawer open", async () => {
+	// Arrange
+	const onOpenChange = vi.fn();
+	renderWithQuery(<Sheet onOpenChange={onOpenChange} />);
+	const inside = await screen.findByText("Inside");
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: viewport() },
+		{ target: inside },
+		{ keys: "[/MouseLeft]", target: inside },
+	]);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
+	expect(onOpenChange).not.toHaveBeenCalled();
 });
 
 test("a press on the scrim leaves the drawer open when pointer dismissal is off", async () => {
 	// Arrange
-	renderWithQuery(<Sheet disablePointerDismissal />);
+	const onOpenChange = vi.fn();
+	renderWithQuery(
+		<Sheet disablePointerDismissal onOpenChange={onOpenChange} />,
+	);
 	await screen.findByRole("dialog", { name: "Details" });
 
 	// Act
@@ -60,6 +89,7 @@ test("a press on the scrim leaves the drawer open when pointer dismissal is off"
 
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
+	expect(onOpenChange).not.toHaveBeenCalled();
 });
 
 test("a press on the scrim closes the drawer", async () => {

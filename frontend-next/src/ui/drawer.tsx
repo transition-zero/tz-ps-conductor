@@ -130,6 +130,7 @@ function DrawerContent({
 		disablePointerDismissal,
 	} = useDrawer();
 	const pressedViewport = React.useRef(false);
+	const releasedViewport = React.useRef(false);
 	const swipeAxis =
 		swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
@@ -145,9 +146,13 @@ function DrawerContent({
 				onPointerDown={(event) => {
 					pressedViewport.current = event.target === event.currentTarget;
 				}}
+				onPointerUp={(event) => {
+					releasedViewport.current = event.target === event.currentTarget;
+				}}
 				onClick={(event) => {
-					const pressed = pressedViewport.current;
+					const pressed = pressedViewport.current && releasedViewport.current;
 					pressedViewport.current = false;
+					releasedViewport.current = false;
 					if (
 						modal === true &&
 						!disablePointerDismissal &&
@@ -167,7 +172,7 @@ function DrawerContent({
 						// Nested.
 						"data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
 						// Sizing.
-						"[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh] data-[swipe-axis=x]:sm:[--drawer-content-width:426px]",
+						"[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:min(426px,calc(100vw-2*var(--drawer-inset)))] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh]",
 						// Stack.
 						"[--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
 						// Transitions.

@@ -138,15 +138,18 @@ function ProjectDescription({ project }: { project: Project }) {
 
 	const describe = async (description: string) => {
 		setRefusal(undefined);
+		const key = getGetProjectQueryKey(project.name);
+		const cache = queryClient.getQueryCache();
+		const cached = cache.find({ queryKey: key, exact: true });
 		try {
 			const updated = await updateProject.mutateAsync({
 				project: project.name,
 				data: { description },
 			});
-			const key = getGetProjectQueryKey(project.name);
-			await queryClient.cancelQueries({ queryKey: key, exact: true });
-
-			queryClient.setQueryData(key, updated);
+			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
+				await queryClient.cancelQueries({ queryKey: key, exact: true });
+				queryClient.setQueryData(key, updated);
+			}
 		} catch (error) {
 			setRefusal(
 				problemOf(error)?.detail ??
