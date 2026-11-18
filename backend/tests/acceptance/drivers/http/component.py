@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         AttributeRefusal,
         ComponentReference,
         ComponentRefusal,
+        Curve,
         ReferrerKind,
         WarningKind,
         WriteWarning,
@@ -72,6 +73,32 @@ class HttpComponentDriver(HttpDriver):
             json={"component_type": component_type, "name": name, **attributes},
         )
         expect(response, httpx.codes.CREATED)
+
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        raise NotImplementedError
 
     def read(self, project: str, network: str) -> None:
         response = self._send("GET", _network_path(project, network))

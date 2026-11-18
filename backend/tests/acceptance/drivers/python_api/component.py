@@ -27,6 +27,7 @@ if TYPE_CHECKING:
         AttributeRefusal,
         ComponentReference,
         ComponentRefusal,
+        Curve,
         EditKind,
         ReferrerKind,
         WriteWarning,
@@ -74,6 +75,32 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         held.add_component(component_type, name, **attributes)
         held.save(title=_TITLE)
+
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        raise NotImplementedError
 
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str

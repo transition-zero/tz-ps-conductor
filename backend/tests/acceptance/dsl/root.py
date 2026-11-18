@@ -8,6 +8,7 @@ from tests.acceptance.drivers.factory import Drivers
 from tests.acceptance.dsl.component import ComponentDsl
 from tests.acceptance.dsl.import_ import ImportDsl
 from tests.acceptance.dsl.network import NetworkDsl
+from tests.acceptance.dsl.network_object import NetworkObjectDsl
 from tests.acceptance.dsl.project import ProjectDsl
 from tests.acceptance.dsl.run import RunDsl
 from tests.acceptance.support.alias import Aliases
@@ -38,6 +39,7 @@ class Dsl:
         self.project = ProjectDsl(self)
         self.network = NetworkDsl(self)
         self.component = ComponentDsl(self)
+        self.network_object = NetworkObjectDsl(self)
         self.import_ = ImportDsl(self)
         self.run = RunDsl(self)
 

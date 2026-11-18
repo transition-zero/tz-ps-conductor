@@ -17,7 +17,7 @@ from tests.acceptance.support.pypsa_files import write_pypsa_file
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import Weighting, WriteWarning
+    from tests.acceptance.drivers.interfaces import Curve, Weighting, WriteWarning
 
 _PYTHON_ONLY = "the http driver has no notebook to build a PyPSA network in"
 
@@ -47,6 +47,9 @@ class HttpImportDriver(HttpDriver):
                 for warning in self._warnings
             ],
         )
+
+    def has_pypsa_file_with_curves(self, attribute: str, curves: Mapping[str, Curve]) -> None:
+        raise NotImplementedError
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]

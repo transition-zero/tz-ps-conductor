@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tests.acceptance.drivers.interfaces import ImportDriver, Weighting, WriteWarning
+from tests.acceptance.drivers.interfaces import Curve, ImportDriver, Weighting, WriteWarning
+from tests.acceptance.dsl.component import parse_curve
 from tests.acceptance.dsl.templates import (
     LEGACY_PYPSA_FILES,
     TEMPLATES,
@@ -28,6 +29,7 @@ class ImportDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
         self._imported = _NETWORK
+        self._curves: dict[str, Curve] = {}
 
     @property
     def _driver(self) -> ImportDriver:
@@ -40,6 +42,11 @@ class ImportDsl:
         self._driver.has_pypsa_file(
             build_snapshots(_SNAPSHOTS, _SPACING_HOURS), {}, (generator, nominal_power)
         )
+
+    def has_pypsa_file_with_curve(self, generator: str, attribute: str, curve: str) -> None:
+        """Each call adds a generator to the file, which holds every curve given so far."""
+        self._curves[generator] = parse_curve(curve)
+        self._driver.has_pypsa_file_with_curves(attribute, self._curves)
 
     def has_pypsa_network(self, weightings: Mapping[str, Weighting]) -> None:
         self._driver.has_pypsa_network(build_snapshots(_SNAPSHOTS, _SPACING_HOURS), weightings)
@@ -71,6 +78,24 @@ class ImportDsl:
     ) -> None:
         location = self._root.component.build_location(component_type, name, attribute)
         self._driver.confirm_warned([WriteWarning("below zero", location, value)])
+
+    def confirm_warned_not_rising(self, attribute: str, component_type: str, name: str) -> None:
+        location = self._root.component.build_location(component_type, name, attribute)
+        self._driver.confirm_warned([WriteWarning("not rising", location)])
+
+    def confirm_imported_curve(
+        self, component_type: str, name: str, attribute: str, curve: str | None
+    ) -> None:
+        self._root.component.confirm_curve_in(
+            self._imported, component_type, name, attribute, curve
+        )
+
+    def confirm_imported_no_single_value(
+        self, component_type: str, name: str, attribute: str
+    ) -> None:
+        self._root.component.confirm_no_single_value_in(
+            self._imported, component_type, name, attribute
+        )
 
     def confirm_imported_value(
         self, component_type: str, name: str, attribute: str, value: float
