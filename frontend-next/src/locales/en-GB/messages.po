@@ -86,6 +86,18 @@ msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · {axis}, {from}"
+msgstr "{components} · {axis}, {from}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · {axis}, {from} to {to}"
+msgstr "{components} · {axis}, {from} to {to}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · no time axis"
+msgstr "{components} · no time axis"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -121,6 +133,10 @@ msgstr "{count, plural, one {year} other {years}}"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
@@ -201,8 +217,13 @@ msgid "{s}s"
 msgstr "{s}s"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
+msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
@@ -696,6 +717,10 @@ msgstr "Differ by kind"
 msgid "Dislike"
 msgstr "Dislike"
 
+#: src/features/networks/imported-tile.tsx
+msgid "Dismiss"
+msgstr "Dismiss"
+
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
 msgstr "Documentation"
@@ -966,6 +991,10 @@ msgstr "Import cancelled"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Import network"
 msgstr "Import network"
+
+#: src/features/networks/imported-tile.tsx
+msgid "Imported {fileName}"
+msgstr "Imported {fileName}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Imported {name}"
