@@ -108,7 +108,9 @@ make -C desktop package     # payload, then the installer for this OS, in releas
 ```
 
 `make start` runs `tz-ps-conductor` from the PATH, or the one that
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `backend/.venv/bin/tz-ps-conductor`.
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `"$PWD/backend/.venv/bin/tz-ps-conductor"`.
+The path must be absolute: the backend starts in the storage root, so a relative one does
+not resolve.
 `TZ_PS_COMPOSER_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
 `~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
 says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
