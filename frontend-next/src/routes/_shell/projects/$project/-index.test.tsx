@@ -490,6 +490,43 @@ test("an edit left open on one project's title, refused or not, goes no further 
 	expect(saves).toBe(1);
 });
 
+test("a refusal that answers after another project opened leaves that project's title alone", async () => {
+	// Arrange
+	let saves = 0;
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			saves += 1;
+			await answered;
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Act
+	await act(async () => {
+		answer();
+		await answered;
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Taken" }),
+	).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
+	await userEvent.keyboard("{Enter}");
+	expect(saves).toBe(1);
+});
+
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
 	// Arrange
 	let saves = 0;

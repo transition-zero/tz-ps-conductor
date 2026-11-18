@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, notFound } from "@tanstack/react-router";
+import { getRouteApi, notFound, useRouter } from "@tanstack/react-router";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useMemo, useState } from "react";
@@ -151,6 +151,7 @@ export function ProjectPage() {
 function ProjectTitle({ name }: { name: string }) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
+	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
 	const [editing, setEditing] = useState(false);
 	const [shownName, setShownName] = useState(name);
@@ -166,6 +167,10 @@ function ProjectTitle({ name }: { name: string }) {
 		try {
 			await renameProject(name, to);
 		} catch (error) {
+			const page = router.state.matches.find(
+				(match) => match.routeId === "/_shell/projects/$project/",
+			);
+			if (page?.params.project !== name) return;
 			setRefusal(
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
 			);
@@ -192,7 +197,7 @@ function ProjectTitle({ name }: { name: string }) {
 						onChange={() => setRefusal(undefined)}
 					/>
 				</PageHeaderTitle>
-				<FieldError id={refusalId} className="px-2">
+				<FieldError id={refusalId} className="px-2 wrap-anywhere">
 					{refusal}
 				</FieldError>
 			</Editable>
