@@ -278,7 +278,9 @@ test("on an earlier version only its own row is the current page", async () => {
 
 test("a version from an earlier day shows its day and month", async () => {
 	// Arrange
-	versions = [{ ...version(1), created_at: "2026-11-01T12:00:00Z" }];
+	versions = [
+		{ ...version(1), created_at: new Date(2026, 10, 1, 12).toISOString() },
+	];
 	current = { ...current, version_id: "v1" };
 
 	// Act
