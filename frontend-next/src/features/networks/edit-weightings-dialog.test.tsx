@@ -23,7 +23,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	act,
@@ -383,6 +383,126 @@ test("weightings that match the spacing say nothing of it", async () => {
 
 	// Assert
 	expect(dialog.queryByText(/differ from the spacing/)).toBeNull();
+});
+
+test("Weight by spacing is off when the weightings already match the spacing", async () => {
+	// Arrange
+	held = { objective: [3, 3, 3, 3] };
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Weight by spacing" }),
+	).toBeDisabled();
+});
+
+test.each([
+	[
+		"dates alone",
+		["2030-01-01", "2030-01-02", "2030-01-04"],
+		[24, 48, 48],
+		"Weightings differ from the spacing.",
+	],
+	[
+		"zone offsets",
+		["2030-03-31T00:00+00:00", "2030-03-31T03:00+02:00"],
+		[1, 1],
+		"Weightings differ from the spacing (1 hour).",
+	],
+	[
+		"a Z suffix",
+		["2030-01-01T00:00Z", "2030-01-01T02:00Z"],
+		[2, 2],
+		"Weightings differ from the spacing (2 hours).",
+	],
+])(
+	"Weight by spacing reads labels with %s, and says when the weightings differ",
+	async (_, timesteps, hours, differ) => {
+		// Arrange
+		current = { ...current, timesteps };
+		held = { objective: timesteps.map(() => 5) };
+		const { user, dialog } = await openDialog();
+		expect(dialog.getByText(differ)).toBeInTheDocument();
+
+		// Act
+		await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+
+		// Assert
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written[0]?.body.weightings).toEqual({ objective: hours });
+	},
+);
+
+test("the weightings are listed Objective, Stores, Generators, then any other in the order read", async () => {
+	// Arrange
+	held = {
+		extra_b: [1, 1, 1, 1],
+		objective: [3, 3, 3, 3],
+		generators: [3, 3, 3, 3],
+		stores: [3, 3, 3, 3],
+		extra_a: [1, 1, 1, 1],
+	};
+
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(
+		dialog.getAllByRole("textbox").map((each) => each.getAttribute("id")),
+	).toEqual([
+		"weighting-objective",
+		"weighting-stores",
+		"weighting-generators",
+		"weighting-extra_b",
+		"weighting-extra_a",
+	]);
+});
+
+test("a saved write closes the dialog without waiting for the reads it refreshes", async () => {
+	// Arrange
+	let saved = false;
+	server.use(
+		getListNetworkVersionsMockHandler(async () => {
+			if (saved) await delay("infinite");
+			return { items: [...versions].reverse() };
+		}),
+		getWriteNetworkSnapshotWeightingsMockHandler(() => {
+			saved = true;
+			return version("v3", 3);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit snapshot weightings" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("a spacing refusal clears once a field changes", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["peak", "off-peak"] };
+	held = { objective: [1, 1] };
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "Weight by spacing" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await user.clear(dialog.getByLabelText("Objective"));
+	await user.type(dialog.getByLabelText("Objective"), "2");
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
 });
 
 test.each([

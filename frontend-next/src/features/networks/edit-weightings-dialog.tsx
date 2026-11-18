@@ -50,6 +50,8 @@ function uniformValue(values: readonly number[]): number | undefined {
 		: undefined;
 }
 
+const DRAWN_ORDER = ["objective", "stores", "generators"];
+
 function ifMatch(version: string | undefined): Record<string, string> {
 	return version === undefined ? {} : { "If-Match": `"${version}"` };
 }
@@ -162,6 +164,9 @@ function EditWeightings({
 					timesteps={opened.timesteps}
 					weightings={held.weightings}
 					onRefused={setRefusal}
+					onEdited={() =>
+						setRefusal((shown) => (shown?.stale ? shown : undefined))
+					}
 					onSubmittingChange={onSubmittingChange}
 					onDone={onDone}
 				/>
@@ -176,6 +181,7 @@ function WeightingsForm({
 	timesteps,
 	weightings,
 	onRefused,
+	onEdited,
 	onSubmittingChange,
 	onDone,
 }: {
@@ -184,6 +190,7 @@ function WeightingsForm({
 	timesteps: readonly string[];
 	weightings: Readonly<Record<string, number[]>>;
 	onRefused: (refusal: DialogRefusal | undefined) => void;
+	onEdited: () => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -193,7 +200,10 @@ function WeightingsForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const names = Object.keys(weightings);
+	const names = [
+		...DRAWN_ORDER.filter((each) => each in weightings),
+		...Object.keys(weightings).filter((each) => !DRAWN_ORDER.includes(each)),
+	];
 	const [refused, setRefused] = useState<Record<string, string>>({});
 	const [spacing] = useState(() => weightingsFromSpacing(timesteps));
 
@@ -210,7 +220,7 @@ function WeightingsForm({
 				name,
 				data: { weightings: sent, title },
 			});
-			await refreshLists();
+			void refreshLists();
 			toast.add({ title: t`Weightings saved`, type: "success" });
 			onDone();
 		} catch (error) {
@@ -313,6 +323,7 @@ function WeightingsForm({
 										aria-describedby={error ? `${id}-error` : undefined}
 										onChange={(event) => {
 											setRefused(({ [each]: _, ...rest }) => rest);
+											onEdited();
 											field.handleChange(event.target.value);
 										}}
 									/>
@@ -341,7 +352,7 @@ function WeightingsForm({
 					variant="outline"
 					size="lg"
 					className="sm:me-auto"
-					disabled={working}
+					disabled={working || ("hours" in spacing && !offStep)}
 					onClick={() => void weightBySpacing()}
 				>
 					{t`Weight by spacing`}

@@ -103,8 +103,46 @@ function parseLabel(value: string): number | undefined {
 	return at.getTime();
 }
 
-export function labelTime(value: string): number | undefined {
-	return parseLabel(value);
+const INSTANT =
+	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
+// Wider than parseLabel, which the axis editor relies on: a date alone is midnight,
+// and a zone offset moves the time to UTC.
+export function labelInstant(value: string): number | undefined {
+	const match = INSTANT.exec(value);
+	if (match === null) return undefined;
+	const [, y, mo, d, h = "00", mi = "00", s = "00", fraction = "", zone] =
+		match;
+	const [year, month, day, hour, minute, second] = [y, mo, d, h, mi, s].map(
+		Number,
+	) as [number, number, number, number, number, number];
+	const end = new Date(0);
+	end.setUTCFullYear(year, month, 0);
+	const days = end.getUTCDate();
+	if (
+		month < 1 ||
+		month > 12 ||
+		day < 1 ||
+		day > days ||
+		hour > 23 ||
+		minute > 59 ||
+		second > 59
+	)
+		return undefined;
+	const at = new Date(0);
+	at.setUTCFullYear(year, month - 1, day);
+	at.setUTCHours(
+		hour,
+		minute,
+		second,
+		Math.round(Number(`0.${fraction || "0"}`) * 1000),
+	);
+	if (zone === undefined || /^z$/i.test(zone)) return at.getTime();
+	const [, sign, oh = "00", om = "00"] =
+		/^([+-])(\d{2}):?(\d{2})?$/.exec(zone) ?? [];
+	if (Number(oh) > 23 || Number(om) > 59) return undefined;
+	const offset = (Number(oh) * 60 + Number(om)) * MINUTE;
+	return sign === "-" ? at.getTime() + offset : at.getTime() - offset;
 }
 
 // Past the milliseconds a Date cannot hold, so the digits are compared as text.

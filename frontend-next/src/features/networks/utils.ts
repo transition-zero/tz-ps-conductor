@@ -5,7 +5,7 @@ import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-composer/sdk/generated/model";
-import { HOUR, labelTime } from "@/features/networks/time-axis/timesteps";
+import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
 import { problemOf } from "@/lib/errors";
 
@@ -116,7 +116,7 @@ export function weightingProblem(text: string): string | undefined {
 export function weightingsFromSpacing(
 	labels: readonly string[],
 ): { hours: number[] } | { problem: string } {
-	const times = labels.map(labelTime);
+	const times = labels.map(labelInstant);
 	if (!times.every((time): time is number => time !== undefined))
 		return {
 			problem: t`The snapshots must be dates and times to set weightings from their spacing.`,
@@ -139,7 +139,7 @@ export type DialogRefusal =
 	| { stale: true; detail?: string }
 	| { stale: false; detail: string };
 
-export function isStale(error: unknown): boolean {
+function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
 	return (
 		(error instanceof ApiError && error.status === 412) ||

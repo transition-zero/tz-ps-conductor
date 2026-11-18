@@ -35,7 +35,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	act,
@@ -401,6 +401,50 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 		}),
 	).toBeInTheDocument();
 });
+
+test.each([
+	["Save", false],
+	["Slice", true],
+])(
+	"%s closes the dialog without waiting for the reads it refreshes",
+	async (_, slicing) => {
+		// Arrange
+		if (slicing) series = held(1);
+		let saved = false;
+		server.use(
+			getListNetworkVersionsMockHandler(async () => {
+				if (saved) await delay("infinite");
+				return { items: [version("v1", 1), version("v2", 2)] };
+			}),
+			getWriteNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return version("v3", 3);
+			}),
+			getSliceNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return { ...version("v3", 3), warnings: [] };
+			}),
+		);
+		const { user, dialog } = await openDialog();
+
+		// Act
+		if (slicing) {
+			const to = await dialog.findByLabelText("To (inclusive)");
+			await typeLabel(user, to, "2019-01-01 11:00");
+			await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+		} else {
+			await user.click(dialog.getByRole("button", { name: "None" }));
+			await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		}
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Edit time axis" }),
+			).not.toBeInTheDocument(),
+		);
+	},
+);
 
 test("one series held reads in the singular and cuts the series", async () => {
 	// Arrange
