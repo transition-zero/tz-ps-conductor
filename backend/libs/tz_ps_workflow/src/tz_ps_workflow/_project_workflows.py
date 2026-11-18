@@ -208,6 +208,23 @@ class ProjectWorkflows:
             title=title,
         )
 
+    def rename(self, name: str, *, to_name: str, expected_version_id: VersionId) -> WorkflowRecord:
+        """Move ``name`` and its whole version history to ``to_name`` within the project.
+
+        Answers the version facts alone, as ``restore_version`` does. The move writes no
+        version, so the code of the versions it took still holds ``name``, and reading it
+        back would answer a builder under the old name. The save that follows the move
+        writes the code of ``to_name`` as a new version on top (#1438, decision 8).
+
+        Raises WorkflowAlreadyExistsError when the project holds ``to_name``, and
+        WorkflowChangedError when the workflow moved on, as ``save`` does.
+        """
+        return self.warehouse.rename(
+            self._build_key(name),
+            validate_workflow_name(to_name),
+            expected_version_id=expected_version_id,
+        )
+
     def copy(
         self,
         name: str,

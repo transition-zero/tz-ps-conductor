@@ -610,6 +610,13 @@ class SyncWorkflowWarehouse:
     def delete(self, key: WorkflowKey) -> None:
         self._loop_thread.run_until_complete(self._workflows.delete(key))
 
+    def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        return self._loop_thread.run_until_complete(
+            self._workflows.rename(key, new_name, expected_version_id=expected_version_id)
+        )
+
     def restore_version(
         self,
         key: WorkflowKey,
