@@ -110,7 +110,6 @@ from tz_ps_http.errors import (
     PreconditionRequiredError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
-    WorkflowNameMismatchError,
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
@@ -266,13 +265,6 @@ def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
     located = LocatedError(
         location=_build_location(("body", "workflow", refusal.location)), message=str(refusal)
     )
-    return {"errors": [located.model_dump()]}
-
-
-def _build_workflow_name_fault(exc: Exception) -> dict[str, Any]:
-    """The document's own name is the field at fault, so the client points at it rather
-    than at the whole body."""
-    located = LocatedError(location=_build_location(("body", "workflow", "name")), message=str(exc))
     return {"errors": [located.model_dump()]}
 
 
@@ -654,9 +646,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
     ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
-    WorkflowNameMismatchError: Problem(
-        422, "validation-failed", "Validation failed", members=_build_workflow_name_fault
-    ),
     InvalidWorkflowError: Problem(
         422,
         "invalid-workflow",
