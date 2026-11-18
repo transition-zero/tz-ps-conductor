@@ -107,6 +107,16 @@ class PythonRunDriver:
     def _is_run_claimed(self, run_id: str) -> bool:
         return is_run_instruction_claimed(self._solver_harness, run_id)
 
+    def solve_with_unsaved_component(
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]],
+    ) -> None:
+        raise NotImplementedError
+
     def cancel(self) -> None:
         run = self._run
         if run is None:

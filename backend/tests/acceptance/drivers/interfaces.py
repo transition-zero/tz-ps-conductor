@@ -19,9 +19,12 @@ SeriesKey = tuple[str, str, str]
 RenameRefusal = Literal["taken"]
 """Why a rename is refused: the component's type already holds the new name."""
 
-VersionChoice = Literal["current", "first", "before last change", "read", "missing"]
-"""A version of the network a driver holds. ``read`` is the version ``read`` read, and
-``missing`` is an id the network does not hold."""
+VersionChoice = Literal["current", "first", "before last change", "read", "noted", "run", "missing"]
+"""A version of the network a driver holds. ``read`` is the version ``read`` read, ``noted``
+the version ``note_version`` noted, ``run`` the version the last successful run saved, and
+``missing`` an id the network does not hold."""
+
+ComparedChange = Literal["added", "removed"]
 
 UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
@@ -115,15 +118,35 @@ class NetworkDriver(Protocol):
         refusal is kept for ``confirm_refused``, not raised."""
         ...
 
-    def slice(self, keep: Sequence[int]) -> None:
-        """``keep`` holds the 1-based positions of the snapshots kept."""
+    def slice(self, keep: Sequence[str]) -> None:
+        """``keep`` holds the labels of the snapshots kept. Sends the version ``read`` read
+        as the version expected, and keeps a refusal, not raises it."""
         ...
 
-    def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None: ...
+    def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None:
+        """Sends the version ``read`` read as the version expected, and keeps a refusal,
+        not raises it."""
+        ...
 
-    def compare_last_two_versions(self) -> None: ...
+    def remove_series(self, component_type: str, component: str, attribute: str) -> None: ...
 
-    def restore_previous_version(self) -> None: ...
+    def note_version(self) -> None:
+        """Notes the network's current version, for a later call to name as ``noted``."""
+        ...
+
+    def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
+        """A refusal is kept for ``confirm_refused_as_missing_version``, not raised."""
+        ...
+
+    def save_previous_version_again(self) -> None:
+        """Saves the parent of the current version as it is, so the save is on a branch
+        beside the version it displaced."""
+        ...
+
+    def restore(self, version: VersionChoice) -> None:
+        """Sends the version ``read`` read as the version expected, and keeps a refusal,
+        not raises it."""
+        ...
 
     def copy(
         self,
@@ -184,6 +207,82 @@ class NetworkDriver(Protocol):
 
     def confirm_slice_warned(self, text: str) -> None: ...
 
+    def confirm_slice_refused(self, reason: str) -> None:
+        """The slice was refused, and one of the reasons given is ``reason``."""
+        ...
+
+    def confirm_refused_as_misfit_series(self) -> None:
+        """A series was refused for holding a number of values other than the snapshots'."""
+        ...
+
+    def confirm_refused_as_holding_series(self, key: SeriesKey) -> None:
+        """The snapshots were refused while the network holds input series, and the refusal
+        names the series under ``key``."""
+        ...
+
+    def confirm_timesteps(self, snapshots: Sequence[str]) -> None: ...
+
+    def confirm_series_cut(self, kept: Sequence[int]) -> None:
+        """Every series the network held when the scenario began now holds only its values
+        at the 0-based positions ``kept``."""
+        ...
+
+    def confirm_not_run(self) -> None: ...
+
+    def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
+        """None checks the network's results, and a version that version's own."""
+        ...
+
+    def confirm_results_cover(
+        self, version: VersionChoice | None, snapshots: Sequence[str] | None
+    ) -> None:
+        """The results can be read, over ``snapshots`` unless it is None. None for
+        ``version`` reads the network's results, and a version reads that version's own."""
+        ...
+
+    def confirm_results_from(self, version: VersionChoice) -> None:
+        """The network's results are those ``version`` holds."""
+        ...
+
+    def confirm_restored_from(self, version: VersionChoice) -> None: ...
+
+    def confirm_component_compared(
+        self, component_type: str, name: str, change: ComparedChange
+    ) -> None: ...
+
+    def confirm_component_changed(
+        self, component_type: str, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        """``fields`` holds every field that changed, as its name and the values before and
+        after, with None for a value the component did not set."""
+        ...
+
+    def confirm_comparison_counts(self, added: int, removed: int, changed: int) -> None:
+        """The components the comparison counts as added, removed and changed."""
+        ...
+
+    def confirm_series_compared(self, key: SeriesKey, change: ComparedChange, length: int) -> None:
+        """``length`` is the number of values the series holds."""
+        ...
+
+    def confirm_series_changed(self, key: SeriesKey, before: int, after: int) -> None:
+        """``before`` and ``after`` are the numbers of values the series holds."""
+        ...
+
+    def confirm_timesteps_compared(
+        self, before: tuple[int, str, str], after: tuple[int, str, str]
+    ) -> None:
+        """The comparison finds the snapshots changed. Each side is the count of snapshots,
+        then the first and the last label."""
+        ...
+
+    def confirm_description_compared(self, before: str, after: str) -> None: ...
+
+    def confirm_no_difference(self) -> None:
+        """The comparison finds no difference in the components, series, snapshots,
+        description, constraints or derived values."""
+        ...
+
     def confirm_comparison_changed(
         self, weighting: str, from_summary: str, to_summary: str
     ) -> None: ...
@@ -221,8 +320,6 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_not_solved(self, project: str, network: str) -> None: ...
-
-    def confirm_results_readable(self) -> None: ...
 
     def confirm_first_version(
         self,
@@ -286,8 +383,8 @@ class NetworkDriver(Protocol):
 class ComponentDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
-    A driver keeps the refusal of its last rename, and the versions the network held
-    before it, for the checks that follow."""
+    A driver keeps the refusal of its last rename or addition, and the versions the network
+    held before it, for the checks that follow."""
 
     def has_component(
         self,
@@ -303,6 +400,31 @@ class ComponentDriver(Protocol):
     ) -> None:
         """A refusal is kept for ``confirm_refused``, not raised."""
         ...
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None:
+        """A refusal is kept for ``confirm_refused_as_unresolved``, not raised."""
+        ...
+
+    def change(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        cleared: Sequence[str],
+    ) -> None:
+        """Sets ``attributes`` and clears the attributes ``cleared`` names."""
+        ...
+
+    def remove(self, project: str, network: str, component_type: str, name: str) -> None: ...
 
     def confirm_present(
         self, project: str, network: str, component_type: str, name: str
@@ -325,10 +447,15 @@ class ComponentDriver(Protocol):
         ...
 
     def confirm_no_new_version(self) -> None:
-        """The network holds as many versions as before the last rename."""
+        """The network holds as many versions as before the last rename or addition."""
         ...
 
     def confirm_refused(self, reason: RenameRefusal) -> None: ...
+
+    def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
+        """The addition was refused with a problem at ``location``, such as
+        ``Generator.wind.bus``, whose message names ``referred``."""
+        ...
 
 
 class ImportDriver(Protocol):
@@ -389,6 +516,19 @@ class RunDriver(Protocol):
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
         """Returns once the run is submitted, without waiting for it to end."""
+        ...
+
+    def solve_with_unsaved_component(
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]],
+    ) -> None:
+        """Adds ``component``, its type, name and attributes, to a network object without
+        saving it, and solves that object. A refusal is kept for ``confirm_solve_refused``,
+        not raised."""
         ...
 
     def cancel(self) -> None: ...
@@ -509,7 +649,6 @@ class RunDriver(Protocol):
         ...
 
     def confirm_solve_refused(self, location: str, label: str) -> None:
-        """The solve was refused as an invalid snapshot weighting, with a problem at
-        ``location``, such as ``objective[1]``, whose message names the snapshot's
-        ``label``."""
+        """The solve was refused with a problem at ``location``, such as ``objective[1]``,
+        whose message names ``label``."""
         ...

@@ -103,6 +103,16 @@ class HttpRunDriver(HttpDriver):
         if self._run_path is not None:
             self._run_instruction, self._instruction = self._instruction, None
 
+    def solve_with_unsaved_component(
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]],
+    ) -> None:
+        raise NotImplementedError
+
     def cancel(self) -> None:
         path = self._get_run_path()
         if isinstance(self._run_instruction, SolveUntilCancelled):

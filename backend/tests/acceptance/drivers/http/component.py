@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -134,6 +134,33 @@ class HttpComponentDriver(HttpDriver):
         response = self._send("GET", f"{_network_path(project, network)}/versions")
         expect(response, httpx.codes.OK)
         return len(response.json()["items"])
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None:
+        raise NotImplementedError
+
+    def change(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        cleared: Sequence[str],
+    ) -> None:
+        raise NotImplementedError
+
+    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
+        raise NotImplementedError
 
 
 def _network_path(project: str, network: str) -> str:

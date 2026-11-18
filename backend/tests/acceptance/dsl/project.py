@@ -22,6 +22,10 @@ _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
 _BUS = "electricity"
 _LOAD = "demand"
+_BUILT_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Bus", _BUS, {}),
+    ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
+)
 _RENAMED_PROJECT = "renamed"
 _UNASSIGNED = "the unassigned project"
 _WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED}
@@ -80,15 +84,12 @@ class ProjectDsl:
         self._root.drivers.project.has_project(self.name)
 
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
-        self._has_network(
-            framework,
-            snapshots,
-            spacing,
-            [
-                ("Bus", _BUS, {}),
-                ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
-            ],
-        )
+        self._has_network(framework, snapshots, spacing, _BUILT_COMPONENTS)
+
+    def has_network_over(self, framework: str, snapshots: Sequence[str]) -> None:
+        """The network of ``has_network``, over snapshots of these labels."""
+        self.has_project()
+        self._save_network(framework, snapshots, _BUILT_COMPONENTS)
 
     def has_empty_network(self, snapshots: int | None = None, spacing: str | None = None) -> None:
         self._has_network(_FRAMEWORK, optional(snapshots, default=1), spacing, [])
@@ -111,11 +112,18 @@ class ProjectDsl:
         components: Sequence[tuple[str, str, dict[str, object]]],
     ) -> None:
         hours = parse_spacing_hours(optional(spacing, default="hourly"))
-        labels = build_snapshots(snapshots, hours)
+        self._save_network(framework, build_snapshots(snapshots, hours), components)
+
+    def _save_network(
+        self,
+        framework: str,
+        labels: Sequence[str],
+        components: Sequence[tuple[str, str, dict[str, object]]],
+    ) -> None:
         self._root.drivers.network.has_network(
             self.name, self._network, framework, labels, components
         )
-        self._root.network.hold_snapshots(snapshots)
+        self._root.network.hold_snapshots(labels)
         self._root.run.hold_framework(framework)
         self._root.run.hold_snapshots(labels)
 
@@ -128,7 +136,9 @@ class ProjectDsl:
         self._root.drivers.network.has_network_from_template(self.name, self._network, chosen)
         self._root.run.hold_template(chosen)
         if isinstance(chosen, BuiltTemplate):
-            self._root.network.hold_snapshots(chosen.snapshots)
+            self._root.network.hold_snapshots(
+                build_snapshots(chosen.snapshots, chosen.spacing_hours)
+            )
 
     def has_named_project(self, project: str, *, later: bool) -> None:
         if later:

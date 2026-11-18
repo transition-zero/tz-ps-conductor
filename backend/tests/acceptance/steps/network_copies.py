@@ -98,7 +98,7 @@ def _confirm_holds_on_bus(
     dsl.component.confirm_present_in(network, project, component_type, name, bus)
 
 
-@then(parsers.re(rf'load "(?P<load>[^"]+)" of {_NETWORK} demands (?P<values>[\d., ]+)'))
+@then(parsers.re(rf'load "(?P<load>[^"]+)" of {_NETWORK} demands (?P<values>[\w., ]+)'))
 def _confirm_demand(dsl: Dsl, load: str, network: str, project: str | None, values: str) -> None:
     dsl.network.confirm_demand(load, network, project, _parse_values(values))
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.python_api.project import get_project
@@ -88,6 +88,33 @@ class PythonComponentDriver:
         expected = _ERROR_BY_REFUSAL[reason]
         if not isinstance(self._refusal, expected):
             raise AssertionError(f"expected {expected.__name__}, found {self._refusal!r}")
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+    ) -> None:
+        raise NotImplementedError
+
+    def change(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        cleared: Sequence[str],
+    ) -> None:
+        raise NotImplementedError
+
+    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
+        raise NotImplementedError
 
 
 def _get_network(project: str, network: str) -> Network:

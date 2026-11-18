@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -15,7 +14,6 @@ from tz_ps_models import CopiedFrom, CustomConstraint, NetworkOrder, NetworkStat
 from tz_ps_models.errors import (
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
-    PartYearInvestmentWarning,
 )
 
 from tests.acceptance.drivers.python_api.listing import (
@@ -32,6 +30,7 @@ if TYPE_CHECKING:
     from tz_ps_models import NetworkRecord, VersionInfo
 
     from tests.acceptance.drivers.interfaces import (
+        ComparedChange,
         ListingOrder,
         SeriesKey,
         VersionChoice,
@@ -156,20 +155,8 @@ class PythonNetworkDriver:
         self._unsaved = self._get_project().get_network(self._name)
         self._unsaved.snapshot_weightings = self._expand_all(value)
 
-    def slice(self, keep: Sequence[int]) -> None:
-        self._start_action()
-        project = self._get_project()
-        timesteps = project.get_network_record(self._name).timesteps
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            project.slice_timesteps(
-                self._name, [timesteps[position - 1] for position in keep], title=_TITLE
-            )
-        self._slice_warnings = [
-            str(warning.message)
-            for warning in caught
-            if issubclass(warning.category, PartYearInvestmentWarning)
-        ]
+    def slice(self, keep: Sequence[str]) -> None:
+        raise NotImplementedError
 
     def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None:
         self._start_action()
@@ -304,6 +291,83 @@ class PythonNetworkDriver:
     def confirm_not_refused(self) -> None:
         if self._refusal is not None:
             raise AssertionError(f"expected no refusal, found {self._refusal!r}")
+
+    def remove_series(self, component_type: str, component: str, attribute: str) -> None:
+        raise NotImplementedError
+
+    def note_version(self) -> None:
+        raise NotImplementedError
+
+    def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
+        raise NotImplementedError
+
+    def save_previous_version_again(self) -> None:
+        raise NotImplementedError
+
+    def restore(self, version: VersionChoice) -> None:
+        raise NotImplementedError
+
+    def confirm_slice_refused(self, reason: str) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_misfit_series(self) -> None:
+        raise NotImplementedError
+
+    def confirm_refused_as_holding_series(self, key: SeriesKey) -> None:
+        raise NotImplementedError
+
+    def confirm_timesteps(self, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_series_cut(self, kept: Sequence[int]) -> None:
+        raise NotImplementedError
+
+    def confirm_not_run(self) -> None:
+        raise NotImplementedError
+
+    def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
+        raise NotImplementedError
+
+    def confirm_results_cover(
+        self, version: VersionChoice | None, snapshots: Sequence[str] | None
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_results_from(self, version: VersionChoice) -> None:
+        raise NotImplementedError
+
+    def confirm_restored_from(self, version: VersionChoice) -> None:
+        raise NotImplementedError
+
+    def confirm_component_compared(
+        self, component_type: str, name: str, change: ComparedChange
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_component_changed(
+        self, component_type: str, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_comparison_counts(self, added: int, removed: int, changed: int) -> None:
+        raise NotImplementedError
+
+    def confirm_series_compared(self, key: SeriesKey, change: ComparedChange, length: int) -> None:
+        raise NotImplementedError
+
+    def confirm_series_changed(self, key: SeriesKey, before: int, after: int) -> None:
+        raise NotImplementedError
+
+    def confirm_timesteps_compared(
+        self, before: tuple[int, str, str], after: tuple[int, str, str]
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_description_compared(self, before: str, after: str) -> None:
+        raise NotImplementedError
+
+    def confirm_no_difference(self) -> None:
+        raise NotImplementedError
 
     def _save_new(self, project: str, network: Network) -> None:
         self._project = get_project(project)

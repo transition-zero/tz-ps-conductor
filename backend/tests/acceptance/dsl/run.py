@@ -106,6 +106,19 @@ class RunDsl:
             {**_get_solver_params(self._framework), **held},
         )
 
+    def solve_with_unsaved_component(self, component_type: str, name: str, bus: str) -> None:
+        self._driver.solve_with_unsaved_component(
+            *self._build_submission(), (_COMPONENT_TYPES[component_type], name, {"bus": bus})
+        )
+
+    def confirm_solve_refused_as_unresolved(
+        self, component_type: str, name: str, referred_type: str, referred: str
+    ) -> None:
+        """The reference is the attribute named for the type it refers to, as ``bus``."""
+        self._driver.confirm_solve_refused(
+            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+        )
+
     def has_solver_reporting(self, component: str, dispatch: float) -> None:
         key = (*_parse_component(component), "p")
         self._driver.has_solver_reporting({key: [dispatch] * len(self._snapshots)})

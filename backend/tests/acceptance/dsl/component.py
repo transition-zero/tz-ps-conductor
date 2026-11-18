@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import ComponentDriver, RenameRefusal
@@ -62,6 +62,35 @@ class ComponentDsl:
     def has_shape(self, name: str, component_type: str, component: str) -> None:
         attributes = {"component": _COMPONENT_TYPES[component_type], "idx": component}
         self._driver.has_component(*self._network, "Shape", name, attributes)
+
+    def add(self, component_type: str, name: str, bus: str) -> None:
+        self._driver.add(*self._network, _COMPONENT_TYPES[component_type], name, {"bus": bus})
+
+    def change(
+        self,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        cleared: str | None = None,
+    ) -> None:
+        self._driver.change(
+            *self._network,
+            _COMPONENT_TYPES[component_type],
+            name,
+            attributes,
+            () if cleared is None else (cleared,),
+        )
+
+    def remove(self, component_type: str, name: str) -> None:
+        self._driver.remove(*self._network, _COMPONENT_TYPES[component_type], name)
+
+    def confirm_addition_refused(
+        self, component_type: str, name: str, referred_type: str, referred: str
+    ) -> None:
+        """The reference is the attribute named for the type it refers to, as ``bus``."""
+        self._driver.confirm_refused_as_unresolved(
+            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+        )
 
     def rename(self, component_type: str, name: str, new_name: str) -> None:
         self._driver.rename(*self._network, _COMPONENT_TYPES[component_type], name, new_name)

@@ -8,6 +8,11 @@ from tests.acceptance.steps.network_component_counts import *  # noqa: F401, F40
 from tests.acceptance.steps.network_copies import *  # noqa: F401, F403
 from tests.acceptance.steps.network_descriptions import *  # noqa: F401, F403
 from tests.acceptance.steps.network_renames import *  # noqa: F401, F403
+from tests.acceptance.steps.network_timestep_slices import *  # noqa: F401, F403
+from tests.acceptance.steps.network_timesteps import *  # noqa: F401, F403
+from tests.acceptance.steps.network_validation import *  # noqa: F401, F403
+from tests.acceptance.steps.network_version_comparisons import *  # noqa: F401, F403
+from tests.acceptance.steps.network_version_restores import *  # noqa: F401, F403
 from tests.acceptance.steps.network_versions import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_snapshot_weighting_import import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_weighted_solve import *  # noqa: F401, F403
