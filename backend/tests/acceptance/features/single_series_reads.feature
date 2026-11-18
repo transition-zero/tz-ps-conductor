@@ -37,7 +37,7 @@ Feature: Reading one series
     When the modeller reads the p_set series of load "ghost"
     Then the series read is refused because the network holds no such component
 
-  Scenario: A read of an earlier version holds that version's series
+  Scenario: A read of one series at an earlier version holds that version's values
     Given a project with a PyPSA network over the snapshots "t0", "t1"
     And the network's load "demand" demands 30, 20
     When the modeller sets the p_set series of load "demand" to 1, 2
