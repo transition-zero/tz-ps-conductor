@@ -1,0 +1,316 @@
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import pytest
+from tz_ps_testing.solver_harness import (
+    SolveUntilCancelled,
+    is_run_instruction_claimed,
+    write_next_run_instruction,
+)
+
+from tests.acceptance.support.alias import Aliases
+from tests.acceptance.support.server import ComposerServer
+from tests.support.waits import wait_until
+
+_PROBLEM_JSON = "application/problem+json"
+_ENDED = {"succeeded", "failed", "cancelled"}
+
+
+@dataclass(frozen=True)
+class _Network:
+    """A single-snapshot dispatch: generator "gas" of 100 MW at a marginal cost of 50, and
+    load "demand" on bus "zone_1"."""
+
+    client: httpx.Client
+    project: str
+    name: str
+
+    @property
+    def path(self) -> str:
+        return f"/projects/{self.project}/networks/{self.name}"
+
+    def submit(
+        self, body: dict[str, Any] | None = None, *, key: str | None = None
+    ) -> httpx.Response:
+        headers = {} if key is None else {"Idempotency-Key": key}
+        return self.client.post(f"{self.path}/runs", json=body or {}, headers=headers)
+
+    def list_runs(self) -> dict[str, Any]:
+        response = self.client.get("/runs", params={"project": self.project, "network": self.name})
+        assert response.status_code == httpx.codes.OK, response.text
+        listing: dict[str, Any] = response.json()
+        return listing
+
+
+def _create_network(
+    client: httpx.Client, project: str, name: str, *, demand: float = 30.0
+) -> _Network:
+    body = {"name": name, "framework": "PyPSA", "timesteps": ["now"]}
+    response = client.post(f"/projects/{project}/networks", json=body)
+    assert response.status_code == httpx.codes.CREATED, response.text
+    network = _Network(client, project, name)
+    operations: list[dict[str, Any]] = [
+        {"op": "create", "type": "buses", "name": "zone_1"},
+        {
+            "op": "create",
+            "type": "generators",
+            "name": "gas",
+            "body": {"bus": "zone_1", "p_nom": 100.0, "marginal_cost": 50.0},
+        },
+        {
+            "op": "create",
+            "type": "loads",
+            "name": "demand",
+            "body": {"bus": "zone_1", "p_set": demand},
+        },
+    ]
+    response = client.post(f"{network.path}/components:batch", json={"operations": operations})
+    assert response.status_code == httpx.codes.OK, response.text
+    return network
+
+
+def _create_project(client: httpx.Client, aliases: Aliases) -> str:
+    project = aliases.alias("runs")
+    response = client.post("/projects", json={"name": project})
+    assert response.status_code == httpx.codes.CREATED, response.text
+    return project
+
+
+@pytest.fixture
+def network(client: httpx.Client, aliases: Aliases) -> _Network:
+    return _create_network(client, _create_project(client, aliases), "baseline")
+
+
+def _accept(response: httpx.Response) -> str:
+    assert response.status_code == httpx.codes.ACCEPTED, response.text
+    run_id: str = response.json()["id"]
+    return run_id
+
+
+def _wait_until_ended(client: httpx.Client, run_id: str) -> dict[str, Any]:
+    """Every run a test submits must end before the test does: the worker server's solver
+    harness binds the next instruction to the next run it meets."""
+    ended: dict[str, Any] = {}
+
+    def has_ended() -> bool:
+        response = client.get(f"/runs/{run_id}")
+        assert response.status_code == httpx.codes.OK, response.text
+        ended.update(response.json())
+        return ended["status"] in _ENDED
+
+    wait_until(has_ended, f"the run {run_id!r}")
+    return ended
+
+
+def _assert_problem(response: httpx.Response, status: int, slug: str) -> dict[str, Any]:
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == _PROBLEM_JSON
+    problem: dict[str, Any] = response.json()
+    assert problem["type"] == f"/problems/{slug}", problem
+    return problem
+
+
+def test_a_submission_answers_202_json_and_a_location_that_reads_the_run(
+    network: _Network,
+) -> None:
+    # Arrange
+    version_id = network.client.get(network.path).json()["version_id"]
+    expected = {"project": network.project, "name": network.name, "version_id": version_id}
+
+    # Act
+    response = network.submit()
+    run_id = _accept(response)
+    _wait_until_ended(network.client, run_id)
+    followed = httpx.get(network.client.base_url.join(response.headers["location"]))
+
+    # Assert
+    assert response.headers["content-type"] == "application/json"
+    assert response.json()["network"] == expected
+    assert followed.status_code == httpx.codes.OK, followed.text
+    assert followed.headers["content-type"] == "application/json"
+    assert followed.json()["id"] == run_id
+    assert followed.json()["network"] == expected
+
+
+def test_a_run_is_listed_with_the_method_it_reads(network: _Network) -> None:
+    # Arrange
+    run_id = _accept(network.submit())
+    _wait_until_ended(network.client, run_id)
+
+    # Act
+    listing = network.list_runs()
+
+    # Assert
+    assert [(run["id"], run["method"]) for run in listing["items"]] == [(run_id, "optimize")]
+
+
+def test_a_method_the_framework_does_not_declare_is_422_unknown_method_and_lists_no_run(
+    network: _Network,
+) -> None:
+    # Act
+    response = network.submit({"method": "plan"})
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "unknown-method")
+    assert network.list_runs()["items"] == []
+
+
+def test_a_run_of_a_project_that_does_not_exist_is_404_with_its_title_and_detail(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    project = aliases.alias("ghost")
+
+    # Act
+    response = client.post(f"/projects/{project}/networks/baseline/runs", json={})
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.NOT_FOUND, "project-not-found")
+    assert problem["title"] == "Project not found"
+    assert problem["detail"] == f"no project '{project}'"
+
+
+def test_a_run_of_a_network_the_project_does_not_hold_is_404_with_its_title(
+    network: _Network,
+) -> None:
+    # Act
+    response = network.client.post(f"/projects/{network.project}/networks/absent/runs", json={})
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
+    assert problem["title"] == "Network not found"
+
+
+def test_an_unknown_run_is_404_run_not_found_naming_it(client: httpx.Client) -> None:
+    # Act
+    response = client.get("/runs/does-not-exist")
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.NOT_FOUND, "run-not-found")
+    assert problem["detail"] == "no run with id 'does-not-exist'"
+
+
+def test_the_results_of_an_unknown_run_are_404_run_not_found(client: httpx.Client) -> None:
+    # Act
+    response = client.get("/runs/does-not-exist/results")
+
+    # Assert
+    _assert_problem(response, httpx.codes.NOT_FOUND, "run-not-found")
+
+
+@pytest.mark.parametrize("demand", [30.0, 300.0], ids=["succeeded", "failed"])
+def test_a_run_is_listed_as_it_reads(client: httpx.Client, aliases: Aliases, demand: float) -> None:
+    # Arrange
+    network = _create_network(client, _create_project(client, aliases), "baseline", demand=demand)
+    run = _wait_until_ended(client, _accept(network.submit()))
+
+    # Act
+    listing = network.list_runs()
+
+    # Assert
+    assert listing["items"] == [run]
+
+
+def test_the_results_of_a_failed_run_are_409_run_unfinished(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    network = _create_network(client, _create_project(client, aliases), "baseline", demand=300.0)
+    run = _wait_until_ended(client, _accept(network.submit()))
+    assert run["status"] == "failed", run
+
+    # Act
+    response = client.get(f"/runs/{run['id']}/results")
+
+    # Assert
+    _assert_problem(response, httpx.codes.CONFLICT, "run-unfinished")
+
+
+def test_the_results_of_a_run_that_changes_inputs_are_409_naming_its_method(
+    network: _Network,
+) -> None:
+    # Arrange
+    _wait_until_ended(network.client, _accept(network.submit()))
+    run_id = _accept(network.submit({"method": "fix_optimal_dispatch"}))
+    _wait_until_ended(network.client, run_id)
+
+    # Act
+    response = network.client.get(f"/runs/{run_id}/results")
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.CONFLICT, "run-wrote-no-results")
+    assert problem["detail"] == (
+        f"run '{run_id}' ran method 'fix_optimal_dispatch', which changes inputs and writes "
+        "no results"
+    )
+    assert network.client.get(network.path).json()["results_run_id"] is None
+
+
+def test_a_replayed_key_answers_202_json_naming_the_run_network_and_location_of_the_first(
+    network: _Network, aliases: Aliases, composer_server: ComposerServer
+) -> None:
+    # Arrange: held solving, so the network still holds the version the replay names
+    key = aliases.alias("retry-me")
+    write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+    first = network.submit(key=key)
+    run_id = _accept(first)
+    wait_until(
+        lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+        f"the solver to start the run {run_id!r}",
+    )
+
+    # Act
+    try:
+        second = network.submit(key=key)
+        listing = network.list_runs()
+    finally:
+        cancelled = network.client.post(f"/runs/{run_id}/cancel")
+        _wait_until_ended(network.client, run_id)
+
+    # Assert
+    assert second.status_code == httpx.codes.ACCEPTED, second.text
+    assert second.headers["content-type"] == "application/json"
+    assert second.json()["id"] == run_id
+    assert second.json()["network"] == first.json()["network"]
+    assert second.headers["location"] == first.headers["location"]
+    assert [run["id"] for run in listing["items"]] == [run_id]
+    assert cancelled.status_code == httpx.codes.ACCEPTED, cancelled.text
+
+
+def test_submissions_with_no_key_list_a_run_each(network: _Network) -> None:
+    # Arrange
+    for _ in range(2):
+        _wait_until_ended(network.client, _accept(network.submit()))
+
+    # Act
+    listing = network.list_runs()
+
+    # Assert
+    assert (len(listing["items"]), listing["total"]) == (2, 2), listing
+
+
+def test_a_key_reused_for_another_network_is_409_idempotency_conflict(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    project = _create_project(client, aliases)
+    baseline = _create_network(client, project, "baseline")
+    expansion = _create_network(client, project, "expansion")
+    key = aliases.alias("retry-me")
+    _wait_until_ended(client, _accept(baseline.submit(key=key)))
+
+    # Act
+    response = expansion.submit(key=key)
+
+    # Assert
+    _assert_problem(response, httpx.codes.CONFLICT, "idempotency-conflict")
+
+
+def test_a_blank_key_is_422_validation_failed_and_lists_no_run(network: _Network) -> None:
+    # Act
+    response = network.submit(key="")
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
+    assert network.list_runs()["items"] == []

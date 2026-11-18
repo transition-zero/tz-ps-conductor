@@ -63,7 +63,6 @@ from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_logs import *  # noqa: F401, F403
 from tests.steps.run_measures import *  # noqa: F401, F403
 from tests.steps.run_submission import *  # noqa: F401, F403
-from tests.steps.runs_that_change_inputs import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
