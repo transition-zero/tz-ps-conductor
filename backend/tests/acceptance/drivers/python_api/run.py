@@ -2,21 +2,31 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import JsonValue
+from tz_ps_datawarehouse import IdempotencyConflictError
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
     DerivedValue,
+    FailureReason,
     JobStatus,
+    NetworkRef,
     NetworkStatus,
     RunValuesQuery,
+    RunView,
     StoredVersionInput,
 )
-from tz_ps_models.errors import InvalidNetworkValuesError, InvalidSnapshotWeightingsError
+from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
+    UnknownMethodError,
+)
+from tz_ps_runner import RunHasNoResultsError, RunNotFinishedError, RunWroteNoResultsError
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
@@ -25,6 +35,7 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers.interfaces import ResultsRefusal, SubmissionRefusal
 from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
@@ -37,7 +48,7 @@ from tests.acceptance.drivers.solved_values import (
 )
 from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
-from tz_ps_composer import Project
+from tz_ps_composer import NetworkNotFoundError, Project, ProjectNotFoundError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,13 +57,26 @@ if TYPE_CHECKING:
     from tz_ps_models import DerivedValueResult, VersionId
     from tz_ps_runner import SolveRun
 
-    from tests.acceptance.drivers.interfaces import (
-        ResultsRefusal,
-        SeriesKey,
-        SubmissionRefusal,
-        VersionFinding,
-    )
+    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
     from tz_ps_composer import Network
+
+
+_SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, type[Exception]] = {
+    "unknown method": UnknownMethodError,
+    "no project": ProjectNotFoundError,
+    "no network": NetworkNotFoundError,
+    "key used": IdempotencyConflictError,
+}
+_RESULTS_REFUSALS: Mapping[ResultsRefusal, type[RunHasNoResultsError]] = {
+    "not succeeded": RunNotFinishedError,
+    "inputs changed": RunWroteNoResultsError,
+}
+_SOLVE_REFUSALS = (
+    InvalidSnapshotWeightingsError,
+    InvalidNetworkValuesError,
+    UnknownMethodError,
+    IdempotencyConflictError,
+)
 
 
 class PythonRunDriver:
@@ -63,7 +87,8 @@ class PythonRunDriver:
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
-        self._refusal: InvalidSnapshotWeightingsError | InvalidNetworkValuesError | None = None
+        self._refusal: Exception | None = None
+        self._submitted: NetworkRef | None = None
         self._runs: list[SolveRun] = []
         self._versions_before = 0
 
@@ -90,44 +115,119 @@ class PythonRunDriver:
         method: str | None = None,
         idempotency_key: str | None = None,
     ) -> None:
-        self._send_run(project, network, params, None)
-        if self._refusal is not None:
-            raise AssertionError(
-                f"expected the run submitted, found it refused: {self._refusal}"
-            ) from self._refusal
+        self._send_run(project, network, params, None, method, idempotency_key)
 
     def confirm_names_submitted_version(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        run_input = self._read_view().run.input
+        found = run_input.network if isinstance(run_input, StoredVersionInput) else None
+        if found is None or self._submitted is None or found != self._submitted:
+            raise AssertionError(f"expected the run to name {self._submitted}, found {found}")
 
     def confirm_method(self, method: str) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        found = self._read_view().run.method
+        if found != method:
+            raise AssertionError(
+                f"expected the run to solve with method {method!r}, found {found!r}"
+            )
 
     def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        expected = _SUBMISSION_REFUSALS[reason]
+        if not isinstance(self._refusal, expected):
+            raise AssertionError(
+                f"expected the submission refused with a {expected.__name__}, found "
+                f"{self._refusal!r} and the run {self._run}"
+            )
 
     def confirm_results_refused(self, reason: ResultsRefusal) -> None:
-        raise NotImplementedError
+        run = self._run
+        if run is None:
+            raise AssertionError(f"expected a run of the network, found {self._refusal!r}")
+        expected = _RESULTS_REFUSALS[reason]
+        try:
+            result = run.get_result()
+        except RunHasNoResultsError as refusal:
+            if type(refusal) is not expected:
+                raise AssertionError(
+                    f"expected the results refused with a {expected.__name__}, found {refusal!r}"
+                ) from refusal
+            return
+        raise AssertionError(f"expected the results refused as {reason}, found {result}")
 
     def confirm_failed(self, reason: str) -> None:
-        raise NotImplementedError
+        attempt = self._read_ended_view().latest_attempt
+        outcome = attempt.outcome
+        found = None if outcome is None else outcome.failure_reason
+        if attempt.status is not JobStatus.FAILED or found is not FailureReason(reason):
+            raise AssertionError(f"expected the run to fail as {reason!r}, found {attempt}")
 
     def confirm_times_in_order(self) -> None:
-        raise NotImplementedError
+        view = self._read_ended_view()
+        times = [
+            view.run.created_at,
+            view.latest_attempt.started_at,
+            view.latest_attempt.finished_at,
+        ]
+        held = [time for time in times if time is not None]
+        if len(held) != len(times) or held != sorted(held):
+            raise AssertionError(f"expected the run's times in order, found {times}")
 
     def confirm_measurements(self, objective: float) -> None:
-        raise NotImplementedError
+        run = self._read_ended_view().run
+        found, seconds = run.objective, run.solve_seconds
+        if not isinstance(found, float) or not math.isclose(found, objective, rel_tol=TOLERANCE):
+            raise AssertionError(f"expected the objective {objective!r}, found {run}")
+        if seconds is None or seconds < 0:
+            raise AssertionError(f"expected a solve time, found {run}")
 
     def confirm_no_measurements(self) -> None:
-        raise NotImplementedError
+        run = self._read_ended_view().run
+        if (run.objective, run.solve_seconds) != (None, None):
+            raise AssertionError(f"expected no objective and no solve time, found {run}")
 
     def confirm_no_failure(self) -> None:
-        raise NotImplementedError
+        outcome = self._read_ended_view().latest_attempt.outcome
+        if outcome is None or outcome.is_failure:
+            raise AssertionError(f"expected no failure, found {outcome}")
 
     def confirm_second_is_first(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second != first:
+            raise AssertionError(
+                f"expected the second submission to be run {first}, found {second}"
+            )
 
     def confirm_second_is_new(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second == first:
+            raise AssertionError(
+                f"expected the second submission to be a run of its own, found {first} twice"
+            )
+
+    def _get_run_id(self, position: int) -> str:
+        if position >= len(self._runs):
+            raise AssertionError(
+                f"expected run {position + 1} of the scenario, found {len(self._runs)} runs"
+            )
+        return self._runs[position].run_id
+
+    def _wait_until_every_run_ended(self) -> None:
+        for run in self._runs:
+            wait_until(partial(_has_ended, run), f"the run {run.run_id!r}")
+
+    def _read_view(self) -> RunView:
+        run = self._run
+        if run is None:
+            raise AssertionError(f"expected a run of the network, found {self._refusal!r}")
+        return run.runner.get_run_view(run.run_id)
+
+    def _read_ended_view(self) -> RunView:
+        self._get_run()
+        return self._read_view()
 
     def solve_with_unsaved_component(
         self,
@@ -150,12 +250,23 @@ class PythonRunDriver:
         network: str,
         params: Mapping[str, JsonValue],
         component: tuple[str, str, Mapping[str, object]] | None,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self._run = None
         self._run_instruction = None
         self._refusal = None
-        self._project = self._find_project(project)
+        self._submitted = None
         self._network = network
+        try:
+            self._project = self._find_project(project)
+            record = self._project.get_network_record(network)
+        except (ProjectNotFoundError, NetworkNotFoundError) as refusal:
+            self._refusal = refusal
+            return
+        self._submitted = NetworkRef(
+            project=project, name=network, version_id=record.version.version_id
+        )
         self._versions_before = len(self._project.list_versions(network))
         held = self._project.get_network(network)
         if component is not None:
@@ -163,9 +274,11 @@ class PythonRunDriver:
             held.add_component(component_type, name, **attributes)
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
-            self._run = held.solve(params=dict(params))
+            self._run = held.solve(
+                method=method, params=dict(params), idempotency_key=idempotency_key
+            )
             self._runs.append(self._run)
-        except (InvalidSnapshotWeightingsError, InvalidNetworkValuesError) as refusal:
+        except _SOLVE_REFUSALS as refusal:
             self._refusal = refusal
         finally:
             if self._run is None:
@@ -304,6 +417,12 @@ class PythonRunDriver:
             raise AssertionError(
                 f"expected the solve to be refused at {location}, found run {run.run_id} "
                 f"{run.get_status()}: {run.find_outcome()}"
+            )
+        if not isinstance(
+            self._refusal, InvalidSnapshotWeightingsError | InvalidNetworkValuesError
+        ):
+            raise AssertionError(
+                f"expected the solve refused at {location}, found {self._refusal!r}"
             )
         problems = self._refusal.problems
         if not any(
@@ -495,6 +614,10 @@ class PythonRunDriver:
         if solved is None:
             raise AssertionError(f"expected the run to name the version it solved, found {record}")
         return record.output_version_id, solved
+
+
+def _has_ended(run: SolveRun) -> bool:
+    return run.find_outcome() is not None
 
 
 def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:

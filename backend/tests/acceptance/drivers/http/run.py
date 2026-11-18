@@ -16,6 +16,7 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.interfaces import ResultsRefusal, SubmissionRefusal
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -31,17 +32,22 @@ from tests.support.waits import wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import (
-        ResultsRefusal,
-        SeriesKey,
-        SubmissionRefusal,
-        VersionFinding,
-    )
+    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
+_SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, tuple[int, str]] = {
+    "unknown method": (httpx.codes.UNPROCESSABLE_ENTITY, "/problems/unknown-method"),
+    "no project": (httpx.codes.NOT_FOUND, "/problems/project-not-found"),
+    "no network": (httpx.codes.NOT_FOUND, "/problems/network-not-found"),
+    "key used": (httpx.codes.CONFLICT, "/problems/idempotency-conflict"),
+}
+_RESULTS_REFUSALS: Mapping[ResultsRefusal, str] = {
+    "not succeeded": "/problems/run-unfinished",
+    "inputs changed": "/problems/run-wrote-no-results",
+}
 
 
 class HttpRunDriver(HttpDriver):
@@ -56,6 +62,7 @@ class HttpRunDriver(HttpDriver):
         self._results: dict[str, Any] | None = None
         self._network_path = ""
         self._run_ids: list[str] = []
+        self._submitted: dict[str, Any] | None = None
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -80,14 +87,16 @@ class HttpRunDriver(HttpDriver):
         method: str | None = None,
         idempotency_key: str | None = None,
     ) -> None:
-        self._send_run(project, network, framework, params)
-        if self._refusal is not None:
-            raise AssertionError(
-                f"expected the run submitted, found it refused: {self._refusal.json()}"
-            )
+        self._send_run(project, network, framework, params, method, idempotency_key)
 
     def _send_run(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self._run_path = None
         self._run_instruction = None
@@ -96,14 +105,20 @@ class HttpRunDriver(HttpDriver):
         self._refusal = None
         self._framework = framework
         self._network_path = f"/projects/{project}/networks/{network}"
+        self._submitted = self._read_submitted_network(project, network)
+        body: dict[str, JsonValue] = {"solve_params": dict(params)}
+        if method is not None:
+            body["method"] = method
+        headers = {} if idempotency_key is None else {"Idempotency-Key": idempotency_key}
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
             response = self._send(
                 "POST",
                 f"/projects/{project}/networks/{network}/runs",
-                json={"solve_params": dict(params)},
+                json=body,
+                headers=headers,
             )
-            if _is_refused_weighting(response):
+            if response.headers.get("content-type") == _PROBLEM_JSON:
                 self._refusal = response
             else:
                 expect(response, httpx.codes.ACCEPTED)
@@ -115,38 +130,100 @@ class HttpRunDriver(HttpDriver):
         if self._run_path is not None:
             self._run_instruction, self._instruction = self._instruction, None
 
+    def _read_submitted_network(self, project: str, network: str) -> dict[str, Any] | None:
+        """The network as the run should name it, or None where the network is absent."""
+        response = self._send("GET", f"/projects/{project}/networks/{network}")
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return None
+        expect(response, httpx.codes.OK)
+        held = response.json()
+        return {"project": project, "name": network, "version_id": held["version_id"]}
+
     def confirm_names_submitted_version(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        found = self._get_run()["network"]
+        if found != self._submitted:
+            raise AssertionError(f"expected the run to name {self._submitted}, found {found}")
 
     def confirm_method(self, method: str) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        found = self._get_run()["method"]
+        if found != method:
+            raise AssertionError(
+                f"expected the run to solve with method {method!r}, found {found!r}"
+            )
 
     def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        expected_status, expected_type = _SUBMISSION_REFUSALS[reason]
+        _confirm_problem(
+            f"the submission refused as {reason}", self._refusal, expected_status, expected_type
+        )
 
     def confirm_results_refused(self, reason: ResultsRefusal) -> None:
-        raise NotImplementedError
+        response = self._send("GET", f"{self._get_run_path()}/results")
+        _confirm_problem(
+            f"the results refused as {reason}",
+            response,
+            httpx.codes.CONFLICT,
+            _RESULTS_REFUSALS[reason],
+        )
 
     def confirm_failed(self, reason: str) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        if run["status"] != "failed" or run["failure_reason"] != reason:
+            raise AssertionError(f"expected the run to fail as {reason!r}, found {run}")
 
     def confirm_times_in_order(self) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        times = [run[name] for name in ("submitted_at", "started_at", "finished_at")]
+        if None in times:
+            raise AssertionError(
+                f"expected the run to be submitted, started and finished, found {run}"
+            )
+        parsed = [datetime.fromisoformat(time) for time in times]
+        if parsed != sorted(parsed):
+            raise AssertionError(f"expected the run's times in order, found {times}")
 
     def confirm_measurements(self, objective: float) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        found, seconds = run["objective"], run["solve_seconds"]
+        if not isinstance(found, float | int) or not math.isclose(
+            found, objective, rel_tol=TOLERANCE
+        ):
+            raise AssertionError(f"expected the objective {objective!r}, found {run}")
+        if not isinstance(seconds, float | int) or seconds < 0:
+            raise AssertionError(f"expected a solve time, found {run}")
 
     def confirm_no_measurements(self) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        if (run["objective"], run["solve_seconds"]) != (None, None):
+            raise AssertionError(f"expected no objective and no solve time, found {run}")
 
     def confirm_no_failure(self) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        if (run["failure_reason"], run["error"]) != (None, None):
+            raise AssertionError(f"expected no failure, found {run}")
 
     def confirm_second_is_first(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second != first:
+            raise AssertionError(
+                f"expected the second submission to be run {first}, found {second}"
+            )
 
     def confirm_second_is_new(self) -> None:
-        raise NotImplementedError
+        self._wait_until_every_run_ended()
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second == first:
+            raise AssertionError(
+                f"expected the second submission to be a run of its own, found {first} twice"
+            )
+
+    def _wait_until_every_run_ended(self) -> None:
+        for run_id in dict.fromkeys(self._run_ids):
+            self._wait_until_ended(f"/runs/{run_id}")
 
     def solve_with_unsaved_component(
         self,
@@ -306,7 +383,8 @@ class HttpRunDriver(HttpDriver):
 
     def _get_run_path(self) -> str:
         if self._run_path is None:
-            raise AssertionError("expected a run of the network, found none")
+            refusal = None if self._refusal is None else self._refusal.json()
+            raise AssertionError(f"expected a run of the network, found the refusal {refusal}")
         return self._run_path
 
     def _get_run(self) -> dict[str, Any]:
@@ -501,9 +579,14 @@ class HttpRunDriver(HttpDriver):
         return versions
 
 
-def _is_refused_weighting(response: httpx.Response) -> bool:
-    return (
-        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
-        and response.headers.get("content-type") == _PROBLEM_JSON
-        and response.json().get("type") == _REFUSED_WEIGHTING
-    )
+def _confirm_problem(
+    expected: str, response: httpx.Response | None, status: int, problem_type: str
+) -> None:
+    if response is None:
+        raise AssertionError(f"expected {expected}, found no refusal")
+    problem = response.json()
+    if response.status_code != status or problem.get("type") != problem_type:
+        raise AssertionError(
+            f"expected {expected}, a {status} {problem_type}, found {response.status_code}: "
+            f"{problem}"
+        )

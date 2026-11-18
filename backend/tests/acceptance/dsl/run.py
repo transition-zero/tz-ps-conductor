@@ -156,13 +156,19 @@ class RunDsl:
         method: str | None = None,
         idempotency_key: str | None = None,
     ) -> None:
-        """None for ``network`` or ``project`` is the scenario's own."""
-        held_project, held_network, framework, params = self._build_submission()
+        """None for ``network`` or ``project`` is the scenario's own. Only a template's own
+        solve params are sent, never the framework's chosen solver, so a submission naming
+        the default method is the same request as one naming none. A run of a method the
+        scenario names takes no solve params, as each method takes options of its own."""
+        held_project, held_network, framework, _ = self._build_submission()
+        held: Mapping[str, JsonValue] = (
+            {} if self._template is None or method is not None else self._template.solve_params
+        )
         self._driver.submit(
             held_project if project is None else self._root.alias(project),
             optional(network, default=held_network),
             framework,
-            params,
+            held,
             method=method,
             idempotency_key=None if idempotency_key is None else self._root.alias(idempotency_key),
         )
