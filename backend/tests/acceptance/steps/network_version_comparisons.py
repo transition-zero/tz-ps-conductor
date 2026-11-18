@@ -13,6 +13,16 @@ _VERSION = (
 _FIELD = re.compile(r"(?P<field>\w+) from (?P<before>\S+) to (?P<after>\S+)")
 
 
+def _parse_fields(text: str) -> list[tuple[str, str, str]]:
+    parsed = []
+    for clause in text.split(" and in "):
+        match = _FIELD.fullmatch(clause)
+        if match is None:
+            raise ValueError(f"{clause!r} is not a field changed from one value to another")
+        parsed.append((match["field"], match["before"], match["after"]))
+    return parsed
+
+
 @when("the modeller notes the network's current version")
 def _note_version(dsl: Dsl) -> None:
     dsl.network.note_version()
@@ -64,7 +74,7 @@ def _confirm_component_changed(dsl: Dsl, component_type: str, name: str, fields:
     dsl.network.confirm_component_changed(
         component_type,
         name,
-        [(match["field"], match["before"], match["after"]) for match in _FIELD.finditer(fields)],
+        _parse_fields(fields),
     )
 
 
