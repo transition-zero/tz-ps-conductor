@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -97,6 +97,25 @@ UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
 
 ListingOrder = Literal["name", "last updated first"]
+
+SeriesRefusal = Literal["version", "network", "series", "component"]
+"""Why a series read, list or sheet is refused: the network holds no such version, the
+project no such network, the network no such series, or no such component."""
+
+SnapshotWindow = tuple[int, int | None]
+"""The position of the first snapshot a read covers, and how many it covers; None covers
+every snapshot from the first."""
+
+
+@dataclass(frozen=True)
+class SeriesNarrowing:
+    """Which series a read or a list keeps. Each field keeps the series naming one of its
+    values, an empty field keeps every series, and the fields combine."""
+
+    component_types: Sequence[str] = ()
+    attributes: Sequence[str] = ()
+    components: Sequence[str] = ()
+
 
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
@@ -780,6 +799,87 @@ class ImportDriver(Protocol):
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         """Compares the imported version with a later version of the same network that
         holds no snapshot weightings."""
+        ...
+
+
+class SeriesDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A driver keeps the last read, list or sheet, or its refusal, for the checks after it.
+    A ``SeriesKey`` names its component type as the framework spells it, such as ``Load``."""
+
+    def note_version(self, project: str, network: str) -> None:
+        """Notes the network's current version, which ``noted`` later chooses."""
+        ...
+
+    def read(
+        self,
+        project: str,
+        network: str,
+        narrowing: SeriesNarrowing,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None:
+        """None reads the current version over every snapshot."""
+        ...
+
+    def read_one(
+        self,
+        project: str,
+        network: str,
+        key: SeriesKey,
+        version: VersionChoice | None,
+        window: SnapshotWindow | None,
+    ) -> None: ...
+
+    def list_series(
+        self, project: str, network: str, narrowing: SeriesNarrowing, version: VersionChoice | None
+    ) -> None: ...
+
+    def download_sheet(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        attribute: str,
+        components: Sequence[str],
+        version: VersionChoice | None,
+    ) -> None:
+        """None downloads the current version."""
+        ...
+
+    def confirm_read(
+        self, series: Mapping[SeriesKey, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        """The read holds exactly ``series``, over exactly ``snapshots``."""
+        ...
+
+    def confirm_read_holds_only(self, keys: Collection[SeriesKey]) -> None: ...
+
+    def confirm_read_one(self, values: Sequence[float], snapshots: Sequence[str]) -> None: ...
+
+    def confirm_listed(self, lengths: Mapping[SeriesKey, int]) -> None:
+        """The list names exactly the series of ``lengths``, each with its length."""
+        ...
+
+    def confirm_listed_only(self, keys: Collection[SeriesKey]) -> None: ...
+
+    def confirm_version(self, version: VersionChoice) -> None:
+        """The last read or list is of ``version`` of the network it read."""
+        ...
+
+    def confirm_refused(self, refusal: SeriesRefusal) -> None: ...
+
+    def confirm_sheet(
+        self, columns: Mapping[str, Sequence[float]], snapshots: Sequence[str]
+    ) -> None:
+        """The sheet has a column for each component of ``columns``, in that order, holding
+        its values, beside a column of exactly ``snapshots``."""
+        ...
+
+    def confirm_sheet_guards(self, texts: Sequence[str]) -> None:
+        """Each of ``texts``, a component's name or a snapshot, is in the sheet guarded from
+        running as a formula."""
         ...
 
 

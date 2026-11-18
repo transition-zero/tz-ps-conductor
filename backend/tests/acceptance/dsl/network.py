@@ -83,6 +83,10 @@ class NetworkDsl:
     def _driver(self) -> NetworkDriver:
         return self._root.drivers.network
 
+    @property
+    def snapshots(self) -> Sequence[str]:
+        return self._snapshots
+
     def hold_snapshots(self, snapshots: Sequence[str]) -> None:
         self._snapshots = snapshots
 
@@ -196,6 +200,7 @@ class NetworkDsl:
 
     def note_version(self) -> None:
         self._driver.note_version()
+        self._root.series.note_version()
 
     def compare(self, from_version: str, to_version: str) -> None:
         self._driver.compare(_VERSIONS[from_version], _VERSIONS[to_version])
