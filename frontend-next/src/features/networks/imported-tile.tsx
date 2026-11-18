@@ -78,7 +78,7 @@ export function ImportedTile({ network }: { network: Network }) {
 				className="mt-0.5 size-4.5 shrink-0 text-success"
 			/>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span id={titleId} className="font-semibold">
+				<span id={titleId} className="font-semibold wrap-anywhere">
 					{t`Imported ${fileName}`}
 				</span>
 				<span className="text-foreground-secondary tabular-nums">

@@ -776,6 +776,20 @@ test("an import opened from the background toast shows the Imported tile", async
 	expect(tile.getByText("Carrier: no name")).toBeVisible();
 });
 
+test("the Imported tile's title wraps a file name too long for its column", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = importedWithWarnings();
+	await poll();
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(tile.getByText("Imported scigrid-de.nc")).toHaveClass("wrap-anywhere");
+});
+
 test("an import with no warnings shows only the summary line", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
