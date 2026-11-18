@@ -17,7 +17,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
 	renderWithRouter,
@@ -455,4 +455,51 @@ test("clearing the description saves it empty, and the placeholder returns", asy
 	expect(
 		await details.findByRole("button", { name: "Add a description" }),
 	).toBeVisible();
+});
+
+test("a press on the scrim with no draft open closes the details and gives focus back to the ⓘ", async () => {
+	// Arrange
+	const focus = HTMLElement.prototype.focus;
+	vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+		this: HTMLElement,
+		options?: FocusOptions,
+	) {
+		void options?.preventScroll;
+		focus.call(this, options);
+	});
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	await openDetails();
+	const scrim = document.querySelector<HTMLElement>(
+		"[data-slot=drawer-viewport]",
+	);
+	if (!scrim) throw new Error("No scrim");
+
+	// Act
+	await userEvent.click(scrim);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Project details" }),
+		).toBeNull(),
+	);
+	await waitFor(() => expect(info()).toHaveFocus());
+});
+
+test("a long unbroken description wraps inside the details", async () => {
+	// Arrange
+	project = {
+		...project,
+		description: `https://example.com/${"a".repeat(200)}`,
+	};
+
+	// Act
+	const { details } = await openDetails();
+
+	// Assert
+	expect(details.getByRole("button", { name: /example\.com/ })).toHaveClass(
+		"wrap-anywhere",
+	);
 });

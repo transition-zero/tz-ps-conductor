@@ -40,7 +40,6 @@ export function ProjectDetails({
 	onDeleted,
 }: {
 	project: Project;
-	/** Null when the project has no networks; undefined while they are unknown. */
 	lastUpdated: NetworkSummary | null | undefined;
 	onRename: () => void;
 	onDeleted: () => Promise<void>;
@@ -167,7 +166,7 @@ function ProjectDescription({ project }: { project: Project }) {
 			aria-label={t`Description`}
 			className="mt-1.5 text-foreground-secondary data-empty:text-foreground-faint"
 		>
-			<EditablePreview className="w-full px-1.5 py-1 leading-normal" />
+			<EditablePreview className="w-full px-1.5 py-1 leading-normal wrap-anywhere" />
 			<EditableTextarea
 				aria-invalid={refusal !== undefined}
 				aria-describedby={refusal ? refusalId : undefined}

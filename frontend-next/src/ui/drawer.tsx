@@ -8,6 +8,7 @@ type DrawerContextProps = {
 	showSwipeHandle: boolean;
 	swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
 	actionsRef: React.RefObject<DrawerPrimitive.Root.Actions | null>;
+	disablePointerDismissal: boolean;
 };
 
 const DrawerContext = React.createContext<DrawerContextProps | null>(null);
@@ -28,6 +29,7 @@ function Drawer({
 	snapPoints,
 	swipeDirection = "down",
 	actionsRef: callerActionsRef,
+	disablePointerDismissal = false,
 	...props
 }: DrawerPrimitive.Root.Props & {
 	showSwipeHandle?: boolean;
@@ -42,8 +44,16 @@ function Drawer({
 			showSwipeHandle,
 			swipeDirection,
 			actionsRef,
+			disablePointerDismissal,
 		}),
-		[hasSnapPoints, modal, showSwipeHandle, swipeDirection, actionsRef],
+		[
+			hasSnapPoints,
+			modal,
+			showSwipeHandle,
+			swipeDirection,
+			actionsRef,
+			disablePointerDismissal,
+		],
 	);
 
 	return (
@@ -52,6 +62,7 @@ function Drawer({
 				data-slot="drawer"
 				modal={modal}
 				actionsRef={actionsRef}
+				disablePointerDismissal={disablePointerDismissal}
 				snapPoints={snapPoints}
 				swipeDirection={swipeDirection}
 				{...props}
@@ -110,8 +121,15 @@ function DrawerContent({
 	children,
 	...props
 }: DrawerPrimitive.Popup.Props) {
-	const { hasSnapPoints, modal, showSwipeHandle, swipeDirection, actionsRef } =
-		useDrawer();
+	const {
+		hasSnapPoints,
+		modal,
+		showSwipeHandle,
+		swipeDirection,
+		actionsRef,
+		disablePointerDismissal,
+	} = useDrawer();
+	const pressedViewport = React.useRef(false);
 	const swipeAxis =
 		swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
@@ -124,8 +142,18 @@ function DrawerContent({
 				data-slot="drawer-viewport"
 				data-modal={modal}
 				className="pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
+				onPointerDown={(event) => {
+					pressedViewport.current = event.target === event.currentTarget;
+				}}
 				onClick={(event) => {
-					if (modal === true && event.target === event.currentTarget)
+					const pressed = pressedViewport.current;
+					pressedViewport.current = false;
+					if (
+						modal === true &&
+						!disablePointerDismissal &&
+						pressed &&
+						event.target === event.currentTarget
+					)
 						actionsRef.current?.close();
 				}}
 			>
