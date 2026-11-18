@@ -7,6 +7,12 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#. placeholder {0}: relative(lastUpdated.updated_at)
+#: src/features/projects/project-details.tsx
+msgctxt "Last solve, after its status"
+msgid " · {0}"
+msgstr " · {0}"
+
 #: src/features/home/start-cards.tsx
 msgid ".nc file"
 msgstr ".nc file"
@@ -207,6 +213,10 @@ msgstr "About {label}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
+#: src/features/projects/project-details.tsx
+msgid "Add a description"
+msgstr "Add a description"
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Add description"
 msgstr "Add description"
@@ -370,6 +380,7 @@ msgid "Clear selection"
 msgstr "Clear selection"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/projects/project-details.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
@@ -547,6 +558,7 @@ msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
 #: src/features/networks/overview-header.tsx
+#: src/features/projects/project-details.tsx
 msgid "Could not save the description. Try again."
 msgstr "Could not save the description. Try again."
 
@@ -561,6 +573,10 @@ msgstr "Create network"
 #: src/features/projects/new-project-dialog.tsx
 msgid "Create project"
 msgstr "Create project"
+
+#: src/features/projects/project-details.tsx
+msgid "Created"
+msgstr "Created"
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -637,6 +653,7 @@ msgstr "Deleted {name}"
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
@@ -933,8 +950,13 @@ msgid "Keep solving"
 msgstr "Keep solving"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/project-details.tsx
 msgid "Last solve"
 msgstr "Last solve"
+
+#: src/features/projects/project-details.tsx
+msgid "Last updated"
+msgstr "Last updated"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length"
@@ -1068,6 +1090,7 @@ msgstr "Network renamed"
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
 msgid "Networks"
 msgstr "Networks"
@@ -1154,6 +1177,7 @@ msgid "Not blank"
 msgstr "Not blank"
 
 #: src/features/networks/last-solve.tsx
+#: src/features/projects/project-details.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -1272,6 +1296,10 @@ msgstr "Project"
 #: src/features/shell/crumbs.tsx
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
+
+#: src/features/projects/project-details.tsx
+msgid "Project details"
+msgstr "Project details"
 
 #: src/features/networks/network-destination-fields.tsx
 #: src/features/projects/project-page.tsx

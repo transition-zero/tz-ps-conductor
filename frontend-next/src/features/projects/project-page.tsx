@@ -44,6 +44,7 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { networkRow } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
+import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
@@ -73,6 +74,16 @@ export function ProjectPage() {
 		setRenamingIn(name);
 		setRenaming(false);
 	}
+	const leaveIfShown = async () => {
+		if (
+			matchRoute({
+				to: "/projects/$project",
+				params: { project: name },
+				fuzzy: true,
+			})
+		)
+			await navigate({ to: "/projects" });
+	};
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
@@ -155,19 +166,19 @@ export function ProjectPage() {
 				/>
 				<PageHeaderActions>
 					{project && (
+						<ProjectDetails
+							key={`details-${name}`}
+							project={project}
+							lastUpdated={rows && (rows[0] ?? null)}
+							onRename={() => setRenaming(true)}
+							onDeleted={leaveIfShown}
+						/>
+					)}
+					{project && (
 						<ProjectMenu
 							project={project}
 							onRename={() => setRenaming(true)}
-							onDeleted={async () => {
-								if (
-									matchRoute({
-										to: "/projects/$project",
-										params: { project: name },
-										fuzzy: true,
-									})
-								)
-									await navigate({ to: "/projects" });
-							}}
+							onDeleted={leaveIfShown}
 						/>
 					)}
 					{rows?.length !== 0 && (
