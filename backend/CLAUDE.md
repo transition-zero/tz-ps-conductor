@@ -277,7 +277,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   (tz_ps_models), declares the `key` it is read from, and reads it with
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
   refused by name, as the conductor refuses `warehouse`.
-- **No environment variable overrides a key,** except `TZ_PS_COMPOSER_CHECK_RELEASES` over
+- **No environment variable overrides a key,** except `TZ_PS_CONDUCTOR_CHECK_RELEASES` over
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
@@ -534,7 +534,7 @@ The run and job contracts are the `RunStore` docstrings
   and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
   the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
-- **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
+- **The solve process reads its config through the inherited `TZ_PS_CONDUCTOR_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
 - **A cancel is recorded before its workflow is cancelled.** `Runner.cancel` calls

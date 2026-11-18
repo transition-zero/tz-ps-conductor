@@ -41,13 +41,23 @@ test.afterEach(() => {
 	rmSync(state, { recursive: true, force: true });
 });
 
+// The fake refuses --port beside a config document, as the backend does.
+function withoutConfig(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const { [CONFIG_VARIABLE]: _config, ...rest } = env;
+	return rest;
+}
+
 function supervise(
 	mode: string,
 	options: Partial<SupervisorOptions> = {},
 	commandFor: BackendLaunch = (port) => ({
 		command: process.execPath,
 		args: [fakeBackend, "serve", "--port", String(port)],
-		env: { ...process.env, FAKE_BACKEND_MODE: mode, FAKE_BACKEND_STATE: state },
+		env: {
+			...withoutConfig(process.env),
+			FAKE_BACKEND_MODE: mode,
+			FAKE_BACKEND_STATE: state,
+		},
 	}),
 ) {
 	const recorded: Recorded = { ready: [], crashed: [], failed: [] };
@@ -94,6 +104,31 @@ function isAlive(pid: number) {
 		return false;
 	}
 }
+
+test("starts the default launch when the shell holds a config document", async () => {
+	// Arrange
+	const shellConfig = process.env[CONFIG_VARIABLE];
+	process.env[CONFIG_VARIABLE] = "{}";
+	const { supervisor, recorded } = supervise("serve");
+	try {
+		// Act
+		supervisor.start();
+		await expect.poll(() => recorded.ready.length).toBe(1);
+	} finally {
+		try {
+			await supervisor.stop();
+		} finally {
+			if (shellConfig === undefined) {
+				delete process.env[CONFIG_VARIABLE];
+			} else {
+				process.env[CONFIG_VARIABLE] = shellConfig;
+			}
+		}
+	}
+
+	// Assert
+	expect(recorded.failed).toEqual([]);
+});
 
 test("reports the URL of the listening line and no earlier one", async () => {
 	// Arrange
@@ -226,7 +261,7 @@ test("fails at once with the backend's reason when it refuses its configuration"
 	const [error] = recorded.failed;
 	expect(error).toBeInstanceOf(BackendStartError);
 	expect(error?.message).toBe(
-		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+		"--port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set",
 	);
 	expect(recorded.crashed).toEqual([]);
 	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
@@ -473,7 +508,7 @@ test("gives the backend's last error line as a trial start's reason", async () =
 
 	// Assert
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+		"--port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set",
 	);
 });
 

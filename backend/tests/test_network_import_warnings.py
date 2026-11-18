@@ -206,7 +206,7 @@ def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_ha
 def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str) -> Path:
     # The import job opens the warehouse, which applies the document's logging section, so
     # the levels under test go in the document rather than through caplog.
-    log_file = root / "composer.log"
+    log_file = root / "conductor.log"
     sections = {
         "storage": {"root_path": str(root)},
         "logging": {

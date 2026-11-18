@@ -4,7 +4,7 @@ how far the RSS rose.
 Usage: ``import_memory_child.py write <file> <generator count> [<file> <generator count>
 ...]``, or
 ``import_memory_child.py import <warm-up file> <measured file>``. An import reads its
-storage from ``TZ_PS_COMPOSER_CONFIG`` and prints one JSON object: ``rss_before``,
+storage from ``TZ_PS_CONDUCTOR_CONFIG`` and prints one JSON object: ``rss_before``,
 ``rss_peak``, ``values_held`` and ``seconds``.
 """
 

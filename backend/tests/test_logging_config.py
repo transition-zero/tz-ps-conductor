@@ -216,7 +216,7 @@ def declared_library() -> Generator[str]:
 
 
 def _configure_a_file_at_info(tmp_path: Path) -> Path:
-    log_path = tmp_path / "composer.log"
+    log_path = tmp_path / "conductor.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
     return log_path
 
@@ -319,7 +319,7 @@ class TestForwardedLogging:
         self, tmp_path: Path
     ) -> None:
         # Arrange: handlers from an earlier configure, which a solve process must drop.
-        file = FileLoggingConfig(path=str(tmp_path / "composer.log"), level="DEBUG")
+        file = FileLoggingConfig(path=str(tmp_path / "conductor.log"), level="DEBUG")
         configure_logging(LoggingConfig(file=file))
 
         forwarded: list[logging.LogRecord] = []
