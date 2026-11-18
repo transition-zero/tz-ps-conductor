@@ -14,7 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { componentTypeLink } from "@/features/shell/tab-links";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Badge } from "@/ui/badge";
 import {
 	Card,
@@ -58,7 +58,7 @@ function CustomRows({ constraints }: { constraints: Constraint[] }) {
 						key={constraint.name}
 						className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5"
 					>
-						<span className="truncate font-medium text-foreground">
+						<span className="font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
 						<span className="font-mono text-xs wrap-anywhere text-foreground-secondary">
@@ -90,11 +90,20 @@ function GlobalRow({
 	const { i18n } = useLingui();
 	const value = (key: string) => text(constraint[key]) ?? text(defaults[key]);
 	const type = value("type");
-	const constant = Number(constraint.constant ?? defaults.constant ?? 0);
+	const raw =
+		constraint.constant === "" || constraint.constant == null
+			? defaults.constant
+			: constraint.constant;
+	const constant =
+		typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")
+			? Number(raw)
+			: Number.NaN;
 	const words = [
 		value("carrier_attribute") ?? "—",
 		value("sense"),
-		i18n.number(constant),
+		Number.isFinite(constant)
+			? i18n.number(constant, { maximumSignificantDigits: 15 })
+			: (text(raw) ?? "—"),
 	]
 		.filter((word) => word !== null)
 		.join(" ");
@@ -106,7 +115,7 @@ function GlobalRow({
 			>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="flex min-w-0 items-center gap-2">
-						<span className="truncate font-medium text-foreground">
+						<span className="font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
 						{type && <Badge variant="outline">{type}</Badge>}
@@ -187,7 +196,11 @@ export function ConstraintsCard({
 		...getGetFrameworkComponentTypeQueryOptions(network.framework, GLOBAL),
 		enabled: declared === true,
 	});
-	if (isApiNotFound(globals.error)) throw notFound();
+	if (
+		isApiNotFound(globals.error) &&
+		problemOf(globals.error)?.type === "/problems/network-not-found"
+	)
+		throw notFound();
 	const custom = network.constraints ?? [];
 	const link = componentTypeLink(project, name, version ?? null, GLOBAL);
 	const failed = declared === true && (globals.isError || description.isError);
@@ -203,10 +216,10 @@ export function ConstraintsCard({
 			field.default,
 		]),
 	);
-	const skeleton = (
+	const skeleton = (label: string) => (
 		<div
 			role="status"
-			aria-label={t`Loading global constraints`}
+			aria-label={label}
 			className="flex flex-col gap-3 rounded-lg bg-background px-3 py-3"
 		>
 			<Skeleton className="h-4 w-40 bg-foreground/8" />
@@ -225,7 +238,7 @@ export function ConstraintsCard({
 				}}
 			/>
 		);
-	else if (pending) globalBody = skeleton;
+	else if (pending) globalBody = skeleton(t`Loading global constraints`);
 	else if (globals.data !== undefined && globals.data.total > 0)
 		globalBody = (
 			<GlobalRows
@@ -258,7 +271,7 @@ export function ConstraintsCard({
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4">
 				{custom.length === 0 && pending ? (
-					skeleton
+					skeleton(t`Loading constraints`)
 				) : custom.length === 0 && noGlobal ? (
 					<p className="text-sm text-muted-foreground">{t`No constraints.`}</p>
 				) : (
@@ -273,7 +286,7 @@ export function ConstraintsCard({
 							)}
 						</Section>
 						{declared === undefined
-							? skeleton
+							? skeleton(t`Loading global constraints`)
 							: declared && (
 									<Section
 										label={t({ message: "Global", context: "constraints" })}

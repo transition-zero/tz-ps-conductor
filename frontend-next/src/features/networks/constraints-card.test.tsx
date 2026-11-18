@@ -586,3 +586,88 @@ test("no Global heading shows while the framework's types load, nor after for a 
 	);
 	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
 });
+
+test("a small constant keeps its significant digits", async () => {
+	// Arrange
+	globals = [global("Tiny cap", { constant: 0.0001 })];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await section("Global")).findByText("co2_emissions <= 0.0001"),
+	).toBeVisible();
+});
+
+test("an empty constant takes the type's default", async () => {
+	// Arrange
+	defaults.constant = "7";
+	globals = [global("Default cap", { constant: "" })];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await section("Global")).findByText("co2_emissions <= 7"),
+	).toBeVisible();
+});
+
+test("a constant that is not a finite number shows as received", async () => {
+	// Arrange
+	globals = [global("Open cap", { constant: "Infinity" })];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await section("Global")).findByText("co2_emissions <= Infinity"),
+	).toBeVisible();
+});
+
+test("a 404 for an unknown component type shows in the card, with custom still showing", async () => {
+	// Arrange
+	current.constraints = [custom("Limit", "x <= 1")];
+	server.use(
+		getListComponentsMockHandler(() => {
+			throw problem(
+				404,
+				"/problems/component-type-not-found",
+				"No such component type.",
+			);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(await body.findByText("No such component type.")).toBeVisible();
+	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
+	expect(
+		within(body.getByRole("list", { name: "Custom" })).getByText("Limit"),
+	).toBeVisible();
+	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+});
+
+test("with no custom constraints, the whole body loads as Loading constraints", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(
+		await body.findByRole("status", { name: "Loading constraints" }),
+	).toBeInTheDocument();
+	expect(
+		body.queryByRole("status", { name: "Loading global constraints" }),
+	).toBeNull();
+});

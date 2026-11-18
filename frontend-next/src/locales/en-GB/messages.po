@@ -983,6 +983,10 @@ msgid "Links"
 msgstr "Links"
 
 #: src/features/networks/constraints-card.tsx
+msgid "Loading constraints"
+msgstr "Loading constraints"
+
+#: src/features/networks/constraints-card.tsx
 msgid "Loading global constraints"
 msgstr "Loading global constraints"
 
