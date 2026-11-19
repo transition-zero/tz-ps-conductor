@@ -68,7 +68,7 @@ def test_a_series_is_imported_with_the_snapshots() -> None:
     imported = _import(source)
 
     # Assert
-    assert len(imported.timesteps) == 3
+    assert imported.timesteps == tuple(str(snapshot) for snapshot in source.snapshots)
     held = _find_series(imported, "Generator", "solar", "p_max_pu")
     assert normalise_held_value(held) == tuple(_SERIES_BY_ATTRIBUTE["p_max_pu"])
     assert _list_series_attributes(imported, "Generator", "solar") == ["p_max_pu"]
