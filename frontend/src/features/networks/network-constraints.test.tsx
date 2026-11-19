@@ -174,6 +174,30 @@ test.each([
 	},
 );
 
+test("the expression label holds an icon that explains what an expression can hold", async () => {
+	// Arrange
+	serveConstraints(undefined);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await userEvent.hover(
+		within(dialog).getByRole("button", {
+			name: "What an expression can hold",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/A quantity, a comparison, then a number/),
+	).toBeVisible();
+	expect(await screen.findByText(/Generator\[carrier="gas"\]/)).toBeVisible();
+	expect(await screen.findByText(/Ctrl\+Space/)).toBeVisible();
+});
+
 test("Add constraint writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE]);
