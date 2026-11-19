@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -40,6 +42,16 @@ from tz_ps_ports import (
 _TIMEOUT_SECONDS = 30.0
 
 RuntimeFactory = Callable[..., DurableRuntime]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # SQLAlchemy ends a sqlite url's path at a `?`, so DBOS, which takes a url this suite
+    # builds from a temporary path, would open a different file from a direct sqlite3 call.
+    root = (
+        config.option.basetemp or os.environ.get("PYTEST_DEBUG_TEMPROOT") or tempfile.gettempdir()
+    )
+    if "?" in str(root):
+        raise pytest.UsageError(f"this suite's temporary directory cannot hold a `?`: {root}")
 
 
 class RecordingWork:
@@ -124,9 +136,6 @@ def blocking_work() -> type[BlockingWork]:
 
 @pytest.fixture
 def workflows_database(tmp_path: Path) -> Path:
-    # SQLAlchemy ends a sqlite url's path at a `?`, so DBOS, which takes the url, and a
-    # direct sqlite3 open, which takes this path, would reach two different files.
-    assert "?" not in str(tmp_path), tmp_path
     return tmp_path / "dbos.sqlite"
 
 
