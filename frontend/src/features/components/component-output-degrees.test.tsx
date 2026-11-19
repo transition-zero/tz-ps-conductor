@@ -81,7 +81,7 @@ test("a scalar angular output reads in degrees with its radians on hover, and ex
 		getListRunsMockHandler(runPage([])),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/buses",
+		"conductor.columns.PyPSA/buses",
 		JSON.stringify(["carrier", "v_ang"]),
 	);
 	await renderComponentGrid("buses");
@@ -140,7 +140,7 @@ test("selecting a range in an angular output's sheet leaves its chart as it was"
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/buses",
+		"conductor.columns.PyPSA/buses",
 		JSON.stringify(["carrier", "v_ang"]),
 	);
 	await renderComponentGrid("buses");

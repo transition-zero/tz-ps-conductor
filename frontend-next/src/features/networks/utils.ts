@@ -11,36 +11,24 @@ import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 
-const PYPSA_ROWS: readonly { token: string; always: boolean }[] = [
-	{ token: "buses", always: true },
-	{ token: "lines", always: true },
-	{ token: "links", always: false },
-	{ token: "transformers", always: false },
-	{ token: "generators", always: true },
-	{ token: "loads", always: true },
-	{ token: "storage_units", always: true },
-	{ token: "stores", always: false },
-];
-
 export function componentRows(
-	framework: string,
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
 	all = false,
-): { token: string; count: number }[] {
-	const tokens = declared.map((type) => type.url_token);
-	const designed =
-		framework.toLowerCase() === "pypsa"
-			? PYPSA_ROWS.filter(
-					({ token, always }) =>
-						tokens.includes(token) &&
-						(all || always || (counts[token] ?? 0) > 0),
-				).map(({ token }) => token)
-			: tokens;
-	const rows = all
-		? [...designed, ...tokens.filter((token) => !designed.includes(token))]
-		: designed;
-	return rows.map((token) => ({ token, count: counts[token] ?? 0 }));
+): { token: string; glyph: string; count: number }[] {
+	return [...declared]
+		.sort((a, b) => a.display.rank - b.display.rank)
+		.filter(
+			({ url_token, display: { visibility } }) =>
+				all ||
+				visibility === "always" ||
+				(visibility === "when_present" && (counts[url_token] ?? 0) > 0),
+		)
+		.map(({ url_token, display }) => ({
+			token: url_token,
+			glyph: display.glyph,
+			count: counts[url_token] ?? 0,
+		}));
 }
 
 // A url token is already the plural: `tech_nodes` -> `Tech nodes`.

@@ -327,7 +327,7 @@ test("a column the person shows is among the sheet's common fields", async () =>
 	// Arrange
 	arrange();
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "efficiency"]),
 	);
 	await renderComponentGrid();
@@ -372,7 +372,7 @@ test("the sheet's common fields are the ranked fields in rank order, whatever co
 		),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus"]),
 	);
 	await renderComponentGrid();

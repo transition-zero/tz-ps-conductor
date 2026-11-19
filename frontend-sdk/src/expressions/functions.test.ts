@@ -7,10 +7,7 @@ import { FUNCTION_TABLE } from "./functions";
 
 const SHARED = JSON.parse(
 	readFileSync(
-		resolve(
-			import.meta.dirname,
-			"../../../../contracts/grammar/functions.json",
-		),
+		resolve(import.meta.dirname, "../../../contracts/grammar/functions.json"),
 		"utf8",
 	),
 );

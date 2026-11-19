@@ -2,7 +2,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import ReactDOM from "react-dom/client";
 import { registerGridModules } from "./lib/data-grid";
+import { renameStorage } from "./rename-storage";
 import { createQueryClient, getRouter } from "./router";
+
+renameStorage();
 
 const queryClient = createQueryClient();
 const router = getRouter(queryClient);

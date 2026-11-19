@@ -9,7 +9,7 @@ interface Case {
 
 const SHARED: { constraints: Case[]; derived: Case[] } = JSON.parse(
 	readFileSync(
-		resolve(import.meta.dirname, "../../../../contracts/grammar/cases.json"),
+		resolve(import.meta.dirname, "../../../contracts/grammar/cases.json"),
 		"utf8",
 	),
 );

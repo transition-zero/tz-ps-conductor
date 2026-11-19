@@ -16,12 +16,18 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
-import { saveMovedConfigFile } from "./config-document.ts";
+import {
+	DEFAULT_ROOT,
+	expandHome,
+	FORMER_DEFAULT_ROOT,
+	saveMovedConfigFile,
+} from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
-import { readSettings } from "./settings.ts";
+import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
+import { findBackendProgram, readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
@@ -56,6 +62,7 @@ const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
+const MIGRATE_ROOT_LOG_FILE = "migrate-root.log";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
@@ -147,20 +154,35 @@ function stopBeforeStart(
 }
 
 function run(): void {
-	try {
-		saveMovedConfigFile(process.env, homedir());
-	} catch (error) {
-		console.error(`The config file was not saved: ${(error as Error).message}`);
-	}
-	const settings = readSettings(process.env, {
+	const installation = {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
 		platform: process.platform,
+	};
+	// Reads no config until a backend launch, so it can come before the move.
+	const settings = readSettings(process.env, {
+		...installation,
 		loginPath: pathCache(
 			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
 			app.getVersion(),
 		),
 	});
+	const migration = migrateDefaultRoot(
+		findBackendProgram(process.env, installation),
+		settings.env,
+		installation.home,
+		path.join(app.getPath("userData"), MIGRATE_ROOT_LOG_FILE),
+	);
+	if ("detail" in migration) {
+		// Starting now would make an empty storage folder beside the old one.
+		refuseStart(migration);
+		return;
+	}
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
@@ -708,6 +730,40 @@ function run(): void {
 		if (app.isPackaged || github !== undefined) {
 			updates.start();
 		}
+	});
+}
+
+function refuseStart(
+	migration: Extract<RootMigration, { readonly detail: string }>,
+): void {
+	const old = expandHome(FORMER_DEFAULT_ROOT, homedir());
+	const fresh = expandHome(DEFAULT_ROOT, homedir());
+	const { message, remedy } = {
+		"in-use": {
+			message: "Conductor is already running",
+			remedy: `Another Conductor is using ${old}, so it could not be moved to ${fresh}. Close the other Conductor, then open this one again.`,
+		},
+		"config-error": {
+			message: "Conductor could not read its settings",
+			remedy: `The storage folder may already have moved from ${old} to ${fresh}. Fix the settings file there, then open Conductor again.`,
+		},
+		failed: {
+			message: `Conductor could not move ${old}`,
+			remedy: `The folder is still where it was. Fix the cause, then open Conductor again, which moves it to ${fresh}.`,
+		},
+	}[migration.outcome];
+	const detail = `${migration.detail}\n\n${remedy}\n\nWhat the move printed is in ${migration.log}.`;
+	console.error(`${message}: ${detail}`);
+	void app.whenReady().then(async () => {
+		await dialog.showMessageBox({
+			type: "error",
+			message,
+			detail,
+			buttons: ["Quit"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		app.quit();
 	});
 }
 
