@@ -13,6 +13,7 @@ import {
 	GLYPH_PX,
 	MAP_GLYPHS,
 	MARKER_PX,
+	type MapKind,
 	MERGED_PX,
 	PARALLEL_GAP_PX,
 	SMALL_NETWORK_BUSES,
@@ -32,6 +33,7 @@ type LineString = { type: "LineString"; coordinates: Position[] };
 
 type Marker = {
 	id: string;
+	type: MarkerType;
 	bus: string;
 	glyph: string;
 	color: string | null;
@@ -382,6 +384,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			members.set(id, { type, carrier, members: [member] });
 			bySpot.set(key, {
 				id,
+				type,
 				bus: spot.id,
 				glyph,
 				scale,
@@ -397,6 +400,25 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	add("load", loads, loads.p_set);
 	add("storage_unit", storage_units, storage_units.p_nom);
 	add("store", stores, stores.e_nom);
+
+	// 3. The legend: the carriers in use, largest capacity first
+	const used = new Set<string | null>();
+	const capacity = new Map<string, number>();
+	const tally = (names: (string | null)[], values: (number | null)[] | null) =>
+		names.forEach((name, i) => {
+			used.add(name);
+			if (name !== null && values !== null)
+				capacity.set(name, (capacity.get(name) ?? 0) + (values[i] ?? 0));
+		});
+	tally(map.buses.carrier, null);
+	tally(stores.carrier, null);
+	tally(generators.carrier, generators.p_nom);
+	tally(storage_units.carrier, storage_units.p_nom);
+	tally(map.links.carrier, map.links.p_nom);
+	const legend = [...carriers]
+		.filter(([name]) => used.has(name))
+		.map(([name, carrier]) => ({ name, ...carrier }))
+		.sort((a, b) => (capacity.get(b.name) ?? 0) - (capacity.get(a.name) ?? 0));
 
 	const all = [...groups.values()].flatMap((bySpot) => [...bySpot.values()]);
 	const largest = new Map<Group["scale"], number>();
@@ -454,6 +476,17 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		members,
 		details,
 		carriers,
+		legend,
+		counts: {
+			buses: map.buses.name.length,
+			lines: map.lines.name.length,
+			links: map.links.name.length,
+			transformers: map.transformers.name.length,
+			generators: generators.name.length,
+			loads: loads.name.length,
+			storage_units: storage_units.name.length,
+			stores: stores.name.length,
+		},
 		format,
 	};
 }
@@ -500,6 +533,7 @@ export function drawZoom(
 	network: Network,
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
+	hidden: ReadonlySet<MapKind> = new Set(),
 ) {
 	const level = Math.floor(zoom);
 
@@ -616,6 +650,7 @@ export function drawZoom(
 		{ ends: [End, End]; branches: Set<string>; capacity: number; by: Tally }
 	>();
 	for (const branch of network.branches) {
+		if (hidden.has(`${branch.type}s`)) continue;
 		const real: Leg[] = [];
 		for (const leg of branch.legs) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
@@ -717,15 +752,15 @@ export function drawZoom(
 	);
 
 	return {
-		bubbles: collection(bubbles),
+		bubbles: collection(hidden.has("buses") ? [] : bubbles),
 		mixes,
 		buses: collection(
-			lone.map((spot) =>
+			(hidden.has("buses") ? [] : lone).map((spot) =>
 				feature(
 					{ type: "Point" as const, coordinates: spot.at },
 					{
 						name: spot.id,
-						label: spot.label,
+						label: hidden.has("names") ? "" : spot.label,
 						buses: spot.names.length,
 						full: full.has(spot.id),
 					},
@@ -737,7 +772,10 @@ export function drawZoom(
 		symbols: collection(symbols),
 		merged: collection(mergedLines),
 		markers: collection(
-			network.markers.filter((marker) => full.has(marker.properties.bus)),
+			network.markers.filter(
+				({ properties }) =>
+					full.has(properties.bus) && !hidden.has(`${properties.type}s`),
+			),
 		),
 	};
 }

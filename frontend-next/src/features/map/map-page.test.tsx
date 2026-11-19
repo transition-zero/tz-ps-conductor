@@ -25,6 +25,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -1571,3 +1572,319 @@ function grid(
 		y: y + Math.floor(i / 10) * step,
 	}));
 }
+
+async function openShowOnMap() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show on map" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Show on the map" }));
+}
+
+const markerTypes = () =>
+	features("markers").map((f) =>
+		f.properties.glyph === "storage_unit" && f.properties.outline
+			? "store"
+			: String(f.properties.glyph),
+	);
+
+test("Show on map holds one toggle per type in the table's order, then Bus names, every one on", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	const popover = await openShowOnMap();
+
+	// Assert
+	const toggles = popover.getAllByRole("checkbox");
+	expect(toggles.map((toggle) => toggle.closest("label")?.textContent)).toEqual(
+		[
+			"Buses",
+			"Lines",
+			"Links",
+			"Transformers",
+			"Generators",
+			"Loads",
+			"Storage units",
+			"Stores",
+			"Bus names",
+		],
+	);
+	for (const toggle of toggles) expect(toggle).toBeChecked();
+	expect(popover.queryByRole("button", { name: "Reset" })).toBeNull();
+});
+
+test.each([
+	["Buses", () => sourceNames("buses"), []],
+	["Lines", () => sourceNames("branches"), ["t"]],
+	["Transformers", () => sourceNames("branches"), ["n-c"]],
+	["Links", () => sourceNames("links"), []],
+	["Generators", markerTypes, ["load", "storage_unit", "store"]],
+	["Loads", markerTypes, ["generator", "storage_unit", "store"]],
+	["Storage units", markerTypes, ["generator", "load", "store"]],
+	["Stores", markerTypes, ["generator", "load", "storage_unit"]],
+	[
+		"Bus names",
+		() => features("buses").map((f) => f.properties.label),
+		["", "", ""],
+	],
+])("unticking %s hides it from the map", async (label, drawn, expected) => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+
+	// Act
+	await userEvent.click(popover.getByRole("checkbox", { name: label }));
+
+	// Assert
+	expect(popover.getByRole("checkbox", { name: label })).not.toBeChecked();
+	expect(drawn()).toEqual(expected);
+});
+
+test("unticking Buses hides the bubbles, and unticking every branch type hides the merged lines", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5.4;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	expect(features("bubbles")).not.toEqual([]);
+	expect(features("merged")).not.toEqual([]);
+	const popover = await openShowOnMap();
+
+	// Act
+	await userEvent.click(popover.getByRole("checkbox", { name: "Buses" }));
+	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
+
+	// Assert
+	expect(features("bubbles")).toEqual([]);
+	expect(features("buses")).toEqual([]);
+	expect(features("merged")).toEqual([]);
+});
+
+test("Reset appears once a type is hidden and shows every type again", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
+	await userEvent.click(popover.getByRole("checkbox", { name: "Loads" }));
+
+	// Act
+	await userEvent.click(popover.getByRole("button", { name: "Reset" }));
+
+	// Assert
+	for (const toggle of popover.getAllByRole("checkbox"))
+		expect(toggle).toBeChecked();
+	expect(popover.queryByRole("button", { name: "Reset" })).toBeNull();
+	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
+	expect(markerTypes()).toContain("load");
+});
+
+test("Only shows just that type", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+
+	// Act
+	await userEvent.click(popover.getByRole("button", { name: "Only Links" }));
+
+	// Assert
+	const ticked = popover
+		.getAllByRole("checkbox")
+		.filter((toggle) => toggle.getAttribute("aria-checked") === "true")
+		.map((toggle) => toggle.closest("label")?.textContent);
+	expect(ticked).toEqual(["Links"]);
+	expect(sourceNames("links")).toEqual(["hvdc"]);
+	expect(sourceNames("buses")).toEqual([]);
+	expect(sourceNames("branches")).toEqual([]);
+	expect(features("markers")).toEqual([]);
+});
+
+test("the toggles are not remembered: the map shows every type on the next visit", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	const popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await act(() => router.navigate({ href: NETWORK }));
+	await act(() => router.navigate({ href: `${NETWORK}/map` }));
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
+	for (const toggle of (await openShowOnMap()).getAllByRole("checkbox"))
+		expect(toggle).toBeChecked();
+});
+
+test("in Full view Show on map opens inside the full view, and Esc closes only the popover", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await openShowOnMap();
+	const popover = screen.getByRole("dialog", { name: "Show on the map" });
+	const inside = screen
+		.getByRole("dialog", { name: "Map, full view" })
+		.contains(popover);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(inside).toBe(true);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Show on the map" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+async function openLegend(map: NetworkMap) {
+	serveMap(map);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(await screen.findByRole("button", { name: "Legend" }));
+	return within(await screen.findByRole("dialog", { name: "Legend" }));
+}
+
+const legendRows = (
+	legend: Awaited<ReturnType<typeof openLegend>>,
+	heading: string,
+) =>
+	legend
+		.getAllByRole("listitem")
+		.filter(
+			(item) =>
+				item.closest("section")?.querySelector("h3")?.textContent === heading,
+		)
+		.map((item) => item.textContent);
+
+test("the Legend lists the types this network has, with their counts, on the map and at each bus", async () => {
+	// Act
+	const legend = await openLegend(AURELIA);
+
+	// Assert
+	expect(legendRows(legend, "On the map")).toEqual([
+		"Bus4",
+		"Line1",
+		"Link1",
+		"Transformer1",
+	]);
+	expect(legendRows(legend, "At each bus")).toEqual([
+		"Generator1",
+		"Load1",
+		"Storage unit1",
+		"Store1",
+	]);
+	expect(legend.getByText("Line").closest("li")).toHaveAttribute(
+		"title",
+		"AC lines; thicker lines carry more (s_nom)",
+	);
+});
+
+test("the Legend leaves out the types a network lacks, and its bubble line on a network too small to cluster", async () => {
+	// Act
+	const legend = await openLegend(UK);
+
+	// Assert
+	expect(legendRows(legend, "On the map")).toEqual(["Bus5", "Line1"]);
+	expect(legend.queryByRole("heading", { name: "At each bus" })).toBeNull();
+	expect(legend.queryByRole("heading", { name: "Carriers" })).toBeNull();
+	expect(
+		legend.queryByText("Bubble = nearby buses, sized by installed MW"),
+	).toBeNull();
+});
+
+test("the Legend explains bubbles on a network that clusters", async () => {
+	// Act
+	const legend = await openLegend(GERMANY);
+
+	// Assert
+	expect(
+		legend.getByText("Bubble = nearby buses, sized by installed MW"),
+	).toBeVisible();
+});
+
+const CARRIERS = networkMap({
+	buses: [{ name: "North", x: 10, y: 54, carrier: "AC" }],
+	generators: ["coal", "gas", "nuclear", "oil", "solar", "wind", "hydro"].map(
+		(carrier, i) => ({
+			name: carrier,
+			bus: "North",
+			carrier,
+			p_nom: 100 * (i + 1),
+		}),
+	),
+	links: [
+		{ name: "dc", bus0: "North", bus1: "North", carrier: "DC", p_nom: 1 },
+	],
+	carriers: [
+		"AC",
+		"DC",
+		"coal",
+		"gas",
+		"hydro",
+		"nuclear",
+		"oil",
+		"solar",
+		"unused",
+		"wind",
+	].map((name) => ({
+		name,
+		color: "#888888",
+		nice_name: name === "wind" ? "Onshore wind" : null,
+	})),
+});
+
+test("the Legend ranks the carriers in use by capacity, shows six, and Show all adds a search", async () => {
+	// Arrange
+	const legend = await openLegend(CARRIERS);
+
+	// Assert
+	expect(legendRows(legend, "Carriers")).toEqual([
+		"hydro",
+		"Onshore wind",
+		"solar",
+		"oil",
+		"nuclear",
+		"gas",
+	]);
+
+	// Act
+	await userEvent.click(legend.getByRole("button", { name: "Show all 9" }));
+
+	// Assert
+	expect(legendRows(legend, "Carriers")).toHaveLength(9);
+	expect(legend.queryByText("unused")).toBeNull();
+	const search = legend.getByRole("searchbox", { name: "Search carriers" });
+	expect(search).toHaveAttribute("placeholder", "Search 9 carriers");
+
+	// Act
+	await userEvent.type(search, "wind");
+
+	// Assert
+	expect(legendRows(legend, "Carriers")).toEqual(["Onshore wind"]);
+
+	// Act
+	await userEvent.clear(search);
+	await userEvent.type(search, "zzz");
+
+	// Assert
+	expect(legend.getByText("No carrier matches")).toBeVisible();
+
+	// Act
+	await userEvent.click(legend.getByRole("button", { name: "Show fewer" }));
+
+	// Assert
+	expect(legendRows(legend, "Carriers")).toHaveLength(6);
+	expect(legend.queryByRole("searchbox")).toBeNull();
+});

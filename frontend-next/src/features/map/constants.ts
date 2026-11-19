@@ -45,3 +45,18 @@ export const TOOLTIP_GAP_PX = 14;
 // Room kept for the tooltip at the pane's right edge.
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };
+
+// What Show on map toggles, in the component table's tab order.
+export const MAP_KINDS = [
+	"buses",
+	"lines",
+	"links",
+	"transformers",
+	"generators",
+	"loads",
+	"storage_units",
+	"stores",
+	"names",
+] as const;
+export type MapKind = (typeof MAP_KINDS)[number];
+export const LEGEND_CARRIERS = 6;

@@ -18,9 +18,12 @@ import {
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
+	type MapKind,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
+import { MapLegend } from "@/features/map/map-legend";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
+import { ShowOnMap } from "@/features/map/show-on-map";
 import {
 	clusterIndex,
 	drawGlyph,
@@ -134,10 +137,11 @@ export function MapView({
 	const map = useRef<MapRef | null>(null);
 	const [zoom, setZoom] = useState(0);
 	const [hover, setHover] = useState<MapHover | null>(null);
+	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index),
-		[network, zoom, index],
+		() => drawZoom(network, zoom, index, kindsOff),
+		[network, zoom, index, kindsOff],
 	);
 	const pane = useRef<HTMLDivElement | null>(null);
 	const fitOptions = () => ({
@@ -269,7 +273,13 @@ export function MapView({
 				{hover && (
 					<MapTooltip hover={hover} network={network} mixes={drawn.mixes} />
 				)}
-				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
+				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
+					<ShowOnMap
+						hidden={kindsOff}
+						onHiddenChange={setKindsOff}
+						container={section}
+					/>
+					<MapLegend network={network} container={section} />
 					<Button
 						ref={trigger}
 						variant="ghost"

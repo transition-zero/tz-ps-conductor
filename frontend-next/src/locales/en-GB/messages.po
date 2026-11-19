@@ -382,6 +382,10 @@ msgstr "A project of that name already exists."
 msgid "About {label}"
 msgstr "About {label}"
 
+#: src/features/map/map-legend.tsx
+msgid "AC lines; thicker lines carry more (s_nom)"
+msgstr "AC lines; thicker lines carry more (s_nom)"
+
 #. placeholder {0}: project.name
 #: src/features/projects/project-menu.tsx
 msgid "Actions for {0}"
@@ -452,6 +456,10 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
+#: src/features/map/map-legend.tsx
+msgid "At each bus"
+msgstr "At each bus"
+
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
@@ -496,6 +504,10 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
+#: src/features/map/map-legend.tsx
+msgid "Bubble = nearby buses, sized by installed MW"
+msgstr "Bubble = nearby buses, sized by installed MW"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -504,10 +516,17 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Bus"
 msgstr "Bus"
 
+#: src/features/map/show-on-map.tsx
+msgid "Bus names"
+msgstr "Bus names"
+
+#: src/features/map/map-legend.tsx
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Buses"
@@ -553,6 +572,10 @@ msgstr "Cards"
 #: src/features/map/map-tooltip.tsx
 msgid "Carrier"
 msgstr "Carrier"
+
+#: src/features/map/map-legend.tsx
+msgid "Carriers"
+msgstr "Carriers"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -648,6 +671,10 @@ msgstr "Contains"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Continue in background"
 msgstr "Continue in background"
+
+#: src/features/map/map-legend.tsx
+msgid "Controllable links such as HVDC"
+msgstr "Controllable links such as HVDC"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
@@ -1095,10 +1122,12 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Generator"
 msgstr "Generator"
 
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Generators"
@@ -1108,6 +1137,10 @@ msgstr "Generators"
 msgctxt "snapshot weighting"
 msgid "Generators"
 msgstr "Generators"
+
+#: src/features/map/map-legend.tsx
+msgid "Generators at their bus"
+msgstr "Generators at their bus"
 
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
@@ -1272,6 +1305,10 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/map/map-legend.tsx
+msgid "Legend"
+msgstr "Legend"
+
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length"
@@ -1301,15 +1338,26 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/map/map-legend.tsx
+msgid "Line"
+msgstr "Line"
+
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/map/map-legend.tsx
+msgid "Link"
+msgstr "Link"
+
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
 
+#: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Load"
 msgstr "Load"
@@ -1326,9 +1374,14 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
+
+#: src/features/map/map-legend.tsx
+msgid "Loads at their bus"
+msgstr "Loads at their bus"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Make a copy"
@@ -1489,6 +1542,10 @@ msgstr "Next"
 msgid "No buses yet."
 msgstr "No buses yet."
 
+#: src/features/map/map-legend.tsx
+msgid "No carrier matches"
+msgstr "No carrier matches"
+
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
 msgstr "No constraints."
@@ -1606,6 +1663,18 @@ msgstr "on"
 #: src/features/runs/option-control.tsx
 msgid "On"
 msgstr "On"
+
+#: src/features/map/map-legend.tsx
+msgid "On the map"
+msgstr "On the map"
+
+#: src/features/map/show-on-map.tsx
+msgid "Only"
+msgstr "Only"
+
+#: src/features/map/show-on-map.tsx
+msgid "Only {label}"
+msgstr "Only {label}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Open"
@@ -1796,6 +1865,10 @@ msgstr "Renamed to {to}"
 msgid "Report a bug"
 msgstr "Report a bug"
 
+#: src/features/map/show-on-map.tsx
+msgid "Reset"
+msgstr "Reset"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -1867,6 +1940,15 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
+#. placeholder {0}: carriers.length
+#: src/features/map/map-legend.tsx
+msgid "Search {0} carriers"
+msgstr "Search {0} carriers"
+
+#: src/features/map/map-legend.tsx
+msgid "Search carriers"
+msgstr "Search carriers"
+
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
@@ -1894,13 +1976,27 @@ msgstr "Series in the way"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#. placeholder {0}: carriers.length
+#: src/features/map/map-legend.tsx
+msgid "Show all {0}"
+msgstr "Show all {0}"
+
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
 msgstr "Show all types"
 
+#: src/features/map/map-legend.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
+
+#: src/features/map/show-on-map.tsx
+msgid "Show on map"
+msgstr "Show on map"
+
+#: src/features/map/show-on-map.tsx
+msgid "Show on the map"
+msgstr "Show on the map"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
@@ -1953,18 +2049,26 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Storage unit"
 msgstr "Storage unit"
 
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
 
+#: src/features/map/map-legend.tsx
+msgid "Storage units at their bus"
+msgstr "Storage units at their bus"
+
+#: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Store"
 msgstr "Store"
 
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Stores"
 msgstr "Stores"
@@ -1973,6 +2077,10 @@ msgstr "Stores"
 msgctxt "snapshot weighting"
 msgid "Stores"
 msgstr "Stores"
+
+#: src/features/map/map-legend.tsx
+msgid "Stores at their bus"
+msgstr "Stores at their bus"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
@@ -2142,9 +2250,18 @@ msgstr "To (inclusive)"
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
+#: src/features/map/map-legend.tsx
+msgid "Transformer"
+msgstr "Transformer"
+
+#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Transformers"
 msgstr "Transformers"
+
+#: src/features/map/map-legend.tsx
+msgid "Transformers between voltage levels"
+msgstr "Transformers between voltage levels"
 
 #: src/features/projects/projects-page.tsx
 msgid "Try a different name, or start a new project."
