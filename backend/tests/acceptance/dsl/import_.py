@@ -125,16 +125,16 @@ class ImportDsl:
         self._root.drivers.network.has_imported_network(project, name)
 
     def has_file(self, description: str) -> None:
-        self._driver.has_file(_FILE_NAMES[description])
+        self._driver.has_file(_FRAMEWORK, _FILE_NAMES[description])
 
     def has_example_file(self, file_name: str) -> None:
-        self._driver.has_file(file_name)
+        self._driver.has_file(_FRAMEWORK, file_name)
 
     def has_calliope_example(self, example: str) -> None:
-        raise NotImplementedError
+        self._driver.has_file(_CALLIOPE, _CALLIOPE_EXAMPLES[example])
 
     def has_changed_calliope_file(self, change: str) -> None:
-        raise NotImplementedError
+        self._driver.has_file(_CALLIOPE, _CALLIOPE_CHANGES[change])
 
     def imports(self, network: str | None = None) -> None:
         name = optional(network, default=_NETWORK)
@@ -157,24 +157,27 @@ class ImportDsl:
 
     def confirm_refused_as_unrepresentable(self, named: str) -> None:
         """``named`` is each text the refusal names, quoted and joined by ``and``."""
-        raise NotImplementedError
+        self._driver.confirm_import_refused("not representable", _QUOTED.findall(named))
 
     def confirm_warned_at(self, texts: str, locations: str) -> None:
         """One warning at each of ``locations``, each naming every one of ``texts``. Both
         are quoted and joined by ``and``."""
-        raise NotImplementedError
+        named = tuple(_QUOTED.findall(texts))
+        self._driver.confirm_warnings(
+            [FileWarning(location, named) for location in _QUOTED.findall(locations)]
+        )
 
     def confirm_transmission_techs(self, count: int) -> None:
-        raise NotImplementedError
+        self._driver.confirm_transmission_techs(count)
 
     def confirm_custom_maths(self, entries: Sequence[str]) -> None:
-        raise NotImplementedError
+        self._driver.confirm_custom_maths(entries)
 
     def confirm_undeclared_as_in_file(self, attribute: str) -> None:
-        raise NotImplementedError
+        self._driver.confirm_undeclared_as_in_file(attribute)
 
     def confirm_held_by_no_component(self, attribute: str) -> None:
-        raise NotImplementedError
+        self._driver.confirm_held_by_no_component(attribute)
 
     def confirm_warnings(self, warnings: Sequence[tuple[str, Sequence[str]]]) -> None:
         """Each warning is its location and the texts its message holds."""

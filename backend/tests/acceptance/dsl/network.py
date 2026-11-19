@@ -35,10 +35,17 @@ _COMPONENT_TYPE_BY_WORD = {
     "buses": "Bus",
     "generator": "Generator",
     "generators": "Generator",
+    "global": "Global",
     "link": "Link",
     "load": "Load",
     "loads": "Load",
+    "node": "Node",
+    "nodes": "Node",
     "process": "Process",
+    "tech": "Tech",
+    "techs": "Tech",
+    "tech node": "TechNode",
+    "tech nodes": "TechNode",
 }
 _NO_COMPONENTS = "no components"
 _TAKEN = "the name is taken"
@@ -662,6 +669,6 @@ def _parse_counts(text: str) -> dict[str, int]:
         return {}
     counts: dict[str, int] = {}
     for part in text.replace(" and ", ", ").split(", "):
-        count, word = part.split(" ")
+        count, word = part.split(" ", 1)
         counts[_COMPONENT_TYPE_BY_WORD[word]] = int(count)
     return counts

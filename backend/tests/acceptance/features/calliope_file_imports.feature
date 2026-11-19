@@ -60,4 +60,4 @@ Feature: Importing a Calliope model file
     And a Calliope file of the national-scale example in which an undeclared input varies over timesteps
     When the modeller imports the file as network "national"
     Then no component of the network holds "mystery_series"
-    And the import warns only of "mystery_series" at "Global.global.mystery_series"
+    And the import warns only that it left out the value at "Global.global.mystery_series", naming "mystery_series" and "varies over timesteps"

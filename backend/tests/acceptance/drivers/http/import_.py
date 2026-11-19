@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from tests.acceptance.drivers import calliope_networks
+from tests.acceptance.drivers.calliope_networks import FoundComponent
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.network_files import (
     FRAMEWORK,
@@ -38,7 +40,9 @@ _UNREADABLE = "network-file-unreadable"
 _LOAD_FAILURES: dict[ImportRefusal, str | None] = {
     "not a network file": "unreadable_content",
     "snapshots not one list": None,
+    "not representable": "unreadable_content",
 }
+_HELD_APART = ("name", "component_type", "unmapped")
 _VALUE_LEFT_OUT = "network-file-value-left-out"
 
 
@@ -49,6 +53,7 @@ class HttpImportDriver(HttpDriver):
         self._project = ""
         self._name = ""
         self._file: Path | None = None
+        self._file_framework = FRAMEWORK
         self._warnings: list[dict[str, Any]] = []
         self._ended: dict[str, Any] = {}
 
@@ -121,14 +126,15 @@ class HttpImportDriver(HttpDriver):
         if changed:
             raise AssertionError(f"expected no snapshot weighting changed, found {changed}")
 
-    def has_file(self, file_name: str) -> None:
-        self._file = write_file(self._files, file_name)
+    def has_file(self, framework: str, file_name: str) -> None:
+        self._file = write_file(self._files, framework, file_name)
+        self._file_framework = framework
 
     def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
         if self._file is None:
             raise AssertionError("expected a file from the scenario's set-up, found none")
         self._project, self._name = project, network
-        self._ended = self._submit_import(project, network, FRAMEWORK, self._file)
+        self._ended = self._submit_import(project, network, self._file_framework, self._file)
         self._warnings = self._ended["warnings"]
         if not refusal_expected and self._ended["status"] != "succeeded":
             raise AssertionError(
@@ -152,8 +158,11 @@ class HttpImportDriver(HttpDriver):
             self._ended.get("network"),
         )
         expected = ("failed", _UNREADABLE, _LOAD_FAILURES[refusal], None)
-        if found != expected:
-            raise AssertionError(f"expected the import to end {expected}, found {self._ended}")
+        error = self._ended.get("error") or ""
+        if found != expected or not all(text in error for text in texts):
+            raise AssertionError(
+                f"expected the import to end {expected}, naming {list(texts)}, found {self._ended}"
+            )
 
     def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
         if self._ended.get("dropped_warnings"):
@@ -207,16 +216,40 @@ class HttpImportDriver(HttpDriver):
             )
 
     def confirm_transmission_techs(self, count: int) -> None:
-        raise NotImplementedError
+        calliope_networks.confirm_transmission_techs(count, self._list_found_components())
 
     def confirm_custom_maths(self, entries: Sequence[str]) -> None:
-        raise NotImplementedError
+        calliope_networks.confirm_custom_maths(entries, self._list_found_components())
 
     def confirm_undeclared_as_in_file(self, attribute: str) -> None:
-        raise NotImplementedError
+        if self._file is None:
+            raise AssertionError("expected a file from the scenario's set-up, found none")
+        calliope_networks.confirm_undeclared_as_in_file(
+            self._file, attribute, self._list_found_components()
+        )
 
     def confirm_held_by_no_component(self, attribute: str) -> None:
-        raise NotImplementedError
+        calliope_networks.confirm_held_by_no_component(attribute, self._list_found_components())
+
+    def _list_found_components(self) -> list[FoundComponent]:
+        self._framework = self._read_imported_network()["framework"]
+        network = f"/projects/{self._project}/networks/{self._name}"
+        found: list[FoundComponent] = []
+        for component_type in self._list_component_types():
+            response = self._send(
+                "GET", f"{network}/components/{self._get_url_token(component_type)}"
+            )
+            expect(response, httpx.codes.OK)
+            found.extend(
+                FoundComponent(
+                    component_type,
+                    item["name"],
+                    {key: value for key, value in item.items() if key not in _HELD_APART},
+                    item.get("unmapped") or {},
+                )
+                for item in response.json()["items"]
+            )
+        return found
 
     def _read_imported_network(self) -> dict[str, Any]:
         response = self._send("GET", f"/projects/{self._project}/networks/{self._name}")

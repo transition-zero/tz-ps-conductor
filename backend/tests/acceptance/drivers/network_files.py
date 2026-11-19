@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 import pypsa
 
 from tests.acceptance.drivers.interfaces import FileWarning
+from tests.support.calliope_files import write_calliope_file
 from tests.support.network_files import read_upload
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 FRAMEWORK = "PyPSA"
+CALLIOPE = "Calliope"
 _STANDARD_TYPE = "standard_type"
 
 
@@ -23,7 +25,9 @@ class FoundFileWarning:
     value_left_out: bool
 
 
-def write_file(directory: Path, file_name: str) -> Path:
+def write_file(directory: Path, framework: str, file_name: str) -> Path:
+    if framework == CALLIOPE:
+        return write_calliope_file(directory, file_name)
     path = directory / file_name
     path.write_bytes(read_upload(file_name))
     return path

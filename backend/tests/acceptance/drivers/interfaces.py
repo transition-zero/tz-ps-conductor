@@ -1026,8 +1026,9 @@ class ImportDriver(Protocol):
         holds no snapshot weightings."""
         ...
 
-    def has_file(self, file_name: str) -> None:
-        """Writes the file of that name, outside the system under test, for ``imports``."""
+    def has_file(self, framework: str, file_name: str) -> None:
+        """Writes the file of that name, outside the system under test, for ``imports`` to
+        import as a file of ``framework``."""
         ...
 
     def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
