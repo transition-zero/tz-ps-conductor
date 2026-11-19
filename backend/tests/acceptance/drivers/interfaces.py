@@ -121,7 +121,7 @@ class WriteWarning:
     value: float | None = None
 
 
-ImportRefusal = Literal["not a network file", "snapshots not one list"]
+ImportRefusal = Literal["not a network file", "snapshots not one list", "not representable"]
 
 
 @dataclass(frozen=True)
@@ -1040,7 +1040,9 @@ class ImportDriver(Protocol):
         PyPSA reads from the file."""
         ...
 
-    def confirm_import_refused(self, refusal: ImportRefusal) -> None: ...
+    def confirm_import_refused(self, refusal: ImportRefusal, texts: Sequence[str] = ()) -> None:
+        """The refusal's message holds each of ``texts``."""
+        ...
 
     def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
         """The import warned of each of ``warnings`` and of nothing else."""
@@ -1053,10 +1055,30 @@ class ImportDriver(Protocol):
     def confirm_constraint(self, name: str, expression: str, description: str) -> None: ...
 
     def confirm_undeclared_kept(
-        self, component_type: str, name: str, column: str, value: str
+        self, component_type: str, name: str, column: str, value: str | float
     ) -> None:
         """The component keeps ``value`` under ``column``, which the framework does not
         declare."""
+        ...
+
+    def confirm_transmission_techs(self, count: int) -> None:
+        """``count`` of the Calliope network's techs have the base tech ``transmission``,
+        and no TechNode names one of them."""
+        ...
+
+    def confirm_custom_maths(self, entries: Sequence[str]) -> None:
+        """The Calliope network's Global holds custom maths of exactly these entries, each
+        with content."""
+        ...
+
+    def confirm_undeclared_as_in_file(self, attribute: str) -> None:
+        """Each tech the imported file gives a value of ``attribute`` keeps that value as
+        undeclared, and no other component holds one. The driver reads the file itself,
+        outside the system under test."""
+        ...
+
+    def confirm_held_by_no_component(self, attribute: str) -> None:
+        """No component holds ``attribute``, declared or undeclared."""
         ...
 
 

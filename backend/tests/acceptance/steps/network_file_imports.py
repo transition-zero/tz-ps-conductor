@@ -43,12 +43,13 @@ def _confirm_not_listed(dsl: Dsl, network: str) -> None:
 @then(
     parsers.re(
         r'(?P<component_type>\w+) "(?P<name>[^"]+)" keeps the undeclared "(?P<column>[^"]+)" '
-        r'as "(?P<value>[^"]*)"'
+        r'as (?:"(?P<text>[^"]*)"|(?P<number>-?[\d.]+))'
     )
 )
 def _confirm_undeclared_kept(
-    dsl: Dsl, component_type: str, name: str, column: str, value: str
+    dsl: Dsl, component_type: str, name: str, column: str, text: str | None, number: str | None
 ) -> None:
+    value: str | float = float(number) if number is not None else text or ""
     dsl.import_.confirm_undeclared_kept(component_type, name, column, value)
 
 

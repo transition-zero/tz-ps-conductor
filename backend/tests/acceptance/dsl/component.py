@@ -30,6 +30,7 @@ COMPONENT_TYPES = {
     "process": "Process",
     "shape": "Shape",
     "store": "Store",
+    "tech": "Tech",
     "transformer": "Transformer",
 }
 _DEFAULTS: dict[str, dict[str, object]] = {

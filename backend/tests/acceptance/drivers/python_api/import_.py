@@ -154,7 +154,7 @@ class PythonImportDriver:
         counts = Counter(component.component_type for component in network.components)
         confirm_contents(self._file, counts, list(network.timesteps))
 
-    def confirm_import_refused(self, refusal: ImportRefusal) -> None:
+    def confirm_import_refused(self, refusal: ImportRefusal, texts: Sequence[str] = ()) -> None:
         found = self._refusal
         if refusal == "not a network file":
             refused = (
@@ -192,7 +192,7 @@ class PythonImportDriver:
             )
 
     def confirm_undeclared_kept(
-        self, component_type: str, name: str, column: str, value: str
+        self, component_type: str, name: str, column: str, value: str | float
     ) -> None:
         component = self._get_project().get_network(self._name).find_component(component_type, name)
         found = None if component is None else component.unmapped.get(column)
@@ -201,6 +201,18 @@ class PythonImportDriver:
                 f"expected {component_type} {name!r} to keep {value!r} under {column!r}, "
                 f"found {component}"
             )
+
+    def confirm_transmission_techs(self, count: int) -> None:
+        raise NotImplementedError
+
+    def confirm_custom_maths(self, entries: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_undeclared_as_in_file(self, attribute: str) -> None:
+        raise NotImplementedError
+
+    def confirm_held_by_no_component(self, attribute: str) -> None:
+        raise NotImplementedError
 
     @contextmanager
     def _record_warnings(self) -> Iterator[None]:

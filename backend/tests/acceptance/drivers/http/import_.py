@@ -144,7 +144,7 @@ class HttpImportDriver(HttpDriver):
         counts = {types[token]: count for token, count in held["component_counts"].items()}
         confirm_contents(self._file, counts, held["timesteps"])
 
-    def confirm_import_refused(self, refusal: ImportRefusal) -> None:
+    def confirm_import_refused(self, refusal: ImportRefusal, texts: Sequence[str] = ()) -> None:
         found = (
             self._ended.get("status"),
             self._ended.get("failure_reason"),
@@ -188,7 +188,7 @@ class HttpImportDriver(HttpDriver):
             )
 
     def confirm_undeclared_kept(
-        self, component_type: str, name: str, column: str, value: str
+        self, component_type: str, name: str, column: str, value: str | float
     ) -> None:
         self._framework = self._read_imported_network()["framework"]
         token = self._get_url_token(component_type)
@@ -205,6 +205,18 @@ class HttpImportDriver(HttpDriver):
                 f"expected {component_type} {name!r} to keep {value!r} under {column!r}, "
                 f"found {matching}"
             )
+
+    def confirm_transmission_techs(self, count: int) -> None:
+        raise NotImplementedError
+
+    def confirm_custom_maths(self, entries: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_undeclared_as_in_file(self, attribute: str) -> None:
+        raise NotImplementedError
+
+    def confirm_held_by_no_component(self, attribute: str) -> None:
+        raise NotImplementedError
 
     def _read_imported_network(self) -> dict[str, Any]:
         response = self._send("GET", f"/projects/{self._project}/networks/{self._name}")
