@@ -468,6 +468,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		hidden: map.buses.name.length - spotOf.size,
 		buses: spotOf.size,
 		spots: [...spots.values()],
+		spotById: new Map([...spots.values()].map((spot) => [spot.id, spot])),
 		branches,
 		branchOf: new Map(
 			branches.map((branch) => [`${branch.type} ${branch.name}`, branch]),
@@ -540,25 +541,16 @@ export function drawZoom(
 	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
 	const bubbles: Feature<Point, Bubble>[] = [];
-	const mixes = new Map<number, Map<string, number>>();
-	const spotById = new Map(network.spots.map((spot) => [spot.id, spot]));
 	for (const point of index?.getClusters([-180, -90, 180, 90], level) ?? []) {
 		const { properties } = point;
 		if (!("cluster" in properties) || index === null) continue;
 		const at = point.geometry.coordinates as Position;
 		const end = { key: `bubble ${properties.cluster_id}`, at };
-		const mix = new Map<string, number>();
 		for (const leaf of index.getLeaves(
 			properties.cluster_id,
 			Number.POSITIVE_INFINITY,
-		)) {
+		))
 			gathered.set(leaf.properties.id, end);
-			for (const name of spotById.get(leaf.properties.id)?.names ?? []) {
-				const detail = network.details.get(name);
-				if (detail) addMix(mix, detail.mix);
-			}
-		}
-		mixes.set(properties.cluster_id, mix);
 		bubbles.push(
 			feature(
 				{ type: "Point", coordinates: at },
@@ -753,7 +745,6 @@ export function drawZoom(
 
 	return {
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
-		mixes,
 		buses: collection(
 			(hidden.has("buses") ? [] : lone).map((spot) =>
 				feature(
@@ -778,6 +769,27 @@ export function drawZoom(
 			),
 		),
 	};
+}
+
+// The installed MW by carrier of the buses in a bubble of this index.
+export function bubbleMix(
+	network: Network,
+	index: ReturnType<typeof clusterIndex>,
+	id: number,
+) {
+	const mix = new Map<string, number>();
+	let leaves: ReturnType<NonNullable<typeof index>["getLeaves"]> = [];
+	try {
+		leaves = index?.getLeaves(id, Number.POSITIVE_INFINITY) ?? [];
+	} catch {
+		// A bubble rendered from an earlier index: its id names no cluster here.
+	}
+	for (const leaf of leaves)
+		for (const name of network.spotById.get(leaf.properties.id)?.names ?? []) {
+			const detail = network.details.get(name);
+			if (detail) addMix(mix, detail.mix);
+		}
+	return mix;
 }
 
 // Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd

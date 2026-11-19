@@ -13,6 +13,7 @@ import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
+	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
 import { MapPage } from "@/features/map/map-page";
 import { clusterIndex, drawNetwork } from "@/features/map/utils";
@@ -1081,6 +1082,12 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		[">", ["get", "buses"], 1],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
+	expect(labels.layout["text-variable-anchor"]).toEqual([
+		"top",
+		"bottom",
+		"left",
+		"right",
+	]);
 });
 
 test("a click on a bubble drawn before the map was redrawn zooms by what that bubble carries", async () => {
@@ -1106,6 +1113,29 @@ test("a click on a bubble drawn before the map was redrawn zooms by what that bu
 		center: [9, 50],
 		zoom: 3,
 	});
+});
+
+test("a click on a bubble still drawn after the camera reached its split zoom is ignored", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	mapDouble.camera.zoom = 3.2;
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{
+			geometry: { type: "Point", coordinates: [9, 50] },
+			properties: { id: 987654321, expansion: 3 },
+		},
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
+	});
+
+	// Assert
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a click on a rendered bubble that carries no split zoom is ignored", async () => {
@@ -1143,6 +1173,57 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 
 	// Assert
 	expect(hovered).toBe("pointer");
+	expect(mapDouble.props?.cursor).toBeUndefined();
+});
+
+test("the cursor follows the bubbles redrawn under a pointer that has not moved", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
+	hover("bubbles", undefined, { x: 10, y: 10 });
+
+	// Act
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+	const gone = mapDouble.props?.cursor;
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gone).toBeUndefined();
+	expect(mapDouble.props?.cursor).toBe("pointer");
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
+		{ x: 10, y: 10 },
+		{ layers: expect.arrayContaining(["bubbles"]) },
+	);
+});
+
+test("a pointer that has left the map takes no cursor from a later redraw", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
+	hover("bubbles", undefined, { x: 10, y: 10 });
+	act(() => {
+		fireMapEvent("onMouseOut", {});
+	});
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
 	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
@@ -1572,6 +1653,195 @@ function grid(
 		y: y + Math.floor(i / 10) * step,
 	}));
 }
+
+test("on a line beside a link, the stroke under the pointer wins over the link's wider band", async () => {
+	// Arrange
+	await openTips();
+	const band = (id: string, feature: DrawnFeature | undefined) => ({
+		...feature,
+		layer: { id },
+	});
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point: { x: 100, y: 100 },
+			features: [
+				band("link-hits", named("links", "hvdc")),
+				band("branch-lines", named("branches", "n-c")),
+				band("branch-hits", named("branches", "n-c")),
+			],
+			originalEvent: { buttons: 0 },
+		});
+	});
+
+	// Assert
+	expect(tooltip().getByText("n-c")).toBeVisible();
+	expect(mapDouble.props?.interactiveLayerIds).toEqual(
+		expect.arrayContaining(["branch-lines", "link-lines", "merged-lines"]),
+	);
+});
+
+test("a new version drawn under a still pointer takes the tooltip away", async () => {
+	// Arrange
+	let version = "v2";
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
+		),
+		getGetNetworkMapMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v3"
+				? networkMap({ buses: [{ name: "North", x: 10, y: 54 }] })
+				: TIPS,
+		),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	hover("buses", named("buses", "Capital"));
+	expect(screen.getByRole("tooltip")).toBeVisible();
+
+	// Act
+	version = "v3";
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("the tooltip goes when the pointer leaves the map for a control over it", async () => {
+	// Arrange
+	await openTips();
+	hover("buses", named("buses", "North"));
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseOut", {});
+	});
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+const UNSET = networkMap({
+	buses: [
+		{ name: "North", x: 10, y: 54, carrier: "" },
+		{ name: "South", x: 11, y: 48 },
+		{ name: "Twin", x: 12, y: 50 },
+		{ name: "Twin heat", x: 12, y: 50 },
+	],
+	links: [{ name: "dc", bus0: "North", bus1: "South", carrier: "", p_nom: 5 }],
+	generators: [
+		{ name: "g", bus: "North", carrier: "", p_nom: 5 },
+		{ name: "big", bus: "South", carrier: "gas", p_nom: 999.6 },
+		{ name: "small", bus: "South", carrier: "gas", p_nom: 1 },
+		...Array.from({ length: 1006 }, (_, i) => ({
+			name: `w${i}`,
+			bus: "Twin",
+			carrier: "wind",
+			p_nom: 1,
+		})),
+	],
+	loads: [
+		{ name: "export", bus: "South", p_set: -20 },
+		{ name: "power", bus: "Twin", p_set: 30 },
+		{ name: "heat", bus: "Twin heat", p_set: 12 },
+	],
+});
+
+async function openUnset() {
+	serveMap(UNSET);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+}
+
+test("an empty carrier reads as unset: DC on a link, AC on a bus, a dash on a generator", async () => {
+	// Arrange
+	await openUnset();
+
+	// Act
+	hover("link-hits", named("links", "dc"));
+	const link = tooltip().getByText("Carrier").nextSibling?.textContent;
+	hover("buses", named("buses", "North"));
+	const bus = tooltip().getByText("Carrier").nextSibling?.textContent;
+	hover("markers", marker("North", "generator"));
+
+	// Assert
+	expect([link, bus]).toEqual(["DC", "AC"]);
+	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("—");
+});
+
+test("a bus with a negative average load shows it", async () => {
+	// Arrange
+	await openUnset();
+
+	// Act
+	hover("buses", named("buses", "South"));
+
+	// Assert
+	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
+		"-20 MW",
+	);
+});
+
+test("loads grouped at buses sharing one spot each keep their bus", async () => {
+	// Arrange
+	await openUnset();
+
+	// Act
+	hover("markers", marker("Twin", "load"));
+
+	// Assert
+	const tip = tooltip();
+	expect(tip.getByText("Load · 2")).toBeVisible();
+	expect(tip.getByText("power").nextSibling).toHaveTextContent("Twin · 30 MW");
+	expect(tip.getByText("heat").nextSibling).toHaveTextContent(
+		"Twin heat · 12 MW",
+	);
+});
+
+test("a count past a thousand reads in the app's number format", async () => {
+	// Arrange
+	await openUnset();
+
+	// Act
+	hover("markers", marker("Twin", "generator"));
+
+	// Assert
+	expect(tooltip().getByText("wind · 1,006")).toBeVisible();
+	expect(tooltip().getByText("1,000 more")).toBeVisible();
+});
+
+test("a value that rounds to a thousand reads in the larger unit", async () => {
+	// Arrange
+	await openUnset();
+
+	// Act
+	hover("markers", marker("South", "generator"));
+
+	// Assert
+	expect(tooltip().getByText("big").nextSibling).toHaveTextContent("1 GW");
+	expect(tooltip().getByText("small").nextSibling).toHaveTextContent("1 MW");
+});
+
+test("the tooltip is no wider than the room kept for it, so a long name wraps inside the pane", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("buses", named("buses", "North"));
+	const component = screen.getByRole("tooltip").className;
+
+	// Assert
+	expect(component).toContain(`max-w-${TOOLTIP_ROOM_PX.component / 4}`);
+	expect(component).toContain("wrap-break-word");
+});
 
 async function openShowOnMap() {
 	await userEvent.click(

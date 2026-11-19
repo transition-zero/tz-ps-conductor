@@ -771,10 +771,17 @@ describe("clustering", () => {
 		]);
 		expect(busNames(drawAt(small, 0))).toHaveLength(4);
 		for (let zoom = 0; zoom <= MAX_ZOOM; zoom += 1) {
-			const names = busNames(drawAt(large, zoom));
+			const drawnAt = drawAt(large, zoom);
+			const names = busNames(drawnAt);
 			expect(names).not.toContain("b000-hydrogen");
 			expect(names).not.toContain("b000-heat");
+			expect(busCount(drawnAt)).toBe(72);
 		}
+		expect(
+			drawAt(large, MAX_ZOOM).buses.features.map((f) => f.properties),
+		).toContainEqual(
+			expect.objectContaining({ name: "b000", buses: 3, label: "3 buses" }),
+		);
 	});
 
 	test("hides lines inside a bubble and merges the rest between two ends, thickened 1 to 4 px by summed capacity", () => {
