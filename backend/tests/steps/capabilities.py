@@ -145,27 +145,26 @@ def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["run_measures"]["detail"] == detail
 
 
-@given(parsers.parse('a running API on the "{plan}" plan'))
+@given("a running API that keeps every run of each workflow")
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
     default_storage: dict[str, object],
-    plan: str,
 ) -> None:
-    config = build_config(default_storage, {"run_history": {"plan": plan}})
+    config = build_config(default_storage, {"run_history": {"kept_runs": "every"}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
-@given(parsers.parse('a config that names the "{plan}" plan'))
+@given(parsers.parse('a config that keeps "{kept_runs}" runs'))
 def _(
     run_history_context: RunHistoryContext,
     monkeypatch: pytest.MonkeyPatch,
     default_storage: dict[str, object],
-    plan: str,
+    kept_runs: str,
 ) -> None:
-    config = build_config(default_storage, {"run_history": {"plan": plan}})
+    config = build_config(default_storage, {"run_history": {"kept_runs": kept_runs}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     run_history_context.failure = None

@@ -1,4 +1,4 @@
-# Keep and read the runs of a workflow for one month, by plan
+# Keep and read the runs of a workflow for one month
 
 Owner: @thomaschristopherking. Epic #1443, milestone 9 of #817.
 
@@ -10,18 +10,18 @@ a comment on #1443.
 ## Why
 
 The service keeps every workflow run for ever. A hosted server therefore grows without
-limit, and the product has no way to sell a longer history than a free user gets.
+limit, and the operator has no way to choose how much history a server keeps.
 
 #817 asks for two rules:
 
 - the service keeps runs for one month;
-- the free plan keeps only the latest run of a workflow, and a paid plan keeps the earlier
-  runs.
+- a server keeps either only the latest run of a workflow or every run of it, as its
+  config says.
 
 ## Goals
 
-- **A server knows its plan,** and the rule of each plan is one table in code.
-- **A sweep deletes each workflow run that the plan does not keep,** with everything that
+- **A server knows which runs it keeps,** and each rule is one table in code.
+- **A sweep deletes each workflow run the server does not keep,** with everything that
   the run owns, and never deletes a live run.
 - **The modeller can see the limit before a run goes:** the `run_history` capability gives
   the rule, and each ended run gives the date it is kept until.
@@ -31,8 +31,8 @@ limit, and the product has no way to sell a longer history than a free user gets
 ## Non-goals
 
 - **No users, accounts or organisations.** The backend has none, so one server has one
-  plan.
-- **No plan for each project, and no billing service.** The sweep takes a `RunRetention`
+  rule.
+- **No rule for each project, and no billing service.** The sweep takes a `RunRetention`
   value, so a later source changes only the composition root.
 - **No deletion of a network run.** A network run keeps its results on the version it
   wrote.
@@ -41,33 +41,34 @@ limit, and the product has no way to sell a longer history than a free user gets
 - **No tombstone for a deleted run.** A reader gets the answer for a run that never
   existed.
 
-## The plan, in the config
+## Which runs are kept, in the config
 
-One key, `run_history`, with the words of the product:
+One key, `run_history`:
 
 ```json
-{"run_history": {"plan": "paid"}}
+{"run_history": {"kept_runs": "every"}}
 ```
 
-- `plan` is `free` or `paid`. A server with no `run_history` key has the free plan.
+- `kept_runs` is `latest` or `every`. A server with no `run_history` key keeps only the
+  latest run of each workflow.
 - `sweep_seconds` sets the time between two sweeps. It defaults to 3600.
 
-The rule of each plan is one table in `tz_ps_composer/run_history.py`:
+Each rule is one table in `tz_ps_composer/run_history.py`:
 
 ```python
-RETENTION_BY_PLAN: Final[Mapping[Plan, RunRetention]] = {
-    Plan.FREE: RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=False),
-    Plan.PAID: RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=True),
+RETENTION_BY_KEPT_RUNS: Final[Mapping[KeptRuns, RunRetention]] = {
+    KeptRuns.LATEST: RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=False),
+    KeptRuns.EVERY: RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=True),
 }
 ```
 
-**A missing key gives the free plan, so the first sweep after an upgrade deletes every
-earlier run of each workflow, and each run older than 30 days.** That covers the desktop
-app and every source checkout.
+**A missing key keeps only the latest run, so the first sweep after an upgrade deletes
+every earlier run of each workflow, and each run older than 30 days.** That covers the
+desktop app and every source checkout.
 
-This is the cost of the default, and it is deliberate: the product sells plans, so a key
-an operator forgets must not give the paid plan away. Two things soften it, and neither
-delays the first sweep:
+This is the cost of the default, and it is deliberate: a key an operator forgets must not
+keep more than the operator chose. Two things soften it, and neither delays the first
+sweep:
 
 - each sweep that deletes a run logs how many it deleted, so an operator sees it in the
   service log;
@@ -75,10 +76,10 @@ delays the first sweep:
   runs page shows its `detail`, so a modeller who opens the page before the first sweep
   reads the rule.
 
-An operator who wants the earlier runs kept sets `run_history.plan` to `paid` before the
-upgrade. A release note is the place to say so; this document does not hold one.
+An operator who wants the earlier runs kept sets `run_history.kept_runs` to `every`
+before the upgrade. A release note is the place to say so; this document does not hold one.
 
-## Which runs a plan does not keep
+## Which runs a server does not keep
 
 `WorkflowRunStore.list_expired_runs(retention, now)` answers the id of each run that the
 retention does not keep, oldest first.
@@ -167,7 +168,7 @@ every `run_history.sweep_seconds`. It is the shape of the take-over loop.
 
 **Only the process that holds the root lock starts it.** The HTTP lifespan starts it after
 `start_root_lock()`, and the shutdown stops it. A notebook does not hold the root, so a
-notebook never deletes a run record with the plan of its own config.
+notebook never deletes a run record under its own config.
 
 The existing `ScheduledJobs` port is not used. It is for "the jobs a storage backend needs
 run on a schedule", only the PostgreSQL backend answers one, and its schedules run as DBOS
@@ -175,11 +176,13 @@ workflows in every process that starts DBOS, a notebook included.
 
 ## What the modeller reads
 
-- **`GET /api/capabilities` answers `run_history`,** with the new reasons `free-plan` and
-  `paid-plan`. On the free plan `is_available` is false, because earlier runs are not kept.
+- **`GET /api/capabilities` answers `run_history`,** with the new reasons
+  `latest-run-only` and `every-run`. Where only the latest run is kept `is_available` is
+  false, because earlier runs are not kept.
   The `detail` gives the rule in words, with the number of days.
-- **An ended workflow run answers `expires_at`,** its `finished_at` plus the time the plan
-  keeps a run. A live run answers none. On the free plan a later run can delete the run
+- **An ended workflow run answers `expires_at`,** its `finished_at` plus the time the
+  server keeps a run. A live run answers none. Where only the latest run is kept a later
+  run can delete the run
   before that time, and the capability says so.
 - **A deleted run answers 404 `workflow-run-not-found`,** the answer for a run that never
   existed.
@@ -205,7 +208,7 @@ tested at a public boundary.
 
 **The milestone's proving workflow runs in the service, and nothing can run it there yet.**
 Sub-issue #1985 asks for a notebook that saves the workflow `raise-gas` in the project
-`Demo`, runs it twice over the HTTP API on the free plan, and compares the kept run's saved
+`Demo`, runs it twice over the HTTP API keeping the latest run, and compares the kept run's saved
 version with plain PyPSA. Two things it needs do not exist:
 
 - **A project stores no workflow.** The warehouse has a `workflow_run_store`, which holds
@@ -225,7 +228,7 @@ would use. What the notebook adds is the comparison with plain PyPSA, under deci
 | --- | --- | --- |
 | 1 | #1978 | `workflow_run_id` on a solve, and this document |
 | 2 | #1979 | `RunStore.delete`, `WorkflowRunStore.delete` and `list_expired_runs` |
-| 3 | #1980 | the plan in the config, and the `run_history` capability |
+| 3 | #1980 | the kept runs in the config, and the `run_history` capability |
 | 4 | #1981 | the engine deletes a run with everything it owns |
 | 5 | #1982 | the sweep in the server |
 | 6 | #1983 | `expires_at`, and the note on the runs page |

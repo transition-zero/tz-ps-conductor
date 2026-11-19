@@ -415,14 +415,14 @@ test("a list that cannot be read says so, and the networks still show", async ()
 	).toBeInTheDocument();
 });
 
-function arrangePlan(plan: "free" | "paid") {
-	server.use(getGetCapabilitiesMockHandler(capabilities("kept", plan)));
+function arrangeKeptRuns(keptRuns: "latest" | "every") {
+	server.use(getGetCapabilitiesMockHandler(capabilities("kept", keptRuns)));
 }
 
 test("the runs say that only the latest run of each workflow is kept", async () => {
 	// Arrange
 	arrangeDemo();
-	arrangePlan("free");
+	arrangeKeptRuns("latest");
 	arrangeRuns([workflowRun("run-1")]);
 
 	// Act
@@ -434,10 +434,10 @@ test("the runs say that only the latest run of each workflow is kept", async () 
 	);
 });
 
-test("on a paid plan the runs say nothing about the plan", async () => {
+test("where every run is kept the runs say nothing about what is kept", async () => {
 	// Arrange
 	arrangeDemo();
-	arrangePlan("paid");
+	arrangeKeptRuns("every");
 	arrangeRuns([workflowRun("run-1")]);
 
 	// Act

@@ -570,9 +570,9 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
     assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
 
 
-_FREE = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=False)
+_LATEST_ONLY = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=False)
 
-_PAID = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=True)
+_EVERY_RUN = RunRetention(kept_for=timedelta(days=30), keeps_earlier_runs=True)
 
 
 def _create_ended(
@@ -595,19 +595,19 @@ def _create_ended(
 def test_an_ended_run_past_its_age_is_expired(store: WorkflowRunStore) -> None:
     ended = _create_ended(store, _RUN)
 
-    assert store.list_expired_runs(_PAID, ended + timedelta(days=30, seconds=1)) == [_RUN]
+    assert store.list_expired_runs(_EVERY_RUN, ended + timedelta(days=30, seconds=1)) == [_RUN]
 
 
 def test_an_ended_run_inside_its_age_is_kept(store: WorkflowRunStore) -> None:
     ended = _create_ended(store, _RUN)
 
-    assert store.list_expired_runs(_PAID, ended + timedelta(days=29)) == []
+    assert store.list_expired_runs(_EVERY_RUN, ended + timedelta(days=29)) == []
 
 
 def test_a_run_at_exactly_its_age_is_expired(store: WorkflowRunStore) -> None:
     ended = _create_ended(store, _RUN)
 
-    assert store.list_expired_runs(_PAID, ended + timedelta(days=30)) == [_RUN]
+    assert store.list_expired_runs(_EVERY_RUN, ended + timedelta(days=30)) == [_RUN]
 
 
 @pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
@@ -618,21 +618,21 @@ def test_a_live_run_is_never_expired_however_old(
     if status is WorkflowRunStatus.RUNNING:
         store.mark_running(_RUN)
 
-    assert store.list_expired_runs(_PAID, datetime(2200, 1, 1, tzinfo=UTC)) == []
+    assert store.list_expired_runs(_EVERY_RUN, datetime(2200, 1, 1, tzinfo=UTC)) == []
 
 
 def test_the_free_plan_expires_an_earlier_run_of_one_workflow(store: WorkflowRunStore) -> None:
     _create_ended(store, "first")
     ended = _create_ended(store, "second")
 
-    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == ["first"]
+    assert store.list_expired_runs(_LATEST_ONLY, ended + timedelta(seconds=1)) == ["first"]
 
 
 def test_a_paid_plan_keeps_an_earlier_run_of_one_workflow(store: WorkflowRunStore) -> None:
     _create_ended(store, "first")
     ended = _create_ended(store, "second")
 
-    assert store.list_expired_runs(_PAID, ended + timedelta(seconds=1)) == []
+    assert store.list_expired_runs(_EVERY_RUN, ended + timedelta(seconds=1)) == []
 
 
 def test_the_free_plan_keeps_the_earlier_run_while_the_later_run_is_live(
@@ -643,7 +643,7 @@ def test_the_free_plan_keeps_the_earlier_run_while_the_later_run_is_live(
     store.create("second", live, executor_id="e-1")
     store.mark_running("second")
 
-    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+    assert store.list_expired_runs(_LATEST_ONLY, ended + timedelta(seconds=1)) == []
 
 
 def test_the_free_plan_lets_a_failed_later_run_expire_the_earlier_one(
@@ -652,21 +652,21 @@ def test_the_free_plan_lets_a_failed_later_run_expire_the_earlier_one(
     _create_ended(store, "first")
     ended = _create_ended(store, "second", status=WorkflowRunStatus.FAILED)
 
-    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == ["first"]
+    assert store.list_expired_runs(_LATEST_ONLY, ended + timedelta(seconds=1)) == ["first"]
 
 
 def test_the_free_plan_keeps_a_run_that_names_no_workflow(store: WorkflowRunStore) -> None:
     _create_ended(store, "first", workflow_name=None)
     ended = _create_ended(store, "second", workflow_name=None)
 
-    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+    assert store.list_expired_runs(_LATEST_ONLY, ended + timedelta(seconds=1)) == []
 
 
 def test_one_workflow_name_in_two_projects_expires_neither_run(store: WorkflowRunStore) -> None:
     _create_ended(store, "here", project="Demo")
     ended = _create_ended(store, "there", project="Other")
 
-    assert store.list_expired_runs(_FREE, ended + timedelta(seconds=1)) == []
+    assert store.list_expired_runs(_LATEST_ONLY, ended + timedelta(seconds=1)) == []
 
 
 def test_the_expired_runs_are_answered_oldest_first(store: WorkflowRunStore) -> None:
@@ -675,7 +675,7 @@ def test_the_expired_runs_are_answered_oldest_first(store: WorkflowRunStore) -> 
     ended = store.get("a").finished_at
     assert ended is not None
 
-    expired = store.list_expired_runs(_PAID, ended + timedelta(days=31))
+    expired = store.list_expired_runs(_EVERY_RUN, ended + timedelta(days=31))
 
     assert expired == ["b", "c", "a"]
 
@@ -728,6 +728,6 @@ def test_a_cutoff_in_another_zone_is_read_as_the_time_it_names(store: WorkflowRu
     and a run one hour inside its age would go."""
     ended = _create_ended(store, _RUN)
     ahead_of_utc = timezone(timedelta(hours=14))
-    one_hour_inside_its_age = (ended + _PAID.kept_for - timedelta(hours=1)).astimezone(ahead_of_utc)
+    one_hour_inside_its_age = (ended + _EVERY_RUN.kept_for - timedelta(hours=1)).astimezone(ahead_of_utc)
 
-    assert store.list_expired_runs(_PAID, one_hour_inside_its_age) == []
+    assert store.list_expired_runs(_EVERY_RUN, one_hour_inside_its_age) == []

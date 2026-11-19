@@ -26,8 +26,8 @@ export function keepsHistory(capabilities: Capabilities | undefined): boolean {
 	return capabilities?.network_history.is_available !== false;
 }
 
-// A read still pending, or one that failed, counts as keeping every run, so a note about
-// a plan never flashes up on a server that is on a paid plan.
+// A read still pending, or one that failed, counts as keeping every run, so the note
+// never flashes up on a server that keeps every run.
 export function keepsRunHistory(
 	capabilities: Capabilities | undefined,
 ): boolean {
