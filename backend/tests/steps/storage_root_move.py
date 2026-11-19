@@ -215,6 +215,16 @@ def _(root_move_context: RootMoveContext) -> None:
     (root_move_context.old_root / "data").symlink_to(outside)
 
 
+@given("the old root's data folder is an absolute link to another folder inside it")
+def _(root_move_context: RootMoveContext) -> None:
+    if sys.platform == "win32":
+        pytest.skip("a symbolic link needs a privilege a Windows runner may lack")
+    store = root_move_context.old_root / "store"
+    store.mkdir()
+    (store / "kept").write_text("outside", encoding="utf-8")
+    (root_move_context.old_root / "data").symlink_to(store.absolute())
+
+
 @then("the storage root reaches the linked folder")
 def _(root_move_context: RootMoveContext) -> None:
     assert root_move_context.storage is not None

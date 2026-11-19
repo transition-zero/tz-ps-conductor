@@ -231,7 +231,7 @@ def _discover_on_first_lookup() -> None:
     # discovered; get_runner and get_warehouse still raise it.
     # A refused move of the old default root is not a bad config, and is raised.
     try:
-        config = get_config(LoggingConfig)
+        config = build_logging_config()
     except InvalidConfigError as exc:
         logger.warning("discovering frameworks without the configured logging: %s", exc)
     else:

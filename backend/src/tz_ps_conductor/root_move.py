@@ -228,12 +228,13 @@ def _build_moved_path(value: object, old: Path) -> str | None:
 
 
 def _find_inner_path(path: Path, old: Path) -> str | None:
-    """Where ``path`` lies under ``old``, read from its spelling first, so a path through a
-    link inside the old root, such as ``data`` pointing at ``/srv/data``, still counts;
-    then with links followed, for a spelling that reaches the old root another way."""
+    """Where ``path`` lies under ``old``. With links followed first, so a link to an
+    absolute path inside the old root names where the data really is, which moves with it;
+    then as spelt, so a path through a link inside the old root to an outside folder, such
+    as ``data`` pointing at ``/srv/data``, keeps reaching it through the moved link."""
     for candidate, root in (
-        (Path(os.path.normpath(path.absolute())), Path(os.path.normpath(old.absolute()))),
         (path.resolve(), old.resolve()),
+        (Path(os.path.normpath(path.absolute())), Path(os.path.normpath(old.absolute()))),
     ):
         if candidate.is_relative_to(root):
             return candidate.relative_to(root).as_posix()

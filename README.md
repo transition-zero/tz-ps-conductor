@@ -67,7 +67,8 @@ leaves an existing one alone.
 
 Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
 `~/tz-ps-composer`; the first start of a newer version moves that folder, with its
-`config.json`, unless the config or `--root` names a root of its own. When both folders
+`config.json`, unless `TZ_PS_CONDUCTOR_CONFIG` or `--root` names a root of its own; a
+`storage.root_path` in the old folder's own `config.json` moves with it. When both folders
 exist, the new one is used and the log says that the old one remains. Nothing moves while
 another Conductor runs on the old folder: the start refuses, and the next one moves it.
 Close every notebook and every older `serve` before you upgrade: a process that takes no
@@ -83,7 +84,7 @@ lock on the folder, as a notebook does not, is not seen, and the move goes ahead
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Conductor. See [Configuration](backend/README.md#configuration). |
+| `config.json` | Optional. Conductor writes it only when it moves `~/tz-ps-composer`, to rewrite a `storage.root_path` or `logging.file.path` under the old folder, through a link if `config.json` is one. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
 `storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each

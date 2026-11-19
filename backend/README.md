@@ -57,8 +57,9 @@ A config file at `~/tz-ps-composer/config.json`, the default before the rename, 
 its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
 and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
 is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
-file that cannot be read stops the move. When `--root`, or a config that names a
-`storage.root_path`, overrides the root, nothing moves and the log says the old config
+file that cannot be read stops the move. A `storage.root_path` in that old file does not
+stop the move; it moves with the file. When `--root`, or a config supplied through
+`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
 file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
 command, exits with:
 
