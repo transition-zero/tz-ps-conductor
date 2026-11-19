@@ -49,7 +49,7 @@ export function DeleteNetworksDialog({
 								key={`${network.project}/${network.name}`}
 								className="flex items-center justify-between gap-4 px-4 py-2"
 							>
-								<span className="min-w-0 truncate">{network.name}</span>
+								<span className="min-w-0 wrap-anywhere">{network.name}</span>
 								<span className="shrink-0 text-foreground-secondary">
 									{t`Updated ${updated}`}
 								</span>
@@ -68,7 +68,7 @@ export function DeleteNetworksDialog({
 						variant="destructive"
 						size="lg"
 						className="me-auto"
-						onClick={() => onDelete(networks)}
+						onClick={() => open && onDelete(networks)}
 					>
 						{t`Delete`}
 					</Button>

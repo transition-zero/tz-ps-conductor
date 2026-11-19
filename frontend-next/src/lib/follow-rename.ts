@@ -4,18 +4,33 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 
+function sameSegment(a: string, b: string) {
+	try {
+		return decodeURIComponent(a) === decodeURIComponent(b);
+	} catch {
+		return a === b;
+	}
+}
+
 export function useFollowRename() {
 	const router = useRouter();
 	const navigate = useNavigate();
 
 	return async (from: LinkOptions, to: LinkOptions, onFollow?: () => void) => {
-		const oldPath = router.buildLocation(from).pathname;
+		const old = router.buildLocation(from).pathname.split("/");
 		const { pathname, searchStr, hash } = router.state.location;
-		if (pathname !== oldPath && !pathname.startsWith(`${oldPath}/`)) return;
+		const here = pathname.split("/");
+		if (
+			old.some(
+				(segment, i) => here[i] === undefined || !sameSegment(here[i], segment),
+			)
+		)
+			return;
 		onFollow?.();
 		const { publicHref } = router.buildLocation(to);
+		const rest = here.slice(old.length).map((segment) => `/${segment}`);
 		await navigate({
-			href: `${publicHref}${pathname.slice(oldPath.length)}${searchStr}${hash && `#${hash}`}`,
+			href: `${publicHref}${rest.join("")}${searchStr}${hash && `#${hash}`}`,
 			replace: true,
 		});
 	};
