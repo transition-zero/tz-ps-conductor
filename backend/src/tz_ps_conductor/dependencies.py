@@ -600,7 +600,7 @@ def _read_sections() -> dict[str, object]:
     if raw is None:
         _migrate_unless_named({})
         return _read_default_file()
-    sections = _validate_sections(_parse(raw))
+    sections = _validate_sections(_parse(raw), ENV_VAR)
     _migrate_unless_named(sections, None if _is_inline(raw) else Path(raw).expanduser())
     return sections
 
@@ -644,7 +644,10 @@ def _migrate_unless_named(sections: Mapping[str, object], config_file: Path | No
 
 def _read_default_file() -> dict[str, object]:
     path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-    return _validate_sections(_read_json_file(path, str(path))) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    source = repr(str(path))
+    return _validate_sections(_read_json_file(path, source), source)
 
 
 def _parse(raw: str) -> object:
@@ -652,27 +655,25 @@ def _parse(raw: str) -> object:
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        return _read_json_file(Path(raw).expanduser(), raw)
+        return _read_json_file(Path(raw).expanduser(), f"{ENV_VAR} points at {raw!r}, which")
 
 
-def _read_json_file(path: Path, raw: str) -> object:
+def _read_json_file(path: Path, source: str) -> object:
+    """``source`` begins each error, and names the default file by its path: a user who
+    never set the variable would look for it in vain."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise InvalidConfigError(
-            f"{ENV_VAR} is neither valid JSON nor a readable file path: {raw!r}"
-        ) from exc
+        raise InvalidConfigError(f"{source} is not valid JSON or a readable file") from exc
     try:
         return json.loads(text) if text.strip() else {}
     except json.JSONDecodeError as exc:
-        raise InvalidConfigError(
-            f"{ENV_VAR} points at {raw!r}, which does not contain valid JSON"
-        ) from exc
+        raise InvalidConfigError(f"{source} does not contain valid JSON") from exc
 
 
-def _validate_sections(parsed: object) -> dict[str, object]:
+def _validate_sections(parsed: object, source: str) -> dict[str, object]:
     if not isinstance(parsed, dict):
-        raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
+        raise InvalidConfigError(f"{source} must resolve to a mapping of config keys")
     # An unclaimed key is ignored by design, so a stale section would silently fall
     # back to defaults and move where the service reads and writes.
     if REPLACED_KEY in parsed:
