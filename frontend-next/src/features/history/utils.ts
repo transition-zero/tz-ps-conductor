@@ -228,7 +228,7 @@ export interface CompareGroup {
 }
 
 // The API groups a type by component, then field; the table by field, then component.
-// Types follow the framework's rank, then any it does not list in the API's order;
+// Types follow the framework's rank, then url token, as its contract orders a list;
 // fields follow `fieldOrder` where it names them, then first seen.
 export function compareGroups(
 	components: NetworkVersionComparison["components"],
@@ -239,8 +239,12 @@ export function compareGroups(
 		declared?.find((type) => type.url_token === token)?.display.rank ??
 		Number.POSITIVE_INFINITY;
 	return Object.entries(components)
-		.map(([token, changes], index) => ({ token, changes, index }))
-		.sort((a, b) => rank(a.token) - rank(b.token) || a.index - b.index)
+		.map(([token, changes]) => ({ token, changes }))
+		.sort(
+			(a, b) =>
+				rank(a.token) - rank(b.token) ||
+				(a.token < b.token ? -1 : a.token > b.token ? 1 : 0),
+		)
 		.map(({ token, changes }) => {
 			const byField = new Map<string, CompareAttribute>();
 			for (const component of changes.changed) {
@@ -325,8 +329,6 @@ export function otherChangedSections(
 		.map(([section]) => section as CompareSection);
 }
 
-// One per changed component per field, one per added or removed component, and one per
-// changed row of every other section.
 export function countChanges(comparison: NetworkVersionComparison): number {
 	const components = Object.values(comparison.components).reduce(
 		(sum, changes) => sum + changedFields(changes),

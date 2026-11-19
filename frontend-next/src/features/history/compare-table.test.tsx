@@ -45,6 +45,9 @@ let compared: { from: string | null; to: string | null }[];
 let listReads: number;
 let types: { token: string; glyph: TypeGlyph; rank: number }[];
 let labels: Record<string, Record<string, string>>;
+let curves: string[];
+let registryReads: string[];
+let registry: () => Response | "pending" | undefined;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -99,6 +102,9 @@ function description(token: string): ComponentTypeDescription {
 			...(template as NonNullable<typeof template>),
 			name,
 			display_name: display,
+			curve: curves.includes(name)
+				? { x: "p_pu", scaled_by: "p_nom", one_sign: true }
+				: null,
 		})),
 		port_families: [],
 		referenced_by: [],
@@ -128,7 +134,7 @@ function unchanged(from = "v6", to = "v7"): NetworkVersionComparison {
 // Mockup 1: v4 against v6 of GB zonal.
 function mockupOne(): NetworkVersionComparison {
 	return {
-		...unchanged("v6", "v7"),
+		...unchanged("v4", "v6"),
 		components: {
 			links: {
 				added: [],
@@ -187,11 +193,23 @@ beforeEach(() => {
 	compared = [];
 	listReads = 0;
 	types = PYPSA;
+	// As PyPSA's registry names them.
 	labels = {
-		links: { p_nom: "Nominal power" },
-		generators: { marginal_cost: "Marginal cost", carrier: "Carrier" },
+		links: { p_nom: "P Nom" },
+		generators: {
+			p_nom: "P Nom",
+			marginal_cost: "Marginal Cost",
+			carrier: "Carrier",
+			committable: "Committable",
+			efficiency: "Efficiency",
+			bus: "Bus",
+			added: "Added",
+		},
 		global_constraints: { constant: "Constant" },
 	};
+	curves = [];
+	registryReads = [];
+	registry = () => undefined;
 	server.use(
 		getGetNetworkMockHandler(() => current),
 		getGetNetworkVersionMockHandler(({ params }) => ({
@@ -215,12 +233,20 @@ beforeEach(() => {
 				to: { ...read.to, version_id: String(to) },
 			};
 		}),
-		getListFrameworkComponentTypesMockHandler(() => ({
-			items: types.map(typeSummary),
-		})),
-		getGetFrameworkComponentTypeMockHandler(({ params }) =>
-			description(String(params.type)),
-		),
+		getListFrameworkComponentTypesMockHandler(async () => {
+			registryReads.push("types");
+			const answer = registry();
+			if (answer === "pending") await new Promise(() => {});
+			if (answer instanceof Response) throw answer;
+			return { items: types.map(typeSummary) };
+		}),
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			registryReads.push(String(params.type));
+			const answer = registry();
+			if (answer === "pending") await new Promise(() => {});
+			if (answer instanceof Response) throw answer;
+			return description(String(params.type));
+		}),
 		getListRunsMockHandler(page([])),
 		getListNetworksMockHandler(page([])),
 		getListAllNetworksMockHandler(page([])),
@@ -243,23 +269,24 @@ function table() {
 }
 
 async function group(name: string) {
-	return within(await table().findByRole("region", { name }));
+	const heading = await table().findByRole("heading", { level: 3, name });
+	return within(heading.closest("[data-type]") as HTMLElement);
 }
 
 async function open(name: string) {
 	const button = await table().findByRole("button", { name });
 	await userEvent.click(button);
-	const list = document.getElementById(
+	const rows = document.getElementById(
 		button.getAttribute("aria-controls") ?? "",
 	);
-	expect(list).toHaveRole("list");
-	return within(list as HTMLElement);
+	expect(rows).toHaveRole("table");
+	return within(rows as HTMLElement);
 }
 
-function row(list: ReturnType<typeof within>, name: string) {
+function row(rows: ReturnType<typeof within>, name: string) {
 	return within(
-		(list.getAllByRole("listitem") as HTMLElement[]).find(
-			(item: HTMLElement) => within(item).queryByText(name) !== null,
+		(rows.getAllByRole("row") as HTMLElement[]).find(
+			(each) => within(each).queryByRole("rowheader", { name }) !== null,
 		) as HTMLElement,
 	);
 }
@@ -273,12 +300,12 @@ test("the table groups each changed type by attribute then component, and counts
 	// Assert
 	const links = await group("Links");
 	expect(
-		links.getByRole("button", { name: /2 changes to Nominal power p_nom/ }),
+		links.getByRole("button", { name: /2 changes to P Nom p_nom/ }),
 	).toHaveTextContent("2 changed");
 	const generators = await group("Generators");
 	expect(
 		generators.getByRole("button", {
-			name: /1 change to Marginal cost marginal_cost/,
+			name: /1 change to Marginal Cost marginal_cost/,
 		}),
 	).toHaveTextContent("1 changed");
 	expect(
@@ -294,7 +321,8 @@ test("the table groups each changed type by attribute then component, and counts
 			.map((heading) => heading.textContent),
 	).toEqual(["Links", "Generators", "Global constraints"]);
 	expect(table().getByText("6 changes")).toBeVisible();
-	expect(compared).toContainEqual({ from: "v4", to: "v6" });
+	expect(compared).toEqual([{ from: "v4", to: "v6" }]);
+	expect(table().queryAllByRole("region")).toEqual([]);
 });
 
 test("an attribute opens to its components with Base, Compare and the Delta", async () => {
@@ -302,17 +330,29 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to Nominal power p_nom 2 changed");
+	const rows = await open("2 changes to P Nom p_nom 2 changed");
 
 	// Assert
-	const first = row(rows, "Z1_4-Z1_2");
-	expect(first.getByRole("link", { name: "Base 1,200" })).toBeVisible();
-	expect(first.getByRole("link", { name: "Compare 900" })).toBeVisible();
-	expect(first.getByText("↓ −300")).toBeVisible();
-	expect(rows.getAllByRole("listitem")).toHaveLength(2);
 	expect(
-		table().getByRole("button", { name: /Nominal power/ }),
-	).toHaveAttribute("aria-expanded", "true");
+		rows.getAllByRole("columnheader").map((header) => header.textContent),
+	).toEqual(["Component", "Base", "Compare", "Delta"]);
+	const first = row(rows, "Z1_4-Z1_2");
+	expect(
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Base: 1,200" }),
+	).toBeVisible();
+	expect(
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Compare: 900" }),
+	).toBeVisible();
+	expect(first.getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
+		"1,200",
+		"900",
+		"↓ −300",
+	]);
+	expect(rows.getAllByRole("rowheader")).toHaveLength(2);
+	expect(table().getByRole("button", { name: /P Nom/ })).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
 });
 
 test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset value", async () => {
@@ -343,18 +383,24 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 
 	// Act
 	const costs = await open(
-		"2 changes to Marginal cost marginal_cost 2 changed",
+		"2 changes to Marginal Cost marginal_cost 2 changed",
 	);
 	const carriers = await open("1 change to carrier 1 changed");
 
 	// Assert
 	expect(row(costs, "Wind").getByText("↑ +1.5")).toBeVisible();
 	const gas = row(costs, "Gas");
-	expect(gas.getByRole("link", { name: "Base default" })).toBeVisible();
-	expect(gas.getByRole("link", { name: "Compare 40" })).toBeVisible();
+	expect(
+		gas.getByRole("link", { name: "Gas, Marginal Cost, Base: default" }),
+	).toBeVisible();
+	expect(
+		gas.getByRole("link", { name: "Gas, Marginal Cost, Compare: 40" }),
+	).toBeVisible();
 	expect(gas.queryByText(/[↑↓]/)).toBeNull();
 	const wind = row(carriers, "Wind");
-	expect(wind.getByRole("link", { name: "Compare offshore" })).toBeVisible();
+	expect(
+		wind.getByRole("link", { name: "Wind, carrier, Compare: offshore" }),
+	).toBeVisible();
 	expect(wind.queryByText(/[↑↓]/)).toBeNull();
 });
 
@@ -380,10 +426,19 @@ test("added and removed components each get a row that opens to their names", as
 	const removed = await open("2 components removed 2 removed");
 
 	// Assert
-	expect(row(added, "Z9").getByText("—")).toBeVisible();
-	expect(row(added, "Z9").getByText("Added")).toBeVisible();
-	expect(row(removed, "Z8").getByText("Present")).toBeVisible();
-	expect(row(removed, "Z8").getByText("Removed")).toBeVisible();
+	expect(
+		added.getAllByRole("columnheader").map((header) => header.textContent),
+	).toEqual(["Component", "Base", "Compare", "Delta"]);
+	expect(
+		row(added, "Z9")
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["—", "Added", ""]);
+	expect(
+		row(removed, "Z8")
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["Present", "Removed", ""]);
 	expect(table().getByText("3 changes")).toBeVisible();
 });
 
@@ -394,7 +449,7 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to Nominal power p_nom 2 changed");
+	const rows = await open("2 changes to P Nom p_nom 2 changed");
 
 	// Assert
 	expect(
@@ -404,11 +459,15 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 		"/projects/gb/networks/zonal/versions/v6/components/links",
 	);
 	const first = row(rows, "Z1_4-Z1_2");
-	expect(first.getByRole("link", { name: "Base 1,200" })).toHaveAttribute(
+	expect(
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Base: 1,200" }),
+	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v4/components/links?only=Z1_4-Z1_2",
 	);
-	expect(first.getByRole("link", { name: "Compare 900" })).toHaveAttribute(
+	expect(
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Compare: 900" }),
+	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v6/components/links?only=Z1_4-Z1_2",
 	);
@@ -431,7 +490,9 @@ test("when Compare is Current, its links go to the network's own Components tab"
 		"/projects/gb/networks/zonal/components/global_constraints",
 	);
 	expect(
-		row(rows, "CO2 cap").getByRole("link", { name: "Compare 10,000" }),
+		row(rows, "CO2 cap").getByRole("link", {
+			name: "CO2 cap, constant, Compare: 10,000",
+		}),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/components/global_constraints?only=CO2+cap",
@@ -694,4 +755,243 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 	expect(
 		await table().findByText("Pick two versions to compare"),
 	).toBeVisible();
+});
+
+test("an open attribute stays open while an uncached pair reads", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	await open("2 changes to P Nom p_nom 2 changed");
+	let release = () => {};
+	comparison = () =>
+		new Promise((resolve) => {
+			release = () => resolve(mockupOne());
+		});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "v5, Edit 5" }),
+	);
+	await waitFor(() =>
+		expect(compared).toContainEqual({ from: "v5", to: "v6" }),
+	);
+	expect(table().queryByRole("heading", { name: "Links" })).toBeNull();
+	release();
+
+	// Assert
+	expect(
+		await table().findByRole("button", { name: /2 changes to P Nom/ }),
+	).toHaveAttribute("aria-expanded", "true");
+});
+
+test("one component with several changed fields counts each, in the registry's field order", async () => {
+	// Arrange
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: {
+				added: [],
+				removed: [],
+				changed: [
+					{
+						name: "Wind",
+						fields: [
+							{ field: "marginal_cost", from: 0, to: 2 },
+							{ field: "p_nom", from: 100, to: 200 },
+						],
+					},
+					{
+						name: "Gas",
+						fields: [{ field: "marginal_cost", from: 10, to: 5 }],
+					},
+				],
+			},
+		},
+		summary: { added: 0, removed: 0, changed: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const generators = await group("Generators");
+	expect(
+		generators.getAllByRole("button").map((button) => button.textContent),
+	).toEqual([
+		"1 change to P Nom p_nom 1 changed",
+		"2 changes to Marginal Cost marginal_cost 2 changed",
+	]);
+	expect(table().getByText("3 changes")).toBeVisible();
+});
+
+test("types of equal rank follow their url token", async () => {
+	// Arrange
+	types = [
+		{ token: "stores", glyph: "store", rank: 30 },
+		{ token: "links", glyph: "link", rank: 30 },
+	];
+	const one = {
+		added: [{ name: "New", body: {} }],
+		removed: [],
+		changed: [],
+	};
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: { stores: one, links: one },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	await group("Links");
+	expect(
+		table()
+			.getAllByRole("heading", { level: 3 })
+			.map((heading) => heading.textContent),
+	).toEqual(["Links", "Stores"]);
+});
+
+test("a field named added and the added components open apart", async () => {
+	// Arrange
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: {
+				added: [{ name: "Gas", body: {} }],
+				removed: [],
+				changed: [
+					{ name: "Wind", fields: [{ field: "added", from: 1, to: 2 }] },
+				],
+			},
+		},
+	};
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Act
+	await open("1 change to added 1 changed");
+
+	// Assert
+	expect(
+		table().getByRole("button", { name: "1 component added 1 added" }),
+	).toHaveAttribute("aria-expanded", "false");
+});
+
+test("values read as the registry describes them: curves, lists, true and false, tiny changes and empty text", async () => {
+	// Arrange
+	curves = ["efficiency"];
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: {
+				added: [],
+				removed: [],
+				changed: [
+					{
+						name: "Wind",
+						fields: [
+							{
+								field: "efficiency",
+								from: { "0": 0.3, "1": 0.4 },
+								to: { "0": 0.3, "0.5": 0.35, "1": 0.45 },
+							},
+							{ field: "bus", from: ["Z1", "Z2"], to: ["Z1"] },
+							{ field: "p_set", from: { a: 1 }, to: { a: 2 } },
+							{ field: "committable", from: false, to: true },
+							{ field: "marginal_cost", from: 1, to: 1.0000001 },
+							{ field: "p_nom", from: "", to: 5 },
+						],
+					},
+				],
+			},
+		},
+	};
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Act
+	const cells = async (title: string) =>
+		row(await open(title), "Wind")
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent);
+
+	// Assert
+	expect(await cells("1 change to efficiency 1 changed")).toEqual([
+		"curve · 2 points",
+		"curve · 3 points",
+		"",
+	]);
+	expect(await cells("1 change to bus 1 changed")).toEqual([
+		'["Z1","Z2"]',
+		'["Z1"]',
+		"",
+	]);
+	expect(await cells("1 change to p_set 1 changed")).toEqual([
+		'{"a":1}',
+		'{"a":2}',
+		"",
+	]);
+	expect(await cells("1 change to committable 1 changed")).toEqual([
+		"false",
+		"true",
+		"",
+	]);
+	expect(
+		await cells("1 change to Marginal Cost marginal_cost 1 changed"),
+	).toEqual(["1", "1.0000001", "↑ +0.0000001"]);
+	expect(await cells("1 change to P Nom p_nom 1 changed")).toEqual([
+		"(empty)",
+		"5",
+		"",
+	]);
+});
+
+test("while the framework's types are read, the card stays busy and draws no body", async () => {
+	// Arrange
+	registry = () => "pending";
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	await waitFor(() => expect(registryReads).not.toEqual([]));
+	await waitFor(() => expect(compared).toHaveLength(1));
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "true");
+	expect(table().queryByRole("heading", { level: 3 })).toBeNull();
+	expect(table().queryByText("No differences")).toBeNull();
+});
+
+test("a failed read of the framework's types shows its detail, and Try again reads it again", async () => {
+	// Arrange
+	registry = () =>
+		problem(503, "/problems/unavailable", "The registry did not answer.");
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	expect(
+		await table().findByText("The registry did not answer."),
+	).toBeVisible();
+
+	// Act
+	registry = () => undefined;
+	await userEvent.click(table().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await group("Links")).toBeTruthy();
+});
+
+test("a compare with no component changes reads nothing from the framework", async () => {
+	// Arrange
+	comparison = {
+		...unchanged("v4", "v6"),
+		description: { changed: true, from: "One day", to: "One week" },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(await table().findByText("Also changed: description")).toBeVisible();
+	expect(registryReads).toEqual([]);
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
 });

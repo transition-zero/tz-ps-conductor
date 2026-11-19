@@ -1,13 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { NetworkVersionComparison } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId, useState } from "react";
+import type {
+	ComponentTypeSummary,
+	FieldDescription,
+	NetworkVersionComparison,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { type ReactNode, useId } from "react";
 import {
 	COMPARE_BASE,
 	COMPARE_COMPARE,
@@ -31,18 +30,42 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { ArrowRightIcon, ChevronRightIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
-const VALUE_LINK = "truncate tabular-nums underline-offset-4 hover:underline";
+const VALUE_LINK =
+	"block truncate tabular-nums underline-offset-4 hover:underline";
+
+const ROW = cn(COMPARE_GRID, "px-5 py-1.5");
+
+const ROW_NAME = cn(
+	COMPARE_NAME,
+	"truncate ps-10.5 text-start font-normal text-foreground-secondary",
+);
+
+function useNumber() {
+	const { i18n } = useLingui();
+	// A change smaller than the sixth decimal place still shows as a change.
+	return (value: number) => {
+		const shown = i18n.number(value, { maximumFractionDigits: 6 });
+		return value !== 0 && /^[-−]?0$/.test(shown)
+			? i18n.number(value, { maximumSignificantDigits: 3 })
+			: shown;
+	};
+}
 
 function useShown() {
 	const { t, i18n } = useLingui();
-	return (value: unknown): string => {
+	return (value: unknown, field: FieldDescription | undefined): string => {
 		if (value === null || value === undefined) return t`default`;
+		if (value === "") return t`(empty)`;
 		if (typeof value === "number") {
-			return i18n.number(value, { maximumFractionDigits: 6 });
+			return i18n.number(value, { maximumSignificantDigits: 15 });
 		}
+		if (typeof value === "boolean") return value ? t`true` : t`false`;
 		if (typeof value === "object") {
-			const points = Object.keys(value).length;
-			return t`curve · ${plural(points, { one: "# point", other: "# points" })}`;
+			if (field?.curve != null && !Array.isArray(value)) {
+				const points = Object.keys(value).length;
+				return t`curve · ${plural(points, { one: "# point", other: "# points" })}`;
+			}
+			return JSON.stringify(value);
 		}
 		return String(value);
 	};
@@ -56,14 +79,14 @@ function fieldTitle(field: string, display: string | undefined) {
 }
 
 function Delta({ from, to }: { from: unknown; to: unknown }) {
-	const { i18n } = useLingui();
+	const number = useNumber();
 	if (typeof from !== "number" || typeof to !== "number" || from === to) {
-		return <span className={COMPARE_DELTA} />;
+		return <td className={COMPARE_DELTA} />;
 	}
-	const size = i18n.number(Math.abs(to - from), { maximumFractionDigits: 6 });
+	const size = number(Math.abs(to - from));
 	const rising = to > from;
 	return (
-		<span
+		<td
 			className={cn(
 				COMPARE_DELTA,
 				"tabular-nums",
@@ -71,30 +94,33 @@ function Delta({ from, to }: { from: unknown; to: unknown }) {
 			)}
 		>
 			{rising ? `↑ +${size}` : `↓ −${size}`}
-		</span>
+		</td>
 	);
 }
 
 function CompareTableRow({
-	title,
+	heading,
+	label,
 	count,
 	open,
 	onToggle,
 	children,
 }: {
-	title: ReactNode;
+	heading: ReactNode;
+	label: string;
 	count: string;
 	open: boolean;
 	onToggle: () => void;
 	children: ReactNode;
 }) {
-	const list = useId();
+	const { t } = useLingui();
+	const rows = useId();
 	return (
 		<div className="border-b last:border-b-0">
 			<button
 				type="button"
 				aria-expanded={open}
-				aria-controls={open ? list : undefined}
+				aria-controls={open ? rows : undefined}
 				onClick={onToggle}
 				className={cn(
 					COMPARE_GRID,
@@ -110,7 +136,7 @@ function CompareTableRow({
 							open && "rotate-90",
 						)}
 					/>
-					<span className="min-w-0 truncate">{title}</span>
+					<span className="min-w-0 truncate">{heading}</span>
 				</span>{" "}
 				<span
 					className={cn(
@@ -123,9 +149,21 @@ function CompareTableRow({
 				</span>
 			</button>
 			{open && (
-				<ul id={list} className="border-t border-dashed py-1">
-					{children}
-				</ul>
+				<table
+					id={rows}
+					aria-label={label}
+					className="block w-full border-t border-dashed py-1"
+				>
+					<thead className="sr-only">
+						<tr>
+							<th scope="col">{t`Component`}</th>
+							<th scope="col">{t`Base`}</th>
+							<th scope="col">{t`Compare`}</th>
+							<th scope="col">{t`Delta`}</th>
+						</tr>
+					</thead>
+					<tbody className="block">{children}</tbody>
+				</table>
 			)}
 		</div>
 	);
@@ -136,7 +174,7 @@ function CompareTableGroup({
 	name,
 	group,
 	label,
-	fieldLabel,
+	fieldOf,
 	versions,
 	open,
 	onToggle,
@@ -145,36 +183,16 @@ function CompareTableGroup({
 	name: string;
 	group: CompareGroup;
 	label: string;
-	fieldLabel: (field: string) => string | undefined;
+	fieldOf: (field: string) => FieldDescription | undefined;
 	versions: { from: string | null; to: string | null };
 	open: ReadonlySet<string>;
 	onToggle: (key: string) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const shown = useShown();
-	const heading = useId();
 	const { token } = group;
 	const at = (version: string | null, only?: string) =>
 		componentTypeLink(project, name, version, token, only);
-	const attributeTitle = ({ field, rows }: CompareAttribute) => {
-		const { label: words, key } = fieldTitle(field, fieldLabel(field));
-		return (
-			<>
-				{t`${plural(rows.length, {
-					one: `# change to ${words}`,
-					other: `# changes to ${words}`,
-				})}`}
-				{key !== null && (
-					<>
-						{" "}
-						<span className="ms-0.5 font-mono text-xs text-foreground-faint">
-							{key}
-						</span>
-					</>
-				)}
-			</>
-		);
-	};
 	const presence = [
 		{
 			kind: "added",
@@ -183,6 +201,7 @@ function CompareTableGroup({
 				one: "# component added",
 				other: "# components added",
 			})}`,
+			label: t`Components added`,
 			count: t`${i18n.number(group.added.length)} added`,
 			base: "—",
 			compare: t`Added`,
@@ -194,18 +213,82 @@ function CompareTableGroup({
 				one: "# component removed",
 				other: "# components removed",
 			})}`,
+			label: t`Components removed`,
 			count: t`${i18n.number(group.removed.length)} removed`,
 			base: t`Present`,
 			compare: t`Removed`,
 		},
 	];
+	const attributeRow = ({ field, rows }: CompareAttribute) => {
+		const description = fieldOf(field);
+		const { label: words, key } = fieldTitle(field, description?.display_name);
+		const id = `${token}|field:${field}`;
+		return (
+			<CompareTableRow
+				key={id}
+				heading={
+					<>
+						{t`${plural(rows.length, {
+							one: `# change to ${words}`,
+							other: `# changes to ${words}`,
+						})}`}
+						{key !== null && (
+							<>
+								{" "}
+								<span className="ms-0.5 font-mono text-xs text-foreground-faint">
+									{key}
+								</span>
+							</>
+						)}
+					</>
+				}
+				label={words}
+				count={t`${i18n.number(rows.length)} changed`}
+				open={open.has(id)}
+				onToggle={() => onToggle(id)}
+			>
+				{rows.map((row) => (
+					<tr key={row.name} className={ROW}>
+						<th scope="row" className={ROW_NAME}>
+							{row.name}
+						</th>
+						{(["from", "to"] as const).map((side) => {
+							const value = shown(row[side], description);
+							const component = row.name;
+							return (
+								<td
+									key={side}
+									className={cn(
+										COMPARE_VALUE,
+										side === "from"
+											? cn(COMPARE_BASE, "text-muted-foreground")
+											: "text-foreground",
+									)}
+								>
+									<Link
+										{...at(versions[side], component)}
+										aria-label={
+											side === "from"
+												? t`${component}, ${words}, Base: ${value}`
+												: t`${component}, ${words}, Compare: ${value}`
+										}
+										className={VALUE_LINK}
+									>
+										{value}
+									</Link>
+								</td>
+							);
+						})}
+						<Delta from={row.from} to={row.to} />
+					</tr>
+				))}
+			</CompareTableRow>
+		);
+	};
 	return (
-		<section aria-labelledby={heading} className="border-b">
+		<div data-type={token} className="border-b">
 			<div className="sticky top-0 z-10 flex h-10 items-center justify-between border-b bg-muted px-5">
-				<h3
-					id={heading}
-					className="flex items-center gap-2 text-sm font-semibold"
-				>
+				<h3 className="flex items-center gap-2 text-sm font-semibold">
 					<ComponentGlyph glyph={group.glyph} />
 					{label}
 				</h3>
@@ -217,128 +300,71 @@ function CompareTableGroup({
 					<ArrowRightIcon aria-hidden className="size-3.5" />
 				</Link>
 			</div>
-			{group.attributes.map((attribute) => {
-				const key = `${token}|${attribute.field}`;
-				return (
-					<CompareTableRow
-						key={key}
-						title={attributeTitle(attribute)}
-						count={t`${i18n.number(attribute.rows.length)} changed`}
-						open={open.has(key)}
-						onToggle={() => onToggle(key)}
-					>
-						{attribute.rows.map((row) => (
-							<li key={row.name} className={cn(COMPARE_GRID, "px-5 py-1.5")}>
-								<span
-									className={cn(
-										COMPARE_NAME,
-										"truncate ps-10.5 text-foreground-secondary",
-									)}
-								>
-									{row.name}
-								</span>
-								{(["from", "to"] as const).map((side) => {
-									const value = shown(row[side]);
-									return (
-										<Link
-											key={side}
-											{...at(versions[side], row.name)}
-											aria-label={
-												side === "from" ? t`Base ${value}` : t`Compare ${value}`
-											}
+			{group.attributes.map(attributeRow)}
+			{presence.map(
+				({ kind, names, title, label: words, count, base, compare }) => {
+					const id = `${token}|presence:${kind}`;
+					return (
+						names.length > 0 && (
+							<CompareTableRow
+								key={id}
+								heading={title}
+								label={words}
+								count={count}
+								open={open.has(id)}
+								onToggle={() => onToggle(id)}
+							>
+								{names.map((component) => (
+									<tr key={component} className={ROW}>
+										<th scope="row" className={ROW_NAME}>
+											{component}
+										</th>
+										<td
 											className={cn(
 												COMPARE_VALUE,
-												VALUE_LINK,
-												side === "from"
-													? cn(COMPARE_BASE, "text-muted-foreground")
-													: "text-foreground",
+												COMPARE_BASE,
+												"text-muted-foreground",
 											)}
 										>
-											{value}
-										</Link>
-									);
-								})}
-								<Delta from={row.from} to={row.to} />
-							</li>
-						))}
-					</CompareTableRow>
-				);
-			})}
-			{presence.map(
-				({ kind, names, title, count, base, compare }) =>
-					names.length > 0 && (
-						<CompareTableRow
-							key={kind}
-							title={title}
-							count={count}
-							open={open.has(`${token}|${kind}`)}
-							onToggle={() => onToggle(`${token}|${kind}`)}
-						>
-							{names.map((component) => (
-								<li key={component} className={cn(COMPARE_GRID, "px-5 py-1.5")}>
-									<span
-										className={cn(
-											COMPARE_NAME,
-											"truncate ps-10.5 text-foreground-secondary",
-										)}
-									>
-										{component}
-									</span>
-									<span
-										className={cn(
-											COMPARE_VALUE,
-											COMPARE_BASE,
-											"text-muted-foreground",
-										)}
-									>
-										{base}
-									</span>
-									<span className={COMPARE_VALUE}>{compare}</span>
-								</li>
-							))}
-						</CompareTableRow>
-					),
+											{base}
+										</td>
+										<td className={COMPARE_VALUE}>{compare}</td>
+										<td className={COMPARE_DELTA} />
+									</tr>
+								))}
+							</CompareTableRow>
+						)
+					);
+				},
 			)}
-		</section>
+		</div>
 	);
 }
 
 export function CompareTable({
 	project,
 	name,
-	framework,
 	comparison,
 	current,
+	declared,
+	fieldsOf,
+	open,
+	onToggle,
 }: {
 	project: string;
 	name: string;
-	framework: string;
 	comparison: NetworkVersionComparison;
 	current: string | undefined;
+	declared: readonly ComponentTypeSummary[] | undefined;
+	fieldsOf: (token: string) => readonly FieldDescription[] | undefined;
+	open: ReadonlySet<string>;
+	onToggle: (key: string) => void;
 }) {
 	const { t } = useLingui();
-	const types = useQuery(getListFrameworkComponentTypesQueryOptions(framework));
-	const tokens = Object.keys(comparison.components);
-	const descriptions = useQueries({
-		queries: tokens.map((token) =>
-			getGetFrameworkComponentTypeQueryOptions(framework, token),
-		),
-	});
-	const fieldsOf = (token: string) =>
-		descriptions[tokens.indexOf(token)]?.data?.fields;
-	const groups = compareGroups(
-		comparison.components,
-		types.data?.items,
-		(token) => fieldsOf(token)?.map((field) => field.name),
+	const groups = compareGroups(comparison.components, declared, (token) =>
+		fieldsOf(token)?.map((field) => field.name),
 	);
 	const others = otherChangedSections(comparison);
-	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-	const toggle = (key: string) =>
-		setOpen((shown) => {
-			const next = new Set(shown);
-			if (!next.delete(key)) next.add(key);
-			return next;
-		});
 	const atVersion = (id: string) => (id === current ? null : id);
 	const versions = {
 		from: atVersion(comparison.from.version_id),
@@ -353,10 +379,6 @@ export function CompareTable({
 		series: t`series`,
 	};
 
-	// Drawn once the framework has said how to order and label it, so nothing moves.
-	if (types.isPending || descriptions.some((read) => read.isPending)) {
-		return null;
-	}
 	if (groups.length === 0 && others.length === 0) {
 		return (
 			<Empty className="flex-none gap-1 py-16">
@@ -378,13 +400,12 @@ export function CompareTable({
 						name={name}
 						group={group}
 						label={typeLabel(group.token)}
-						fieldLabel={(field) =>
+						fieldOf={(field) =>
 							fieldsOf(group.token)?.find((each) => each.name === field)
-								?.display_name
 						}
 						versions={versions}
 						open={open}
-						onToggle={toggle}
+						onToggle={onToggle}
 					/>
 				))}
 				{others.length > 0 && (

@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
 	COMPARE_GRID,
 	COMPARE_VALUE,
 } from "@/features/history/constants";
+import { useCompareFramework } from "@/features/history/use-compare-framework";
 import { countChanges, type Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
@@ -94,6 +95,19 @@ function Readout({
 	);
 }
 
+// Two versions' ids name the same comparison for good.
+export function compareVersionsQueryOptions(
+	project: string,
+	name: string,
+	from: string,
+	to: string,
+) {
+	return {
+		...getCompareNetworkVersionsQueryOptions(project, name, { from, to }),
+		staleTime: "static" as const,
+	};
+}
+
 export function CompareVersions({
 	project,
 	name,
@@ -123,21 +137,33 @@ export function CompareVersions({
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	const loading = items === undefined && !listFailed;
-	// Two versions' ids name the same comparison for good.
 	const comparison = useQuery({
-		...getCompareNetworkVersionsQueryOptions(project, name, {
-			from: pair.from ?? "",
-			to: pair.to ?? "",
-		}),
-		staleTime: "static",
+		...compareVersionsQueryOptions(
+			project,
+			name,
+			pair.from ?? "",
+			pair.to ?? "",
+		),
 		enabled: picked,
 	});
+	const shown = picked ? comparison.data : undefined;
+	const registry = useCompareFramework(framework, shown);
+	// Kept across pairs, so an open attribute stays open while the next pair reads.
+	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+	const toggle = (key: string) =>
+		setOpen((before) => {
+			const next = new Set(before);
+			if (!next.delete(key)) next.add(key);
+			return next;
+		});
 	const changes =
 		picked && comparison.data !== undefined ? countChanges(comparison.data) : 0;
 	return (
 		<Card
 			aria-labelledby={title}
-			aria-busy={loading || (picked && comparison.isPending)}
+			aria-busy={
+				loading || (picked && (comparison.isPending || registry.pending))
+			}
 			className="min-h-105 min-w-0 flex-1"
 		>
 			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
@@ -206,15 +232,24 @@ export function CompareVersions({
 						onRetry={() => void comparison.refetch()}
 					/>
 				</div>
+			) : registry.error ? (
+				<ReadFailed
+					error={registry.error}
+					onRetry={registry.retry}
+					className="px-5 py-4"
+				/>
 			) : (
-				comparison.data !== undefined &&
-				framework !== undefined && (
+				shown !== undefined &&
+				!registry.pending && (
 					<CompareTable
 						project={project}
 						name={name}
-						framework={framework}
-						comparison={comparison.data}
+						comparison={shown}
 						current={current}
+						declared={registry.declared}
+						fieldsOf={registry.fieldsOf}
+						open={open}
+						onToggle={toggle}
 					/>
 				)
 			)}

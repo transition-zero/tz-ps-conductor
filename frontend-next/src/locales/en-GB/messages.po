@@ -15,6 +15,10 @@ msgstr ".nc file"
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
+#: src/features/history/compare-table.tsx
+msgid "(empty)"
+msgstr "(empty)"
+
 #. placeholder {0}: rows.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# change to {words}} other {# changes to {words}}}"
@@ -56,7 +60,7 @@ msgstr "{0} · copy"
 msgid "{0} added"
 msgstr "{0} added"
 
-#. placeholder {0}: i18n.number(attribute.rows.length)
+#. placeholder {0}: i18n.number(rows.length)
 #: src/features/history/compare-table.tsx
 msgid "{0} changed"
 msgstr "{0} changed"
@@ -124,6 +128,14 @@ msgstr "{changes, plural, one {# change} other {# changes}}"
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{component}, {words}, Base: {value}"
+msgstr "{component}, {words}, Base: {value}"
+
+#: src/features/history/compare-table.tsx
+msgid "{component}, {words}, Compare: {value}"
+msgstr "{component}, {words}, Compare: {value}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · {axis}, {from}"
@@ -450,14 +462,11 @@ msgstr "At most {0} timesteps; the file has {1}."
 msgid "Back"
 msgstr "Back"
 
+#: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/version-history.tsx
 msgid "Base"
 msgstr "Base"
-
-#: src/features/history/compare-table.tsx
-msgid "Base {value}"
-msgstr "Base {value}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
@@ -598,14 +607,11 @@ msgstr "Column of ticks"
 msgid "Coming soon"
 msgstr "Coming soon"
 
+#: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/version-history.tsx
 msgid "Compare"
 msgstr "Compare"
-
-#: src/features/history/compare-table.tsx
-msgid "Compare {value}"
-msgstr "Compare {value}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Compare versions"
@@ -615,11 +621,23 @@ msgstr "Compare versions"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/history/compare-table.tsx
+msgid "Component"
+msgstr "Component"
+
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Components"
 msgstr "Components"
+
+#: src/features/history/compare-table.tsx
+msgid "Components added"
+msgstr "Components added"
+
+#: src/features/history/compare-table.tsx
+msgid "Components removed"
+msgstr "Components removed"
 
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
@@ -869,6 +887,10 @@ msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
 #: src/features/history/compare-table.tsx
+msgid "Delta"
+msgstr "Delta"
+
+#: src/features/history/compare-table.tsx
 msgid "derived values"
 msgstr "derived values"
 
@@ -1031,6 +1053,10 @@ msgstr "Facts"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
+
+#: src/features/history/compare-table.tsx
+msgid "false"
+msgstr "false"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
@@ -2152,6 +2178,10 @@ msgstr "To (inclusive)"
 #: src/features/networks/utils.ts
 msgid "Transformers"
 msgstr "Transformers"
+
+#: src/features/history/compare-table.tsx
+msgid "true"
+msgstr "true"
 
 #: src/features/projects/projects-page.tsx
 msgid "Try a different name, or start a new project."
