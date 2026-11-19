@@ -137,7 +137,7 @@ export function MapLayers({
 					type="symbol"
 					filter={[">", ["get", "count"], 1]}
 					layout={{
-						"text-field": ["to-string", ["get", "count"]],
+						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": BADGE_TEXT_PX,
 						"text-offset": ["get", "badge"],

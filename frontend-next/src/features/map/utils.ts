@@ -19,7 +19,6 @@ type Collection<G, P> = {
 };
 type Point = { type: "Point"; coordinates: Position };
 type LineString = { type: "LineString"; coordinates: Position[] };
-type MultiLineString = { type: "MultiLineString"; coordinates: Position[][] };
 
 type Marker = {
 	bus: string;
@@ -27,6 +26,7 @@ type Marker = {
 	color: string | null;
 	outline: boolean;
 	count: number;
+	label: string;
 	size: number;
 	// In icon units, which icon-size scales.
 	offset: Position;
@@ -89,7 +89,10 @@ function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
 
-export function drawNetwork(map: NetworkMap) {
+export function drawNetwork(
+	map: NetworkMap,
+	formatCount: (count: number) => string = String,
+) {
 	const at = new Map<string, Position>();
 	map.buses.name.forEach((name, i) => {
 		const x = map.buses.x[i] ?? null;
@@ -120,6 +123,9 @@ export function drawNetwork(map: NetworkMap) {
 		to: string[];
 		capacity: number;
 	};
+	const ports = Object.keys(map.links)
+		.filter((key) => /^bus[1-9]\d*$/.test(key))
+		.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
 	const branches: Branch[] = [
 		...map.lines.name.map((name, i) => ({
 			name,
@@ -139,19 +145,17 @@ export function drawNetwork(map: NetworkMap) {
 			name,
 			type: "link" as const,
 			from: map.links.bus0[i] ?? "",
-			to: Object.keys(map.links)
-				.filter((key) => /^bus[1-9]\d*$/.test(key))
-				.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)))
-				.map((key) => {
-					const column = map.links[key];
-					const value = Array.isArray(column) ? column[i] : null;
-					return typeof value === "string" ? value : "";
-				})
-				.filter((end, port) => port === 0 || end !== ""),
+			to: ports.map((key) => {
+				const column = map.links[key];
+				const value = Array.isArray(column) ? column[i] : null;
+				return typeof value === "string" ? value : "";
+			}),
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
-	const maxCapacity = Math.max(0, ...branches.map((b) => b.capacity));
+	let maxCapacity = 0;
+	for (const { capacity } of branches)
+		maxCapacity = Math.max(maxCapacity, capacity);
 	const width = (capacity: number) =>
 		maxCapacity > 0
 			? BRANCH_PX.min +
@@ -159,21 +163,36 @@ export function drawNetwork(map: NetworkMap) {
 					Math.sqrt(Math.max(0, capacity) / maxCapacity)
 			: BRANCH_PX.min;
 
-	const pairs = new Map<string, Branch[]>();
+	// A link's fan is one leg per drawn port, each a feature named for the link.
+	type Leg = { branch: Branch; end: string; from: Position; to: Position };
+	const legs: Leg[] = [];
 	for (const branch of branches) {
-		const [to] = branch.to;
-		if (branch.to.length !== 1 || !branch.from || !to) continue;
-		const key = [branch.from, to].sort().join("\u0000");
-		pairs.set(key, [...(pairs.get(key) ?? []), branch]);
+		const from = at.get(branch.from);
+		if (from === undefined) continue;
+		for (const end of branch.to) {
+			const to = at.get(end);
+			if (to === undefined) continue;
+			if (branch.type === "link" && sameSpot(from, to)) continue;
+			legs.push({ branch, end, from, to });
+		}
 	}
-	const offsets = new Map<Branch, number>();
-	for (const group of pairs.values()) {
-		group.forEach((branch, i) => {
+
+	// Lines and transformers are drawn from the earlier-named bus; a link keeps its
+	// direction, so a link drawn the other way takes the opposite offset.
+	const pairs = new Map<string, Leg[]>();
+	for (const leg of legs) {
+		const key = [leg.branch.from, leg.end].sort().join("\u0000");
+		const group = pairs.get(key);
+		if (group) group.push(leg);
+		else pairs.set(key, [leg]);
+	}
+	const offsets = new Map<Leg, number>();
+	for (const group of pairs.values())
+		group.forEach((leg, i) => {
 			const slot = (i - (group.length - 1) / 2) * PARALLEL_GAP_PX;
-			const reversed = branch.from > (branch.to[0] ?? "");
-			offsets.set(branch, reversed && branch.type === "link" ? -slot : slot);
+			const reversed = leg.branch.from > leg.end;
+			offsets.set(leg, reversed && leg.branch.type === "link" ? -slot : slot);
 		});
-	}
 
 	const lines: Feature<
 		LineString,
@@ -185,35 +204,28 @@ export function drawNetwork(map: NetworkMap) {
 		}
 	>[] = [];
 	const links: Feature<
-		MultiLineString,
+		LineString,
 		{ name: string; width: number; offset: number }
 	>[] = [];
-	for (const branch of branches) {
-		const from = at.get(branch.from);
-		if (from === undefined) continue;
+	for (const leg of legs) {
+		const { branch, end, from, to } = leg;
 		const properties = {
 			name: branch.name,
 			width: width(branch.capacity),
-			offset: offsets.get(branch) ?? 0,
+			offset: offsets.get(leg) ?? 0,
 		};
 		if (branch.type === "link") {
-			const legs = branch.to
-				.map((end) => at.get(end))
-				.filter((to): to is Position => to !== undefined && !sameSpot(from, to))
-				.map((to) => [from, to]);
-			if (legs.length > 0)
-				links.push(
-					feature({ type: "MultiLineString", coordinates: legs }, properties),
-				);
+			links.push(
+				feature({ type: "LineString", coordinates: [from, to] }, properties),
+			);
 			continue;
 		}
-		const end = branch.to[0] ?? "";
-		const to = at.get(end);
-		if (to === undefined) continue;
-		const ordered = branch.from > end ? [to, from] : [from, to];
 		lines.push(
 			feature(
-				{ type: "LineString", coordinates: ordered },
+				{
+					type: "LineString",
+					coordinates: branch.from > end ? [to, from] : [from, to],
+				},
 				{ ...properties, type: branch.type },
 			),
 		);
@@ -221,9 +233,14 @@ export function drawNetwork(map: NetworkMap) {
 
 	// 2. Markers: one per bus, type and carrier, on an arc above the bus
 	const colors = new Map(
-		map.carriers.name.map((name, i) => [name, map.carriers.color[i] ?? null]),
+		map.carriers.name.map((name, i) => {
+			const color = map.carriers.color[i] ?? null;
+			// A PyPSA colour may be a matplotlib name, such as `tab:blue`, which a canvas
+			// would paint black.
+			return [name, color && CSS.supports("color", color) ? color : null];
+		}),
 	);
-	type Group = Omit<Marker, "size" | "offset" | "badge"> & {
+	type Group = Omit<Marker, "size" | "offset" | "badge" | "label"> & {
 		scale: "power" | "demand" | "energy";
 		value: number;
 	};
@@ -242,7 +259,7 @@ export function drawNetwork(map: NetworkMap) {
 			const byBus = groups.get(bus) ?? new Map<string, Group>();
 			groups.set(bus, byBus);
 			const seen = byBus.get(key);
-			const value = Math.max(0, values[i] ?? 0);
+			const value = values[i] ?? 0;
 			if (seen) {
 				seen.count += 1;
 				seen.value += value;
@@ -292,9 +309,10 @@ export function drawNetwork(map: NetworkMap) {
 				const size =
 					max > 0
 						? MARKER_PX.min +
-							(MARKER_PX.max - MARKER_PX.min) * Math.sqrt(value / max)
+							(MARKER_PX.max - MARKER_PX.min) *
+								Math.sqrt(Math.max(0, value) / max)
 						: MARKER_PX.min;
-				return { ...marker, size };
+				return { ...marker, size, label: formatCount(marker.count) };
 			},
 		);
 		const orbit =
@@ -341,14 +359,14 @@ export function drawGlyph(id: string) {
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
-	const box = GLYPH_PX + 4;
+	const box = GLYPH_PX + 6;
 	const canvas = document.createElement("canvas");
 	canvas.width = box * ratio;
 	canvas.height = box * ratio;
 	const context = canvas.getContext("2d");
 	if (context === null) return null;
 	context.scale(ratio, ratio);
-	context.translate(2, 2);
+	context.translate(3, 3);
 	context.scale(GLYPH_PX / 12, GLYPH_PX / 12);
 	const path = new Path2D(d);
 	context.lineJoin = "round";

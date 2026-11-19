@@ -104,7 +104,15 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
-	expect(sourceNames("links")).toEqual(["hvdc"]);
+	expect(sourceNames("links")).toEqual(["hvdc", "hvdc"]);
+	const offsets = (id: string) =>
+		(
+			mapDouble.sources.get(id) as unknown as {
+				data: { features: { properties: { offset: number } }[] };
+			}
+		).data.features.map((f) => f.properties.offset);
+	expect(offsets("branches")[0]).not.toBe(0);
+	expect(offsets("links").filter((offset) => offset !== 0)).toHaveLength(1);
 	expect(sourceNames("markers")).toEqual([
 		"North",
 		"Capital",
@@ -729,4 +737,32 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 		[10, 48],
 		[11.5, 54],
 	]);
+});
+
+test("a marker's count badge reads the count in the app's number format", async () => {
+	// Arrange
+	serveMap(
+		networkMap({
+			buses: [{ name: "North", x: 10, y: 54 }],
+			generators: Array.from({ length: 1200 }, (_, i) => ({
+				name: `g${i}`,
+				bus: "North",
+				carrier: "wind",
+			})),
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const { data } = mapDouble.sources.get("markers") as unknown as {
+		data: { features: { properties: { label: string } }[] };
+	};
+	expect(data.features[0]?.properties.label).toBe("1,200");
+	const counts = mapDouble.layers.get("marker-counts") as {
+		layout: Record<string, unknown>;
+	};
+	expect(counts.layout["text-field"]).toEqual(["get", "label"]);
 });
