@@ -167,6 +167,7 @@ export function MapLegend({
 				container={container}
 				align="start"
 				sideOffset={8}
+				collisionAvoidance={{ fallbackAxisSide: "none" }}
 				aria-label={t`Legend`}
 				className="w-62 gap-0 overflow-hidden p-0"
 			>

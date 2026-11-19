@@ -54,6 +54,7 @@ export function ShowOnMap({
 				container={container}
 				align="start"
 				sideOffset={8}
+				collisionAvoidance={{ fallbackAxisSide: "none" }}
 				className="w-56 gap-0 overflow-hidden"
 			>
 				<div className="flex h-8 items-center justify-between gap-3 px-2">
