@@ -84,7 +84,7 @@ export function SheetRow({
 						</span>
 					)}
 				</FieldLabel>
-				{/* Keeps the sheet's rows as tight as before the button. */}
+				{/* The 24px button would otherwise make this line taller than its label. */}
 				{help && <span className="-my-1 flex">{help}</span>}
 				{(attribute !== undefined || hint !== undefined) && (
 					<span className="text-muted-foreground/70 text-xs">

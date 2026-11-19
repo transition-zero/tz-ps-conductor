@@ -7,7 +7,10 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -325,7 +328,7 @@ test("a field's description opens from the button beside its name, and a field w
 	// Assert
 	const popover = await screen.findByRole("dialog", { name: "P Nom" });
 	expect(about).toHaveAttribute("aria-expanded", "true");
-	expect(popover).toHaveTextContent(
+	expect(popover).toHaveAccessibleDescription(
 		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
 	);
 	expect(within(popover).getByText("p_nom_extendable=True").tagName).toBe(
@@ -349,7 +352,9 @@ test("a column's description opens from the button in its header", async () => {
 	// Assert
 	const popover = await screen.findByRole("dialog", { name: "P Nom" });
 	expect(popover).toHaveTextContent("p_nom");
-	expect(popover).toHaveTextContent("Ignored if p_nom_extendable=True.");
+	expect(popover).toHaveAccessibleDescription(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
 	expect(
 		within(await screen.findByTestId(gridTestId.headerCell("bus"))).queryByRole(
 			"button",
@@ -358,27 +363,33 @@ test("a column's description opens from the button in its header", async () => {
 	).toBeNull();
 });
 
-test("the grid asks for the type's field descriptions", async () => {
+test("the grid asks for the type's field descriptions, and shows them", async () => {
 	// Arrange
 	arrange();
-	const asked: (string | null)[] = [];
 	server.use(
-		http.get(
-			"*/frameworks/:framework/component-types/:type",
-			({ request, params }) => {
-				asked.push(new URL(request.url).searchParams.get("descriptions"));
-				return HttpResponse.json(DESCRIPTIONS[String(params.type)]);
-			},
-		),
+		getGetFrameworkComponentTypeMockHandler(({ request, params }) => {
+			const body = DESCRIPTIONS[
+				String(params.type)
+			] as ComponentTypeDescription;
+			const asked =
+				new URL(request.url).searchParams.get("descriptions") === "true";
+			return asked
+				? body
+				: {
+						...body,
+						fields: body.fields.map(({ description: _, ...rest }) => rest),
+					};
+		}),
 	);
 
 	// Act
 	await renderComponentGrid();
-	await screen.findByTestId(gridTestId.headerCell("p_nom"));
 
 	// Assert
-	expect(asked).not.toHaveLength(0);
-	expect(asked.every((each) => each === "true")).toBe(true);
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	expect(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	).toBeInTheDocument();
 });
 
 test("a field whose default is NaN shows no default", async () => {

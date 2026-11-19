@@ -109,7 +109,7 @@ test("a column header says how many series it holds, and links to that attribute
 	).toBeNull();
 });
 
-test("the series link in a column header takes Tab and Enter from the header cell, and Enter does not sort", async () => {
+test("a column header's help button and series link take Tab in turn from the header cell, and Enter on the link does not sort", async () => {
 	// Arrange
 	arrangeSeries({
 		series: {
@@ -145,8 +145,6 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	// Act
 	await user.tab();
 	await user.tab();
-
-	// Act
 	await user.keyboard("{Enter}");
 
 	// Assert

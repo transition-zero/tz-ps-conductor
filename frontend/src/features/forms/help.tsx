@@ -4,6 +4,7 @@ import { Button } from "#/ui/components/button";
 import {
 	Popover,
 	PopoverContent,
+	PopoverDescription,
 	PopoverTitle,
 	PopoverTrigger,
 } from "#/ui/components/popover";
@@ -68,7 +69,7 @@ export function HelpPopover({
 	return (
 		<Popover>
 			<PopoverTrigger render={<HelpButton label={label} />} />
-			<PopoverContent align="start" className="w-72 gap-1.5">
+			<PopoverContent align="start" className="gap-1.5">
 				<div className="flex items-baseline justify-between gap-3">
 					<PopoverTitle>{label}</PopoverTitle>
 					{name !== undefined && (
@@ -77,9 +78,9 @@ export function HelpPopover({
 						</code>
 					)}
 				</div>
-				<p className="text-muted-foreground text-sm">
+				<PopoverDescription className="text-sm">
 					<DescriptionText text={description} />
-				</p>
+				</PopoverDescription>
 			</PopoverContent>
 		</Popover>
 	);
