@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { componentRowsWithOutputsQueryOptions } from "#/features/components/rows/component-rows";
 
 const OPEN_ROWS_REQUESTS = 2;
