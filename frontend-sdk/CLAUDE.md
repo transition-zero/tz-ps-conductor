@@ -22,17 +22,17 @@ TanStack Query hooks, the MSW handlers and the faker factories. antlr-ng generat
 - **The package ships TypeScript source, with no build.** Each app's Vite and `tsc`
   compile it, so it must type-check under both apps' `tsconfig`, and its one environment
   read, `import.meta.env.VITE_API_BASE_URL`, is filled by the app's Vite.
-- **Each app holds a copy, which only that app's `pnpm install` updates.** `make api`
-  runs `make refresh`, which reinstalls in both apps and clears Vite's pre-bundle in
-  `node_modules/.vite`, as does `make grammar`. Run `make refresh` after an edit to
-  hand-written code too. A running dev server still needs a restart.
+- **Each app holds a copy, which only that app's pnpm updates.** `make api` and
+  `make grammar` run `make refresh`, which updates the copy in both apps and clears
+  Vite's pre-bundle in `node_modules/.vite`. Run `make refresh` after an edit to
+  hand-written code or to `dependencies` too, and commit both apps' lockfiles. A running
+  dev server still needs a restart.
 - **`file:`, never `link:`.** A symlinked package resolves `@tanstack/react-query` from
   this directory's `node_modules`, so the app holds two copies and the hooks fail with
   "No QueryClient set". Each app's `src/sdk.test.ts` checks for one copy.
-- **A change to `dependencies` here needs `pnpm update @tz-ps-conductor/sdk` in both
-  apps.** `pnpm install` keeps the dependencies it recorded for a `file:` package, so
-  `make refresh` installs nothing new. `make lock-check` fails on a lockfile that records
-  other dependencies.
+- **A change to `dependencies` reaches the apps through `make refresh`, never a bare
+  `pnpm install`,** which keeps the dependencies it recorded for a `file:` package.
+  `make lock-check` fails on a lockfile that records other dependencies.
 - **A change to a peer range here needs the same edit in both apps' lockfiles.**
   Neither `pnpm install` nor `--lockfile-only` rewrites the peer ranges recorded for a
   `file:` package, and a frozen install does not notice. `make lock-check` fails on a

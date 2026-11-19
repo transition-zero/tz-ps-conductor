@@ -15,12 +15,13 @@ grammar:
 	pnpm generate-grammar
 	$(MAKE) refresh
 
-# Each app holds a copy of this package that only its own `pnpm install` updates, and
-# Vite keeps its pre-bundle of it in node_modules/.vite until that is removed. A
-# running dev server still needs a restart.
+# Each app holds a copy of this package that only its own pnpm updates, and Vite keeps
+# its pre-bundle of it in node_modules/.vite until that is removed. `pnpm install`
+# keeps the dependencies it recorded for a `file:` package, so a new one needs
+# `update`. A running dev server still needs a restart.
 refresh:
-	cd ../frontend && pnpm install && rm -rf node_modules/.vite
-	cd ../frontend-next && pnpm install && rm -rf node_modules/.vite
+	cd ../frontend && pnpm update @tz-ps-conductor/sdk && rm -rf node_modules/.vite
+	cd ../frontend-next && pnpm update @tz-ps-conductor/sdk && rm -rf node_modules/.vite
 
 # Regenerates the client and the parser over the committed trees and compares each, so
 # a new, changed or removed file fails whether or not it is staged. The committed trees

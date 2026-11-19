@@ -86,8 +86,8 @@ updates:
 
   # The SDK both frontends share: the parser's runtime (antlr4ng, antlr4-c3), and the
   # generators, Orval and antlr-ng, with their tooling. A bump of a production
-  # dependency fails lock-check until `pnpm update @tz-ps-conductor/sdk` runs in both
-  # apps and their lockfiles are committed.
+  # dependency fails lock-check until `make -C frontend-sdk refresh` runs and both apps'
+  # lockfiles are committed.
   - package-ecosystem: "npm"
     directory: "/frontend-sdk"
     schedule:

@@ -85,7 +85,7 @@ for (const app of ["frontend", "frontend-next"]) {
 		for (const [name, version] of Object.entries(dependencies)) {
 			if (recorded.get(name) !== version) {
 				console.error(
-					`${path} records ${name}@${recorded.get(name) ?? "nothing"} for ${entry}, not ${version}; run \`pnpm update @tz-ps-conductor/sdk\` in ${app}`,
+					`${path} records ${name}@${recorded.get(name) ?? "nothing"} for ${entry}, not ${version}; run \`make -C frontend-sdk refresh\` and commit ${app}/pnpm-lock.yaml`,
 				);
 				stale = true;
 			}
@@ -93,7 +93,7 @@ for (const app of ["frontend", "frontend-next"]) {
 		for (const name of recorded.keys()) {
 			if (!(name in dependencies) && !(name in peerDependencies)) {
 				console.error(
-					`${path} records ${name} for ${entry}, which package.json no longer lists; run \`pnpm update @tz-ps-conductor/sdk\` in ${app}`,
+					`${path} records ${name} for ${entry}, which package.json no longer lists; run \`make -C frontend-sdk refresh\` and commit ${app}/pnpm-lock.yaml`,
 				);
 				stale = true;
 			}
