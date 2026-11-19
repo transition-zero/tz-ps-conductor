@@ -36,7 +36,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
-  # --- Skill scripts (pr-steward, stack, epic, walkthrough) ---------------------------
+  # --- Skill scripts ---------------------------------------------------------
   - repo: local
     hooks:
       - id: pr-steward-tests

@@ -314,8 +314,7 @@ run, lowest stack rung first.
    contract is involved. Check that every hunk of the PR's own diff survived: compare
    `git diff <fork> <old head>` with `git diff origin/<base> HEAD`, where `<fork>` is
    `git merge-base <old head> origin/<base>` taken before step 2 (the
-   `tz-skills:stack` diff check, its `same-diff.sh`). A difference outside the
-   resolved hunks is a stop, handled like a same-logic conflict.
+   `tz-skills:stack` diff check). A difference outside the resolved hunks is a stop, handled like a same-logic conflict.
 5. Push with a lease on the head you read: a rebased draft needs it, and a merged PR's
    push is a fast-forward the lease still guards. Comment once naming the base commit
    brought in, each resolved file and how, and the checks run. Cascade the rungs above
@@ -429,9 +428,9 @@ Leave out a section with nothing in it, except the heading line and **Did**.
 ## Stacks
 
 Cascade a fix up the stack with `/tz-skills:stack cascade <lowest changed PR>`, lowest
-rung first. It keeps a backup, rebases drafts,
-merges the parent into a rung that is ready for review after pausing CodeRabbit on it,
-and checks each rung's own diff is unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that rung and gets a `needs owner`
+rung first. It keeps a backup, rebases drafts, merges the parent into a rung that is
+ready for review after pausing CodeRabbit on it, and checks each rung's own diff is
+unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that rung and gets a `needs owner`
 comment naming the files.
 
 ## The tracker

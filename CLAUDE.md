@@ -45,6 +45,14 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 `make -C backend install` in the main checkout to put it back. Do not judge a commit by filtering its output for
 `Failed` alone; check that the commit exists.
 
+**In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`,
+`make -C frontend install` and `make -C desktop install`.** `make install` and `make -C
+backend install` there repoint the shared hook at the worktree's venv; run `make -C
+backend install` in the main checkout to put it back.
+
+**The checks a change must pass are `make check`** at the root, which includes `make -C
+frontend-sdk drift`.
+
 ## Secrets
 
 - **Never commit real credentials.** The header of `.trufflehogignore` says how to
@@ -77,8 +85,8 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 - **Push a PR once all its open comments are answered,** not fix by fix, and cascade a
   stack once per round.
 - **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
-  CodeRabbit review, green CI and no open threads, then move the next rung with `/tz-skills:stack`.
-  Work the stack as one queue until every rung is merged.
+  CodeRabbit review, green CI and no open threads, then move the next rung with
+  `/tz-skills:stack`. Work the stack as one queue until every rung is merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
