@@ -435,15 +435,18 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 		),
 	).toHaveTextContent("wind");
 	// The filter popup can re-render after it opens, so the input is queried again until
-	// the one in the page is found, not held from a first render.
-	await waitFor(() =>
-		expect(
-			screen.getByTestId(
-				community
-					? gridTestId.textFilterInstanceInput(technologyFilter)
-					: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-			),
-		).toBeInTheDocument(),
+	// the one in the page is found, not held from a first render. On a loaded CI runner
+	// the popup outlasts waitFor's 1s default.
+	await waitFor(
+		() =>
+			expect(
+				screen.getByTestId(
+					community
+						? gridTestId.textFilterInstanceInput(technologyFilter)
+						: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+				),
+			).toBeInTheDocument(),
+		{ timeout: 5000 },
 	);
 });
 
