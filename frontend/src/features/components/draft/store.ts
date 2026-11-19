@@ -22,7 +22,7 @@ import {
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
 // past localStorage's few megabytes. Version 1 held only the series drafts.
 const DATABASE = "conductor";
-const VERSION = 3;
+const VERSION = 4;
 // Earlier builds kept the drafts here at version 3. Opening it at 4 closes their
 // connections and fails their later opens, so they cannot write after the copy.
 const OLD_DATABASE = "composer";
@@ -31,6 +31,10 @@ export const DRAFT_STORE = "drafts";
 const STAMPS = "stamp";
 const OLD_SERIES_STORE = "series-drafts";
 const STORES = [DRAFT_STORE, OLD_SERIES_STORE];
+// Holds MOVED once the old drafts are copied, so a copy left in the old database by a
+// failed clear is not copied again over a draft since saved or discarded.
+const META_STORE = "meta";
+const MOVED = "moved";
 const CHANNEL = "conductor.drafts";
 const BLOCKED = "conductor.drafts.blocked";
 
@@ -98,8 +102,8 @@ function open(
 	});
 }
 
-function createStores(request: IDBOpenDBRequest) {
-	for (const store of STORES) {
+function createStores(request: IDBOpenDBRequest, stores = STORES) {
+	for (const store of stores) {
 		if (!request.result.objectStoreNames.contains(store)) {
 			request.result.createObjectStore(store);
 		}
@@ -108,11 +112,12 @@ function createStores(request: IDBOpenDBRequest) {
 
 function transact(
 	db: IDBDatabase,
+	stores: string[],
 	mode: IDBTransactionMode,
 	act: (transaction: IDBTransaction) => void,
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const transaction = db.transaction(STORES, mode);
+		const transaction = db.transaction(stores, mode);
 		act(transaction);
 		transaction.oncomplete = () => resolve();
 		transaction.onabort = () => reject(transaction.error);
@@ -124,11 +129,13 @@ function transact(
 // it afresh at version 3 and writes drafts this build never reads. A failed copy leaves
 // it as it was, and the next load copies it again.
 async function moveOldDrafts(db: IDBDatabase): Promise<void> {
-	const old = await open(OLD_DATABASE, OLD_VERSION, createStores);
+	const old = await open(OLD_DATABASE, OLD_VERSION, (request) =>
+		createStores(request),
+	);
 	try {
 		const held: { store: string; keys: IDBValidKey[]; values: unknown[] }[] =
 			[];
-		await transact(old, "readonly", (transaction) => {
+		await transact(old, STORES, "readonly", (transaction) => {
 			for (const name of STORES) {
 				const store = transaction.objectStore(name);
 				const keys = store.getAllKeys();
@@ -141,20 +148,28 @@ async function moveOldDrafts(db: IDBDatabase): Promise<void> {
 			return;
 		}
 		// A record already here is newer than the old one, and is kept.
-		await transact(db, "readwrite", (transaction) => {
-			for (const { store: name, keys, values } of held) {
-				const store = transaction.objectStore(name);
-				keys.forEach((key, index) => {
-					const found = store.getKey(key);
-					found.onsuccess = () => {
-						if (found.result === undefined) {
-							store.put(values[index], key);
-						}
-					};
-				});
-			}
+		await transact(db, [...STORES, META_STORE], "readwrite", (transaction) => {
+			const meta = transaction.objectStore(META_STORE);
+			const moved = meta.getKey(MOVED);
+			moved.onsuccess = () => {
+				if (moved.result !== undefined) {
+					return;
+				}
+				meta.put(true, MOVED);
+				for (const { store: name, keys, values } of held) {
+					const store = transaction.objectStore(name);
+					keys.forEach((key, index) => {
+						const found = store.getKey(key);
+						found.onsuccess = () => {
+							if (found.result === undefined) {
+								store.put(values[index], key);
+							}
+						};
+					});
+				}
+			};
 		});
-		await transact(old, "readwrite", (transaction) => {
+		await transact(old, STORES, "readwrite", (transaction) => {
 			for (const name of STORES) {
 				transaction.objectStore(name).clear();
 			}
@@ -166,7 +181,7 @@ async function moveOldDrafts(db: IDBDatabase): Promise<void> {
 
 function database(): Promise<IDBDatabase> {
 	opened ??= open(DATABASE, VERSION, (request) => {
-		createStores(request);
+		createStores(request, [...STORES, META_STORE]);
 		const drafts = request.transaction?.objectStore(DRAFT_STORE);
 		if (drafts !== undefined && !drafts.indexNames.contains(STAMPS)) {
 			drafts.createIndex(STAMPS, "stamp");
@@ -177,7 +192,14 @@ function database(): Promise<IDBDatabase> {
 			db.close();
 			opened = undefined;
 		};
-		await moveOldDrafts(db).catch(() => undefined);
+		// A failed copy refuses every write until a later load copies it, so no draft
+		// is stored over one not yet copied, which the copy would then keep.
+		try {
+			await moveOldDrafts(db);
+		} catch (error) {
+			db.close();
+			throw error;
+		}
 		return db;
 	});
 	return opened;

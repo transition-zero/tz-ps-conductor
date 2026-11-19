@@ -4,7 +4,14 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "#/test/indexed-db";
-import { forgetLoadedDrafts, loadDraft, loadSeriesDraft } from "./store";
+import {
+	discardDraft,
+	draftsSettled,
+	forgetLoadedDrafts,
+	loadDraft,
+	loadSeriesDraft,
+	writeDraft,
+} from "./store";
 
 const ENTRIES = [
 	{ op: "create", type: "buses", name: "ES9", body: { v_nom: 1 } },
@@ -68,6 +75,7 @@ test("an aborted copy leaves the drafts saved before the rename as they were", a
 
 	// Assert
 	expect(storedInIndexedDb("composer", "drafts", "p/n")).toEqual(record);
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toBeUndefined();
 });
 
 test("a build from before the rename can no longer open its drafts", async () => {
@@ -84,4 +92,48 @@ test("a build from before the rename can no longer open its drafts", async () =>
 
 	// Assert
 	expect(error?.name).toBe("VersionError");
+});
+
+test("a discarded draft stays discarded when the old database still holds it", async () => {
+	// Arrange
+	const record = { baseVersion: "v-8", entries: ENTRIES, series: {} };
+	storeInIndexedDb("composer", "drafts", "p/n", record);
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+	await discardDraft("p", "n");
+	storeInIndexedDb("composer", "drafts", "p/n", record);
+
+	// Act
+	await draftsSettled();
+	forgetLoadedDrafts();
+	const draft = await loadDraft("p", "n");
+
+	// Assert
+	expect(draft).toBeUndefined();
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeUndefined();
+});
+
+test("a failed copy does not lose the draft saved before the rename", async () => {
+	// Arrange
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: ENTRIES,
+		series: {},
+	});
+	const stopAborting = abortIndexedDbCommits();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+	stopAborting();
+	writeDraft("p", "n", {
+		baseVersion: "v-9",
+		entries: [{ op: "create", type: "buses", name: "ES10", body: {} }],
+	});
+
+	// Act
+	await draftsSettled();
+	forgetLoadedDrafts();
+	const draft = await loadDraft("p", "n");
+
+	// Assert
+	expect(draft).toEqual({ baseVersion: "v-8", entries: ENTRIES });
 });

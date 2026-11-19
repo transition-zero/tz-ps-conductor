@@ -31,11 +31,13 @@ let readGate: Promise<void> | undefined;
 let writeGate: Promise<void> | undefined;
 
 // A transaction commits once its last request has answered, as a browser's does once
-// no request is left to make another.
+// no request is left to make another. An abort puts back each store it wrote to.
 interface FakeTransaction {
 	pending: number;
 	abortAtCommit: boolean;
 	ended: boolean;
+	before: Map<Map<IDBValidKey, unknown>, Map<IDBValidKey, unknown>>;
+	epoch: number;
 	error: DOMException | null;
 	oncomplete: (() => void) | null;
 	onabort: (() => void) | null;
@@ -90,6 +92,7 @@ function request<T>(
 					"Quota exceeded",
 					"QuotaExceededError",
 				);
+				rollBack(transaction);
 				transaction.onabort?.();
 			} else {
 				transaction.oncomplete?.();
@@ -114,9 +117,28 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 		pending.onerror?.();
 		transaction.error = pending.error;
 		transaction.onerror?.();
+		rollBack(transaction);
 		transaction.onabort?.();
 	});
 	return pending;
+}
+
+function rollBack(transaction: FakeTransaction) {
+	if (transaction.epoch !== epoch) {
+		return;
+	}
+	for (const [store, before] of transaction.before) {
+		store.clear();
+		for (const [key, value] of before) {
+			store.set(key, value);
+		}
+	}
+}
+
+function touch(transaction: FakeTransaction, store: Map<IDBValidKey, unknown>) {
+	if (!transaction.before.has(store)) {
+		transaction.before.set(store, new Map(store));
+	}
 }
 
 function indexing(indexes: Indexes, name: string) {
@@ -146,6 +168,8 @@ function connect(named: Named) {
 			} = {
 				pending: 0,
 				abortAtCommit: false,
+				before: new Map(),
+				epoch: begun,
 				ended: false,
 				error: null,
 				oncomplete: null,
@@ -179,6 +203,7 @@ function connect(named: Named) {
 										transaction,
 										() => {
 											if (begun === epoch) {
+												touch(transaction, store);
 												store.clear();
 											}
 										},
@@ -213,6 +238,7 @@ function connect(named: Named) {
 										transaction,
 										() => {
 											if (begun === epoch) {
+												touch(transaction, store);
 												store.set(key, structuredClone(value));
 											}
 											return key;
@@ -227,6 +253,7 @@ function connect(named: Named) {
 										transaction,
 										() => {
 											if (begun === epoch) {
+												touch(transaction, store);
 												store.delete(key);
 											}
 										},
@@ -397,8 +424,12 @@ export function refuseIndexedDbWrites(): void {
 
 // As a browser over its quota usually does: the request succeeds and the
 // transaction aborts at commit.
-export function abortIndexedDbCommits(): void {
+// Returns the stop.
+export function abortIndexedDbCommits(): () => void {
 	writes.abort = true;
+	return () => {
+		writes.abort = false;
+	};
 }
 
 export function refusedIndexedDbWrites(): number {
