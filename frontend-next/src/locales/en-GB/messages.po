@@ -500,6 +500,7 @@ msgid "Clear selection"
 msgstr "Clear selection"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/quick-look.tsx
 #: src/features/projects/project-details.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -1245,6 +1246,7 @@ msgid "Loads"
 msgstr "Loads"
 
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/quick-look.tsx
 msgid "Make a copy"
 msgstr "Make a copy"
 
@@ -1505,6 +1507,7 @@ msgid "On"
 msgstr "On"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/quick-look.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -1533,6 +1536,7 @@ msgid "Open lines"
 msgstr "Open lines"
 
 #: src/features/networks/network-card.tsx
+#: src/features/networks/quick-look.tsx
 msgid "Open map"
 msgstr "Open map"
 
@@ -1636,6 +1640,17 @@ msgstr "Quarterly"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
+
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/networks-table.tsx
+#: src/features/networks/quick-look.tsx
+msgid "Quick look"
+msgstr "Quick look"
+
+#. placeholder {0}: data.name
+#: src/features/networks/networks-table.tsx
+msgid "Quick look at {0}"
+msgstr "Quick look at {0}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Reading the file"
@@ -1971,6 +1986,10 @@ msgstr "This cannot be undone. The project and its description are removed."
 #: src/components/confirm-delete-dialog.tsx
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
+
+#: src/features/networks/quick-look.tsx
+msgid "This network no longer exists."
+msgstr "This network no longer exists."
 
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"

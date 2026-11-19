@@ -16,8 +16,10 @@ import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -29,6 +31,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -350,6 +353,41 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	expect(
 		await screen.findByTestId(gridTestId.cell("Aurelia/A", "snapshot_count")),
 	).toHaveTextContent(/^7$/);
+});
+
+test("the ⓘ on a row opens Quick look over the project's page, and its Project link closes it", async () => {
+	// Arrange
+	networks = [
+		network("A", 0, { framework: "pypsa", description: "Five buses." }),
+	];
+	server.use(
+		getGetNetworkMockHandler(networks[0]),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v1",
+			weightings: { objective: [1, 1] },
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Quick look at A" }),
+	);
+	const drawer = within(
+		await screen.findByRole("dialog", { name: "Quick look" }),
+	);
+	expect(await drawer.findByText("Five buses.")).toBeVisible();
+
+	// Act
+	await userEvent.click(drawer.getByRole("link", { name: /^Project/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(router.history.location.pathname).toBe("/projects/Aurelia");
 });
 
 async function openRenameFromMenu() {
