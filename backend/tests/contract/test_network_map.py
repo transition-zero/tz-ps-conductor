@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import statistics
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Any
@@ -7,7 +8,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401  Registers the framework the networks are built on.
 from fastapi.testclient import TestClient
-from tz_ps_models import Parameter, ValueKind
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, Parameter, ValueKind
 from tz_ps_testing.paths import BACKEND
 
 from tests.steps.api_client import (
@@ -19,6 +20,7 @@ from tests.steps.api_client import (
     network_url,
 )
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 _SCIGRID = BACKEND / "tests" / "fixtures" / "pypsa_examples" / "scigrid_de.nc"
 _COLUMNS = {
@@ -70,10 +72,18 @@ def test_the_map_of_scigrid_holds_what_list_components_answers_column_for_column
         assert tuple(section) == columns, url_token
         for column in columns:
             if (url_token, column) == ("loads", "p_set"):
-                assert len(section[column]) == len(items)
                 continue
             assert section[column] == [item.get(column) for item in items], (url_token, column)
     assert len(body["buses"]["name"]) == 585
+    loads = get(client, components_url("loads")).json()["items"]
+    series = get(client, f"{network_url()}/series?type=loads&attribute=p_set").json()["series"]
+    means = {
+        name: pytest.approx(statistics.fmean(values))
+        for name, values in series["loads"]["p_set"].items()
+    }
+    assert dict(zip(body["loads"]["name"], body["loads"]["p_set"], strict=True)) == {
+        load["name"]: means.get(load["name"], load.get("p_set")) for load in loads
+    }
 
 
 def test_a_load_answers_the_mean_of_its_series_or_its_static_value(client: TestClient) -> None:
@@ -257,3 +267,26 @@ def test_a_network_of_a_framework_this_deployment_lacks_says_so(
     assert problem["type"] == "/problems/map-not-supported"
     assert "not installed" in problem["detail"]
     assert "have no map" not in problem["detail"]
+
+
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
+def test_a_component_with_a_blank_type_leaves_the_rest_of_the_map(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]], backend: str
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
+        create_project(client)
+        create_network(client)
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+        bus: dict[str, Any] = {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1}
+        network.add_or_replace(ComponentModel(**bus))
+        network.add_or_replace(ComponentModel(name="untyped", component_type=""))
+        get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
+
+        # Act
+        response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["buses"]["name"] == ["north"]

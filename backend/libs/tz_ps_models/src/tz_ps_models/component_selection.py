@@ -95,6 +95,8 @@ class ColumnSelection:
     types: tuple[TypeColumns, ...]
 
     def find_type_columns(self, component_type: str) -> TypeColumns | None:
+        if not component_type.strip():
+            return None
         wanted = _normalise_type(component_type)
         return next(
             (

@@ -25,8 +25,6 @@ class MapCoordinates(BaseModel):
 
 
 class MapDescription(BaseModel):
-    """The map answers its types in the order of ``layers``."""
-
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     layers: tuple[MapLayer, ...]
