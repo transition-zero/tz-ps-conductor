@@ -23,6 +23,7 @@ from tz_ps_app.seed import SAMPLE_PROJECT, seed
 from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
+    StorageRootNotMovedError,
     get_config,
     run_measures_backfill,
     start_root_lock,
@@ -30,17 +31,17 @@ from tz_ps_conductor import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_conductor.dependencies import (
-    DEFAULT_CONFIG_DIRECTORY,
-    DEFAULT_CONFIG_FILENAME,
-    ENV_VAR,
-)
+from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
+from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
+from tz_ps_conductor.root_move import log_root_move
 
 if sys.platform == "win32":
     import ctypes
     import msvcrt
 
+CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
+ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
@@ -53,13 +54,23 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         args.run(parser, args)
     except InvalidConfigError as exc:
-        parser.exit(2, f"{parser.prog}: error: {exc}\n")
+        parser.exit(CONFIG_ERROR_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
     except StorageRootInUseError as exc:
         parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
+    except StorageRootNotMovedError as exc:
+        parser.exit(ROOT_NOT_MOVED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tz-ps-conductor")
+    parser = argparse.ArgumentParser(
+        prog="tz-ps-conductor",
+        epilog=(
+            f"exit codes: {CONFIG_ERROR_EXIT_CODE} the config or the flags are refused; "
+            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root; "
+            f"{ROOT_NOT_MOVED_EXIT_CODE} the old default root ~/tz-ps-composer could not "
+            "be moved, and is left where it was"
+        ),
+    )
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="serve the app and its API on one port")
@@ -83,6 +94,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
     backfill_parser.set_defaults(run=run_backfill_measures)
+
+    migrate_parser = commands.add_parser(
+        "migrate-root",
+        help="move the storage root from ~/tz-ps-composer, as every other command does first",
+    )
+    migrate_parser.set_defaults(run=run_migrate_root)
     return parser
 
 
@@ -103,31 +120,11 @@ def configure_run(
             flag for flag, value in (("--root", root), ("--port", port)) if value is not None
         )
         parser.error(f"{flags} cannot be used while {ENV_VAR} is set; set it in that document")
-    document = _read_default_document(parser)
-    for key, values in overrides.items():
-        section = document.get(key, {})
-        if not isinstance(section, dict):
-            parser.error(f"{_build_default_config_path()}: {key!r} must be a mapping")
-        document[key] = {**section, **values}
-    os.environ[ENV_VAR] = json.dumps(document)
-
-
-def _build_default_config_path() -> Path:
-    return Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-
-
-def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]:
-    path = _build_default_config_path()
-    if not path.is_file():
-        return {}
     try:
-        text = path.read_text(encoding="utf-8")
-        document = json.loads(text) if text.strip() else {}
-    except (OSError, json.JSONDecodeError) as exc:
-        parser.error(f"{path} is not a readable JSON document: {exc}")
-    if not isinstance(document, dict):
-        parser.error(f"{path} must hold a mapping of config keys")
-    return document
+        document = build_default_document(overrides)
+    except InvalidConfigError as exc:
+        parser.error(str(exc))
+    os.environ[ENV_VAR] = json.dumps(document)
 
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -280,6 +277,16 @@ def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namesp
         print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
     if failed:
         sys.exit(BACKFILL_FAILED_EXIT_CODE)
+
+
+def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """The desktop app runs this before it reads the config file itself. Exit code 4 says
+    a backend holds the old root, which is left where it is."""
+    # To the console only, so the move's own lines show before the config is read.
+    configure_logging(LoggingConfig(console_level="INFO"))
+    move = load_config()
+    if move is not None:
+        log_root_move(move)
 
 
 def build_url(host: str, port: int) -> str:

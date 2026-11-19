@@ -93,14 +93,17 @@ def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) ->
 
 
 def test_the_default_root_and_config_directory_are_the_same_folder() -> None:
-    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == ("~/tz-ps-composer", "~/tz-ps-composer")
+    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == (
+        "~/tz-ps-conductor",
+        "~/tz-ps-conductor",
+    )
 
 
 class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Home is redirected so the default ~/tz-ps-composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz-ps-conductor/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
         clear_dependencies()
@@ -172,7 +175,7 @@ class TestGetConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         home = tmp_path / "home"
-        default_directory = home / "tz-ps-composer"
+        default_directory = home / "tz-ps-conductor"
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)

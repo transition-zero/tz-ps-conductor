@@ -24,7 +24,7 @@ DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
 """Above a multi-year annual series, which is tens of values, and below a year of
 hourly values, which is 8760."""
 
-DEFAULT_ROOT_PATH = "~/tz-ps-composer"
+DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
