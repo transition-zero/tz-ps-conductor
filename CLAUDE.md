@@ -37,12 +37,12 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 
 ## Pre-commit
 
-**The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
-there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
-and every commit in every worktree then fails with "No module named pre_commit". Three
-syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make -C backend
-serve` and the root `make dev` run the first and the last, in `backend/scripts/serve.sh`.
-`make install` or `make -C backend install` run in a worktree repoints the hook at that
+**Install the hook only from the main checkout; every worktree runs it from that
+checkout's `backend/.venv`.** A sync there that leaves out the `dev` group of
+`backend/pyproject.toml` removes `pre-commit`, and every commit in every worktree then
+fails with "No module named pre_commit". Three syncs do that: `--no-dev`,
+`--only-group`, and `--package <member>`. `make -C backend serve` and the root `make
+dev` run the first and the last, in `backend/scripts/serve.sh`. `make install` or `make -C backend install` run in a worktree repoints the hook at that
 worktree's venv instead. Run `make -C backend install` in the main checkout to put it
 back. Do not judge a commit by filtering its output for `Failed` alone; check that the
 commit exists.

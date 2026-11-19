@@ -431,8 +431,8 @@ Leave out a section with nothing in it, except the heading line and **Did**.
 Cascade a fix up the stack with `/tz-skills:stack cascade <lowest changed PR>`, lowest
 rung first. It keeps a backup, rebases drafts, merges the parent into a rung that is
 ready for review after pausing CodeRabbit on it, and checks each rung's own diff is
-unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that rung and gets a `needs owner`
-comment naming the files.
+unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that
+rung and gets a `needs owner` comment naming the files.
 
 ## The tracker
 
