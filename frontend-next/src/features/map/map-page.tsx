@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
@@ -24,9 +24,16 @@ export function MapPage({
 		enabled: version === undefined,
 	});
 	const at = version ?? network.data?.version_id ?? undefined;
+	const options = networkMapQueryOptions(project, name, at);
 	const map = useQuery({
-		...networkMapQueryOptions(project, name, at),
+		...options,
 		enabled: version !== undefined || network.data !== undefined,
+		// Only another version of the same network: another network must not open
+		// fitted to this one.
+		placeholderData: (previous, query) =>
+			query?.queryKey[0] === options.queryKey[0]
+				? keepPreviousData(previous)
+				: undefined,
 	});
 	const drawn = useMemo(
 		() => (map.data === undefined ? null : drawNetwork(map.data)),
@@ -57,7 +64,7 @@ export function MapPage({
 		return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
 	return (
 		<MapView
-			key={`${project}/${name}/${at ?? ""}`}
+			key={`${project}/${name}`}
 			drawn={drawn}
 			project={project}
 			name={name}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { drawNetwork, isPlausible } from "@/features/map/utils";
+import { drawNetwork, fitPadding, isPlausible } from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
 
 describe("isPlausible", () => {
@@ -283,4 +283,44 @@ describe("drawNetwork", () => {
 		expect(alone[0]).toBeCloseTo(0);
 		expect(alone[1]).toBeLessThan(0);
 	});
+});
+
+describe("fitPadding", () => {
+	test("keeps the design's padding in a large pane", () => {
+		// Act / Assert
+		expect(fitPadding(1440, 800)).toEqual({
+			top: 90,
+			bottom: 60,
+			left: 120,
+			right: 120,
+		});
+	});
+
+	test("shrinks with a small pane, leaving most of it for the network", () => {
+		// Act
+		const padding = fitPadding(200, 100);
+
+		// Assert
+		expect(padding.top + padding.bottom).toBeLessThan(50);
+		expect(padding.left + padding.right).toBeLessThan(50);
+	});
+});
+
+test("finds the bounds of more buses than a function call takes arguments", () => {
+	// Arrange
+	const count = 200_000;
+	const map = networkMap({});
+	map.buses = {
+		name: Array.from({ length: count }, (_, i) => `b${i}`),
+		x: Array.from({ length: count }, (_, i) => -10 + (20 * i) / count),
+		y: Array.from({ length: count }, () => 50),
+		carrier: Array.from({ length: count }, () => null),
+		v_nom: Array.from({ length: count }, () => null),
+	};
+
+	// Act
+	const drawn = drawNetwork(map);
+
+	// Assert
+	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
 });

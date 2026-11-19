@@ -1229,7 +1229,6 @@ msgstr "Make a copy…"
 
 #: src/features/map/map-view.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Map"
 msgstr "Map"
 

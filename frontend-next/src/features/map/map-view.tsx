@@ -9,11 +9,10 @@ import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
-	FIT_PADDING,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
-import { drawGlyph, type drawNetwork } from "@/features/map/utils";
+import { drawGlyph, type drawNetwork, fitPadding } from "@/features/map/utils";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
@@ -56,9 +55,10 @@ function readInk(): MapInk {
 const FOCUSABLE =
 	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
-// Keeps Tab inside Full view, as a modal dialog does.
 function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
-	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+		(element) => element.tabIndex >= 0,
+	);
 	const first = all[0];
 	const last = all.at(-1);
 	const active = document.activeElement;
@@ -102,6 +102,14 @@ export function MapView({
 		trigger.current?.focus();
 	};
 	const map = useRef<MapRef | null>(null);
+	const pane = useRef<HTMLDivElement | null>(null);
+	const fitOptions = () => ({
+		padding: fitPadding(
+			pane.current?.clientWidth ?? 0,
+			pane.current?.clientHeight ?? 0,
+		),
+		maxZoom: FIT_MAX_ZOOM,
+	});
 	const attach = useCallback((ref: MapRef | null) => {
 		map.current = ref;
 		if (ref === null) return;
@@ -123,6 +131,7 @@ export function MapView({
 		<section
 			ref={section}
 			tabIndex={-1}
+			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
 				if (!full) return;
@@ -135,7 +144,7 @@ export function MapView({
 			)}
 		>
 			{full && <MapViewBar project={project} name={name} onExit={exitFull} />}
-			<div className={cn("relative flex-1", full && "border-t")}>
+			<div ref={pane} className={cn("relative flex-1", full && "border-t")}>
 				<MapLibre
 					key={`${basemap.attempt}:${basemap.failed}`}
 					ref={attach}
@@ -152,7 +161,10 @@ export function MapView({
 					}}
 					initialViewState={{
 						bounds,
-						fitBoundsOptions: { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM },
+						// A getter, read when the map is built: by then the pane has its size.
+						get fitBoundsOptions() {
+							return fitOptions();
+						},
 					}}
 					maxZoom={MAX_ZOOM}
 					maxPitch={0}
@@ -174,9 +186,10 @@ export function MapView({
 						ref={trigger}
 						variant="ghost"
 						size="icon-lg"
-						aria-label={full ? t`Exit full view` : t`Full view`}
+						aria-label={t`Full view`}
 						title={full ? t`Exit full view` : t`Full view`}
-						aria-pressed={full}
+						aria-hidden={full || undefined}
+						tabIndex={full ? -1 : undefined}
 						onClick={full ? exitFull : enterFull}
 					>
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
@@ -190,13 +203,14 @@ export function MapView({
 								variant="ghost"
 								size="sm"
 								className="rounded-full"
-								onClick={() =>
+								onClick={() => {
+									section.current?.focus();
 									setBasemap((was) => ({
 										attempt: was.attempt + 1,
 										loaded: false,
 										failed: false,
-									}))
-								}
+									}));
+								}}
 							>
 								{t`Retry`}
 							</Button>
@@ -204,10 +218,10 @@ export function MapView({
 					)}
 					{hidden > 0 && (
 						<span className={cn(PILL, "px-3.5")}>
-							{plural(hidden, {
+							{t`${plural(hidden, {
 								one: "# bus not shown",
 								other: "# buses not shown",
-							})}
+							})}`}
 						</span>
 					)}
 				</div>
@@ -236,11 +250,7 @@ export function MapView({
 						aria-label={t`Fit to network`}
 						title={t`Fit to network`}
 						onClick={() =>
-							bounds &&
-							map.current?.fitBounds(bounds, {
-								padding: FIT_PADDING,
-								maxZoom: FIT_MAX_ZOOM,
-							})
+							bounds && map.current?.fitBounds(bounds, fitOptions())
 						}
 					>
 						<LocateFixedIcon />
