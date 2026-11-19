@@ -35,7 +35,7 @@ def _save_one_bus() -> None:
 def _run_load_and_solve(kept: Path) -> WorkflowRun:
     workflow = (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
@@ -84,6 +84,7 @@ def test_a_run_that_ended_keeps_the_network_of_its_solve(tmp_path: Path) -> None
 
     prefix = f"workflow-run/{run.run_id}/solve"
     assert _list_keys_under(f"{prefix}/output") == [
+        f"{prefix}/output/run_values.parquet",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
     ]

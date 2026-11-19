@@ -41,7 +41,7 @@ def _save_one_bus() -> NetworkRef:
 def _run_load(base: NetworkRef) -> WorkflowRun:
     workflow = (
         Workflow("one-load")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("names", list_component_names, Output("load"), "Generator")
     )

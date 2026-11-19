@@ -53,7 +53,7 @@ def _save_wide_network() -> NetworkRef:
 def _run_preview_workflow(base: NetworkRef) -> WorkflowRun:
     workflow = (
         Workflow("previews")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("names", list_component_names, Output("load"), "Generator")
         .add_step("limits", list_limits, Output("load"))
@@ -159,7 +159,7 @@ def test_a_component_row_is_named_for_the_component_not_for_an_unmapped_column()
     base = _save_wide_network()
     workflow = (
         Workflow("previews")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("relabel", add_unmapped_name, Output("load"), "Generator", "gas-00")
     )

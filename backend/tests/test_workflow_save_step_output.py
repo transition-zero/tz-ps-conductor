@@ -48,7 +48,7 @@ def _save_one_bus() -> NetworkRef:
 def _run_solve(tmp_path: Path, workflow_name: str = "one-solve") -> WorkflowRun:
     workflow = (
         Workflow(workflow_name)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
@@ -67,7 +67,7 @@ def _run_solve(tmp_path: Path, workflow_name: str = "one-solve") -> WorkflowRun:
 def _run_solve_and_save(tmp_path: Path) -> WorkflowRun:
     workflow = (
         Workflow("save-the-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step(

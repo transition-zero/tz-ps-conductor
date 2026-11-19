@@ -55,7 +55,7 @@ def _save_one_bus(gas_mw: float) -> None:
 def _build_solve_and_save() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("store", save, Output("solve").network, as_new_version_of=Var("base"))
