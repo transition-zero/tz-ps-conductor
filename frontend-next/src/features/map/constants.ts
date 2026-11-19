@@ -1,13 +1,12 @@
 export const BASEMAP_STYLE = {
 	light: "https://tiles.openfreemap.org/styles/positron",
 	dark: "https://tiles.openfreemap.org/styles/dark",
-	glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
 };
 
-// Drawn when the basemap fails: no tiles, but the fonts for bus names.
+// Drawn when the basemap fails. With no glyphs URL, MapLibre draws bus names in the
+// browser's own fonts rather than fetching them.
 export const BASEMAP_FALLBACK = {
 	version: 8 as const,
-	glyphs: BASEMAP_STYLE.glyphs,
 	sources: {},
 	layers: [],
 };

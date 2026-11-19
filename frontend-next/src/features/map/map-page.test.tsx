@@ -8,7 +8,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
@@ -295,7 +295,8 @@ test("a basemap that fails to load leaves the network on a plain background with
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 
 	// Assert
-	expect(screen.getByText("Map tiles didn't load")).toBeVisible();
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(mapDouble.props?.mapStyle).not.toHaveProperty("glyphs");
 	expect(typeof mapDouble.props?.mapStyle).toBe("object");
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
@@ -312,7 +313,7 @@ test("Retry mounts the basemap again", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
 	// Assert
-	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.mounts).toBeGreaterThan(mounts);
 });
@@ -328,7 +329,7 @@ test("an error after the basemap has loaded keeps the basemap", async () => {
 	act(() => fireMapEvent("onError", { error: new Error("one tile failed") }));
 
 	// Assert
-	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 });
 
@@ -391,6 +392,9 @@ test("the plain background drawn after a basemap failure stays the same style ac
 test("a bus's image is named for its halo, so a change of theme draws it again", async () => {
 	// Arrange
 	const root = document.documentElement;
+	onTestFinished(() => {
+		root.style.removeProperty("--card");
+	});
 	root.style.setProperty("--card", "#ffffff");
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -409,7 +413,6 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 	// Assert
 	expect(light).toContain("#ffffff");
 	expect(busImage()).toContain("#1e1e1e");
-	root.style.removeProperty("--card");
 });
 
 test("moving to another network opens a fresh map fitted to it", async () => {
@@ -547,7 +550,7 @@ test("Esc closes Full view after Retry, which leaves with the pill", async () =>
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
@@ -596,6 +599,9 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 
 test("in a small pane the map fits with padding that leaves it room", async () => {
 	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
 	serveMap(AURELIA);
@@ -613,7 +619,6 @@ test("in a small pane the map fits with padding that leaves it room", async () =
 		expect(padding.top + padding.bottom).toBeLessThan(120);
 		expect(padding.left + padding.right).toBeLessThan(200);
 	}
-	vi.restoreAllMocks();
 });
 
 test("another network opens fitted to its own buses, not the last one's", async () => {
@@ -643,5 +648,77 @@ test("another network opens fitted to its own buses, not the last one's", async 
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
+	]);
+});
+
+test("the tile failure is announced in a status that is there before it fails", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const status = screen.getByRole("status");
+
+	// Act
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+
+	// Assert
+	expect(status).toHaveTextContent("Map tiles didn't load");
+	expect(
+		screen.getByRole("button", { name: "Retry" }).closest("[role=status]"),
+	).toBeNull();
+});
+
+test("the map cannot be rotated by keyboard or a two-finger twist", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.instance.keyboard.disableRotation).toHaveBeenCalled();
+	expect(mapDouble.instance.touchZoomRotate.disableRotation).toHaveBeenCalled();
+});
+
+test("each earlier version opens fitted to its own buses, cached or not", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v0"
+				? networkMap({
+						buses: [
+							{ name: "West", x: -3, y: 40 },
+							{ name: "Far", x: -1, y: 42 },
+						],
+					})
+				: AURELIA,
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1/map`,
+	});
+	await screen.findByTestId("map");
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
+
+	// Assert
+	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
+		[-3, 40],
+		[-1, 42],
+	]);
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+
+	// Assert
+	await vi.waitFor(() =>
+		expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]),
+	);
+	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
+		[10, 48],
+		[11.5, 54],
 	]);
 });

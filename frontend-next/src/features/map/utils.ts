@@ -11,7 +11,8 @@ type Collection<G, P> = {
 };
 type Point = { type: "Point"; coordinates: Position };
 
-// Without a version it reads the current map, for a network that has no version id.
+// Without a version it reads the current map, for a network that has no version id,
+// and that map can change.
 export function networkMapQueryOptions(
 	project: string,
 	name: string,
@@ -21,7 +22,12 @@ export function networkMapQueryOptions(
 		project,
 		name,
 		version === undefined ? undefined : { version },
-		{ query: { staleTime: "static" } },
+		{
+			query: {
+				retryOnMount: false,
+				...(version === undefined ? {} : { staleTime: "static" as const }),
+			},
+		},
 	);
 }
 
