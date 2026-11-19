@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("View all opens every network, 50 a page, and a search, a sort and page 2 narrow them", async ({
+test("View all opens every network, 50 a page, a search, a sort and page 2 narrow them, and three ticked are deleted", async ({
 	page,
 	request,
 }) => {
@@ -51,4 +51,36 @@ test("View all opens every network, 50 a page, and a search, a sort and page 2 n
 	await expect(page.getByText("51–51 of 51")).toBeVisible();
 	await expect(table.getByRole("row")).toHaveCount(2);
 	await expect(first).toContainText(`${prefix}-51`);
+
+	await page.getByRole("link", { name: "Go to previous page" }).click();
+	await expect(page.getByText("1–50 of 51")).toBeVisible();
+	const doomed = ["01", "02", "03"].map((n) => `${prefix}-${n}`);
+	for (const name of doomed) {
+		await table
+			.getByRole("row", { name: new RegExp(`${name}\\b`) })
+			.getByRole("checkbox")
+			.check();
+	}
+	await expect(page.getByRole("toolbar", { name: "Selected" })).toContainText(
+		"3 selected",
+	);
+	await page.getByRole("button", { name: "Delete…" }).click();
+	const deleted = Promise.all(
+		doomed.map((name) =>
+			page.waitForResponse(
+				(response) =>
+					response.request().method() === "DELETE" &&
+					response.url().endsWith(`/networks/${name}`),
+			),
+		),
+	);
+	await page
+		.getByRole("dialog", { name: "Delete 3 networks" })
+		.getByRole("button", { name: "Delete" })
+		.click();
+	for (const response of await deleted) expect(response.status()).toBe(204);
+	await expect(table.getByRole("row")).toHaveCount(49);
+	await expect(first).toContainText(`${prefix}-04`);
+	await page.reload();
+	await expect(table.getByRole("row")).toHaveCount(49);
 });
