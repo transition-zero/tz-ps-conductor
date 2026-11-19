@@ -274,7 +274,7 @@ def _build_columns_condition(
                     attribute == any_(_build_text_array(selected.attributes)),
                     *(
                         attribute.regexp_match(f"^{re.escape(prefix)}[0-9]+$")
-                        for prefix in selected.numbered
+                        for prefix in selected.port_families
                     ),
                 ),
             )

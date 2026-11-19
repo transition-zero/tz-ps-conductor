@@ -25,8 +25,7 @@ class MapCoordinates(BaseModel):
 
 
 class MapDescription(BaseModel):
-    """What a geographic map of a network reads: the types it draws, in the order it
-    answers them, and the attributes of each."""
+    """The map answers its types in the order of ``layers``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

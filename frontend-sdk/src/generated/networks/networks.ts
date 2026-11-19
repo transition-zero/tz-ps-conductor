@@ -5784,8 +5784,8 @@ export const getGetNetworkMapUrl = (project: string,
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export const getNetworkMap = async (project: string,
@@ -5848,8 +5848,8 @@ export type GetNetworkMapQueryError = ErrorType<void | Error>
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -5874,8 +5874,8 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -5900,8 +5900,8 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -5920,8 +5920,8 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -5977,8 +5977,8 @@ export type GetNetworkMapSuspenseQueryError = ErrorType<void | Error>
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -5997,8 +5997,8 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -6017,8 +6017,8 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
@@ -6037,8 +6037,8 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * network holds none of has empty columns.
  *
  * A load's `p_set` held as a series answers the series' mean over every
- * timestep. A network whose framework has no map answers 422
- * `map-not-supported`; only PyPSA networks have one.
+ * timestep. A network whose framework has no map, or whose framework this server
+ * does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
  */
 export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(

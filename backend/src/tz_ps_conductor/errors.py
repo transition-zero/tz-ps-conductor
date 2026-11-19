@@ -118,11 +118,13 @@ class NetworkNotSolvedError(ConductorError):
 
 
 class MapNotSupportedError(ConductorError):
-    def __init__(self, name: str, framework_name: str) -> None:
-        super().__init__(
-            f"network {name!r} is a {framework_name} network, and {framework_name} networks "
-            "have no map"
+    def __init__(self, name: str, framework_name: str, *, is_installed: bool) -> None:
+        reason = (
+            f"{framework_name} networks have no map"
+            if is_installed
+            else f"the {framework_name} framework is not installed on this server"
         )
+        super().__init__(f"network {name!r} is a {framework_name} network, and {reason}")
 
 
 class NetworkNotSavedError(ConductorError):

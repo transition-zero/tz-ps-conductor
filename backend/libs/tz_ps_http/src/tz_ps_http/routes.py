@@ -162,6 +162,7 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
 from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.network_map import get_map_description
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
@@ -2607,7 +2608,9 @@ def get_network_map(
     if_none_match: IfNoneMatch = None,
 ) -> schemas.NetworkMap | Response:
     holder = projects.get(project)
-    version_id = holder.get_network_record(name, version_id=version).version.version_id
+    record = holder.get_network_record(name, version_id=version)
+    get_map_description(name, record.framework_name)
+    version_id = record.version.version_id
     etag = _build_etag(version_id)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)

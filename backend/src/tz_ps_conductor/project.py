@@ -38,7 +38,6 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
-    Framework,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -87,7 +86,6 @@ from tz_ps_conductor.derived_value_results import (
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
-    MapNotSupportedError,
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
@@ -95,7 +93,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.network import Network
-from tz_ps_conductor.network_map import NetworkMap, build_network_map
+from tz_ps_conductor.network_map import NetworkMap, build_network_map, get_map_description
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -383,22 +381,13 @@ class Project:
         )
 
     def read_network_map(self, name: str, *, version_id: VersionId | None = None) -> NetworkMap:
-        """What a geographic map of one of this project's networks draws, at
-        ``version_id`` or the current version, as its framework's map description names
-        it. An attribute held as a series answers the series' mean. Raises what
-        ``get_network`` raises, and MapNotSupportedError when the network's framework
-        describes no map."""
+        """An attribute held as a series answers the series' mean. Raises what
+        ``get_network`` raises, and MapNotSupportedError as ``get_map_description`` does."""
         key = NetworkKey(project=self.name, name=name)
         networks = self._warehouse.networks
         record = networks.get_record(key, version_id=version_id)
         framework_name = record.framework_name
-        description = (
-            Framework.get(framework_name).map_description
-            if Framework.is_registered(framework_name)
-            else None
-        )
-        if description is None:
-            raise MapNotSupportedError(name, framework_name)
+        description = get_map_description(name, framework_name)
         document = networks.get_document(
             key,
             version_id=record.version.version_id,

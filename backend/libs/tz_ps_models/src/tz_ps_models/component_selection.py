@@ -70,20 +70,19 @@ def _normalise_type(component_type: str) -> str:
 
 @dataclass(frozen=True)
 class TypeColumns:
-    """The attributes of one type a ``ColumnSelection`` keeps. Each name in ``numbered``
-    also keeps every attribute that is the name followed by digits, as ``bus`` keeps
-    ``bus2`` and ``bus10``."""
+    """Each of ``port_families`` keeps every attribute that is the family's name followed by
+    digits, as ``bus`` keeps ``bus2`` and ``bus10``."""
 
     component_type: str
     attributes: frozenset[str]
-    numbered: frozenset[str] = frozenset()
+    port_families: frozenset[str] = frozenset()
 
     def is_attribute_selected(self, attribute: str) -> bool:
         if attribute in self.attributes:
             return True
         return any(
             attribute.startswith(prefix) and _is_port_number(attribute[len(prefix) :])
-            for prefix in self.numbered
+            for prefix in self.port_families
         )
 
 

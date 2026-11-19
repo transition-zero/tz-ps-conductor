@@ -1576,7 +1576,7 @@ _COLUMNS = ColumnSelection(
     (
         TypeColumns("Bus", frozenset({"x", "y"})),
         TypeColumns(" load ", frozenset({"p_set"})),
-        TypeColumns("Link", frozenset({"carrier"}), numbered=frozenset({"bus"})),
+        TypeColumns("Link", frozenset({"carrier"}), port_families=frozenset({"bus"})),
     )
 )
 
@@ -1613,9 +1613,6 @@ def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]]
 
 
 class TestGetDocumentWithColumns:
-    """The map reads a few attributes of several types in one read, and must answer what
-    the whole read holds of them, and nothing else."""
-
     def _with_columns_to_read(self) -> NetworkModel:
         length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
         network = _with_an_input_series(length)

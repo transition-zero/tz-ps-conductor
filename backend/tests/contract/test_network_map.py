@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401  Registers the framework the networks are built on.
 from fastapi.testclient import TestClient
+from tz_ps_models import Parameter, ValueKind
 from tz_ps_testing.paths import BACKEND
 
 from tests.steps.api_client import (
@@ -182,3 +183,77 @@ def test_a_calliope_network_answers_422_map_not_supported(client: TestClient) ->
     assert response.status_code == 422, response.text
     problem: dict[str, Any] = response.json()
     assert problem["type"] == "/problems/map-not-supported"
+
+
+def test_a_load_holding_p_set_as_a_constant_parameter_answers_it(client: TestClient) -> None:
+    # Arrange
+    network = Network(name="baseline", framework="pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Load", "steady", bus="north")
+    load = network.find_component("Load", "steady")
+    assert load is not None
+    load.set_parameter(Parameter(attribute="p_set", value_kind=ValueKind.CONSTANT, values=(40.0,)))
+    _save(network)
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["loads"]["p_set"] == [40.0]
+
+
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
+def test_a_load_with_a_short_series_held_inline_answers_its_mean(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]], backend: str
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = [f"t{index}" for index in range(24)]
+        network.add_component("Bus", "north")
+        network.add_component("Load", "varying", bus="north", p_set=[1.0, 2.0, 3.0, 6.0] * 6)
+        _save(network)
+
+        # Act
+        response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["loads"]["p_set"] == [3.0]
+
+
+@pytest.mark.calliope
+def test_a_conditional_read_of_a_calliope_network_answers_422_not_304(
+    client: TestClient,
+) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client, framework="calliope")
+
+    # Act
+    response = client.get(_map_url(), headers={"If-None-Match": "*"})
+
+    # Assert
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "/problems/map-not-supported"
+
+
+def test_a_network_of_a_framework_this_deployment_lacks_says_so(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client)
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert problem["type"] == "/problems/map-not-supported"
+    assert "not installed" in problem["detail"]
+    assert "have no map" not in problem["detail"]
