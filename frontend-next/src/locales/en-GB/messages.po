@@ -20,10 +20,9 @@ msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. 
 msgid "(empty)"
 msgstr "(empty)"
 
-#. placeholder {0}: rows.length
 #: src/features/history/compare-table.tsx
-msgid "{0, plural, one {# change to {words}} other {# changes to {words}}}"
-msgstr "{0, plural, one {# change to {words}} other {# changes to {words}}}"
+msgid "(unchanged)"
+msgstr "(unchanged)"
 
 #. placeholder {0}: group.added.length
 #: src/features/history/compare-table.tsx
@@ -61,11 +60,6 @@ msgstr "{0} · copy"
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
-
-#. placeholder {0}: number(only.value)
-#: src/features/history/use-section-text.ts
-msgid "{0} at every snapshot"
-msgstr "{0} at every snapshot"
 
 #. placeholder {0}: i18n.number(n)
 #. placeholder {0}: i18n.number(rows.length)
@@ -158,6 +152,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
+#: src/features/history/compare-table.tsx
+msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
+msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
@@ -244,10 +242,6 @@ msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
 #: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# change to {words}} other {# changes to {words}}}"
-msgstr "{n, plural, one {# change to {words}} other {# changes to {words}}}"
-
-#: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
 msgstr "{n, plural, one {# constraint added} other {# constraints added}}"
 
@@ -282,18 +276,6 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
-
-#: src/features/history/compare-table.tsx
-msgid "{n} series added"
-msgstr "{n} series added"
-
-#: src/features/history/compare-table.tsx
-msgid "{n} series changed length"
-msgstr "{n} series changed length"
-
-#: src/features/history/compare-table.tsx
-msgid "{n} series removed"
-msgstr "{n} series removed"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
@@ -337,6 +319,10 @@ msgstr "{s}s"
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
+#: src/features/history/use-section-text.ts
+msgid "{shown} at every snapshot"
+msgstr "{shown} at every snapshot"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -353,6 +339,18 @@ msgstr "{total, plural, one {# input series uses this axis, so it cannot be repl
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{total} series added"
+msgstr "{total} series added"
+
+#: src/features/history/compare-table.tsx
+msgid "{total} series changed length"
+msgstr "{total} series changed length"
+
+#: src/features/history/compare-table.tsx
+msgid "{total} series removed"
+msgstr "{total} series removed"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx

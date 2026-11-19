@@ -5,11 +5,12 @@ import type { WeightingSummary } from "@tz-ps-conductor/sdk/generated/model";
 export function useSectionText() {
 	const { t, i18n } = useLingui();
 	const number = (value: number) =>
-		i18n.number(value, { maximumSignificantDigits: 15 });
+		i18n.number(value, { maximumSignificantDigits: 17 });
 	const weighting = ({ values, other_snapshots }: WeightingSummary) => {
 		const [only] = values;
 		if (only !== undefined && values.length === 1 && other_snapshots === 0) {
-			return t`${number(only.value)} at every snapshot`;
+			const shown = number(only.value);
+			return t`${shown} at every snapshot`;
 		}
 		const listed = values.map(
 			({ value, snapshots }) => `${number(value)} × ${number(snapshots)}`,
@@ -17,10 +18,10 @@ export function useSectionText() {
 		const other =
 			other_snapshots > 0
 				? [
-						plural(other_snapshots, {
+						t`${plural(other_snapshots, {
 							one: "+# other snapshot",
 							other: "+# other snapshots",
-						}),
+						})}`,
 					]
 				: [];
 		const text = [...listed, ...other].join(", ");

@@ -105,6 +105,15 @@ function fieldTitle(field: string, display: string | undefined) {
 		: { label, key: field };
 }
 
+function useChangesTo() {
+	const { t } = useLingui();
+	return (count: number, words: string) =>
+		t`${plural(count, {
+			one: `# change to ${words}`,
+			other: `# changes to ${words}`,
+		})}`;
+}
+
 function Delta({ from, to }: { from: unknown; to: unknown }) {
 	const number = useNumber();
 	if (typeof from !== "number" || typeof to !== "number" || from === to) {
@@ -146,8 +155,8 @@ function CompareRowsTable({
 			<colgroup>
 				<col className="w-3/10 lg:w-7/20" />
 				<col className="w-1/4" />
-				<col className="w-1/4" />
-				<col className="w-1/5 lg:w-3/20" />
+				{section ? <col /> : <col className="w-1/4" />}
+				{!section && <col className="w-1/5 lg:w-3/20" />}
 			</colgroup>
 			<thead className="text-xs font-medium text-muted-foreground lg:sr-only">
 				<tr>
@@ -282,6 +291,7 @@ function CompareTableGroup({
 			compare: t`Removed`,
 		},
 	];
+	const changesTo = useChangesTo();
 	const attributeRow = ({ field, rows }: CompareAttribute) => {
 		const description = fieldOf(field);
 		const { label: words, key } = fieldTitle(field, description?.display_name);
@@ -291,10 +301,7 @@ function CompareTableGroup({
 				key={id}
 				heading={
 					<>
-						{t`${plural(rows.length, {
-							one: `# change to ${words}`,
-							other: `# changes to ${words}`,
-						})}`}
+						{changesTo(rows.length, words)}
 						{key !== null && (
 							<>
 								{" "}
@@ -437,9 +444,10 @@ function PlainSectionRow({ row }: { row: PlainRow }) {
 					]
 				: [t`Description`, text.words(row.from), text.words(row.to)];
 	return (
-		<tr data-unchanged={context ? "" : undefined}>
+		<tr>
 			<th scope="row" className={ROW_NAME}>
 				{name}
+				{context && <span className="sr-only"> {t`(unchanged)`}</span>}
 			</th>
 			<td className={cn(ROW_BASE, "text-muted-foreground")} title={from}>
 				{from}
@@ -473,6 +481,8 @@ function CompareSectionList({
 	const { t, i18n } = useLingui();
 	const text = useSectionText();
 	const n = list.rows.length;
+	const total = i18n.number(n);
+	const changesTo = useChangesTo();
 	const field = list.field ?? "";
 	const words =
 		{
@@ -504,21 +514,15 @@ function CompareSectionList({
 						];
 			case "series":
 				return kind === "added"
-					? [t`${n} series added`, t`Series added`]
-					: [t`${n} series removed`, t`Series removed`];
+					? [t`${total} series added`, t`Series added`]
+					: [t`${total} series removed`, t`Series removed`];
 		}
 	};
 	const [title, tableLabel] =
 		list.kind === "field"
-			? [
-					t`${plural(n, {
-						one: `# change to ${words}`,
-						other: `# changes to ${words}`,
-					})}`,
-					words,
-				]
+			? [changesTo(n, words), words]
 			: list.kind === "length"
-				? [t`${n} series changed length`, t`Changed length`]
+				? [t`${total} series changed length`, t`Changed length`]
 				: presence(list.kind);
 	const count =
 		list.kind === "added"
@@ -554,7 +558,7 @@ function CompareSectionList({
 					identity === undefined
 						? ""
 						: (declared?.find((type) => type.url_token === identity.type)
-								?.component_type ?? typeLabel(identity.type));
+								?.component_type ?? identity.type);
 				return (
 					<tr key={row.key}>
 						<th scope="row" className={ROW_NAME}>
