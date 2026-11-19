@@ -58,8 +58,8 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/`, `frontend/` or `desktop/`.
 - Branch off `main`; open PRs against `main`.
-- **Move a stack's rungs with `/stack`** (`.claude/skills/stack/SKILL.md`), which says
-  which rungs are rebased and which take their parent by merge.
+- **Move a stack's rungs with `/tz-skills:stack`**, which says which rungs are rebased
+  and which take their parent by merge.
 - **Resolve a stack's conflicts yourself, and keep both sides.** The parent's side often
   carries a review fix the child never saw. Never settle a conflict with `-X theirs` or
   `-X ours`. Do not stop to ask unless both sides changed the same logic and keeping
@@ -77,7 +77,7 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
 - **Push a PR once all its open comments are answered,** not fix by fix, and cascade a
   stack once per round.
 - **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
-  CodeRabbit review, green CI and no open threads, then move the next rung with `/stack`.
+  CodeRabbit review, green CI and no open threads, then move the next rung with `/tz-skills:stack`.
   Work the stack as one queue until every rung is merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
@@ -150,8 +150,8 @@ points at a deleted file is worse than no comment.
 
 ### A feature larger than one PR is an epic
 
-`/epic` (`.claude/skills/epic/`) runs the process, and `epic-body.md` there is the shape
-of an epic's body. **Create no sub-issues until the owner approves the epic.**
+`/tz-skills:epic` runs the process, and its `epic-body.md` is the shape of an epic's
+body. **Create no sub-issues until the owner approves the epic.**
 
 ## Capabilities
 
