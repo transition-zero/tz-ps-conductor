@@ -1617,8 +1617,11 @@ test("refuses to start, making no new folder, when the move fails", async () => 
 		}),
 		stdio: ["ignore", "ignore", "pipe"],
 	});
-	await untilSaid(refused, "stderr", "Conductor could not move");
-	await kill(refused);
+	try {
+		await untilSaid(refused, "stderr", "Conductor could not move");
+	} finally {
+		await kill(refused);
+	}
 
 	// Assert
 	expect(fakeBackendEvents()).toEqual(["migrate-root"]);

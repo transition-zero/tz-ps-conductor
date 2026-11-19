@@ -154,6 +154,27 @@ def _(root_move_context: RootMoveContext, solves: int) -> None:
     (old / "config.json").symlink_to(target.resolve())
 
 
+@given(
+    parsers.parse(
+        "an old root whose config file links through its own link to an outside file that "
+        "sets {solves:d} solves at once"
+    )
+)
+def _(root_move_context: RootMoveContext, solves: int) -> None:
+    if sys.platform == "win32":
+        pytest.skip("a symbolic link needs a privilege a Windows runner may lack")
+    old = root_move_context.old_root
+    _write_root(old, {})
+    outside = root_move_context.home / "outside-config"
+    outside.mkdir()
+    (outside / "config.json").write_text(
+        json.dumps({"durable": {"worker_concurrency": solves}}), encoding="utf-8"
+    )
+    (old / "link").symlink_to(outside)
+    (old / "config.json").unlink()
+    (old / "config.json").symlink_to(old / "link" / "config.json")
+
+
 @given("an old root whose config file is not JSON")
 def _(root_move_context: RootMoveContext) -> None:
     _write_root(root_move_context.old_root, {})

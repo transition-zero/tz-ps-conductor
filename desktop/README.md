@@ -17,7 +17,8 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   running" and quits; the backend's exit code for this is 4.
 - Before the rename the data was `~/tz-ps-composer`. When only that folder exists, the app
   runs `tz-ps-conductor migrate-root` before it reads any config, which moves it, with its
-  `config.json`, to `~/tz-ps-conductor`. When the move is refused, for example while
+  `config.json`, to `~/tz-ps-conductor`. Close every notebook and older `tz-ps-composer
+  serve` first: they take no lock, so the move cannot see them. When the move is refused, for example while
   another Conductor holds the old folder or `TZ_PS_CONDUCTOR_CONFIG` names a file inside
   it, the app says why and quits, moving nothing. When the settings cannot be read, the
   folder may already have moved, and the app says to look in `~/tz-ps-conductor`. Either

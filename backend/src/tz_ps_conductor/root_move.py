@@ -168,8 +168,14 @@ def _write_moved_config(path: Path, old: Path) -> bool:
     if not isinstance(document, dict):
         raise StorageRootNotMovedError(old, f"{path} must hold a mapping of config keys")
     target = path.resolve()
-    if path.is_symlink() and target.is_relative_to(old.resolve()):
-        _write_relative_link(path, target, old)
+    if path.is_symlink():
+        # The link as written first: one that reaches an outside file through a link
+        # inside the old root still needs the old root's path rewritten.
+        written = Path(os.path.normpath(path.parent / os.readlink(path)))
+        if written.is_relative_to(old):
+            _write_relative_link(path, written, old, path.parent)
+        elif target.is_relative_to(old.resolve()):
+            _write_relative_link(path, target, old, path.parent.resolve())
     changed = False
     for section, key in (("storage", ("root_path",)), ("logging", ("file", "path"))):
         holder: object = document.get(section)
@@ -198,10 +204,10 @@ def _write_moved_config(path: Path, old: Path) -> bool:
     return True
 
 
-def _write_relative_link(path: Path, target: Path, old: Path) -> None:
+def _write_relative_link(path: Path, target: Path, old: Path, base: Path) -> None:
     partial = path.with_name(f"{path.name}.{os.getpid()}.link")
     try:
-        partial.symlink_to(os.path.relpath(target, path.parent.resolve()))
+        partial.symlink_to(os.path.relpath(target, base))
         os.replace(partial, path)
     except OSError as exc:
         partial.unlink(missing_ok=True)

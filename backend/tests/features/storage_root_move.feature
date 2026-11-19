@@ -63,6 +63,11 @@ Feature: The default storage root moves to its new name
     Then the new root holds the old root's files
     And the config sets 3 solves at once
 
+  Scenario: An old root whose config file links through a link inside it to a file outside still reads
+    Given an old root whose config file links through its own link to an outside file that sets 3 solves at once
+    When the config is first read
+    Then the config sets 3 solves at once
+
   Scenario: A storage root reached through a link inside the old root still reaches its data
     Given an old root whose config file names "~/tz-ps-composer/data" as the storage root and logs under it
     And the old root's data folder is a link to a folder outside it
