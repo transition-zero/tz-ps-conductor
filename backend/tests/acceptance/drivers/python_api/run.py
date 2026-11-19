@@ -56,7 +56,9 @@ from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
+    confirm_groups,
     confirm_idle_snapshots,
+    confirm_no_values_per_snapshot,
     confirm_not_share,
     confirm_share,
     confirm_sums_to_total,
@@ -70,7 +72,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult, MethodAvailability, VersionId
+    from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
@@ -470,7 +472,12 @@ class PythonRunDriver:
         group_by: Sequence[str],
         groups: Mapping[tuple[str, ...], float],
     ) -> None:
-        raise NotImplementedError
+        table = self._query_groups(measure, filters, group_by, over_time=False)
+        confirm_groups(
+            f"{measure} by {list(group_by)}",
+            {held.group: [held.total] for held in table.groups},
+            {group: [total] for group, total in groups.items()},
+        )
 
     def confirm_measure_groups_over_time(
         self,
@@ -479,10 +486,39 @@ class PythonRunDriver:
         group_by: Sequence[str],
         groups: Mapping[tuple[str, ...], Sequence[float]],
     ) -> None:
-        raise NotImplementedError
+        table = self._query_groups(measure, filters, group_by, over_time=True)
+        confirm_groups(
+            f"{measure} by {list(group_by)} at each snapshot",
+            {
+                held.group: [value for value in held.values or () if value is not None]
+                for held in table.groups
+            },
+            groups,
+        )
 
     def confirm_measure_not_over_time(self, measure: str) -> None:
-        raise NotImplementedError
+        table = self._query_groups(measure, {}, (), over_time=True)
+        confirm_no_values_per_snapshot(measure, {held.group: held.values for held in table.groups})
+
+    def _query_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> RunValueTable:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        query = RunValuesQuery(
+            names=frozenset({measure}),
+            filters={key: frozenset({value}) for key, value in filters.items()},
+            group_by=tuple(group_by),
+            is_over_time=over_time,
+        )
+        return self._project.read_run_values(
+            self._network, query, version_id=self._get_solved().version
+        )
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)

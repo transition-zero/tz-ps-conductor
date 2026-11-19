@@ -24,7 +24,9 @@ from tests.acceptance.drivers.interfaces import (
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
+    confirm_groups,
     confirm_idle_snapshots,
+    confirm_no_values_per_snapshot,
     confirm_not_share,
     confirm_share,
     confirm_sums_to_total,
@@ -394,7 +396,12 @@ class HttpRunDriver(HttpDriver):
         group_by: Sequence[str],
         groups: Mapping[tuple[str, ...], float],
     ) -> None:
-        raise NotImplementedError
+        rows = self._query_groups(measure, filters, group_by, over_time=False)
+        confirm_groups(
+            f"{measure} by {list(group_by)}",
+            {group: [row["total"]] for group, row in rows.items()},
+            {group: [total] for group, total in groups.items()},
+        )
 
     def confirm_measure_groups_over_time(
         self,
@@ -403,10 +410,40 @@ class HttpRunDriver(HttpDriver):
         group_by: Sequence[str],
         groups: Mapping[tuple[str, ...], Sequence[float]],
     ) -> None:
-        raise NotImplementedError
+        rows = self._query_groups(measure, filters, group_by, over_time=True)
+        confirm_groups(
+            f"{measure} by {list(group_by)} at each snapshot",
+            {group: row["values"] or [] for group, row in rows.items()},
+            groups,
+        )
 
     def confirm_measure_not_over_time(self, measure: str) -> None:
-        raise NotImplementedError
+        rows = self._query_groups(measure, {}, (), over_time=True)
+        confirm_no_values_per_snapshot(
+            measure, {group: row["values"] for group, row in rows.items()}
+        )
+
+    def _query_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> dict[tuple[str | None, ...], dict[str, Any]]:
+        response = self._send(
+            "POST",
+            f"/runs/{self._get_run()['id']}/measures:query",
+            json={
+                "measures": [measure],
+                "filters": {key: [value] for key, value in filters.items()},
+                "group_by": list(group_by),
+                "over_time": over_time,
+            },
+        )
+        expect(response, httpx.codes.OK)
+        (answered,) = response.json()["measures"]
+        return {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
