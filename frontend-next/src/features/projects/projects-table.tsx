@@ -7,7 +7,7 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -48,14 +48,7 @@ function NameCell({ data }: Cell) {
 }
 
 function DescriptionCell({ value }: Cell<string>) {
-	return (
-		<span
-			title={value || undefined}
-			className="block truncate text-muted-foreground"
-		>
-			{value}
-		</span>
-	);
+	return <span className="block truncate text-muted-foreground">{value}</span>;
 }
 
 function UpdatedCell({ value }: Cell<string>) {
@@ -71,12 +64,14 @@ function ActionsCell({ data }: Cell) {
 
 export function ProjectsTable({
 	projects,
+	grid,
 	sort,
 	onSortChange,
 	searchBox,
 }: {
 	projects: Project[];
 	searchBox: RefObject<HTMLInputElement | null>;
+	grid: RefObject<DataGridHandle | null>;
 	sort: ListProjectsSort | undefined;
 	onSortChange: (sort: ListProjectsSort | undefined) => void;
 }) {
@@ -84,7 +79,6 @@ export function ProjectsTable({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const refresh = useRefreshLists();
-	const grid = useRef<DataGridHandle>(null);
 	const [ticked, setTicked] = useState<Project[]>([]);
 	const [confirming, setConfirming] = useState<{
 		open: boolean;
@@ -115,7 +109,7 @@ export function ProjectsTable({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [ticked.length, dialogOpen]);
+	}, [ticked.length, dialogOpen, grid]);
 
 	const remove = async (chosen: Project[]) => {
 		setConfirming({ open: false, projects: chosen, deleted: true });

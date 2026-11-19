@@ -49,6 +49,10 @@ def add_count(value: float, *names: str, **amounts: float) -> float:
 """
 
 
+@pytest.fixture(autouse=True)
+def frameworks_of_network_variables(registered_frameworks: None) -> None: ...
+
+
 @pytest.fixture
 def notebook_cell(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """What a notebook cell defines, held on ``__main__`` as a notebook holds it."""

@@ -14,9 +14,9 @@ function Card({ className, ...props }: React.ComponentProps<"section">) {
 	);
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<"header">) {
+function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
 	return (
-		<header
+		<div
 			data-slot="card-header"
 			className={cn(
 				"flex h-10 shrink-0 items-center justify-between gap-3 border-b px-3.5",

@@ -105,7 +105,7 @@ def _write_default_config(text: str) -> Path:
 
 _DEFAULT_DOCUMENT: dict[str, dict[str, object]] = {
     "storage": {"root_path": "/from-file", "warehouse_kind": "NON_VERSIONED"},
-    "logging": {"file": {"path": "/logs/composer.log"}},
+    "logging": {"file": {"path": "/logs/conductor.log"}},
     "http_server": {"host": "0.0.0.0", "port": 8081},
 }
 
@@ -341,7 +341,7 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
 
 def _read_log_file(root: Path) -> str:
-    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+    return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
