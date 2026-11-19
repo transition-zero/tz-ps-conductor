@@ -18,4 +18,5 @@ Feature: A method runs only on a version that meets its preconditions
     And the modeller has solved the network
     Then method "fix_optimal_dispatch" can run on the network
     When the modeller submits a run with method "fix_optimal_dispatch"
-    Then the run solves with method "fix_optimal_dispatch"
+    Then the run succeeds
+    And the run solves with method "fix_optimal_dispatch"
