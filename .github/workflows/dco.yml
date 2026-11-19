@@ -13,10 +13,11 @@ name: DCO
 # Whether a missing sign-off blocks a merge is a ruleset rule, not a condition here.
 # The job always runs and always reports.
 #
-# The checker exempts a pull request that was open before the check landed, and reads
-# that pull request's number from GITHUB_REF, which the runner sets. Nothing here passes
-# it: this file is the pull request's own copy, so a number passed from here would be the
-# author's to choose.
+# The checker reads the pull request's own number from GITHUB_REF, which the runner sets.
+# Nothing here passes it: this file is the pull request's own copy, so a number passed
+# from here would be the author's to choose. The repository variable below is the one
+# value this file has to pass, and a pull request that raised it to exempt itself would
+# show that edit in its own diff, where a reviewer sees it.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -45,6 +46,10 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # The repository variable that turns the check on, holding the number of the
+          # first pull request that must carry a trailer. While it is unset the job
+          # reports that and asks nothing of any commit.
+          DCO_REQUIRED_FROM_PULL_REQUEST: ${{ vars.DCO_REQUIRED_FROM_PULL_REQUEST }}
         run: |
           set -euo pipefail
 

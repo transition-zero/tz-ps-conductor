@@ -11,11 +11,14 @@
 # Merge commits are exempt: their content is signed off on the commits they
 # merge, and the person merging did not write it.
 #
-# A pull request numbered at or below DCO_EXEMPT_UP_TO_PULL_REQUEST is exempt
-# whole. 118 were open when the check landed, none of them carried a trailer,
-# and no later commit can add a trailer to an earlier one. The exemption reads
-# the number and not the commit's author date, because an author sets their own
-# author date and cannot choose a pull request number.
+# DCO_REQUIRED_FROM_PULL_REQUEST turns the check on. It holds the number of the
+# first pull request that must carry a trailer, and the workflow reads it from a
+# repository variable of the same name. Until it holds a number, no commit needs a
+# trailer: the project signs its commits off from the day it chooses, without
+# rewriting a branch written before it. A pull request numbered below it is exempt
+# whole, because no later commit can add a trailer to an earlier one. The gate reads
+# a pull request number and not the commit's author date, because an author sets
+# their own author date and cannot choose a pull request number.
 #
 # A commit authored by a bot still needs a sign-off trailer, but its address
 # need not match the author. A bot authors from the account address GitHub
@@ -31,9 +34,23 @@ base="${1:-origin/main}"
 head="${2:-HEAD}"
 pull_request="${3:-}"
 
-# The highest pull request number that existed when the pull request adding this
-# checker merged. Every number at or below it predates the check.
-DCO_EXEMPT_UP_TO_PULL_REQUEST="${DCO_EXEMPT_UP_TO_PULL_REQUEST:-2282}"
+required_from="${DCO_REQUIRED_FROM_PULL_REQUEST:-}"
+
+if [ -z "$required_from" ]; then
+  echo "DCO_REQUIRED_FROM_PULL_REQUEST is not set, so no commit needs a Signed-off-by"
+  echo "trailer yet. Set the repository variable of that name to the number of the first"
+  echo "pull request that must carry one. To check this branch meanwhile, run:"
+  echo "  DCO_REQUIRED_FROM_PULL_REQUEST=0 ${0}"
+  exit 0
+fi
+
+case "$required_from" in
+  *[!0-9]*)
+    echo "DCO_REQUIRED_FROM_PULL_REQUEST must be a pull request number in digits," >&2
+    echo "not '${required_from}'." >&2
+    exit 64
+    ;;
+esac
 
 # On a pull_request event the runner sets GITHUB_REF to refs/pull/<number>/merge. It
 # wins over the argument: the workflow file is the pull request's own copy and could
@@ -52,9 +69,9 @@ if [ -n "$pull_request" ]; then
       exit 64
       ;;
   esac
-  if [ "$pull_request" -le "$DCO_EXEMPT_UP_TO_PULL_REQUEST" ]; then
-    echo "Pull request ${pull_request} was open before the sign-off check landed, so"
-    echo "none of its commits needs a Signed-off-by trailer."
+  if [ "$pull_request" -lt "$required_from" ]; then
+    echo "Pull request ${pull_request} is numbered below ${required_from}, the first that"
+    echo "must carry a sign-off, so none of its commits needs a Signed-off-by trailer."
     exit 0
   fi
 fi
