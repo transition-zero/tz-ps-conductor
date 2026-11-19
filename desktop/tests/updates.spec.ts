@@ -311,7 +311,7 @@ test("asks the feed for the nightly channel, and allows the downgrade on switchi
 });
 
 /** Each pre-release label newest in turn, so a channel that took the first pre-release
- * would take another label's. Each release carries its metadata under its label's names,
+ * would take another label's, below a nightly whose number is no date. Each release carries its metadata under its label's names,
  * and a nightly also latest*.yml copies, here naming another version, as the decoy an
  * app that read them would offer. */
 function mixedReleases(): FakeRelease[] {
@@ -332,6 +332,7 @@ function mixedReleases(): FakeRelease[] {
 		};
 	};
 	return [
+		release("v1.3.2-nightly.1"),
 		release("v1.3.1-nightly.20261103"),
 		release("v1.4.0-beta.2"),
 		release("v1.3.0-rc.2"),
@@ -434,13 +435,13 @@ test("through the feed a release candidate is offered the release it was buildin
 });
 
 for (const feed of ["public", "private"] as const) {
-	test(`through the ${feed} feed a channel with no release is up to date`, async () => {
+	test(`through the ${feed} feed a channel with no release is up to date, in one log line`, async () => {
 		// Arrange
 		github = await startFakeGitHub({
 			releases: [{ tag: "v1.3.1-nightly.20261103", prerelease: true }],
 			...(feed === "private" ? { token: TOKEN } : {}),
 		});
-		const { updates } = controller({
+		const { updates, logged } = controller({
 			updater: realUpdater(),
 			github: github.url,
 			channel: "beta",
@@ -452,6 +453,7 @@ for (const feed of ["public", "private"] as const) {
 
 		// Assert
 		expect(updates.state.status).toBe("idle");
+		expect(logged).toEqual(["No beta release to update to"]);
 	});
 }
 

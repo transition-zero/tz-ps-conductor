@@ -1,7 +1,9 @@
 export const UPDATE_CHANNELS = ["stable", "rc", "beta", "nightly"] as const;
 export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
 
-const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-(nightly|beta|rc)\.(\d+))?$/;
+// A nightly's number is its YYYYMMDD date.
+const VERSION =
+	/^v?(\d+)\.(\d+)\.(\d+)(?:-(nightly(?=\.\d{8}$)|beta|rc)\.(\d+))?$/;
 // For one X.Y.Z, in the order PEP 440 gives the wheel's versions (dev, b, rc, release),
 // as the backend's update check does.
 const RANK: Record<UpdateChannel, number> = {
