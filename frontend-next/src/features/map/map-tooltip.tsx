@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CSSProperties } from "react";
 import {
+	LOAD_SHOWN_MW,
 	TOOLTIP_GAP_PX,
 	TOOLTIP_ROOM_PX,
 	TOOLTIP_ROWS,
@@ -78,7 +79,7 @@ export function MapTooltip({
 				const detail = network.details.get(bus);
 				rows.push([
 					bus,
-					t`${detail?.carrier || "AC"} · ${number(detail?.vNom ?? 0)} kV`,
+					t`${detail?.carrier || "AC"} · ${number(detail?.vNom ?? 0, 2)} kV`,
 				]);
 			}
 			if (spot.names.length > TOOLTIP_ROWS.several)
@@ -88,9 +89,9 @@ export function MapTooltip({
 			title = name;
 			rows.push(
 				[t`Carrier`, detail?.carrier || "AC"],
-				[t`Voltage`, t`${number(detail?.vNom ?? 0)} kV`],
+				[t`Voltage`, t`${number(detail?.vNom ?? 0, 2)} kV`],
 			);
-			if (number(detail?.load ?? 0) !== number(0))
+			if (Math.abs(detail?.load ?? 0) >= LOAD_SHOWN_MW)
 				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
 			parts = ranked(detail?.mix);
 		}

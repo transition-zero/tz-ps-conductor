@@ -41,5 +41,6 @@ export const BUBBLE_ZOOM_STEPS = 3;
 
 export const HIT_PX = 12;
 export const TOOLTIP_GAP_PX = 14;
+export const LOAD_SHOWN_MW = 0.0005;
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };

@@ -1166,9 +1166,7 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 	// Act
 	hover("bubbles", features("bubbles")[0]);
 	const hovered = mapDouble.props?.cursor;
-	act(() => {
-		fireMapEvent("onMouseLeave", {});
-	});
+	hover("bubbles", undefined);
 
 	// Assert
 	expect(hovered).toBe("pointer");
@@ -1587,16 +1585,14 @@ test("the tooltip sits below the pointer in the map's top half and above it in t
 	expect([style.top, style.bottom, style.left]).toEqual(["", "114px", "760px"]);
 });
 
-test("the tooltip goes when the pointer leaves, presses to drag, or the map moves", async () => {
+test("the tooltip goes when the pointer moves off, presses to drag, or the map moves", async () => {
 	// Arrange
 	await openTips();
 	const north = named("buses", "North");
 
 	// Act
 	hover("buses", north);
-	act(() => {
-		fireMapEvent("onMouseLeave", {});
-	});
+	hover("buses", undefined);
 	const afterLeave = screen.queryByRole("tooltip");
 	hover("buses", north);
 	act(() => {
@@ -2029,4 +2025,72 @@ test("in a short pane the tooltip is kept to the room on its side of the pointer
 	// Assert
 	expect(below).toBe("192px");
 	expect(screen.getByRole("tooltip").style.maxHeight).toBe("222px");
+});
+
+test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
+	// Arrange
+	await openTips();
+	const arrow = features("branch-symbols").find(
+		(f) => f.properties.glyph === "arrow" && f.properties.name === "hvdc",
+	);
+
+	// Act
+	hover("marker-counts", marker("Capital", "generator"));
+	const badge = screen.getByRole("tooltip").firstChild?.textContent;
+	hover("link-arrows", arrow);
+
+	// Assert
+	expect(badge).toBe("Onshore wind · 8");
+	expect(tooltip().getByText("hvdc")).toBeVisible();
+	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("DC");
+	expect(mapDouble.props?.interactiveLayerIds).toEqual(
+		expect.arrayContaining(["marker-counts", "link-arrows"]),
+	);
+});
+
+const NOMINAL = networkMap({
+	buses: [
+		{ name: "Feeder", x: 10, y: 54, v_nom: 1.5 },
+		{ name: "Twin", x: 12, y: 50, v_nom: 1.5 },
+		{ name: "Twin DC", x: 12, y: 50, carrier: "DC", v_nom: 0 },
+	],
+	loads: [
+		{ name: "a", bus: "Feeder", p_set: 0.1 },
+		{ name: "b", bus: "Feeder", p_set: 0.2 },
+		{ name: "c", bus: "Feeder", p_set: -0.3 },
+	],
+});
+
+test("a fractional voltage keeps its fraction, alone and at a shared spot, and an unset one reads 0 kV", async () => {
+	// Arrange
+	serveMap(NOMINAL);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover("buses", named("buses", "Feeder"));
+	const alone = tooltip().getByText("Voltage").nextSibling?.textContent;
+	hover("buses", named("buses", "Twin"));
+
+	// Assert
+	expect(alone).toBe("1.5 kV");
+	expect(tooltip().getByText("Twin").nextSibling).toHaveTextContent(
+		"AC · 1.5 kV",
+	);
+	expect(tooltip().getByText("Twin DC").nextSibling).toHaveTextContent(
+		"DC · 0 kV",
+	);
+});
+
+test("loads that sum to float noise hide the average load", async () => {
+	// Arrange
+	serveMap(NOMINAL);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover("buses", named("buses", "Feeder"));
+
+	// Assert
+	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
