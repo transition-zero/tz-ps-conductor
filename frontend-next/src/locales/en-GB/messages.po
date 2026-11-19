@@ -56,10 +56,17 @@ msgid "{0} · copy"
 msgstr "{0} · copy"
 
 #. placeholder {0}: i18n.number(group.added.length)
+#. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
 
+#. placeholder {0}: number(only.value)
+#: src/features/history/compare-table.tsx
+msgid "{0} at every snapshot"
+msgstr "{0} at every snapshot"
+
+#. placeholder {0}: i18n.number(n)
 #. placeholder {0}: i18n.number(rows.length)
 #: src/features/history/compare-table.tsx
 msgid "{0} changed"
@@ -103,6 +110,7 @@ msgid "{0} MW"
 msgstr "{0} MW"
 
 #. placeholder {0}: i18n.number(group.removed.length)
+#. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} removed"
 msgstr "{0} removed"
@@ -112,6 +120,11 @@ msgstr "{0} removed"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
+
+#. placeholder {0}: i18n.number(length)
+#: src/features/history/compare-table.tsx
+msgid "{0} values"
+msgstr "{0} values"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
@@ -226,6 +239,38 @@ msgstr "{m}m {s}s"
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# change to {fieldWords}} other {# changes to {fieldWords}}}"
+msgstr "{n, plural, one {# change to {fieldWords}} other {# changes to {fieldWords}}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# constraint added} other {# constraints added}}"
+msgstr "{n, plural, one {# constraint added} other {# constraints added}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# constraint removed} other {# constraints removed}}"
+msgstr "{n, plural, one {# constraint removed} other {# constraints removed}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# derived value added} other {# derived values added}}"
+msgstr "{n, plural, one {# derived value added} other {# derived values added}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# derived value removed} other {# derived values removed}}"
+msgstr "{n, plural, one {# derived value removed} other {# derived values removed}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# series added} other {# series added}}"
+msgstr "{n, plural, one {# series added} other {# series added}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# series changed length} other {# series changed length}}"
+msgstr "{n, plural, one {# series changed length} other {# series changed length}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n, plural, one {# series removed} other {# series removed}}"
+msgstr "{n, plural, one {# series removed} other {# series removed}}"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # day} other {every # days}}"
 msgstr "{n, plural, one {every # day} other {every # days}}"
@@ -275,6 +320,10 @@ msgstr "{number}, {0}"
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
+
+#: src/features/history/compare-table.tsx
+msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
+msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
@@ -419,10 +468,6 @@ msgstr "All networks in this project"
 msgid "All projects"
 msgstr "All projects"
 
-#: src/features/history/compare-table.tsx
-msgid "Also changed: {also}"
-msgstr "Also changed: {also}"
-
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -544,6 +589,10 @@ msgstr "Cards"
 msgid "Change"
 msgstr "Change"
 
+#: src/features/history/compare-table.tsx
+msgid "Changed length"
+msgstr "Changed length"
+
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
@@ -650,6 +699,14 @@ msgstr "Conductor"
 #: src/features/networks/constraints-card.tsx
 msgid "Constraints"
 msgstr "Constraints"
+
+#: src/features/history/compare-table.tsx
+msgid "Constraints added"
+msgstr "Constraints added"
+
+#: src/features/history/compare-table.tsx
+msgid "Constraints removed"
+msgstr "Constraints removed"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
@@ -831,8 +888,8 @@ msgid "Custom"
 msgstr "Custom"
 
 #: src/features/history/compare-table.tsx
-msgid "custom constraints"
-msgstr "custom constraints"
+msgid "Custom constraints"
+msgstr "Custom constraints"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "daily"
@@ -896,13 +953,18 @@ msgid "Delta"
 msgstr "Delta"
 
 #: src/features/history/compare-table.tsx
-msgid "derived values"
-msgstr "derived values"
+msgid "Derived values"
+msgstr "Derived values"
 
 #: src/features/history/compare-table.tsx
-msgid "description"
-msgstr "description"
+msgid "Derived values added"
+msgstr "Derived values added"
 
+#: src/features/history/compare-table.tsx
+msgid "Derived values removed"
+msgstr "Derived values removed"
+
+#: src/features/history/compare-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -965,6 +1027,10 @@ msgstr "Edit time axis"
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
 msgstr "Empty network"
+
+#: src/features/history/compare-table.tsx
+msgid "End"
+msgstr "End"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
@@ -1049,6 +1115,10 @@ msgstr "Every unit"
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
+
+#: src/features/history/compare-table.tsx
+msgid "Expression"
+msgstr "Expression"
 
 #: src/features/networks/network-facts.tsx
 msgid "Facts"
@@ -1273,6 +1343,14 @@ msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
 msgstr "Kept as is · {0}"
+
+#: src/features/history/compare-table.tsx
+msgid "Labels"
+msgstr "Labels"
+
+#: src/features/history/compare-table.tsx
+msgid "Labels differ"
+msgstr "Labels differ"
 
 #: src/features/networks/version-history.tsx
 msgid "lane {place}"
@@ -1548,6 +1626,7 @@ msgstr "No versions match “{0}”"
 msgid "Nodes"
 msgstr "Nodes"
 
+#: src/features/history/compare-table.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "None"
 msgstr "None"
@@ -1925,12 +2004,24 @@ msgid "Send feedback"
 msgstr "Send feedback"
 
 #: src/features/history/compare-table.tsx
-msgid "series"
-msgstr "series"
+msgid "Series"
+msgstr "Series"
+
+#: src/features/history/compare-table.tsx
+msgid "Series added"
+msgstr "Series added"
+
+#: src/features/history/compare-table.tsx
+msgid "Series are compared by length, not by value."
+msgstr "Series are compared by length, not by value."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
+
+#: src/features/history/compare-table.tsx
+msgid "Series removed"
+msgstr "Series removed"
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
@@ -1957,9 +2048,10 @@ msgid "Slice to range"
 msgstr "Slice to range"
 
 #: src/features/history/compare-table.tsx
-msgid "snapshot weightings"
-msgstr "snapshot weightings"
+msgid "Snapshot weightings"
+msgstr "Snapshot weightings"
 
+#: src/features/history/compare-table.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
 msgid "Snapshots"
@@ -1986,6 +2078,10 @@ msgstr "some ticked"
 #: src/features/shell/restore-version.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
+
+#: src/features/history/compare-table.tsx
+msgid "Start"
+msgstr "Start"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
@@ -2157,9 +2253,6 @@ msgid "ticked"
 msgstr "ticked"
 
 #: src/features/history/compare-table.tsx
-msgid "time axis"
-msgstr "time axis"
-
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Time axis"
 msgstr "Time axis"
@@ -2211,6 +2304,10 @@ msgstr "Try again."
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
+
+#: src/features/history/compare-table.tsx
+msgid "Unit"
+msgstr "Unit"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
@@ -2283,6 +2380,10 @@ msgstr "V{shown} · {title}"
 msgid "Value"
 msgstr "Value"
 
+#: src/features/history/compare-table.tsx
+msgid "Values differ"
+msgstr "Values differ"
+
 #: src/features/networks/network-facts.tsx
 msgid "Version"
 msgstr "Version"
@@ -2343,6 +2444,7 @@ msgstr "Weekly"
 msgid "Weight by spacing"
 msgstr "Weight by spacing"
 
+#: src/features/history/compare-table.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Weightings"
 msgstr "Weightings"

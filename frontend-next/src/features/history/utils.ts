@@ -3,7 +3,9 @@ import type {
 	FieldChange,
 	NetworkVersion,
 	NetworkVersionComparison,
+	WeightingSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { typeLabel } from "@/features/networks/utils";
 
 export interface HistorySearch {
 	from?: string;
@@ -285,6 +287,214 @@ export type CompareSection =
 	| "derived_values"
 	| "series";
 
+export type PlainRow =
+	| {
+			key: string;
+			kind: "timesteps";
+			field: "count" | "first" | "last";
+			from: number | string | null;
+			to: number | string | null;
+	  }
+	| { key: string; kind: "labels-differ" }
+	| {
+			key: string;
+			kind: "weighting";
+			name: string;
+			from: WeightingSummary;
+			to: WeightingSummary;
+	  }
+	| { key: string; kind: "values-differ"; name: string | undefined }
+	| { key: string; kind: "description"; from: string; to: string };
+
+export interface SectionListRow {
+	name: string;
+	from?: unknown;
+	to?: unknown;
+	length?: number;
+}
+
+export interface SectionList {
+	id: string;
+	kind: "added" | "removed" | "changed" | "field";
+	field?: string;
+	rows: SectionListRow[];
+}
+
+export interface SectionGroup {
+	section: CompareSection;
+	plain: PlainRow[];
+	lists: SectionList[];
+}
+
+const LISTED_FIELDS = ["expression", "unit", "description"];
+
+function sameSummary(a: WeightingSummary, b: WeightingSummary) {
+	return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function namedList(
+	section: CompareSection,
+	changes: {
+		added: readonly { name: string }[];
+		removed: readonly { name: string }[];
+		changed: readonly { name: string; fields: readonly FieldChange[] }[];
+	},
+): SectionList[] {
+	const byField = new Map<string, SectionListRow[]>();
+	for (const { name, fields } of changes.changed) {
+		for (const { field, from, to } of fields) {
+			byField.set(field, [...(byField.get(field) ?? []), { name, from, to }]);
+		}
+	}
+	const place = (field: string) => {
+		const at = LISTED_FIELDS.indexOf(field);
+		return at === -1 ? LISTED_FIELDS.length : at;
+	};
+	const lists: SectionList[] = [
+		{
+			id: `${section}|added`,
+			kind: "added",
+			rows: changes.added.map(({ name }) => ({ name })),
+		},
+		{
+			id: `${section}|removed`,
+			kind: "removed",
+			rows: changes.removed.map(({ name }) => ({ name })),
+		},
+		...[...byField]
+			.sort(([a], [b]) => place(a) - place(b))
+			.map(([field, rows]) => ({
+				id: `${section}|field:${field}`,
+				kind: "field" as const,
+				field,
+				rows,
+			})),
+	];
+	return lists.filter(({ rows }) => rows.length > 0);
+}
+
+function seriesList(comparison: NetworkVersionComparison): SectionList[] {
+	const { series } = comparison;
+	const name = ({
+		type,
+		component,
+		attribute,
+	}: {
+		type: string;
+		component: string;
+		attribute: string;
+	}) => `${typeLabel(type)} ${component} ${attribute}`;
+	const lists: SectionList[] = [
+		{
+			id: "series|added",
+			kind: "added",
+			rows: series.added.map((entry) => ({
+				name: name(entry),
+				length: entry.length,
+			})),
+		},
+		{
+			id: "series|removed",
+			kind: "removed",
+			rows: series.removed.map((entry) => ({
+				name: name(entry),
+				length: entry.length,
+			})),
+		},
+		{
+			id: "series|changed",
+			kind: "changed",
+			rows: series.changed.map((entry) => ({
+				name: name(entry),
+				from: entry.from_length,
+				to: entry.to_length,
+			})),
+		},
+	];
+	return lists.filter(({ rows }) => rows.length > 0);
+}
+
+function timeAxisRows({ timesteps }: NetworkVersionComparison): PlainRow[] {
+	if (!timesteps.changed) return [];
+	const rows = (["count", "first", "last"] as const)
+		.filter((field) => timesteps.from[field] !== timesteps.to[field])
+		.map((field) => ({
+			key: field,
+			kind: "timesteps" as const,
+			field,
+			from: timesteps.from[field],
+			to: timesteps.to[field],
+		}));
+	return rows.length > 0 ? rows : [{ key: "labels", kind: "labels-differ" }];
+}
+
+function weightingRows({
+	snapshot_weightings: { changed, weightings },
+}: NetworkVersionComparison): PlainRow[] {
+	if (!changed) return [];
+	const rows = weightings
+		.filter((weighting) => weighting.changed)
+		.map((weighting): PlainRow => {
+			const { name, from, to } = weighting;
+			return sameSummary(from, to)
+				? { key: name, kind: "values-differ", name }
+				: { key: name, kind: "weighting", name, from, to };
+		});
+	return rows.length > 0
+		? rows
+		: [{ key: "values", kind: "values-differ", name: undefined }];
+}
+
+// The rows each section other than the component types draws, in the order it draws
+// them; a section that did not change is absent. The header's count adds them up. A
+// time axis or weighting that changed with equal summaries is one row, "Labels differ"
+// or "Values differ".
+export function sectionGroups(
+	comparison: NetworkVersionComparison,
+): SectionGroup[] {
+	const { description } = comparison;
+	const groups: SectionGroup[] = [
+		{
+			section: "timesteps",
+			plain: timeAxisRows(comparison),
+			lists: [],
+		},
+		{
+			section: "snapshot_weightings",
+			plain: weightingRows(comparison),
+			lists: [],
+		},
+		{
+			section: "description",
+			plain: description.changed
+				? [
+						{
+							key: "description",
+							kind: "description",
+							from: description.from,
+							to: description.to,
+						},
+					]
+				: [],
+			lists: [],
+		},
+		{
+			section: "constraints",
+			plain: [],
+			lists: namedList("constraints", comparison.constraints),
+		},
+		{
+			section: "derived_values",
+			plain: [],
+			lists: namedList("derived_values", comparison.derived_values),
+		},
+		{ section: "series", plain: [], lists: seriesList(comparison) },
+	];
+	return groups.filter(
+		({ plain, lists }) => plain.length > 0 || lists.length > 0,
+	);
+}
+
 function changedFields(changes: {
 	added: readonly unknown[];
 	removed: readonly unknown[];
@@ -297,46 +507,14 @@ function changedFields(changes: {
 	);
 }
 
-// The rows each section other than the component types draws when it changed, which
-// the header's count adds up. A time axis or weighting that changed with equal summaries
-// is one row: "Labels differ", "Values differ".
-export function sectionChanges(
-	comparison: NetworkVersionComparison,
-): Record<CompareSection, number> {
-	const { timesteps, snapshot_weightings, series } = comparison;
-	const summaries = (["count", "first", "last"] as const).filter(
-		(key) => timesteps.from[key] !== timesteps.to[key],
-	).length;
-	const weightings = snapshot_weightings.weightings.filter(
-		({ changed }) => changed,
-	).length;
-	return {
-		timesteps: timesteps.changed ? Math.max(summaries, 1) : 0,
-		snapshot_weightings: snapshot_weightings.changed
-			? Math.max(weightings, 1)
-			: 0,
-		description: comparison.description.changed ? 1 : 0,
-		constraints: changedFields(comparison.constraints),
-		derived_values: changedFields(comparison.derived_values),
-		series: series.added.length + series.removed.length + series.changed.length,
-	};
-}
-
-export function otherChangedSections(
-	comparison: NetworkVersionComparison,
-): CompareSection[] {
-	return Object.entries(sectionChanges(comparison))
-		.filter(([, count]) => count > 0)
-		.map(([section]) => section as CompareSection);
-}
-
 export function countChanges(comparison: NetworkVersionComparison): number {
 	const components = Object.values(comparison.components).reduce(
 		(sum, changes) => sum + changedFields(changes),
 		0,
 	);
-	return Object.values(sectionChanges(comparison)).reduce(
-		(sum, count) => sum + count,
+	return sectionGroups(comparison).reduce(
+		(sum, { plain, lists }) =>
+			sum + plain.length + lists.reduce((n, { rows }) => n + rows.length, 0),
 		components,
 	);
 }
