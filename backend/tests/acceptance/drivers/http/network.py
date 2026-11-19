@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -68,6 +69,8 @@ class HttpNetworkDriver(HttpDriver):
         self._copied_from: dict[str, str] | None = None
         self._read: dict[str, Any] | None = None
         self._noted: str | None = None
+        self._check: dict[str, list[dict[str, Any]]] | None = None
+        self._sent_derived_values: list[str] = []
 
     def has_network(
         self,
@@ -207,38 +210,112 @@ class HttpNetworkDriver(HttpDriver):
         self._noted = self._choose_version("current")
 
     def has_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        expect(self._write_derived_values(derived_values, None), httpx.codes.OK)
 
     def set_derived_values(
         self, derived_values: Sequence[DerivedValueEntry], title: str | None = None
     ) -> None:
-        raise NotImplementedError
+        self._start_action()
+        response = self._write_derived_values(derived_values, title)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
 
     def check_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        self._start_action()
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/derived-values:check",
+            json={"derived_values": [asdict(entry) for entry in derived_values]},
+        )
+        expect(response, httpx.codes.OK)
+        self._check = {held["name"]: held["problems"] for held in response.json()["derived_values"]}
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        found = self._read_network(self._name)["derived_values"]
+        expected = [asdict(entry) for entry in derived_values]
+        if found != expected:
+            raise AssertionError(f"expected the derived values {expected}, found {found}")
 
     def confirm_current_version_titled(self, title: str) -> None:
-        raise NotImplementedError
+        current = self._choose_version("current")
+        response = self._send("GET", f"{self._network_path()}/versions/{current}")
+        expect(response, httpx.codes.OK)
+        found = response.json()["title"]
+        if found != title:
+            raise AssertionError(f"expected the current version titled {title!r}, found {found!r}")
 
     def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
-        raise NotImplementedError
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("invalid-derived-values",),
+            f"derived value {name!r} is refused",
+        )
+        index = self._find_derived_value_index(name)
+        location = f"body.derived_values.{index}.expression"
+        found = [
+            (error.get("message", ""), error.get("position"), error.get("end"))
+            for error in refusal.get("errors", [])
+            if error.get("location") == location
+        ]
+        expected = (problem.message, problem.position, problem.end)
+        if [_match_problem(held, expected) for held in found] != [True]:
+            raise AssertionError(
+                f"expected derived value {name!r} refused with {expected}, found {found}"
+            )
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
-        raise NotImplementedError
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("validation-failed",),
+            f"two derived values share the name {name!r}",
+        )
+        messages = [error["message"] for error in refusal.get("errors", [])]
+        if not any(name.casefold() in message.casefold() for message in messages):
+            raise AssertionError(
+                f"expected a refusal naming the repeated name {name!r}, found {messages}"
+            )
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
-        raise NotImplementedError
+        if self._check is None:
+            raise AssertionError("expected a check of derived values, found none")
+        found = self._check.get(name)
+        expected = [asdict(problem) for problem in problems]
+        if found != expected:
+            raise AssertionError(
+                f"expected the check to find {expected} for {name!r}, found {found}"
+            )
 
     def confirm_derived_value_compared(self, name: str, change: DerivedValueChange) -> None:
-        raise NotImplementedError
+        self._get_compared().confirm_derived_value(name, change)
 
     def confirm_derived_value_changed(
         self, name: str, fields: Sequence[tuple[str, object, object]]
     ) -> None:
-        raise NotImplementedError
+        self._get_compared().confirm_derived_value_changed(name, fields)
+
+    def _write_derived_values(
+        self, derived_values: Sequence[DerivedValueEntry], title: str | None
+    ) -> httpx.Response:
+        self._sent_derived_values = [entry.name for entry in derived_values]
+        body: dict[str, object] = {"derived_values": [asdict(entry) for entry in derived_values]}
+        if title is not None:
+            body["title"] = title
+        return self._send(
+            "PUT",
+            f"{self._network_path()}/derived-values",
+            json=body,
+            headers=self._expect_version_read(),
+        )
+
+    def _find_derived_value_index(self, name: str) -> int:
+        if name not in self._sent_derived_values:
+            raise AssertionError(
+                f"expected {name!r} among the derived values sent, found "
+                f"{self._sent_derived_values}"
+            )
+        return self._sent_derived_values.index(name)
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
@@ -569,7 +646,18 @@ class HttpNetworkDriver(HttpDriver):
             description_changed=compared["description"]["changed"],
             description=(compared["description"]["from"], compared["description"]["to"]),
             constraints_changed=any(compared["constraints"].values()),
-            derived_values_changed=any(compared["derived_values"].values()),
+            derived_values_added=frozenset(
+                held["name"] for held in compared["derived_values"]["added"]
+            ),
+            derived_values_removed=frozenset(
+                held["name"] for held in compared["derived_values"]["removed"]
+            ),
+            derived_values_changed={
+                held["name"]: tuple(
+                    (field["field"], field["from"], field["to"]) for field in held["fields"]
+                )
+                for held in compared["derived_values"]["changed"]
+            },
             counts=(summary["added"], summary["removed"], summary["changed"]),
         )
 
@@ -1012,6 +1100,11 @@ def _spell(values: Sequence[float]) -> list[float | str]:
         "NaN" if math.isnan(value) else _SPELLING_BY_NON_FINITE.get(value, value)
         for value in values
     ]
+
+
+def _match_problem(found: tuple[str, int, int], expected: tuple[str, int, int]) -> bool:
+    message, position, end = found
+    return message.startswith(expected[0]) and (position, end) == expected[1:]
 
 
 def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
