@@ -601,10 +601,12 @@ msgstr "Changed length"
 msgid "Changes"
 msgstr "Changes"
 
+#. placeholder {0}: row.title
+#. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
 #: src/features/shell/crumbs.tsx
-msgid "Changes in v{number}"
-msgstr "Changes in v{number}"
+msgid "Changes in v{number}, {0}"
+msgstr "Changes in v{number}, {0}"
 
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."

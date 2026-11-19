@@ -8,12 +8,13 @@ import {
 	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	getListNetworkVersionsQueryOptions,
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { useChangesLink } from "@/features/history/use-changes-link";
+import { changesLink } from "@/features/history/changes-link";
 import { changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -52,14 +53,13 @@ function CompareVersionsItem({
 	const { t } = useLingui();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const versions = useNetworkVersions(project, name);
-	const changesLink = useChangesLink(project, name);
 	const pair = changesPair(
 		versions.data?.items ?? [],
 		network.data?.version_id,
 	);
 	if (pair === null) return null;
 	return (
-		<DropdownMenuItem render={<Link {...changesLink(pair)} />}>
+		<DropdownMenuItem render={<Link {...changesLink(project, name, pair)} />}>
 			<GitCompareIcon />
 			{t`Compare versions`}
 		</DropdownMenuItem>
@@ -91,6 +91,12 @@ export function NetworkMenu() {
 				);
 			},
 		}) > 0;
+
+	const readVersions = () =>
+		void Promise.all([
+			queryClient.query(getListNetworkVersionsQueryOptions(project, name)),
+			queryClient.query(getGetNetworkQueryOptions(project, name)),
+		]).catch(() => {});
 
 	const rename = async () => {
 		useRenameNetwork.getState().open({ project, name });
@@ -131,6 +137,8 @@ export function NetworkMenu() {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					onPointerEnter={keepsHistory ? readVersions : undefined}
+					onFocus={keepsHistory ? readVersions : undefined}
 					render={
 						<Button variant="ghost" size="icon" aria-label={t`Network menu`} />
 					}

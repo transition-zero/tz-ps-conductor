@@ -12,7 +12,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { useChangesLink } from "@/features/history/use-changes-link";
+import { changesLink } from "@/features/history/changes-link";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -332,19 +333,23 @@ function VersionItem({
 	const { t, i18n } = useLingui();
 	const number = i18n.number(version.version_number);
 	return (
-		<div className="group/row relative">
+		<div className="group/row relative w-0 min-w-full">
 			<DropdownMenuItem render={link}>
 				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
 					{t`v${number}`}
 				</span>
 				<span className="min-w-0 flex-1 truncate">{version.title}</span>
 				{mark}
+				{changes !== undefined && <span aria-hidden className={CHANGES_SLOT} />}
 			</DropdownMenuItem>
 			{changes !== undefined && (
 				<DropdownMenuItem
-					aria-label={t`Changes in v${number}`}
+					aria-label={t`Changes in v${number}, ${version.title}`}
 					render={changes}
-					className="absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-highlighted:opacity-100"
+					className={cn(
+						"absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs",
+						CHANGES_REVEAL,
+					)}
 				>
 					{t`Changes`}
 				</DropdownMenuItem>
@@ -367,7 +372,6 @@ function VersionList({
 	const place = useCurrentPlace();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const { data } = useQuery(getListNetworkVersionsQueryOptions(project, name));
-	const changesLink = useChangesLink(project, name);
 	if (data === undefined) return null;
 	const currentId = network.data?.version_id;
 	const latest = data.items.find(({ version_id }) => version_id === currentId);
@@ -381,7 +385,9 @@ function VersionList({
 		.reverse();
 	const changesOf = (version: NetworkVersion) => {
 		const pair = changesPair(data.items, version.version_id);
-		return pair === null ? undefined : <Link {...changesLink(pair)} />;
+		return pair === null ? undefined : (
+			<Link {...changesLink(project, name, pair)} />
+		);
 	};
 	return (
 		<>

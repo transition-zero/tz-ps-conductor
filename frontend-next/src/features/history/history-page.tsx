@@ -32,7 +32,8 @@ import { isApiNotFound } from "@/lib/errors";
 declare module "@tanstack/react-router" {
 	interface HistoryState {
 		historyChecked?: boolean;
-		openedFrom?: string;
+		canGoBack?: boolean;
+		pickOrder?: string[];
 	}
 }
 
@@ -60,22 +61,29 @@ export function HistoryPage({
 	const pair = pinned
 		? pinnedPair(search)
 		: resolvePair(search, items ?? [], current);
-	// Oldest first. A pick the URL brought counts as older than any made here, Base first.
-	const [order, setOrder] = useState<string[]>([]);
+	// Oldest first, kept in this history entry's state so a way in starts afresh. A pick
+	// the URL brought counts as older than any made here, Base first.
+	const order = useRouterState({
+		select: ({ location }) => location.state.pickOrder ?? [],
+	});
 	const live = [pair.from, pair.to].filter((id) => id !== null);
 	const aged = [
 		...live.filter((id) => !order.includes(id)),
 		...order.filter((id) => live.includes(id)),
 	];
 
-	const show = (next: Pair) =>
+	const show = (next: Pair, pickOrder?: string[]) =>
 		navigate({
 			to: "/projects/$project/networks/$name/versions",
 			params: { project, name },
 			search: pairSearch(next),
 			replace: true,
 			resetScroll: false,
-			state: (previous) => ({ ...previous, historyChecked: true }),
+			state: (previous) => ({
+				...previous,
+				historyChecked: true,
+				...(pickOrder === undefined ? {} : { pickOrder }),
+			}),
 		});
 	const written = pairSearch(pair);
 	const key = `${written.from}/${written.to}`;
@@ -100,17 +108,15 @@ export function HistoryPage({
 
 	const choose = (next: Pair, id: string) => {
 		const kept = [next.from, next.to];
-		setOrder([
+		void show(next, [
 			...aged.filter((each) => each !== id && kept.includes(each)),
 			...(kept.includes(id) ? [id] : []),
 		]);
-		void show(next);
 	};
 	const pick = (id: string) =>
 		choose(pickVersion(pair, aged[0] ?? null, id), id);
 	const swap = () => {
-		setOrder(aged);
-		void show({ from: pair.to, to: pair.from });
+		void show({ from: pair.to, to: pair.from }, aged);
 	};
 	const { rows } = buildHistory(items ?? [], current);
 	const steps = rows
@@ -123,15 +129,14 @@ export function HistoryPage({
 			: () => choose({ from: pair.from, to: id }, id);
 
 	const router = useRouter();
-	const openedFrom = useRouterState({
-		select: ({ location }) => location.state.openedFrom,
+	const canGoBack = useRouterState({
+		select: ({ location }) => location.state.canGoBack === true,
 	});
-	const close =
-		openedFrom === undefined ? undefined : () => router.history.back();
+	const close = canGoBack ? () => router.history.back() : undefined;
 	useEffect(() => {
 		if (close === undefined) return;
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") close();
+			if (event.key === "Escape" && !event.defaultPrevented) close();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
@@ -156,8 +161,7 @@ export function HistoryPage({
 				error={networkFailed}
 				onRetry={() => void network.refetch()}
 				onPickAgain={() => {
-					setOrder([]);
-					void show(NO_PICKS);
+					void show(NO_PICKS, []);
 					void versions.refetch();
 				}}
 				listFailed={versions.isError}

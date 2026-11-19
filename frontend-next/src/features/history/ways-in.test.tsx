@@ -3,6 +3,7 @@ import type {
 	Network,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getListNetworkVersionsQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCompareNetworkVersionsMockHandler,
 	getGetNetworkMockHandler,
@@ -168,7 +169,9 @@ test("an Overview card row's Changes opens that version against its parent", asy
 	const row = within(await overviewRow(6));
 
 	// Act
-	await userEvent.click(row.getByRole("link", { name: "Changes in v6" }));
+	await userEvent.click(
+		row.getByRole("link", { name: "Changes in v6, Edit 6" }),
+	);
 
 	// Assert
 	await expectComparing("v5", "v6");
@@ -187,7 +190,9 @@ test("the Current row and the first version have no Changes", async () => {
 		within(await overviewRow(3)).queryByRole("link", { name: /^Changes/ }),
 	).toBeNull();
 	expect(
-		within(await overviewRow(2)).getByRole("link", { name: "Changes in v2" }),
+		within(await overviewRow(2)).getByRole("link", {
+			name: "Changes in v2, Edit 2",
+		}),
 	).toBeInTheDocument();
 	expect(
 		within(await overviewRow(1)).queryByRole("link", { name: /^Changes/ }),
@@ -205,7 +210,9 @@ test("Tab reaches an Overview row's Changes, right after its row", async () => {
 	await userEvent.tab();
 
 	// Assert
-	expect(row.getByRole("link", { name: "Changes in v6" })).toHaveFocus();
+	expect(
+		row.getByRole("link", { name: "Changes in v6, Edit 6" }),
+	).toHaveFocus();
 });
 
 test.each([
@@ -225,7 +232,7 @@ test.each([
 		const { router } = await renderWithRouter({ initialLocation: NETWORK });
 		await userEvent.click(
 			within(await overviewRow(6)).getByRole("link", {
-				name: "Changes in v6",
+				name: "Changes in v6, Edit 6",
 			}),
 		);
 		await expectComparing("v5", "v6");
@@ -242,7 +249,9 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
-		within(await overviewRow(6)).getByRole("link", { name: "Changes in v6" }),
+		within(await overviewRow(6)).getByRole("link", {
+			name: "Changes in v6, Edit 6",
+		}),
 	);
 	await expectComparing("v5", "v6");
 	await userEvent.click(
@@ -321,7 +330,9 @@ test("a version whose parent is not listed has no Changes", async () => {
 		within(await overviewRow(6)).queryByRole("link", { name: /^Changes/ }),
 	).toBeNull();
 	expect(
-		within(await overviewRow(5)).getByRole("link", { name: "Changes in v5" }),
+		within(await overviewRow(5)).getByRole("link", {
+			name: "Changes in v5, Edit 5",
+		}),
 	).toBeInTheDocument();
 });
 
@@ -329,21 +340,68 @@ test("the menu has no Compare versions for a network with one version", async ()
 	// Arrange
 	versions = upTo(1);
 	current = { ...current, version_id: "v1" };
-	await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
 	const menu = await openMenu();
 
 	// Assert
 	await menu.findByRole("menuitem", { name: "Make a copy…" });
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getListNetworkVersionsQueryKey("gb", "zonal")),
+		).toBeDefined(),
+	);
 	expect(menu.queryByRole("menuitem", { name: "Compare versions" })).toBeNull();
+});
+
+test("the menu has no Compare versions when Current's parent is not listed", async () => {
+	// Arrange
+	versions = upTo(7).map((each) =>
+		each.version_id === "v7" ? { ...each, parent_version_id: "gone" } : each,
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	await menu.findByRole("menuitem", { name: "Make a copy…" });
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getListNetworkVersionsQueryKey("gb", "zonal")),
+		).toBeDefined(),
+	);
+	expect(menu.queryByRole("menuitem", { name: "Compare versions" })).toBeNull();
+});
+
+test("the menu's trigger reads the versions before the menu opens, so Compare versions is there when it does", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			return { items: versions };
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const trigger = await screen.findByRole("button", { name: "Network menu" });
+	const before = reads;
+
+	// Act
+	await userEvent.hover(trigger);
+
+	// Assert
+	await waitFor(() => expect(reads).toBeGreaterThan(before));
 });
 
 test("Escape closes the dialog a compare's page has open before it goes back", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
-		within(await overviewRow(6)).getByRole("link", { name: "Changes in v6" }),
+		within(await overviewRow(6)).getByRole("link", {
+			name: "Changes in v6, Edit 6",
+		}),
 	);
 	await expectComparing("v5", "v6");
 	const menu = await openMenu();
@@ -357,7 +415,6 @@ test("Escape closes the dialog a compare's page has open before it goes back", a
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(where(router)).toBe(`${NETWORK}/versions`);
 
 	// Act
@@ -376,7 +433,7 @@ test("a switcher row's Changes opens that version against its parent and goes ba
 
 	// Act
 	await userEvent.click(
-		await menu.findByRole("menuitem", { name: "Changes in v5" }),
+		await menu.findByRole("menuitem", { name: "Changes in v5, Edit 5" }),
 	);
 
 	// Assert
@@ -396,7 +453,7 @@ test("the switcher has no Changes on the Current row or the first version, and t
 	current = { ...current, version_id: "v4" };
 	await renderWithRouter({ initialLocation: NETWORK });
 	const menu = await openSwitcher();
-	await menu.findByRole("menuitem", { name: "Changes in v3" });
+	await menu.findByRole("menuitem", { name: "Changes in v3, Edit 3" });
 
 	// Assert
 	const names = menu.getAllByRole("menuitem").map((item) => item.textContent);
@@ -417,6 +474,66 @@ test("the switcher has no Changes on the Current row or the first version, and t
 	// Assert
 	expect(screen.getByRole("searchbox")).toHaveAttribute(
 		"aria-activedescendant",
-		menu.getByRole("menuitem", { name: "Changes in v3" }).id,
+		menu.getByRole("menuitem", { name: "Changes in v3, Edit 3" }).id,
 	);
+});
+
+test("a pick order from one comparison does not carry into the pair a way in opens", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions?from=v6&to=v7`,
+	});
+	await expectComparing("v6", "v7");
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await expectComparing("v6", "v5");
+	const menu = await openSwitcher();
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Changes in v6, Edit 6" }),
+	);
+	await expectComparing("v5", "v6");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "v3, Edit 3" }),
+	);
+
+	// Assert
+	expect(router.state.location.search).toEqual({ from: "v3", to: "v6" });
+});
+
+test("Escape does nothing on History opened from its own tab", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("link", { name: "Open history" }),
+	);
+	await expectComparing("v6", "v7");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(where(router)).toBe(`${NETWORK}/versions`);
+});
+
+test("Escape a control has already handled does not go back", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		within(await overviewRow(6)).getByRole("link", {
+			name: "Changes in v6, Edit 6",
+		}),
+	);
+	await expectComparing("v5", "v6");
+	const handled = (event: KeyboardEvent) => event.preventDefault();
+	document.body.addEventListener("keydown", handled);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	document.body.removeEventListener("keydown", handled);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(where(router)).toBe(`${NETWORK}/versions`);
 });

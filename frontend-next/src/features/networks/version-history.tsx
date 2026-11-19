@@ -19,7 +19,8 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ComponentProps, type ReactNode, useId } from "react";
-import { useChangesLink } from "@/features/history/use-changes-link";
+import { changesLink } from "@/features/history/changes-link";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
@@ -322,6 +323,9 @@ export function VersionHistoryRow({
 					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
 			</span>
+			{"link" in mode && mode.action !== undefined && (
+				<span aria-hidden className={CHANGES_SLOT} />
+			)}
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
 				{date}
 			</span>
@@ -335,7 +339,12 @@ export function VersionHistoryRow({
 						{content}
 					</Link>
 					{mode.action !== undefined && (
-						<div className="absolute end-18 top-1/2 -translate-y-1/2 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+						<div
+							className={cn(
+								"absolute end-18 top-1/2 -translate-y-1/2",
+								CHANGES_REVEAL,
+							)}
+						>
 							{mode.action}
 						</div>
 					)}
@@ -412,7 +421,6 @@ export function VersionHistory({
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
 	const latest = useQuery(getGetNetworkQueryOptions(project, name));
-	const changesLink = useChangesLink(project, name);
 	if (isApiNotFound(latest.error)) throw notFound();
 	if (!keepsNetworkHistory(capabilities.data)) return null;
 	const { history } = tabLinks(project, name, null);
@@ -493,8 +501,8 @@ export function VersionHistory({
 									action={
 										changes === null ? undefined : (
 											<Link
-												{...changesLink(changes)}
-												aria-label={t`Changes in v${number}`}
+												{...changesLink(project, name, changes)}
+												aria-label={t`Changes in v${number}, ${row.title}`}
 												className={buttonVariants({
 													variant: "outline",
 													size: "xs",
