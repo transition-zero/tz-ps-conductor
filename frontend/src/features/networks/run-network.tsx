@@ -521,7 +521,7 @@ export function RunNetworkButton({
 							>
 								Run <ClippedName name={network.name} after="?" />
 							</AlertDialogTitle>
-							<AlertDialogDescription className="w-full min-w-0">
+							<AlertDialogDescription className="w-full min-w-0 wrap-anywhere">
 								{current === undefined
 									? "This runs the current version of "
 									: `This runs ${versionLabel(current, isHistoryKept)}, the current version of `}
