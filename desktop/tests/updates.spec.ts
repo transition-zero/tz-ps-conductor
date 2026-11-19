@@ -201,9 +201,9 @@ test("asks the public feed with no token, and says updates are unavailable when 
 
 /** electron-updater's own Windows updater, as a packaged app on 1.2.0 has it, sending
  * its requests with Node's http in place of Electron's net. */
-function realUpdater(): Updater {
+function realUpdater(version = "1.2.0"): Updater {
 	const updater = new electronUpdater.NsisUpdater(null, {
-		version: "1.2.0",
+		version,
 		name: "Conductor",
 		isPackaged: true,
 		appUpdateConfigPath: path.join(scratch, "app-update.yml"),
@@ -311,17 +311,23 @@ test("asks the feed for the nightly channel, and allows the downgrade on switchi
 });
 
 /** Each pre-release label newest in turn, so a channel that took the first pre-release
- * would take another label's. Every release carries its update metadata under the latest names. */
+ * would take another label's. Each release carries its metadata under its label's names,
+ * and a nightly also latest*.yml copies, here naming another version, as the decoy an
+ * app that read them would offer. */
 function mixedReleases(): FakeRelease[] {
 	const release = (tag: string, prerelease = true): FakeRelease => {
 		const version = tag.slice(1);
+		const label = version.includes("-") ? version.split(/[-.]/)[3] : "latest";
 		const installer = `tz-ps-composer-${version}-win-x64.exe`;
 		return {
 			tag,
 			prerelease,
 			assets: {
 				...asset(installer),
-				...metadataFiles(version, installer),
+				...(label === "nightly"
+					? metadataFiles("9.9.9", installer, "latest")
+					: {}),
+				...metadataFiles(version, installer, label),
 			},
 		};
 	};
@@ -339,15 +345,16 @@ function mixedReleases(): FakeRelease[] {
 function metadataFiles(
 	version: string,
 	installer: string,
+	label = "latest",
 ): Record<string, string> {
-	const file = path.join(scratch, `latest-${version}.yml`);
+	const file = path.join(scratch, `${label}-${version}.yml`);
 	writeFileSync(
 		file,
 		`version: ${version}\nfiles:\n  - url: ${installer}\n    sha512: none\n    size: 1\npath: ${installer}\nsha512: none\n`,
 	);
 	return Object.fromEntries(
-		["latest.yml", "latest-linux.yml", "latest-mac.yml"].map((name) => [
-			name,
+		[".yml", "-linux.yml", "-mac.yml"].map((suffix) => [
+			`${label}${suffix}`,
 			file,
 		]),
 	);
@@ -408,12 +415,14 @@ test("through the feed a release candidate is offered the release it was buildin
 		],
 		token: TOKEN,
 	});
+	const updater = realUpdater("1.3.0-rc.2");
 	const { updates, states } = controller({
-		updater: realUpdater(),
+		updater,
 		github: github.url,
 		channel: "rc",
 		currentVersion: "1.3.0-rc.2",
 	});
+	updater.autoDownload = false;
 
 	// Act
 	await updates.check();
@@ -424,24 +433,27 @@ test("through the feed a release candidate is offered the release it was buildin
 	);
 });
 
-test("through the feed a channel with no release is up to date", async () => {
-	// Arrange
-	github = await startFakeGitHub({
-		releases: [{ tag: "v1.3.1-nightly.20261103", prerelease: true }],
-		token: TOKEN,
-	});
-	const { updates } = controller({
-		updater: realUpdater(),
-		github: github.url,
-		channel: "beta",
-	});
+for (const feed of ["public", "private"] as const) {
+	test(`through the ${feed} feed a channel with no release is up to date`, async () => {
+		// Arrange
+		github = await startFakeGitHub({
+			releases: [{ tag: "v1.3.1-nightly.20261103", prerelease: true }],
+			...(feed === "private" ? { token: TOKEN } : {}),
+		});
+		const { updates } = controller({
+			updater: realUpdater(),
+			github: github.url,
+			channel: "beta",
+			readToken: () => (feed === "private" ? TOKEN : undefined),
+		});
 
-	// Act
-	await updates.check();
+		// Act
+		await updates.check();
 
-	// Assert
-	expect(updates.state.status).toBe("idle");
-});
+		// Assert
+		expect(updates.state.status).toBe("idle");
+	});
+}
 
 test("reports the download, then the update ready to install", async () => {
 	// Arrange

@@ -381,6 +381,12 @@ export class UpdateController {
 		this.#lastError = error;
 		const message = error instanceof Error ? error.message : String(error);
 		const checking = this.#state.status === "checking";
+		// GitHub answered, so a missing token is not the cause. Either GitHub provider wraps
+		// the error in a code of its own, so it is matched by its message.
+		if (checking && message.includes(NO_RELEASE_ON_CHANNEL)) {
+			this.#nothingOnChannel(message);
+			return;
+		}
 		if (checking && this.#token === undefined) {
 			this.#unavailable(
 				"GitHub refused an update check without a token; log in with `gh auth login` to get updates while the repository is private",
@@ -391,15 +397,18 @@ export class UpdateController {
 		const nothingOnChannel =
 			typeof code === "string" &&
 			(NOTHING_ON_CHANNEL.has(code) ||
-				(code === LATEST_NOT_FOUND &&
-					(HTTP_404.test(message) || message.includes(NO_RELEASE_ON_CHANNEL))));
+				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
 		if (checking && nothingOnChannel) {
-			this.#log(`No ${this.#channel} release to update to: ${message}`);
-			this.#setState({ status: "idle" });
+			this.#nothingOnChannel(message);
 			return;
 		}
 		this.#log(`The update failed: ${message}`);
 		this.#setState({ status: "error" });
+	}
+
+	#nothingOnChannel(message: string): void {
+		this.#log(`No ${this.#channel} release to update to: ${message}`);
+		this.#setState({ status: "idle" });
 	}
 
 	#unavailable(reason: string): void {

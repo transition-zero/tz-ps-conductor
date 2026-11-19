@@ -607,6 +607,12 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
     assert github_env.read_text(encoding="utf-8") == expected
 
 
+def test_only_a_nightly_copies_its_update_metadata_to_the_latest_names() -> None:
+    step = _step_named(_package_job(), "Copy a nightly's update metadata to the latest names")
+
+    assert step["if"] == "env.CHANNEL == 'nightly'"
+
+
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
 def test_the_desktop_app_is_built_only_once_the_wheel_built(workflow: str) -> None:
     jobs = _load(workflow)["jobs"]

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Copies a pre-release channel's update metadata in a release directory to the latest*.yml
-# names, the only ones the app's update providers read: the app picks the release for its
-# channel itself (src/update-providers.ts), so a stable user never reaches these copies.
+# Copies a nightly's update metadata in a release directory to the latest*.yml names, the
+# only ones the private-feed updater of an app that predates src/update-providers.ts reads.
 set -euo pipefail
 
 directory=$1

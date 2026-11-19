@@ -198,10 +198,12 @@ jobs:
           done
           echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
-      # A pre-release also carries its metadata as latest*.yml, the only names the app's
-      # update providers read; the app picks the release, so a stable user never sees them.
-      - name: Copy a pre-release's update metadata to the latest names
-        if: env.CHANNEL != 'latest'
+      # A nightly also carries its metadata as latest*.yml for apps that predate the
+      # release candidate and beta channels: their private-feed updater reads only those
+      # names, from the newest pre-release of any label. A release candidate or a beta
+      # must never carry them, or such an app would install it.
+      - name: Copy a nightly's update metadata to the latest names
+        if: env.CHANNEL == 'nightly'
         run: bash scripts/latest-metadata.sh release "$CHANNEL"
 
       - name: Record the sizes

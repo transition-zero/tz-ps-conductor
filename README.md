@@ -448,9 +448,10 @@ keeps as the artifact `desktop-app-<OS>`:
 
 The updater in the app reads these files, so the release is the update feed. A
 pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
-`nightly-mac.yml` and so on), and also copies of them named `latest*.yml`, the only names
-the app reads: the app picks the newest release on its channel itself, so a stable user
-never reaches a pre-release's copies. `desktop.yml` fails a build whose metadata is missing or names another
+`nightly-mac.yml` and so on), and the app reads those from the release it picks for its
+channel. A nightly also carries copies named `latest*.yml` for apps from before the release
+candidate and beta channels, which read only those names from the newest pre-release of any
+label. A release candidate or a beta never carries them, so such an app never installs one. `desktop.yml` fails a build whose metadata is missing or names another
 version.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
