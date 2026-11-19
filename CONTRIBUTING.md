@@ -156,9 +156,18 @@ trailer. `scripts/check_dco.sh` runs the same check in a terminal:
 scripts/check_dco.sh              # the commits this branch adds on top of origin/main
 ```
 
-A pull request that was open before the check landed is exempt whole, so none of the 118
-open that day had to be rewritten. The exemption reads the pull request's number, which
-nobody can choose, and not a commit's author date, which its author sets.
+A repository variable, `DCO_REQUIRED_FROM_PULL_REQUEST`, turns the check on. It holds the
+number of the first pull request that must carry a trailer. Every pull request numbered
+below it is exempt whole, so no branch written before that day has to be rewritten. While
+the variable holds nothing, the workflow reports that and asks nothing of any commit. The
+gate reads a pull request number, which nobody can choose, and not a commit's author date,
+which its author sets.
+
+Name a number yourself to check a branch while the variable holds nothing:
+
+```bash
+DCO_REQUIRED_FROM_PULL_REQUEST=0 scripts/check_dco.sh
+```
 
 #### Repair a pull request that picked up an unsigned commit
 
