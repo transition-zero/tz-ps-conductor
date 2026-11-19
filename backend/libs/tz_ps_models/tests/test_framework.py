@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import (
     ComponentType,
@@ -17,6 +16,7 @@ from tz_ps_models.component import (
     TypeVisibility,
 )
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
     ComponentModelFramework,
     Framework,

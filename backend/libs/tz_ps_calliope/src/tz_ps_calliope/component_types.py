@@ -11,13 +11,13 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Final
 
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentType,
     ParameterGroup,
     PortFamily,
     build_group_order,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,

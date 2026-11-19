@@ -88,18 +88,14 @@ def test_a_conductor_attribute_of_the_wrong_shape_is_one_reported_problem(
     assert imported.constraints == ()
 
 
-def test_a_constraint_the_network_refuses_is_reported_and_left_out(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_an_import_keeps_a_constraint_whose_expression_the_network_refuses() -> None:
+    """The caller of the import checks the expression, so the read keeps every constraint
+    of the right shape. ``tests/test_calliope_constraint_import.py`` covers the removal."""
     broken = {"name": "broken", "expression": "sum(Generator.p_nom) <= 5"}
 
-    with caplog.at_level(logging.WARNING):
-        imported = _import(_build_text([_CAP, broken]))
+    imported = _import(_build_text([_CAP, broken]))
 
-    [warning] = _list_warnings(caplog)
-    assert warning.location == "constraints.broken.expression"
-    assert "Calliope has no quantity on `Generator`" in warning.message
-    assert [constraint.name for constraint in imported.constraints] == ["cap"]
+    assert [constraint.name for constraint in imported.constraints] == ["cap", "broken"]
 
 
 def test_a_constraint_whose_name_another_holds_in_any_case_is_reported_and_left_out(
