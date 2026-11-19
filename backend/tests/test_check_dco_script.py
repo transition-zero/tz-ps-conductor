@@ -17,17 +17,18 @@ pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="check_dco.sh is a bash script, run on Linux and macOS"
 )
 
-# The exemption the tests run the checker with, so each case sits either side of a known
-# pull request number rather than of whatever the script ships.
-_EXEMPT_UP_TO = 2000
+# The value of DCO_REQUIRED_FROM_PULL_REQUEST the tests run the checker with: the number
+# of the first pull request that must carry a trailer. The script itself names no number,
+# so each case sits either side of this one.
+_REQUIRED_FROM = 2000
 _EXEMPT = 1999
 _CHECKED = 2001
 
 _JANE = "Jane Developer <jane@example.com>"
 _DEPENDABOT = "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
 
-# An author date long before any plausible cut-off. The exemption must not read it: an
-# author sets their own author date, so a fork's contributor could backdate one.
+# An author date long before any plausible cut-off. The gate must not read it: an author
+# sets their own author date, so a fork's contributor could backdate one.
 _BACKDATED = "2019-01-01T00:00:00+00:00"
 
 # The author's own git configuration must not reach these repositories: a template, a
@@ -92,19 +93,21 @@ def _check(
     head: str = "HEAD",
     pull_request: str | None = None,
     github_ref: str | None = None,
+    required_from: str | None = str(_REQUIRED_FROM),
 ) -> subprocess.CompletedProcess[str]:
+    """Runs the checker, with `required_from=None` for a repository that set no variable."""
     arguments = [base, head] if pull_request is None else [base, head, pull_request]
-    environment = {
-        **os.environ,
-        **_ISOLATED_GIT,
-        "DCO_EXEMPT_UP_TO_PULL_REQUEST": str(_EXEMPT_UP_TO),
-    }
-    # This suite runs in CI, where the runner sets GITHUB_REF to CI's own pull request,
-    # and the checker prefers that over its argument. A test that names no ref must not
-    # inherit one, or every case that passes a number tests the wrong number.
+    environment = {**os.environ, **_ISOLATED_GIT}
+    # The checker prefers the runner's GITHUB_REF over its argument, and this suite runs in
+    # CI, where that names CI's own pull request. A test that names no ref must not inherit
+    # one, or every case that passes a number tests the wrong number. The variable goes the
+    # same way, so the machine the suite runs on cannot turn the gate on or off.
     environment.pop("GITHUB_REF", None)
+    environment.pop("DCO_REQUIRED_FROM_PULL_REQUEST", None)
     if github_ref is not None:
         environment["GITHUB_REF"] = github_ref
+    if required_from is not None:
+        environment["DCO_REQUIRED_FROM_PULL_REQUEST"] = required_from
     return subprocess.run(
         ["bash", str(_SCRIPT), *arguments],
         cwd=repository,
@@ -153,7 +156,74 @@ def test_an_unsigned_commit_fails_and_names_it(repository: Path) -> None:
     assert "work with a sign-off" not in completed.stderr
 
 
-def test_a_pull_request_open_before_the_check_is_exempt_whole(repository: Path) -> None:
+def test_no_commit_needs_a_sign_off_until_the_variable_names_a_pull_request(
+    repository: Path,
+) -> None:
+    # Arrange
+    _branch(repository, _Commit("work from before the project turned the check on"))
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED), required_from=None)
+
+    # Assert
+    assert completed.returncode == 0, completed.stderr
+    assert "DCO_REQUIRED_FROM_PULL_REQUEST is not set" in completed.stdout
+
+
+def test_a_local_run_needs_no_sign_off_until_the_variable_names_a_pull_request(
+    repository: Path,
+) -> None:
+    # Arrange
+    _branch(repository, _Commit("unsigned work"))
+
+    # Act
+    completed = _check(repository, required_from=None)
+
+    # Assert
+    # A terminal run names no pull request at all, and must read the variable the same way.
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_the_off_message_says_how_to_check_a_branch_anyway(repository: Path) -> None:
+    # Arrange
+    _branch(repository, _Commit("unsigned work"))
+
+    # Act
+    completed = _check(repository, required_from=None)
+
+    # Assert
+    assert "DCO_REQUIRED_FROM_PULL_REQUEST=0" in completed.stdout
+
+
+def test_a_variable_of_zero_checks_every_pull_request(repository: Path) -> None:
+    # Arrange
+    _branch(repository, _Commit("unsigned work"))
+
+    # Act
+    completed = _check(repository, pull_request=str(_EXEMPT), required_from="0")
+
+    # Assert
+    # No pull request is numbered below zero, so zero is the documented way to check a
+    # branch whatever its number.
+    assert completed.returncode == 1
+    assert "unsigned work" in completed.stderr
+
+
+def test_a_variable_that_is_not_a_number_is_a_usage_error(repository: Path) -> None:
+    # Arrange
+    _branch(repository, _Commit("unsigned work"))
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED), required_from="true")
+
+    # Assert
+    # The variable holds a pull request number, and a repository that set it to a word
+    # meant to turn the check on must hear so rather than pass.
+    assert completed.returncode == 64
+    assert "must be a pull request number in digits" in completed.stderr
+
+
+def test_a_pull_request_numbered_below_the_variable_is_exempt_whole(repository: Path) -> None:
     # Arrange
     _branch(repository, _Commit("work from before the check"))
 
@@ -162,18 +232,21 @@ def test_a_pull_request_open_before_the_check_is_exempt_whole(repository: Path) 
 
     # Assert
     assert completed.returncode == 0, completed.stderr
-    assert f"Pull request {_EXEMPT} was open before" in completed.stdout
+    assert f"below {_REQUIRED_FROM}" in completed.stdout
 
 
-def test_the_last_exempt_pull_request_number_is_exempt(repository: Path) -> None:
+def test_the_pull_request_the_variable_names_is_checked(repository: Path) -> None:
     # Arrange
-    _branch(repository, _Commit("work from before the check"))
+    _branch(repository, _Commit("the first unsigned work the check reads"))
 
     # Act
-    completed = _check(repository, pull_request=str(_EXEMPT_UP_TO))
+    completed = _check(repository, pull_request=str(_REQUIRED_FROM))
 
     # Assert
-    assert completed.returncode == 0, completed.stderr
+    # The variable names the first pull request that must carry a trailer, so that number
+    # is checked and not exempt.
+    assert completed.returncode == 1
+    assert "the first unsigned work the check reads" in completed.stderr
 
 
 def test_a_backdated_commit_in_a_later_pull_request_still_needs_a_sign_off(
@@ -379,6 +452,20 @@ def test_the_workflow_runs_the_checker_the_base_branch_holds() -> None:
 
     # Assert
     assert running, "no step reads the checker from the base branch"
+
+
+def test_the_workflow_passes_the_repository_variable_that_turns_the_check_on() -> None:
+    # Act
+    passing = [
+        step
+        for step in _steps()
+        if "vars.DCO_REQUIRED_FROM_PULL_REQUEST" in str(step.get("env", {}))
+    ]
+
+    # Assert
+    # A repository variable is the only way to turn the check on without a commit, and the
+    # workflow file is the only place that can read one.
+    assert passing, "no step passes vars.DCO_REQUIRED_FROM_PULL_REQUEST"
 
 
 def test_the_workflow_passes_no_pull_request_number_of_its_own() -> None:
