@@ -289,3 +289,4 @@ def test_a_measure_whose_failure_is_recorded_during_a_read_is_in_one_list_only(
     # Assert
     unavailable = {held["name"] for held in body["measures_unavailable"]}
     assert not unavailable & set(body["measures_computing"]), body
+    assert unavailable | set(body["measures_computing"]) == set(_MEASURES), body
