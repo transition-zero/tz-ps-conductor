@@ -10,7 +10,7 @@ export function tabLinks(
 	const history = linkOptions({
 		to: "/projects/$project/networks/$name/versions",
 		params,
-		...exact,
+		activeOptions: { exact: true, includeSearch: false },
 	});
 	if (version === null) {
 		return {

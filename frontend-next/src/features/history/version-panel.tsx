@@ -1,0 +1,98 @@
+import { useLingui } from "@lingui/react/macro";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import type { ReactNode } from "react";
+import type { Pair } from "@/features/history/utils";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { VersionHistoryRow } from "@/features/networks/version-history";
+import { Card, CardContent, CardHeader, CardTitle } from "@/ui/card";
+import { ScrollArea } from "@/ui/scroll-area";
+import { Skeleton } from "@/ui/skeleton";
+
+const LOADING_ROWS = ["a", "b", "c", "d", "e", "f", "g"];
+
+function PickState({ count }: { count: number }) {
+	const { t } = useLingui();
+	const words = [t`· Pick two`, t`· Pick one more`, t`· 2 picked`];
+	return <span className="text-sm text-muted-foreground">{words[count]}</span>;
+}
+
+export function VersionPanel({
+	items,
+	error,
+	onRetry,
+	current,
+	pair,
+	onPick,
+	draft,
+}: {
+	items: readonly NetworkVersion[] | undefined;
+	error: unknown;
+	onRetry: () => void;
+	current: string | undefined;
+	pair: Pair;
+	onPick: (id: string) => void;
+	draft?: ReactNode;
+}) {
+	const { t } = useLingui();
+	const rows = [...(items ?? [])].reverse();
+	const at = (id: string | null) =>
+		rows.findIndex((row) => row.version_id === id);
+	const ends = [at(pair.from), at(pair.to)];
+	const span: [number, number] | null =
+		ends.every((end) => end !== -1) && pair.from !== pair.to
+			? [Math.min(...ends), Math.max(...ends)]
+			: null;
+	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
+
+	return (
+		<Card className="w-full shrink-0 lg:w-95">
+			<CardHeader className="h-14 justify-start gap-2 px-4">
+				<CardTitle className="text-base">{t`Version history`}</CardTitle>
+				{items !== undefined && <PickState count={picks} />}
+			</CardHeader>
+			{error ? (
+				<CardContent>
+					<ReadFailed error={error} onRetry={onRetry} />
+				</CardContent>
+			) : items === undefined ? (
+				<div className="flex flex-col gap-4 px-4 py-3">
+					{LOADING_ROWS.map((key) => (
+						<div key={key} className="flex h-5 items-center gap-3">
+							<Skeleton className="size-3 rounded-full bg-foreground/8" />
+							<Skeleton className="h-3 w-6 bg-foreground/8" />
+							<Skeleton className="h-3 flex-1 bg-foreground/8" />
+							<Skeleton className="h-3 w-16 bg-foreground/8" />
+						</div>
+					))}
+				</div>
+			) : (
+				<ScrollArea className="min-h-0 flex-1">
+					<ol aria-label={t`Versions`} className="flex flex-col py-1">
+						{draft}
+						{rows.map((row, index) => (
+							<VersionHistoryRow
+								key={row.version_id}
+								version={row}
+								ring={row.version_id === current ? "current" : undefined}
+								top={index > 0 || draft !== undefined}
+								bottom={index < rows.length - 1}
+								pick={
+									row.version_id === pair.from
+										? "A"
+										: row.version_id === pair.to
+											? "B"
+											: undefined
+								}
+								accentTop={span !== null && index > span[0] && index <= span[1]}
+								accentBottom={
+									span !== null && index >= span[0] && index < span[1]
+								}
+								onPick={() => onPick(row.version_id)}
+							/>
+						))}
+					</ol>
+				</ScrollArea>
+			)}
+		</Card>
+	);
+}

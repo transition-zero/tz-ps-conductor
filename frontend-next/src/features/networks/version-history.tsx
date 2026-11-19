@@ -46,65 +46,105 @@ const MARK: Record<NetworkVersionStatus, string> = {
 	not_run: "fill-card stroke-muted-foreground",
 };
 
-function Rail({
-	status,
-	shown,
-	top,
-	bottom,
-}: {
-	status: NetworkVersionStatus;
-	shown: boolean;
-	top: boolean;
-	bottom: boolean;
-}) {
+export type VersionHistoryPick = "A" | "B";
+
+export type VersionHistoryRing = "shown" | "current";
+
+function useRailLabel(
+	status: NetworkVersionStatus,
+	ring: VersionHistoryRing | undefined,
+	pick: VersionHistoryPick | undefined,
+) {
 	const { t } = useLingui();
 	const word = useNetworkStatusLabels()[status];
-	const cut = shown ? 8 : 0;
+	const sides = { A: t`Base`, B: t`Compare` };
+	const rings = { shown: t`version shown`, current: t`current version` };
+	return [
+		word,
+		...(pick === undefined ? [] : [sides[pick]]),
+		...(ring === undefined ? [] : [rings[ring]]),
+	].join(", ");
+}
+
+function Rail({
+	status,
+	label,
+	ring,
+	pick,
+	top,
+	bottom,
+	accentTop = false,
+	accentBottom = false,
+}: {
+	status: NetworkVersionStatus;
+	label: string;
+	ring?: VersionHistoryRing;
+	pick?: VersionHistoryPick;
+	top: boolean;
+	bottom: boolean;
+	accentTop?: boolean;
+	accentBottom?: boolean;
+}) {
+	const cut = pick !== undefined ? 9 : ring !== undefined ? 8 : 0;
+	const line = (accent: boolean) =>
+		accent
+			? { className: "stroke-brand", strokeWidth: 2 }
+			: { className: "stroke-border-strong", strokeWidth: 1.25 };
 	return (
 		<svg
 			role="img"
-			aria-label={shown ? t`${word}, version shown` : word}
+			aria-label={label}
 			width={30}
 			height={36}
 			viewBox="0 0 30 36"
-			className="block shrink-0"
+			className="block shrink-0 overflow-visible"
 		>
 			{top && (
-				<line
-					x1={15}
-					y1={0}
-					x2={15}
-					y2={18 - cut}
-					className="stroke-border-strong"
-					strokeWidth={1.25}
-				/>
+				<line x1={15} y1={0} x2={15} y2={18 - cut} {...line(accentTop)} />
 			)}
 			{bottom && (
-				<line
-					x1={15}
-					y1={18 + cut}
-					x2={15}
-					y2={36}
-					className="stroke-border-strong"
-					strokeWidth={1.25}
-				/>
+				<line x1={15} y1={18 + cut} x2={15} y2={36} {...line(accentBottom)} />
 			)}
-			<circle
-				cx={15}
-				cy={18}
-				r={status === "not_run" ? 3 : 3.5}
-				strokeWidth={1.25}
-				className={MARK[status]}
-			/>
-			{shown && (
-				<circle
-					cx={15}
-					cy={18}
-					r={6.5}
-					fill="none"
-					strokeWidth={1.5}
-					className="stroke-foreground-secondary"
-				/>
+			{pick === undefined ? (
+				<>
+					<circle
+						cx={15}
+						cy={18}
+						r={status === "not_run" ? 3 : 3.5}
+						strokeWidth={1.25}
+						className={MARK[status]}
+					/>
+					{ring !== undefined && (
+						<circle
+							cx={15}
+							cy={18}
+							r={6.5}
+							fill="none"
+							strokeWidth={1.5}
+							className="stroke-foreground-secondary"
+						/>
+					)}
+				</>
+			) : (
+				<>
+					<circle cx={15} cy={18} r={9} className="fill-brand" />
+					<text
+						x={15}
+						y={22.2}
+						textAnchor="middle"
+						fontSize={12}
+						fontWeight={600}
+						className="fill-brand-foreground"
+					>
+						{pick}
+					</text>
+					{status !== "not_run" && (
+						<>
+							<circle cx={24.5} cy={23.5} r={5} className="fill-card" />
+							<circle cx={24.5} cy={23.5} r={3.5} className={MARK[status]} />
+						</>
+					)}
+				</>
 			)}
 		</svg>
 	);
@@ -114,45 +154,81 @@ function isToday(date: Date) {
 	return date.toDateString() === new Date().toDateString();
 }
 
-function VersionRow({
+const ROW =
+	"flex h-9 w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
+
+export function VersionHistoryRow({
 	version,
-	link,
-	shown,
+	ring,
 	top,
 	bottom,
+	...mode
 }: {
 	version: NetworkVersion;
-	link: LinkOptions;
-	shown: boolean;
+	ring?: VersionHistoryRing;
 	top: boolean;
 	bottom: boolean;
-}) {
+} & (
+	| { link: LinkOptions }
+	| {
+			pick?: VersionHistoryPick;
+			accentTop: boolean;
+			accentBottom: boolean;
+			onPick: () => void;
+	  }
+)) {
 	const { t, i18n } = useLingui();
 	const at = new Date(version.created_at);
+	const status = version.status ?? "not_run";
+	const pick = "link" in mode ? undefined : mode.pick;
+	const state = useRailLabel(status, ring, pick);
+	const number = t`v${i18n.number(version.version_number)}`;
+	const content = (
+		<>
+			<Rail
+				status={status}
+				label={state}
+				ring={ring}
+				top={top}
+				bottom={bottom}
+				{...("link" in mode
+					? {}
+					: {
+							pick,
+							accentTop: mode.accentTop,
+							accentBottom: mode.accentBottom,
+						})}
+			/>
+			<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
+				{number}
+			</span>
+			<span className="min-w-0 flex-1 truncate text-sm text-foreground">
+				{version.title}
+			</span>
+			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
+				{isToday(at)
+					? i18n.date(at, { hour: "2-digit", minute: "2-digit" })
+					: i18n.date(at, { day: "numeric", month: "short" })}
+			</span>
+		</>
+	);
 	return (
 		<li>
-			<Link
-				{...link}
-				className="flex h-9 items-center gap-1.5 ps-2 pe-3.5 transition-colors hover:bg-foreground/6"
-			>
-				<Rail
-					status={version.status ?? "not_run"}
-					shown={shown}
-					top={top}
-					bottom={bottom}
-				/>
-				<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
-					{t`v${i18n.number(version.version_number)}`}
-				</span>
-				<span className="min-w-0 flex-1 truncate text-sm text-foreground">
-					{version.title}
-				</span>
-				<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
-					{isToday(at)
-						? i18n.date(at, { hour: "2-digit", minute: "2-digit" })
-						: i18n.date(at, { day: "numeric", month: "short" })}
-				</span>
-			</Link>
+			{"link" in mode ? (
+				<Link {...mode.link} className={ROW}>
+					{content}
+				</Link>
+			) : (
+				<button
+					type="button"
+					aria-label={t`${number} · ${version.title} · ${state}`}
+					aria-pressed={pick !== undefined}
+					onClick={mode.onPick}
+					className={ROW}
+				>
+					{content}
+				</button>
+			)}
 		</li>
 	);
 }
@@ -265,11 +341,17 @@ export function VersionHistory({
 						{rows.map((row, index) => {
 							const current = row.version_id === latest.data?.version_id;
 							return (
-								<VersionRow
+								<VersionHistoryRow
 									key={row.version_id}
 									version={row}
-									shown={
-										version === undefined ? current : row.version_id === version
+									ring={
+										(
+											version === undefined
+												? current
+												: row.version_id === version
+										)
+											? "shown"
+											: undefined
 									}
 									top={index > 0 || newerHidden}
 									bottom={index < rows.length - 1 || olderHidden}

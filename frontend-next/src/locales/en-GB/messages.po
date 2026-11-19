@@ -11,6 +11,18 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
+#: src/features/history/version-panel.tsx
+msgid "· 2 picked"
+msgstr "· 2 picked"
+
+#: src/features/history/version-panel.tsx
+msgid "· Pick one more"
+msgstr "· Pick one more"
+
+#: src/features/history/version-panel.tsx
+msgid "· Pick two"
+msgstr "· Pick two"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
@@ -217,6 +229,11 @@ msgstr "{name} created"
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#. placeholder {0}: version.title
+#: src/features/networks/version-history.tsx
+msgid "{number} · {0} · {state}"
+msgstr "{number} · {0} · {state}"
+
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
@@ -250,10 +267,6 @@ msgstr "{total, plural, one {# version} other {# versions}}"
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
 msgstr "{word} on v{0}"
-
-#: src/features/networks/version-history.tsx
-msgid "{word}, version shown"
-msgstr "{word}, version shown"
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -387,6 +400,11 @@ msgstr "At most {0} timesteps; the file has {1}."
 msgid "Back"
 msgstr "Back"
 
+#: src/features/history/compare-versions.tsx
+#: src/features/networks/version-history.tsx
+msgid "Base"
+msgstr "Base"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
 msgstr "Before"
@@ -487,6 +505,10 @@ msgstr "Clear search"
 msgid "Clear selection"
 msgstr "Clear selection"
 
+#: src/features/history/compare-versions.tsx
+msgid "Click two versions in Version history on the left."
+msgstr "Click two versions in Version history on the left."
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -521,6 +543,15 @@ msgstr "Column of ticks"
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
+
+#: src/features/history/compare-versions.tsx
+#: src/features/networks/version-history.tsx
+msgid "Compare"
+msgstr "Compare"
+
+#: src/features/history/compare-versions.tsx
+msgid "Compare versions"
+msgstr "Compare versions"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Complete"
@@ -696,6 +727,10 @@ msgstr "Create network"
 #: src/features/projects/new-project-dialog.tsx
 msgid "Create project"
 msgstr "Create project"
+
+#: src/features/networks/version-history.tsx
+msgid "current version"
+msgstr "current version"
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -1408,6 +1443,10 @@ msgstr "Not a snapshot on this axis."
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/history/compare-versions.tsx
+msgid "Not picked"
+msgstr "Not picked"
+
 #: src/features/networks/use-network-status-labels.ts
 msgid "Not run"
 msgstr "Not run"
@@ -1452,6 +1491,10 @@ msgstr "On"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Open"
 msgstr "Open"
+
+#: src/features/history/compare-versions.tsx
+msgid "Open {number}"
+msgstr "Open {number}"
 
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
@@ -1516,6 +1559,10 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/history/compare-versions.tsx
+msgid "Pick two versions to compare"
+msgstr "Pick two versions to compare"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
@@ -1682,6 +1729,10 @@ msgstr "Run {0} already solved this version with these options."
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
 msgstr "Running"
+
+#: src/features/history/compare-versions.tsx
+msgid "Save a change or solve it to compare."
+msgstr "Save a change or solve it to compare."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Save time axis"
@@ -1910,6 +1961,10 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/features/history/compare-versions.tsx
+msgid "This network has one version"
+msgstr "This network has one version"
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
@@ -2004,6 +2059,7 @@ msgstr "Use a length"
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(shown.data.version_number)
 #. placeholder {0}: i18n.number(shown.version_number)
+#: src/features/history/compare-versions.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
@@ -2056,10 +2112,16 @@ msgstr "Version {shown}, open versions"
 msgid "Version {shown}, read-only, open versions"
 msgstr "Version {shown}, read-only, open versions"
 
+#: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
 msgid "Version history"
 msgstr "Version history"
 
+#: src/features/networks/version-history.tsx
+msgid "version shown"
+msgstr "version shown"
+
+#: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
 msgid "Versions"
 msgstr "Versions"
