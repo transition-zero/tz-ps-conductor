@@ -549,6 +549,7 @@ export function networkExport(
 		framework: "PyPSA",
 		format: "pypsa-netcdf",
 		file_name: "iberia-base.nc",
+		has_file: false,
 		submitted_at: "2026-11-12T09:00:00Z",
 		started_at: null,
 		finished_at: null,

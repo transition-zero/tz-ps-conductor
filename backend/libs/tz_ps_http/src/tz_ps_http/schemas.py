@@ -966,6 +966,7 @@ class NetworkExport(BaseModel):
     framework: str
     format: str
     file_name: str
+    has_file: bool
     submitted_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None

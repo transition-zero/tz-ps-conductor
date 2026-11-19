@@ -3660,7 +3660,7 @@ def export_network(
 ) -> schemas.NetworkExport:
     submitted = exports.submit(project, name, file_format=file_format, version_id=version)
     response.headers["Location"] = _build_path("exports", submitted.export_id)
-    return _build_export_resource(submitted)
+    return _build_export_resource(submitted, exports)
 
 
 @router.get(
@@ -3671,7 +3671,7 @@ def export_network(
     tags=["exports"],
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.get(export_id))
+    return _build_export_resource(exports.get(export_id), exports)
 
 
 @router.post(
@@ -3690,7 +3690,7 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     ),
 )
 def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.cancel(export_id))
+    return _build_export_resource(exports.cancel(export_id), exports)
 
 
 @router.get(
@@ -3760,7 +3760,9 @@ def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
             yield chunk
 
 
-def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+def _build_export_resource(
+    exported: NetworkExport, exports: NetworkExports
+) -> schemas.NetworkExport:
     request = exported.request
     outcome = exported.outcome
     return schemas.NetworkExport(
@@ -3772,6 +3774,7 @@ def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
         framework=request.framework,
         format=request.format,
         file_name=request.file_name,
+        has_file=exports.has_file(exported),
         submitted_at=exported.created_at,
         started_at=exported.started_at,
         finished_at=exported.finished_at,
