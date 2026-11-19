@@ -113,7 +113,6 @@ export function HistoryPage({
 			<CompareVersions
 				project={project}
 				name={name}
-				framework={network.data?.framework}
 				items={items}
 				current={current}
 				pair={pair}
@@ -163,7 +162,6 @@ export function HistoryPageSkeleton() {
 			<CompareVersions
 				project={project}
 				name={name}
-				framework={undefined}
 				items={undefined}
 				current={undefined}
 				pair={NO_PICKS}

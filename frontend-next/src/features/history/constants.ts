@@ -8,4 +8,4 @@ export const COMPARE_VALUE = "min-w-0 lg:col-span-5";
 
 export const COMPARE_BASE = "lg:col-start-8";
 
-export const COMPARE_COMPARE = "lg:col-start-13";
+export const COMPARE_COMPARE = "col-start-2 lg:col-start-13";

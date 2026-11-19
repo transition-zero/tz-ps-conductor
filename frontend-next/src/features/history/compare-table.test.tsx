@@ -45,12 +45,13 @@ let comparison:
 	| (() => NetworkVersionComparison | Promise<NetworkVersionComparison>);
 let compared: { from: string | null; to: string | null }[];
 let listReads: number;
-let types: { token: string; glyph: TypeGlyph; rank: number }[];
+type Declared = { token: string; glyph: TypeGlyph; rank: number }[];
+let frameworks: Record<string, Declared>;
+let frameworkAt: Record<string, string>;
 let labels: Record<string, Record<string, string>>;
 let curves: string[];
 let registryReads: string[];
 let registry: (read: string) => Response | "pending" | undefined;
-let registryFramework: string;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -75,18 +76,24 @@ function problem(status: number, type: string, detail: string) {
 	);
 }
 
+const CALLIOPE = [
+	{ token: "nodes", glyph: "node", rank: 10 },
+	{ token: "techs", glyph: "technology", rank: 20 },
+	{ token: "tech_nodes", glyph: "process", rank: 30 },
+] satisfies Declared;
+
 const PYPSA = [
 	{ token: "buses", glyph: "node", rank: 10 },
 	{ token: "links", glyph: "link", rank: 30 },
 	{ token: "generators", glyph: "generator", rank: 50 },
 	{ token: "global_constraints", glyph: "constraint", rank: 100 },
-] satisfies typeof types;
+] satisfies Declared;
 
 function typeSummary({
 	token,
 	glyph,
 	rank,
-}: (typeof types)[number]): ComponentTypeSummary {
+}: Declared[number]): ComponentTypeSummary {
 	return {
 		component_type: token,
 		url_token: token,
@@ -195,7 +202,8 @@ beforeEach(() => {
 	comparison = mockupOne();
 	compared = [];
 	listReads = 0;
-	types = PYPSA;
+	frameworks = { pypsa: PYPSA };
+	frameworkAt = {};
 	// As PyPSA's registry names them.
 	labels = {
 		links: { p_nom: "P Nom" },
@@ -213,9 +221,17 @@ beforeEach(() => {
 	curves = [];
 	registryReads = [];
 	registry = () => undefined;
-	registryFramework = "pypsa";
 	server.use(
-		getGetNetworkMockHandler(() => current),
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return asked === null
+				? current
+				: {
+						...current,
+						version_id: asked,
+						framework: frameworkAt[asked] ?? current.framework,
+					};
+		}),
 		getGetNetworkVersionMockHandler(({ params }) => ({
 			...version(7),
 			version_id: String(params.versionId),
@@ -238,18 +254,20 @@ beforeEach(() => {
 			};
 		}),
 		getListFrameworkComponentTypesMockHandler(async ({ params }) => {
-			if (params.framework !== registryFramework) {
+			const declared = frameworks[String(params.framework)];
+			if (declared === undefined) {
 				throw problem(404, "/problems/framework-not-found", "No framework.");
 			}
 			registryReads.push("types");
 			const answer = registry("types");
 			if (answer === "pending") await new Promise(() => {});
 			if (answer instanceof Response) throw answer;
-			return { items: types.map(typeSummary) };
+			return { items: declared.map(typeSummary) };
 		}),
 		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
-			if (params.framework !== registryFramework) {
-				throw problem(404, "/problems/framework-not-found", "No framework.");
+			const declared = frameworks[String(params.framework)] ?? [];
+			if (!declared.some(({ token }) => token === params.type)) {
+				throw problem(404, "/problems/component-type-not-found", "No type.");
 			}
 			registryReads.push(String(params.type));
 			const answer = registry(String(params.type));
@@ -343,6 +361,7 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 	const rows = await open("2 changes to P Nom 2 changed");
 
 	// Assert
+	expect(table().getByRole("table", { name: "Links · P Nom" })).toBeVisible();
 	expect(
 		rows.getAllByRole("columnheader").map((header) => header.textContent),
 	).toEqual(["Component", "Base", "Compare", "Delta"]);
@@ -434,6 +453,12 @@ test("added and removed components each get a row that opens to their names", as
 	const removed = await open("2 components removed 2 removed");
 
 	// Assert
+	expect(
+		table().getByRole("table", { name: "Buses · Components added" }),
+	).toBeVisible();
+	expect(
+		table().getByRole("table", { name: "Buses · Components removed" }),
+	).toBeVisible();
 	expect(
 		added.getAllByRole("columnheader").map((header) => header.textContent),
 	).toEqual(["Component", "Base", "Compare", "Delta"]);
@@ -644,12 +669,7 @@ test("No differences only when every section is unchanged", async () => {
 test("a Calliope compare groups by the framework's declared types, with their labels and order", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
-	registryFramework = "calliope";
-	types = [
-		{ token: "nodes", glyph: "node", rank: 10 },
-		{ token: "techs", glyph: "technology", rank: 20 },
-		{ token: "tech_nodes", glyph: "process", rank: 30 },
-	];
+	frameworks = { calliope: CALLIOPE };
 	labels = { techs: { cost_storage_cap: "Storage cap cost" } };
 	comparison = {
 		...unchanged("v4", "v6"),
@@ -839,10 +859,12 @@ test("one component with several changed fields counts each, in the registry's f
 
 test("types of equal rank follow their url token", async () => {
 	// Arrange
-	types = [
-		{ token: "stores", glyph: "store", rank: 30 },
-		{ token: "links", glyph: "link", rank: 30 },
-	];
+	frameworks = {
+		pypsa: [
+			{ token: "stores", glyph: "store", rank: 30 },
+			{ token: "links", glyph: "link", rank: 30 },
+		],
+	};
 	const one = {
 		added: [{ name: "New", body: {} }],
 		removed: [],
@@ -1027,8 +1049,8 @@ test("a curve changed at the same number of points names its points", async () =
 						fields: [
 							{
 								field: "efficiency",
-								from: { "0": 0.3, "1": 0.4 },
-								to: { "0": 0.3, "1": 0.5 },
+								from: { "0": 0.3, "1000": 0.4 },
+								to: { "0": 0.3, "1000": 0.5 },
 							},
 						],
 					},
@@ -1043,15 +1065,15 @@ test("a curve changed at the same number of points names its points", async () =
 
 	// Assert
 	const after = wind.getByRole("link", {
-		name: "Wind, Efficiency, Compare: curve · 2 points (0: 0.3, 1: 0.5)",
+		name: "Wind, Efficiency, Compare: curve · 2 points (0: 0.3; 1,000: 0.5)",
 	});
 	expect(after).toHaveTextContent("curve · 2 points");
-	expect(after).toHaveAttribute("title", "0: 0.3, 1: 0.5");
+	expect(after).toHaveAttribute("title", "0: 0.3; 1,000: 0.5");
 	expect(
 		wind.getByRole("link", {
-			name: "Wind, Efficiency, Base: curve · 2 points (0: 0.3, 1: 0.4)",
+			name: "Wind, Efficiency, Base: curve · 2 points (0: 0.3; 1,000: 0.4)",
 		}),
-	).toHaveAttribute("title", "0: 0.3, 1: 0.4");
+	).toHaveAttribute("title", "0: 0.3; 1,000: 0.4");
 });
 
 test("each Open table link names its type", async () => {
@@ -1079,7 +1101,10 @@ test("one changed type's description failing shows the failure with its title, a
 	expect(
 		await table().findByText("The generators did not load."),
 	).toBeVisible();
-	expect(table().getByText("The comparison could not be read.")).toBeVisible();
+	expect(
+		table().getByText("The component types could not be read."),
+	).toBeVisible();
+	expect(table().queryByText("The comparison could not be read.")).toBeNull();
 	expect(
 		screen.getByRole("region", { name: "Compare versions" }),
 	).toHaveAttribute("aria-busy", "false");
@@ -1126,14 +1151,20 @@ test("a link the route could not check does not start a compare of its ids", asy
 	expect(compared).toEqual([]);
 });
 
-test("a failed description shows at once, and the card is not busy, while the types still read", async () => {
+test("a failed description shows at once, and the card is not busy, while another framework's types still read", async () => {
 	// Arrange
+	frameworks = { pypsa: PYPSA, calliope: CALLIOPE };
+	frameworkAt = { v4: "calliope", v6: "pypsa" };
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async ({ params }) => {
+			if (params.framework === "calliope") await new Promise(() => {});
+			return { items: PYPSA.map(typeSummary) };
+		}),
+	);
 	registry = (read) =>
-		read === "types"
-			? "pending"
-			: read === "generators"
-				? problem(503, "/problems/unavailable", "The generators did not load.")
-				: undefined;
+		read === "generators"
+			? problem(503, "/problems/unavailable", "The generators did not load.")
+			: undefined;
 
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
@@ -1142,6 +1173,106 @@ test("a failed description shows at once, and the card is not busy, while the ty
 	expect(
 		await table().findByText("The generators did not load."),
 	).toBeVisible();
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
+});
+
+test("each changed type takes its labels from the framework that declares it, and a type none declares reads by its names", async () => {
+	// Arrange
+	frameworks = { pypsa: PYPSA, calliope: CALLIOPE };
+	frameworkAt = { v4: "pypsa", v6: "calliope" };
+	labels = {
+		generators: { marginal_cost: "Marginal Cost" },
+		techs: { cost_storage_cap: "Storage cap cost" },
+	};
+	const one = (field: string) => ({
+		added: [],
+		removed: [],
+		changed: [{ name: "A", fields: [{ field, from: 1, to: 2 }] }],
+	});
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: one("marginal_cost"),
+			techs: one("cost_storage_cap"),
+			shapes: one("geometry_area"),
+		},
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	await group("Shapes");
+	expect(
+		table()
+			.getAllByRole("heading", { level: 3 })
+			.map((heading) => heading.textContent),
+	).toEqual(["Techs", "Generators", "Shapes"]);
+	expect(
+		(await group("Generators")).getByRole("button", {
+			name: "1 change to Marginal Cost 1 changed",
+		}),
+	).toBeVisible();
+	expect(
+		(await group("Techs")).getByRole("button", {
+			name: "1 change to Storage cap cost cost_storage_cap 1 changed",
+		}),
+	).toBeVisible();
+	expect(
+		(await group("Shapes")).getByRole("button", {
+			name: "1 change to geometry_area 1 changed",
+		}),
+	).toBeVisible();
+	expect(table().queryByRole("alert")).toBeNull();
+});
+
+test("a changed type whose description is gone reads by its field names", async () => {
+	// Arrange
+	registry = (read) =>
+		read === "links"
+			? problem(404, "/problems/component-type-not-found", "No type.")
+			: undefined;
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(
+		(await group("Links")).getByRole("button", {
+			name: "2 changes to p_nom 2 changed",
+		}),
+	).toBeVisible();
+	expect(table().queryByRole("alert")).toBeNull();
+});
+
+test("when Current cannot be read, the card shows that and is not busy while the versions' frameworks still read", async () => {
+	// Arrange
+	let networkReads = 0;
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("version")) {
+				await new Promise(() => {});
+			}
+			networkReads += 1;
+			if (networkReads > 1) {
+				throw problem(
+					503,
+					"/problems/unavailable",
+					"The network did not load.",
+				);
+			}
+			return current;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(await table().findByText("The network did not load.")).toBeVisible();
+	await waitFor(() => expect(compared).toHaveLength(1));
 	expect(
 		screen.getByRole("region", { name: "Compare versions" }),
 	).toHaveAttribute("aria-busy", "false");

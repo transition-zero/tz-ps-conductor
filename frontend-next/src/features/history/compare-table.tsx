@@ -34,15 +34,15 @@ const VALUE_LINK =
 // The rows line up with COMPARE_GRID's tracks: across a width W, with 20px at each side
 // and 16px between tracks, Base starts at 35%W + 11.6px and Compare at 60%W + 5.6px.
 // Chromium ignores a calc() column width, so the columns are 35/25/25/15% and the
-// cells' start padding makes up the pixels.
+// cells' start padding makes up the pixels. Below lg the rows show their own headers.
 const ROW_NAME =
-	"truncate py-1.5 ps-15.5 pe-4 text-start font-normal text-foreground-secondary";
+	"truncate py-1.5 ps-5 pe-4 text-start font-normal text-foreground-secondary lg:ps-15.5";
 
 const ROW_BASE = "truncate py-1.5 ps-3 pe-2.5";
 
 const ROW_COMPARE = "truncate py-1.5 ps-1.5 pe-4";
 
-const ROW_DELTA = "py-1.5 pe-5 text-end";
+const ROW_DELTA = "py-1.5 pe-5 text-end whitespace-nowrap";
 
 function useNumber() {
 	const { i18n } = useLingui();
@@ -62,6 +62,9 @@ function useShown() {
 		typeof value === "number"
 			? i18n.number(value, { maximumSignificantDigits: 15 })
 			: String(value);
+	// A curve's breakpoints are JSON keys, so a number arrives as text.
+	const point = (x: string) =>
+		x.trim() !== "" && Number.isFinite(Number(x)) ? number(Number(x)) : x;
 	return (
 		value: unknown,
 		field: FieldDescription | undefined,
@@ -79,7 +82,9 @@ function useShown() {
 				);
 				return {
 					text: t`curve · ${plural(points.length, { one: "# point", other: "# points" })}`,
-					detail: points.map(([x, y]) => `${x}: ${number(y)}`).join(", "),
+					detail: points
+						.map(([x, y]) => `${point(x)}: ${number(y)}`)
+						.join("; "),
 				};
 			}
 			return { text: JSON.stringify(value) };
@@ -175,17 +180,31 @@ function CompareTableRow({
 					className="w-full table-fixed border-t border-dashed"
 				>
 					<colgroup>
-						<col className="w-7/20" />
+						<col className="w-3/10 lg:w-7/20" />
 						<col className="w-1/4" />
 						<col className="w-1/4" />
-						<col className="w-3/20" />
+						<col className="w-1/5 lg:w-3/20" />
 					</colgroup>
-					<thead className="sr-only">
+					<thead className="text-xs font-medium text-muted-foreground lg:sr-only">
 						<tr>
-							<th scope="col">{t`Component`}</th>
-							<th scope="col">{t`Base`}</th>
-							<th scope="col">{t`Compare`}</th>
-							<th scope="col">{t`Delta`}</th>
+							<th scope="col" className="p-0">
+								<span className="sr-only">{t`Component`}</span>
+							</th>
+							<th
+								scope="col"
+								className={cn(ROW_BASE, "text-start font-medium")}
+							>
+								{t`Base`}
+							</th>
+							<th
+								scope="col"
+								className={cn(ROW_COMPARE, "text-start font-medium")}
+							>
+								{t`Compare`}
+							</th>
+							<th scope="col" className="p-0">
+								<span className="sr-only">{t`Delta`}</span>
+							</th>
 						</tr>
 					</thead>
 					<tbody>{children}</tbody>
@@ -268,7 +287,7 @@ function CompareTableGroup({
 						)}
 					</>
 				}
-				label={words}
+				label={t`${label} · ${words}`}
 				count={t`${i18n.number(rows.length)} changed`}
 				open={open.has(id)}
 				onToggle={() => onToggle(id)}
@@ -337,7 +356,7 @@ function CompareTableGroup({
 							<CompareTableRow
 								key={id}
 								heading={title}
-								label={words}
+								label={t`${label} · ${words}`}
 								count={count}
 								open={open.has(id)}
 								onToggle={() => onToggle(id)}

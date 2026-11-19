@@ -1,39 +1,80 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import type { NetworkVersionComparison } from "@tz-ps-conductor/sdk/generated/model";
+import { useQueries } from "@tanstack/react-query";
+import type {
+	ComponentTypeSummary,
+	NetworkVersionComparison,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { isApiNotFound } from "@/lib/errors";
 
-// The framework's types and the descriptions of the changed ones: their order, glyphs,
-// field order and labels. Nothing is read when no component type changed.
+// The changed types' order, glyphs, field order and labels. Each version is compared
+// through its own framework, and a save may change it, so a type is described by the
+// picked version's framework that declares it; one that none declares, or whose
+// description is gone, reads by its token and field names. Nothing is read when no
+// component type changed.
 export function useCompareFramework(
-	framework: string | undefined,
+	project: string,
+	name: string,
 	comparison: NetworkVersionComparison | undefined,
 ) {
 	const tokens = Object.keys(comparison?.components ?? {});
-	const needed = tokens.length > 0;
-	const enabled = needed && framework !== undefined;
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework ?? ""),
-		enabled,
-	});
-	const descriptions = useQueries({
-		queries: tokens.map((token) => ({
-			...getGetFrameworkComponentTypeQueryOptions(framework ?? "", token),
+	const enabled = tokens.length > 0;
+	const ids =
+		comparison === undefined
+			? []
+			: [comparison.to.version_id, comparison.from.version_id];
+	const versions = useQueries({
+		queries: ids.map((version) => ({
+			...getGetNetworkQueryOptions(project, name, { version }),
 			enabled,
 		})),
 	});
-	const reads = needed ? [types, ...descriptions] : [];
-	// A failed refresh keeps the data it had, so only a read with none stops the table.
+	const frameworks = [
+		...new Set(versions.flatMap(({ data }) => (data ? [data.framework] : []))),
+	];
+	const lists = useQueries({
+		queries: frameworks.map((framework) => ({
+			...getListFrameworkComponentTypesQueryOptions(framework),
+			enabled,
+		})),
+	});
+	const declared = new Map<
+		string,
+		{ framework: string; summary: ComponentTypeSummary }
+	>();
+	for (const token of tokens) {
+		for (const [index, framework] of frameworks.entries()) {
+			const summary = lists[index]?.data?.items.find(
+				(type) => type.url_token === token,
+			);
+			if (summary !== undefined) {
+				declared.set(token, { framework, summary });
+				break;
+			}
+		}
+	}
+	const described = [...declared.entries()];
+	const descriptions = useQueries({
+		queries: described.map(([token, { framework }]) => ({
+			...getGetFrameworkComponentTypeQueryOptions(framework, token),
+			enabled,
+		})),
+	});
+	const reads = enabled ? [...versions, ...lists, ...descriptions] : [];
+	// A failed refresh keeps the data it had, and a 404 leaves the names to stand in.
 	const failed = reads.filter(
-		(read) => read.isError && read.data === undefined,
+		(read) =>
+			read.isError && read.data === undefined && !isApiNotFound(read.error),
 	);
 	return {
-		declared: types.data?.items,
+		declared: described.map(([, { summary }]) => summary),
 		fieldsOf: (token: string) =>
-			descriptions[tokens.indexOf(token)]?.data?.fields,
-		pending: reads.some((read) => read.isPending),
+			descriptions[described.findIndex(([each]) => each === token)]?.data
+				?.fields,
+		pending: reads.some((read) => read.isLoading),
 		error: failed[0]?.error ?? null,
 		retry: () => {
 			for (const read of failed) void read.refetch();

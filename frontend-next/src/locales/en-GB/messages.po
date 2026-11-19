@@ -210,6 +210,10 @@ msgstr "{hours}h ago"
 msgid "{label} · {amount}"
 msgstr "{label} · {amount}"
 
+#: src/features/history/compare-table.tsx
+msgid "{label} · {words}"
+msgstr "{label} · {words}"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "{lines, plural, one {# line} other {# lines}}"
 msgstr "{lines, plural, one {# line} other {# lines}}"
@@ -2045,6 +2049,10 @@ msgstr "The axis would pass the year 9999."
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
+
+#: src/features/history/compare-versions.tsx
+msgid "The component types could not be read."
+msgstr "The component types could not be read."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."

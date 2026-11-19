@@ -75,6 +75,8 @@ export function componentTypeLink(
 			});
 }
 
+// Types `?only=` for the links the app writes. The value itself is read with
+// readComponentTypeOnly, which keeps what the parsed search loses.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
 	only?: string;
 } {

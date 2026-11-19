@@ -109,16 +109,17 @@ export function compareVersionsQueryOptions(
 }
 
 export function CompareVersionsFailed({
+	title,
 	error,
 	onRetry,
 }: {
+	title: string;
 	error: unknown;
 	onRetry: () => void;
 }) {
-	const { t } = useLingui();
 	return (
 		<div className="flex flex-col gap-1 px-5 py-4">
-			<p className="font-medium">{t`The comparison could not be read.`}</p>
+			<p className="font-medium">{title}</p>
 			<ReadFailed error={error} onRetry={onRetry} />
 		</div>
 	);
@@ -127,7 +128,6 @@ export function CompareVersionsFailed({
 export function CompareVersions({
 	project,
 	name,
-	framework,
 	items,
 	current,
 	pair,
@@ -138,7 +138,6 @@ export function CompareVersions({
 }: {
 	project: string;
 	name: string;
-	framework: string | undefined;
 	items: readonly NetworkVersion[] | undefined;
 	current: string | undefined;
 	pair: Pair;
@@ -163,7 +162,7 @@ export function CompareVersions({
 		enabled: picked,
 	});
 	const shown = picked ? comparison.data : undefined;
-	const registry = useCompareFramework(framework, shown);
+	const registry = useCompareFramework(project, name, shown);
 	// Kept across pairs, so an open attribute stays open while the next pair reads.
 	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 	const toggle = (key: string) =>
@@ -178,9 +177,10 @@ export function CompareVersions({
 		<Card
 			aria-labelledby={title}
 			aria-busy={
-				loading ||
-				(picked &&
-					(comparison.isPending || (registry.pending && !registry.error)))
+				!error &&
+				(loading ||
+					(picked &&
+						(comparison.isPending || (registry.pending && !registry.error))))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
@@ -244,11 +244,13 @@ export function CompareVersions({
 				</Empty>
 			) : comparison.isError ? (
 				<CompareVersionsFailed
+					title={t`The comparison could not be read.`}
 					error={comparison.error}
 					onRetry={() => void comparison.refetch()}
 				/>
 			) : registry.error ? (
 				<CompareVersionsFailed
+					title={t`The component types could not be read.`}
 					error={registry.error}
 					onRetry={registry.retry}
 				/>
