@@ -17,10 +17,12 @@ from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expan
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        DerivedValueCells,
         DerivedValueChange,
         DerivedValueEntry,
         ExpressionProblem,
         ListingOrder,
+        PreviewMode,
         SeriesKey,
         SliceRefusal,
         VersionChoice,
@@ -231,6 +233,21 @@ class HttpNetworkDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
         self._check = {held["name"]: held["problems"] for held in response.json()["derived_values"]}
+
+    def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
+        raise NotImplementedError
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         found = self._read_network(self._name)["derived_values"]

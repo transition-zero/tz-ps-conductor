@@ -5,11 +5,14 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import (
+    CellDimension,
     ComparedChange,
+    DerivedValueCells,
     DerivedValueChange,
     DerivedValueEntry,
     ExpressionProblem,
     NetworkDriver,
+    PreviewMode,
     SliceRefusal,
     VersionChoice,
     Weighting,
@@ -59,6 +62,14 @@ _STALE = "the network changed since it was read"
 _DESCRIPTION_BY_ANOTHER = "changed by another modeller"
 _GLOBAL = ("Global", "global")
 _TIMESTEP_WEIGHTS = "timestep_weights"
+CELL_DIMENSIONS: Mapping[str, tuple[CellDimension, ...]] = {
+    "over components": ("components",),
+    "over components and time": ("components", "time"),
+}
+_PREVIEW_MODES: Mapping[str, PreviewMode] = {"derived value": "derived", "constraint": "constraint"}
+_PREVIEW_LIMIT = 5
+"""The number of components and snapshots a preview shows when the scenario names none."""
+
 _MISFIT_SERIES = "the series does not fit the snapshots"
 _HOLDS_A_SERIES = re.compile(r'(?P<component_type>\w+) "(?P<component>[^"]+)" holds a series')
 _ORDINAL = re.compile(r"(\d+)(?:st|nd|rd|th)")
@@ -257,6 +268,28 @@ class NetworkDsl:
 
     def confirm_check_found_nothing(self, name: str) -> None:
         self._driver.confirm_check_found(name, [])
+
+    def preview(self, reference: str, mode: str, limit: int | None) -> None:
+        self._driver.preview(
+            reference, _PREVIEW_MODES[mode], optional(limit, default=_PREVIEW_LIMIT)
+        )
+
+    def confirm_preview_matched(self, count: int, names: str) -> None:
+        self._driver.confirm_preview_matched(count, parse_names(names))
+
+    def confirm_preview_holds(self, listed: str, dimensions: str) -> None:
+        self._driver.confirm_preview_holds(
+            DerivedValueCells(CELL_DIMENSIONS[dimensions], parse_cell_rows(listed))
+        )
+
+    def confirm_preview_holds_no_value(self) -> None:
+        self._driver.confirm_preview_holds(None)
+
+    def confirm_preview_snapshots(self, count: int) -> None:
+        self._driver.confirm_preview_snapshots(self._snapshots[:count])
+
+    def confirm_preview_refused(self, position: int, end: int, message: str) -> None:
+        self._driver.confirm_preview_refused(ExpressionProblem("error", message, position, end))
 
     def confirm_derived_value_compared(self, name: str, change: str) -> None:
         self._driver.confirm_derived_value_compared(name, _DERIVED_VALUE_CHANGES[change])
@@ -597,6 +630,19 @@ class NetworkDsl:
             self._root.project.find_name(project),
             self._root.project.find_network_name(network, project),
         )
+
+
+def parse_names(listed: str) -> list[str]:
+    return [name.strip() for name in listed.split(",")]
+
+
+def parse_cell_rows(listed: str) -> dict[str | None, list[float]]:
+    """``gas_north: 20 then 20, gas_south: 0 then 0``, keyed by component."""
+    rows: dict[str | None, list[float]] = {}
+    for entry in listed.split(", "):
+        component, values = entry.rsplit(":", 1)
+        rows[component.strip()] = [float(value) for value in values.split(" then ")]
+    return rows
 
 
 def parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:

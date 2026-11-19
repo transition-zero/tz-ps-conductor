@@ -159,6 +159,10 @@ class DerivedValueCells:
     rows: Mapping[str | None, Sequence[float]]
 
 
+PreviewMode = Literal["derived", "constraint"]
+"""What a preview reads as: a derived value reads inputs and outputs, a constraint inputs
+only."""
+
 ComponentReference = tuple[str, str, str]
 """A component type, a component name and the attribute that holds the reference."""
 
@@ -344,6 +348,11 @@ class NetworkDriver(Protocol):
     def check_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         """Checks ``derived_values`` against the network's current version, as a save
         would, for ``confirm_check_found``."""
+        ...
+
+    def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
+        """Previews what the first reference in ``reference`` reads on the network, for the
+        ``confirm_preview_`` checks."""
         ...
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
@@ -532,6 +541,24 @@ class NetworkDriver(Protocol):
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
         """The last check found exactly ``problems`` for ``name``."""
+        ...
+
+    def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
+        """The last preview matched ``count`` components and showed ``names``, in this
+        order."""
+        ...
+
+    def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
+        """The last preview holds ``cells``, with no problem. None checks that it holds no
+        value and no problem."""
+        ...
+
+    def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
+        """The last preview covers exactly ``snapshots``."""
+        ...
+
+    def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
+        """The last preview holds no value and answers ``problem``."""
         ...
 
     def confirm_derived_value_compared(self, name: str, change: DerivedValueChange) -> None:

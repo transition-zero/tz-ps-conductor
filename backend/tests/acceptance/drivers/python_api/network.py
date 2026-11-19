@@ -55,8 +55,10 @@ if TYPE_CHECKING:
 
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        DerivedValueCells,
         DerivedValueChange,
         ListingOrder,
+        PreviewMode,
         SeriesKey,
         SliceRefusal,
         VersionChoice,
@@ -266,6 +268,21 @@ class PythonNetworkDriver:
         self._check = {entry.name: [] for entry in derived_values}
         for problem in problems:
             self._check.setdefault(problem.name, []).append(describe_problem(problem))
+
+    def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
+        raise NotImplementedError
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         held = self._get_project().get_network_record(self._name).derived_values

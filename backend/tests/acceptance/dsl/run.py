@@ -9,7 +9,6 @@ from pydantic import JsonValue
 
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
-    CellDimension,
     DerivedValueCells,
     ExpressionProblem,
     ResultsRefusal,
@@ -18,7 +17,12 @@ from tests.acceptance.drivers.interfaces import (
     SubmissionRefusal,
     VersionFinding,
 )
-from tests.acceptance.dsl.network import parse_derived_values
+from tests.acceptance.dsl.network import (
+    CELL_DIMENSIONS,
+    parse_cell_rows,
+    parse_derived_values,
+    parse_names,
+)
 from tests.acceptance.dsl.templates import TEMPLATES, Reference
 from tests.acceptance.support.alias import optional
 from tests.acceptance.support.clock import wait_for_next_second
@@ -102,11 +106,6 @@ _NARROWINGS: Mapping[str, Mapping[str, str]] = {
 }
 
 _CARRIER = re.compile(r'carrier "(?P<carrier>[^"]+)"')
-
-_DIMENSIONS: Mapping[str, tuple[CellDimension, ...]] = {
-    "over components": ("components",),
-    "over components and time": ("components", "time"),
-}
 
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
 _UNWEIGHTED = "every snapshot weighted 1"
@@ -487,7 +486,7 @@ class RunDsl:
         """``listed`` names each row that holds a value, as ``gas: 20 then 20, wind: 0 then
         0``, and ``dimensions`` the modeller's words, as ``over components and time``."""
         self._driver.confirm_calculated_cells(
-            name, DerivedValueCells(_DIMENSIONS[dimensions], _parse_rows(listed))
+            name, DerivedValueCells(CELL_DIMENSIONS[dimensions], parse_cell_rows(listed))
         )
 
     def confirm_calculated_gap(self, name: str) -> None:
@@ -505,7 +504,7 @@ class RunDsl:
         )
 
     def confirm_calculated_names(self, names: str) -> None:
-        self._driver.confirm_calculated_names(_parse_names(names))
+        self._driver.confirm_calculated_names(parse_names(names))
 
     def confirm_calculated_over_each_snapshot(self) -> None:
         self._driver.confirm_calculated_snapshots(self._root.network.snapshots)
@@ -614,15 +613,3 @@ def _parse_component(component: str) -> tuple[str, str]:
     if parsed is None or parsed["component_type"] not in _COMPONENT_TYPES:
         raise ValueError(f"{component!r} names no component")
     return _COMPONENT_TYPES[parsed["component_type"]], parsed["name"]
-
-
-def _parse_names(listed: str) -> list[str]:
-    return [name.strip() for name in listed.split(",")]
-
-
-def _parse_rows(listed: str) -> dict[str | None, list[float]]:
-    rows: dict[str | None, list[float]] = {}
-    for entry in listed.split(", "):
-        component, values = entry.rsplit(":", 1)
-        rows[component.strip()] = [float(value) for value in values.split(" then ")]
-    return rows

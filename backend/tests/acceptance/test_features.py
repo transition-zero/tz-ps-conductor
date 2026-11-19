@@ -11,6 +11,7 @@ from tests.acceptance.steps.component_removals import *  # noqa: F401, F403
 from tests.acceptance.steps.component_renames import *  # noqa: F401, F403
 from tests.acceptance.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.acceptance.steps.derived_value_results import *  # noqa: F401, F403
+from tests.acceptance.steps.expression_previews import *  # noqa: F401, F403
 from tests.acceptance.steps.last_updated import *  # noqa: F401, F403
 from tests.acceptance.steps.method_preconditions import *  # noqa: F401, F403
 from tests.acceptance.steps.multi_port_components import *  # noqa: F401, F403
