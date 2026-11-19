@@ -16,6 +16,9 @@ from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expan
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        DerivedValueChange,
+        DerivedValueEntry,
+        ExpressionProblem,
         ListingOrder,
         SeriesKey,
         SliceRefusal,
@@ -203,16 +206,39 @@ class HttpNetworkDriver(HttpDriver):
     def note_version(self) -> None:
         self._noted = self._choose_version("current")
 
-    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
-        body = [
-            {"name": name, "expression": expression} for name, expression in derived_values.items()
-        ]
-        response = self._send(
-            "PUT",
-            f"{self._network_path(self._name)}/derived-values",
-            json={"derived_values": body},
-        )
-        expect(response, httpx.codes.OK)
+    def has_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
+        raise NotImplementedError
+
+    def set_derived_values(
+        self, derived_values: Sequence[DerivedValueEntry], title: str | None = None
+    ) -> None:
+        raise NotImplementedError
+
+    def check_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
+        raise NotImplementedError
+
+    def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
+        raise NotImplementedError
+
+    def confirm_current_version_titled(self, title: str) -> None:
+        raise NotImplementedError
+
+    def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
+        raise NotImplementedError
+
+    def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
+        raise NotImplementedError
+
+    def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
+        raise NotImplementedError
+
+    def confirm_derived_value_compared(self, name: str, change: DerivedValueChange) -> None:
+        raise NotImplementedError
+
+    def confirm_derived_value_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        raise NotImplementedError
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()

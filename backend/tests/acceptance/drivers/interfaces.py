@@ -121,6 +121,31 @@ class WriteWarning:
     value: float | None = None
 
 
+@dataclass(frozen=True)
+class DerivedValueEntry:
+    name: str
+    expression: str
+    unit: str = ""
+    description: str = ""
+
+
+ProblemSeverity = Literal["error", "warning"]
+
+
+@dataclass(frozen=True)
+class ExpressionProblem:
+    """``position`` and ``end`` count the characters of the expression from 0, ``end``
+    just past the last character the problem is about."""
+
+    severity: ProblemSeverity
+    message: str
+    position: int
+    end: int
+
+
+DerivedValueChange = Literal["added", "removed", "unchanged"]
+
+
 ComponentReference = tuple[str, str, str]
 """A component type, a component name and the attribute that holds the reference."""
 
@@ -294,9 +319,18 @@ class NetworkDriver(Protocol):
         """Notes the network's current version, for a later call to name as ``noted``."""
         ...
 
-    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
-        """Replaces the network's derived values with ``derived_values``, each name with its
-        expression."""
+    def has_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None: ...
+
+    def set_derived_values(
+        self, derived_values: Sequence[DerivedValueEntry], title: str | None = None
+    ) -> None:
+        """Replaces the network's derived values with ``derived_values``. None for ``title``
+        is the driver's own. A refusal is kept for the refusal checks, not raised."""
+        ...
+
+    def check_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
+        """Checks ``derived_values`` against the network's current version, as a save
+        would, for ``confirm_check_found``."""
         ...
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
@@ -464,6 +498,37 @@ class NetworkDriver(Protocol):
 
     def confirm_refused_as_stale(self) -> None:
         """The write expected a version the network has since moved on from."""
+        ...
+
+    def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
+        """The network holds exactly ``derived_values``, in this order."""
+        ...
+
+    def confirm_current_version_titled(self, title: str) -> None: ...
+
+    def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
+        """The last change of the derived values was refused, and ``problem`` is the only
+        problem it names for ``name``."""
+        ...
+
+    def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
+        """The last change of the derived values was refused because two of them share
+        ``name``, whatever its case."""
+        ...
+
+    def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
+        """The last check found exactly ``problems`` for ``name``."""
+        ...
+
+    def confirm_derived_value_compared(self, name: str, change: DerivedValueChange) -> None:
+        """``unchanged`` checks that the comparison lists ``name`` nowhere."""
+        ...
+
+    def confirm_derived_value_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        """``fields`` holds every field that changed, as its name and the values before and
+        after."""
         ...
 
     def confirm_not_refused(self) -> None: ...
