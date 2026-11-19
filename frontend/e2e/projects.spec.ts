@@ -137,6 +137,30 @@ test.describe("New project", () => {
 		});
 	}
 
+	test("a long description scrolls inside its box, and the dialog scrolls inside a short window", async ({
+		page,
+	}) => {
+		// Arrange
+		await page.setViewportSize({ width: 1280, height: 250 });
+		const dialog = await openNewProject(page);
+		const description = dialog.getByLabel("Description");
+
+		// Act
+		await description.fill(
+			Array.from({ length: 20 }, (_, line) => `Line ${line + 1}`).join("\n"),
+		);
+
+		// Assert
+		expect(
+			await description.evaluate((box) => box.scrollHeight > box.clientHeight),
+		).toBe(true);
+		const create = dialog.getByRole("button", { name: "Create project" });
+		await expect(create).not.toBeInViewport();
+		await dialog.getByLabel("Name").hover();
+		await page.mouse.wheel(0, 1000);
+		await expect(create).toBeInViewport();
+	});
+
 	test("a name that needs escaping round-trips", async ({
 		page,
 		request,
