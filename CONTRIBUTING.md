@@ -188,17 +188,22 @@ at the old tip, sign the branch off without moving it onto newer `main`, and pus
 when nothing differs from that tip:
 
 ```bash
-git branch before-signoff
-git rebase --signoff "$(git merge-base HEAD origin/main)"
-git diff --stat --exit-code before-signoff && git push --force-with-lease
+git branch before-signoff &&
+git rebase --signoff "$(git merge-base HEAD origin/main)" &&
+git diff --stat --exit-code before-signoff HEAD &&
+git push --force-with-lease
 ```
 
-`git diff --stat --exit-code` exits non-zero and stops the push when the trees differ, and
-names the files that differ. Each one holds a change that lived only in a merge commit:
-apply that change again as a new commit, sign that one off too, and run the comparison
-again. Compare against a branch and not against `ORIG_HEAD`, which a `git reset` while
-you resolve a conflict moves. Delete the branch with `git branch -D before-signoff` once
-the push succeeds.
+Each step runs only if the one above it succeeded, so a rebase that stops on a conflict
+never reaches the push. Finish or abort that rebase, then run the comparison again.
+
+`git diff --stat --exit-code` exits non-zero and stops the push when the two commits hold
+different trees, and names the files that differ. Each one holds a change that lived only
+in a merge commit: apply that change again as a new commit, sign that one off too, and run
+the comparison again. Name both commits, so an unrelated edit in your working tree cannot
+read as a lost change. Compare against a branch and not against `ORIG_HEAD`, which a
+`git reset` while you resolve a conflict moves. Delete the branch with
+`git branch -D before-signoff` once the push succeeds.
 
 `scripts/check_dco.sh` prints the rebase command when it fails. Where the branch is a rung
 of a stack, cascade the branches above it afterwards.
