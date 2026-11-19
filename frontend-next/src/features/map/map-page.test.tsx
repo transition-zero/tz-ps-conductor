@@ -876,11 +876,19 @@ const UK = networkMap({
 });
 
 // A hundred buses a degree apart over Germany, as dense as SciGRID-DE at country zoom.
+const GERMANY_BUSES = Array.from({ length: 100 }, (_, i) => ({
+	name: `b${String(i).padStart(3, "0")}`,
+	x: 6 + (i % 10),
+	y: 47.5 + Math.floor(i / 10),
+}));
+
 const GERMANY = networkMap({
-	buses: Array.from({ length: 100 }, (_, i) => ({
-		name: `b${String(i).padStart(3, "0")}`,
-		x: 6 + (i % 10),
-		y: 47.5 + Math.floor(i / 10),
+	buses: GERMANY_BUSES,
+	lines: GERMANY_BUSES.slice(1).map((bus, i) => ({
+		name: `l${i}`,
+		bus0: GERMANY_BUSES[i]?.name,
+		bus1: bus.name,
+		s_nom: 100 * (i + 1),
 	})),
 });
 
@@ -914,11 +922,31 @@ test("a five-bus UK network draws every bus and no bubble at country zoom", asyn
 test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and gathers them into bubbles at country zoom", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 6.2;
-	serveMap(GERMANY);
+	serveMap({
+		...GERMANY,
+		buses: networkMap({
+			buses: [...GERMANY_BUSES, { name: "b100", x: 6, y: 47.95 }],
+		}).buses,
+	});
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	expect(features("bubbles")).toEqual([]);
-	expect(sourceNames("buses")).toHaveLength(100);
+	expect(sourceNames("buses")).toHaveLength(101);
+	const full = new Map(
+		features("buses").map((f) => [f.properties.name, f.properties.full]),
+	);
+	expect([full.get("b000"), full.get("b100"), full.get("b055")]).toEqual([
+		false,
+		false,
+		true,
+	]);
+	const filter = (id: string) =>
+		(mapDouble.layers.get(id) as { filter: unknown }).filter;
+	expect(filter("bus-dots")).toEqual(["!", ["get", "full"]]);
+	expect(filter("buses")).toEqual(["get", "full"]);
+	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
+		paint: { "line-width": ["get", "width"] },
+	});
 
 	// Act
 	act(() => {
@@ -927,7 +955,13 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 
 	// Assert
 	expect(features("bubbles")).not.toEqual([]);
-	expect(sourceNames("buses").length).toBeLessThan(100);
+	expect(sourceNames("buses").length).toBeLessThan(101);
+	const widths = features("merged").map((f) => Number(f.properties.width));
+	expect(widths).not.toEqual([]);
+	for (const width of widths) {
+		expect(width).toBeGreaterThanOrEqual(1);
+		expect(width).toBeLessThanOrEqual(4);
+	}
 });
 
 // A hundred buses packed so tight they split only far beyond three levels in.
@@ -1014,13 +1048,28 @@ test("a click acts on the bubble drawn under the pointer now, not the last one h
 
 test("a merged spot drawn as a dot still reads its count", async () => {
 	// Arrange
-	serveMap(PACKED);
+	mapDouble.camera.zoom = 10.5;
+	serveMap(
+		networkMap({
+			buses: [
+				...GERMANY_BUSES,
+				{ name: "twin", x: 6.01, y: 47.5 },
+				{ name: "twin-heat", x: 6.01, y: 47.5 },
+			],
+		}),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
 	// Assert
+	expect(features("buses").map((f) => f.properties)).toContainEqual({
+		name: "twin",
+		full: false,
+		buses: 2,
+		label: "2 buses",
+	});
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
 		layout: Record<string, unknown>;
@@ -1031,6 +1080,50 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		[">", ["get", "buses"], 1],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
+});
+
+test("a click on a bubble drawn before the map was redrawn zooms by what that bubble carries", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{
+			geometry: { type: "Point", coordinates: [9, 50] },
+			properties: { id: 987654321, expansion: 3 },
+		},
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
+	});
+
+	// Assert
+	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
+		center: [9, 50],
+		zoom: 3,
+	});
+});
+
+test("a click on a rendered bubble that carries no split zoom is ignored", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ geometry: { type: "Point", coordinates: [9, 50] }, properties: {} },
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
+	});
+
+	// Assert
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a bubble takes the pointer cursor while hovered", async () => {

@@ -127,7 +127,6 @@ export function MapLayers({
 						"text-size": 11,
 						"text-anchor": "top",
 						"text-offset": [0, 0.6],
-						"text-optional": true,
 					}}
 					paint={{
 						"text-color": ink.foreground,

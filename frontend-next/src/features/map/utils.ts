@@ -434,6 +434,7 @@ type Bubble = {
 	buses: number;
 	label: string;
 	size: number;
+	expansion: number;
 };
 
 type End = { key: string; at: Position };
@@ -468,6 +469,7 @@ export function drawZoom(
 					buses: properties.buses,
 					label: network.format.count(properties.buses),
 					size: 0,
+					expansion: index.getClusterExpansionZoom(properties.cluster_id),
 				},
 			),
 		);
@@ -507,13 +509,15 @@ export function drawZoom(
 	}
 	const crowded = (at: Position) => {
 		const [cx, cy] = cellOf(at);
-		let near = 0;
 		for (let dx = -1; dx <= 1; dx += 1)
 			for (let dy = -1; dy <= 1; dy += 1)
 				for (const other of cells.get(`${cx + dx},${cy + dy}`) ?? [])
-					if (Math.hypot(other[0] - at[0], other[1] - at[1]) < FULL_SPACING_PX)
-						near += 1;
-		return near > 1;
+					if (
+						other !== at &&
+						Math.hypot(other[0] - at[0], other[1] - at[1]) < FULL_SPACING_PX
+					)
+						return true;
+		return false;
 	};
 	const full = new Set(
 		lone

@@ -711,6 +711,12 @@ describe("clustering", () => {
 		const drawn = drawAt(map, 5);
 
 		// Assert
+		const network = drawNetwork(map, FORMAT);
+		const index = clusterIndex(network, NONE);
+		for (const { properties } of drawn.bubbles.features)
+			expect(properties.expansion).toBe(
+				index?.getClusterExpansionZoom(properties.id),
+			);
 		expect(
 			drawn.bubbles.features
 				.map((f) => f.properties)

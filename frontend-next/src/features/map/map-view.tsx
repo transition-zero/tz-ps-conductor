@@ -215,17 +215,19 @@ export function MapView({
 					onClick={(event) => {
 						// Not event.features, which can hold the last feature hovered.
 						const ref = map.current;
-						if (!ref?.getLayer("bubbles") || index === null) return;
+						if (!ref?.getLayer("bubbles")) return;
 						const [bubble] = ref.queryRenderedFeatures(event.point, {
 							layers: ["bubbles"],
 						});
-						if (bubble?.geometry.type !== "Point") return;
+						const expansion = bubble?.properties.expansion;
+						if (
+							bubble?.geometry.type !== "Point" ||
+							typeof expansion !== "number"
+						)
+							return;
 						ref.easeTo({
 							center: bubble.geometry.coordinates as [number, number],
-							zoom: Math.min(
-								index.getClusterExpansionZoom(Number(bubble.properties.id)),
-								ref.getZoom() + BUBBLE_ZOOM_STEPS,
-							),
+							zoom: Math.min(expansion, ref.getZoom() + BUBBLE_ZOOM_STEPS),
 						});
 					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
