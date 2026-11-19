@@ -2569,7 +2569,7 @@ def _list_keys_in_project_order(networks: NetworkWarehouse) -> list[NetworkKey]:
 def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
     return sorted(
         networks.list(),
-        key=lambda key: (key.name.casefold(), key.project or "_unassigned", key.name),
+        key=lambda key: (key.name.lower(), key.project or "_unassigned", key.name),
     )
 
 

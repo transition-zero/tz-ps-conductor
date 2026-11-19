@@ -13,7 +13,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index imp
     IndexedNetwork,
     NetworkIndex,
     RowReplacement,
-    summary_page_statements,
+    build_summary_page_statements,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     _write_wal_mode as write_wal_mode,
@@ -59,7 +59,7 @@ def test_every_order_reads_a_page_from_an_index_without_sorting_the_table(
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
     NetworkIndex(path).save_networks([build_indexed("acme", "a")])
-    statement, _, matched = summary_page_statements(order, search)
+    statement, _, matched = build_summary_page_statements(order, search)
 
     # Act
     with sqlite3.connect(path) as connection:
