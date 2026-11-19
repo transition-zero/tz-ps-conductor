@@ -17,6 +17,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    ExpressionMode,
     NetworkOrder,
     NetworkStatus,
     ProblemSeverity,
@@ -31,6 +32,16 @@ from tz_ps_models.errors import (
 )
 
 from tests.acceptance.drivers.compared_versions import ComparedVersions, summarise_timesteps
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedRow,
+    CalculatedValue,
+    ReadPreview,
+    confirm_preview_holds,
+    confirm_preview_matched,
+    confirm_preview_snapshots,
+    confirm_problem,
+    get_preview,
+)
 from tests.acceptance.drivers.interfaces import DerivedValueEntry, ExpressionProblem
 from tests.acceptance.drivers.python_api.listing import (
     find_network_summary,
@@ -51,6 +62,7 @@ from tz_ps_composer.project import run_in_project
 from tz_ps_composer.series_patch import SeriesItem
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import Cells
     from tz_ps_models import NetworkRecord, VersionInfo
 
     from tests.acceptance.drivers.interfaces import (
@@ -100,6 +112,7 @@ class PythonNetworkDriver:
         self._copied_from: CopiedFrom | None = None
         self._read: NetworkRecord | None = None
         self._noted: VersionId | None = None
+        self._preview: ReadPreview | None = None
         self._check: dict[str, list[ExpressionProblem]] | None = None
 
     def has_network(
@@ -270,19 +283,28 @@ class PythonNetworkDriver:
             self._check.setdefault(problem.name, []).append(describe_problem(problem))
 
     def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
-        raise NotImplementedError
+        self._start_action()
+        preview = self._get_project().read_reference_preview(
+            self._name, reference, mode=ExpressionMode(mode), limit=limit
+        )
+        self._preview = ReadPreview(
+            matched=preview.matched,
+            components=tuple(name for _, name in preview.components),
+            snapshots=tuple(preview.record.timesteps[: preview.timestep_count]),
+            value=describe_calculated(reference, "", preview.cells, preview.problem),
+        )
 
     def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        confirm_preview_matched(get_preview(self._preview), count, names)
 
     def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
-        raise NotImplementedError
+        confirm_preview_holds(get_preview(self._preview), cells)
 
     def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
-        raise NotImplementedError
+        confirm_preview_snapshots(get_preview(self._preview), snapshots)
 
     def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
-        raise NotImplementedError
+        confirm_problem(get_preview(self._preview).value, problem)
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         held = self._get_project().get_network_record(self._name).derived_values
@@ -1065,3 +1087,42 @@ def _describe(summary: WeightingSummary) -> str:
     if summary.other_snapshots:
         parts.append(f"other values on {summary.other_snapshots} snapshots")
     return ", ".join(parts)
+
+
+def describe_calculated(
+    name: str, unit: str, cells: Cells | None, problem: ConstraintProblem | None
+) -> CalculatedValue:
+    return CalculatedValue(
+        name=name,
+        unit=unit,
+        dimensions=() if cells is None else _list_dimensions(cells),
+        rows=None if cells is None else _list_rows(cells),
+        problem=None if problem is None else describe_problem(problem),
+    )
+
+
+def _list_dimensions(cells: Cells) -> tuple[str, ...]:
+    return (
+        *(("components",) if cells.components is not None else ()),
+        *(("time",) if cells.has_time else ()),
+    )
+
+
+def _list_rows(cells: Cells) -> tuple[CalculatedRow, ...]:
+    names = cells.components if cells.components is not None else (None,)
+    totals = cells.calculate_totals()
+    return tuple(
+        CalculatedRow(
+            component=name,
+            total=totals[index],
+            values=tuple(
+                float(value) if is_held else None
+                for value, is_held in zip(
+                    cells.values[index].tolist(), cells.is_held[index].tolist(), strict=True
+                )
+            )
+            if cells.has_time
+            else None,
+        )
+        for index, name in enumerate(names)
+    )

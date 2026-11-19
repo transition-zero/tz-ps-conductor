@@ -11,7 +11,18 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from tests.acceptance.drivers.compared_versions import ComparedVersions
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedRow,
+    CalculatedValue,
+    ReadPreview,
+    confirm_preview_holds,
+    confirm_preview_matched,
+    confirm_preview_snapshots,
+    confirm_problem,
+    get_preview,
+)
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.interfaces import ExpressionProblem
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 
 if TYPE_CHECKING:
@@ -20,7 +31,6 @@ if TYPE_CHECKING:
         DerivedValueCells,
         DerivedValueChange,
         DerivedValueEntry,
-        ExpressionProblem,
         ListingOrder,
         PreviewMode,
         SeriesKey,
@@ -71,6 +81,7 @@ class HttpNetworkDriver(HttpDriver):
         self._copied_from: dict[str, str] | None = None
         self._read: dict[str, Any] | None = None
         self._noted: str | None = None
+        self._preview: ReadPreview | None = None
         self._check: dict[str, list[dict[str, Any]]] | None = None
         self._sent_derived_values: list[str] = []
 
@@ -235,19 +246,32 @@ class HttpNetworkDriver(HttpDriver):
         self._check = {held["name"]: held["problems"] for held in response.json()["derived_values"]}
 
     def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
-        raise NotImplementedError
+        self._start_action()
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/expressions:preview",
+            json={"mode": mode, "reference": reference, "limit": limit},
+        )
+        expect(response, httpx.codes.OK)
+        body = response.json()
+        self._preview = ReadPreview(
+            matched=body["matched"],
+            components=tuple(held["component"] for held in body["components"]),
+            snapshots=tuple(body["timesteps"]),
+            value=parse_calculated({**body, "name": reference, "unit": ""}),
+        )
 
     def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        confirm_preview_matched(get_preview(self._preview), count, names)
 
     def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
-        raise NotImplementedError
+        confirm_preview_holds(get_preview(self._preview), cells)
 
     def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
-        raise NotImplementedError
+        confirm_preview_snapshots(get_preview(self._preview), snapshots)
 
     def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
-        raise NotImplementedError
+        confirm_problem(get_preview(self._preview).value, problem)
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         found = self._read_network(self._name)["derived_values"]
@@ -1156,3 +1180,35 @@ def _describe(summary: Mapping[str, Any]) -> str:
     if summary["other_snapshots"]:
         parts.append(f"other values on {summary['other_snapshots']} snapshots")
     return ", ".join(parts)
+
+
+def parse_calculated(held: Mapping[str, Any]) -> CalculatedValue:
+    problem = held["problem"]
+    value = held["value"]
+    return CalculatedValue(
+        name=held["name"],
+        unit=held["unit"],
+        dimensions=() if value is None else tuple(value["dimensions"]),
+        rows=None
+        if value is None
+        else tuple(
+            CalculatedRow(
+                component=row["component"],
+                total=_as_float(row["total"]),
+                values=None
+                if row["values"] is None
+                else tuple(_as_float(cell) for cell in row["values"]),
+            )
+            for row in value["rows"]
+        ),
+        problem=None
+        if problem is None
+        else ExpressionProblem(
+            problem["severity"], problem["message"], problem["position"], problem["end"]
+        ),
+    )
+
+
+def _as_float(value: float | str | None) -> float | None:
+    """A JSON body spells a number that is not finite as a string, as ``"NaN"``."""
+    return None if value is None else float(value)

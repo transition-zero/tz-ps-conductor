@@ -49,7 +49,6 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.drivers.derived_value_results import (
-    CalculatedRow,
     CalculatedValue,
     confirm_cells,
     confirm_problem,
@@ -63,7 +62,7 @@ from tests.acceptance.drivers.interfaces import (
     SubmissionRefusal,
 )
 from tests.acceptance.drivers.python_api.listing import find_network_summary
-from tests.acceptance.drivers.python_api.network import describe_problem
+from tests.acceptance.drivers.python_api.network import describe_calculated
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -971,37 +970,4 @@ def _build_derived_value(draft: DerivedValueEntry) -> DerivedValue:
 def _describe_calculated(result: DerivedValueResult) -> CalculatedValue:
     held = result.derived_value
     problem = result.problem
-    return CalculatedValue(
-        name=held.name,
-        unit=held.unit,
-        dimensions=() if result.cells is None else _list_dimensions(result.cells),
-        rows=None if result.cells is None else _list_rows(result.cells),
-        problem=None if problem is None else describe_problem(problem),
-    )
-
-
-def _list_dimensions(cells: Cells) -> tuple[str, ...]:
-    return (
-        *(("components",) if cells.components is not None else ()),
-        *(("time",) if cells.has_time else ()),
-    )
-
-
-def _list_rows(cells: Cells) -> tuple[CalculatedRow, ...]:
-    names = cells.components if cells.components is not None else (None,)
-    totals = cells.calculate_totals()
-    return tuple(
-        CalculatedRow(
-            component=name,
-            total=totals[index],
-            values=tuple(
-                float(value) if is_held else None
-                for value, is_held in zip(
-                    cells.values[index].tolist(), cells.is_held[index].tolist(), strict=True
-                )
-            )
-            if cells.has_time
-            else None,
-        )
-        for index, name in enumerate(names)
-    )
+    return describe_calculated(held.name, held.unit, result.cells, problem)

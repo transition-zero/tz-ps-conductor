@@ -17,7 +17,6 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.drivers.derived_value_results import (
-    CalculatedRow,
     CalculatedValue,
     confirm_cells,
     confirm_problem,
@@ -25,6 +24,7 @@ from tests.acceptance.drivers.derived_value_results import (
     find_calculated,
 )
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.http.network import parse_calculated
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
     ExpressionProblem,
@@ -523,7 +523,7 @@ class HttpRunDriver(HttpDriver):
         return self._calculation
 
     def _list_calculated(self) -> list[CalculatedValue]:
-        return [_parse_calculated(held) for held in self._get_calculation()["derived_values"]]
+        return [parse_calculated(held) for held in self._get_calculation()["derived_values"]]
 
     def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
         confirm_cells(find_calculated(self._list_calculated(), name), cells)
@@ -905,35 +905,3 @@ def _confirm_problem(
             f"expected {expected}, a {status} {problem_type}, found {response.status_code}: "
             f"{problem}"
         )
-
-
-def _parse_calculated(held: Mapping[str, Any]) -> CalculatedValue:
-    problem = held["problem"]
-    value = held["value"]
-    return CalculatedValue(
-        name=held["name"],
-        unit=held["unit"],
-        dimensions=() if value is None else tuple(value["dimensions"]),
-        rows=None
-        if value is None
-        else tuple(
-            CalculatedRow(
-                component=row["component"],
-                total=_as_float(row["total"]),
-                values=None
-                if row["values"] is None
-                else tuple(_as_float(cell) for cell in row["values"]),
-            )
-            for row in value["rows"]
-        ),
-        problem=None
-        if problem is None
-        else ExpressionProblem(
-            problem["severity"], problem["message"], problem["position"], problem["end"]
-        ),
-    )
-
-
-def _as_float(value: float | str | None) -> float | None:
-    """A JSON body spells a number that is not finite as a string, as ``"NaN"``."""
-    return None if value is None else float(value)
