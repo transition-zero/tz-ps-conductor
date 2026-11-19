@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { type ReactNode, type Ref, useMemo } from "react";
+import { type ReactNode, type Ref, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -11,8 +11,11 @@ import {
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
+import { QuickLook } from "@/features/networks/quick-look";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useRelativeTime } from "@/lib/relative-time";
+import { Button } from "@/ui/button";
+import { InfoIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
@@ -28,16 +31,31 @@ const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
 
-function NameCell({ data }: Cell) {
+type QuickLookCell = Cell & { onQuickLook: (network: NetworkSummary) => void };
+
+function NameCell({ data, onQuickLook }: QuickLookCell) {
+	const { t } = useLingui();
 	if (!data) return null;
 	return (
-		<Link
-			to="/projects/$project/networks/$name"
-			params={{ project: data.project, name: data.name }}
-			className="font-medium hover:underline"
-		>
-			{data.name}
-		</Link>
+		<div className="flex min-w-0 items-center gap-2.5">
+			<Link
+				to="/projects/$project/networks/$name"
+				params={{ project: data.project, name: data.name }}
+				className="truncate font-medium hover:underline"
+			>
+				{data.name}
+			</Link>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label={t`Quick look at ${data.name}`}
+				title={t`Quick look`}
+				onClick={() => onQuickLook(data)}
+				className="text-foreground-faint opacity-0 focus-visible:opacity-100 in-[.ag-row-hover]:opacity-100"
+			>
+				<InfoIcon className="size-3.5" />
+			</Button>
+		</div>
 	);
 }
 
@@ -67,8 +85,10 @@ function CountCell({ data, value, column }: Cell<number>) {
 	);
 }
 
-function ActionsCell({ data }: Cell) {
-	return data ? <NetworkMenu network={data} /> : null;
+function ActionsCell({ data, onQuickLook }: QuickLookCell) {
+	return data ? (
+		<NetworkMenu network={data} onQuickLook={() => onQuickLook(data)} />
+	) : null;
 }
 
 function LastSolveCell({ data }: Cell) {
@@ -103,8 +123,14 @@ export function NetworksTable({
 	const words = useLastSolveWords();
 	const navigate = useNavigate();
 	const sortable = onSortChange !== undefined;
+	const [look, setLook] = useState<{
+		network: NetworkSummary;
+		open: boolean;
+	}>();
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
 		const sorts = { sortable, ...SORTS };
+		const onQuickLook = (network: NetworkSummary) =>
+			setLook({ network, open: true });
 		const count = (type: string, headerName: string) => ({
 			...PLAIN,
 			...sorts,
@@ -124,7 +150,9 @@ export function NetworksTable({
 				headerName: t`Name`,
 				flex: 2,
 				comparator: byName,
-				cellRenderer: NameCell,
+				cellRenderer: (props: Cell) => (
+					<NameCell {...props} onQuickLook={onQuickLook} />
+				),
 			},
 			{
 				...PLAIN,
@@ -173,31 +201,40 @@ export function NetworksTable({
 				width: 48,
 				minWidth: 48,
 				cellClass: "flex items-center justify-center px-0!",
-				cellRenderer: ActionsCell,
+				cellRenderer: (props: Cell) => (
+					<ActionsCell {...props} onQuickLook={onQuickLook} />
+				),
 			},
 		];
 	}, [t, i18n, words, showProject, sortable]);
 
 	return (
-		<DataGrid
-			ref={ref}
-			onSelectionChange={onSelectionChange}
-			aria-label={t`Networks`}
-			columns={columns}
-			rows={networks}
-			rowId={networkId}
-			fitRows
-			sort={sort}
-			sortOnClient
-			onSortChange={onSortChange}
-			noRows={noRows}
-			onRowOpen={(network) =>
-				void navigate({
-					to: "/projects/$project/networks/$name",
-					params: { project: network.project, name: network.name },
-				})
-			}
-		/>
+		<>
+			<DataGrid
+				ref={ref}
+				onSelectionChange={onSelectionChange}
+				aria-label={t`Networks`}
+				columns={columns}
+				rows={networks}
+				rowId={networkId}
+				fitRows
+				sort={sort}
+				sortOnClient
+				onSortChange={onSortChange}
+				noRows={noRows}
+				onRowOpen={(network) =>
+					void navigate({
+						to: "/projects/$project/networks/$name",
+						params: { project: network.project, name: network.name },
+					})
+				}
+			/>
+			<QuickLook
+				network={look?.network}
+				open={look?.open ?? false}
+				onOpenChange={(open) => look && setLook({ ...look, open })}
+			/>
+		</>
 	);
 }
 
