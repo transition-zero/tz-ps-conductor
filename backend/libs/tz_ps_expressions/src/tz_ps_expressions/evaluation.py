@@ -306,7 +306,7 @@ class _Calculation:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
-        weights = ones if keeps_time else cells.find_weights()
+        weights = ones if keeps_time else cells.build_weights()
         scale = ones if keeps_time else cells.build_sum_scale()
         count = np.where(cells.is_held, weights, 0.0).sum(axis=axes, keepdims=True)
         once = None if cells.once is None else np.where(cells.is_held, cells.once, 0.0)

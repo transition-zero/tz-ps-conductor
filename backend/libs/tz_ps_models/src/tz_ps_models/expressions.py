@@ -197,7 +197,7 @@ class Cells:
                 totals.append(float(np.sum((values * scale)[is_held])))
         return totals
 
-    def find_weights(self) -> FloatGrid:
+    def build_weights(self) -> FloatGrid:
         return np.ones(self.values.shape[1]) if self.weighting is None else self.weighting.values
 
     def build_sum_scale(self) -> FloatGrid | None:
@@ -207,7 +207,7 @@ class Cells:
             return np.ones(self.values.shape[1])
         match self.hours:
             case 0:
-                return self.find_weights()
+                return self.build_weights()
             case 1 | None:
                 return np.ones(self.values.shape[1])
         return None
@@ -233,7 +233,8 @@ class ReferenceRules(Protocol):
 
     def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
         """What the framework's catalogue refuses in this type, attribute or filter key.
-        Answered without a network."""
+        The lookup must answer this with no network, and may also read a network it
+        holds."""
         ...
 
     def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:

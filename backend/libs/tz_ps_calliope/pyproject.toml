@@ -17,10 +17,8 @@ dependencies = [
 [project.entry-points."tz_ps_conductor.frameworks"]
 tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 
-# tz-ps-expressions is a test dependency alone: test_registry.py checks each measure the
-# registry must answer for, and the package itself knows nothing of the expressions.
 [dependency-groups]
-dev = ["numpy>=2", "tz-ps-expressions"]
+dev = ["numpy>=2"]
 
 [build-system]
 requires = ["hatchling"]
@@ -30,7 +28,6 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_calliope"]
 
 [tool.uv.sources]
-tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

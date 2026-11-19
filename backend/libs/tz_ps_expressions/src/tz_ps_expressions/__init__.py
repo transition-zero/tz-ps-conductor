@@ -46,7 +46,6 @@ from tz_ps_expressions.measures import (
 )
 from tz_ps_expressions.problems import (
     list_constraint_problems,
-    list_derived_form_problems,
     list_derived_syntax_problems,
     list_derived_value_problems,
     list_form_problems,
@@ -92,7 +91,6 @@ __all__ = [
     "is_one_name",
     "iterate_references",
     "list_constraint_problems",
-    "list_derived_form_problems",
     "list_derived_syntax_problems",
     "list_derived_value_problems",
     "list_form_problems",

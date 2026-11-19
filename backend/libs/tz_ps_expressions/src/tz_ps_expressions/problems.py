@@ -57,7 +57,7 @@ def list_derived_value_problems(
         except ConstraintSyntaxError as refusal:
             problems.append(_build_refusal(index, held.name, refusal))
             continue
-        found = list_derived_form_problems(expression, lookup, framework_name)
+        found = _list_derived_form_problems(expression, lookup, framework_name)
         problems += _build_named(index, held.name, found)
     return problems
 
@@ -78,7 +78,7 @@ def list_form_problems(
     return _list_matched_problems(held, lookup)
 
 
-def list_derived_form_problems(
+def _list_derived_form_problems(
     expression: Expression, lookup: ValueLookup, framework_name: str
 ) -> list[ExpressionProblem]:
     """As ``list_form_problems``, by the rules of a derived value: it reads results and the

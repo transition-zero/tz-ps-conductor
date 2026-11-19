@@ -289,8 +289,9 @@ class Framework(Protocol):
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> ConstraintLookup | None:
         """What a custom constraint's check reads of the framework and of ``network``, as
-        ``find_value_lookup`` answers for a derived value. None for a framework that takes
-        no constraints."""
+        ``find_value_lookup`` answers for a derived value. None where the check reads the
+        shared grammar alone; ``supports_constraints`` decides whether a network of this
+        framework may hold constraints at all."""
         return None
 
     @abstractmethod
