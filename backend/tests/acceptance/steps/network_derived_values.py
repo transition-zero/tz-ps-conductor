@@ -5,7 +5,22 @@ from pytest_bdd import given, parsers, then, when
 from tests.acceptance.dsl.root import Dsl
 
 _PROBLEM = r"at characters (?P<position>\d+) to (?P<end>\d+): (?P<message>.+)"
-_FIELD = re.compile(r'(?P<field>\w+) from "(?P<before>[^"]*)" to "(?P<after>[^"]*)"')
+_FIELD = re.compile(r'(?P<field>\w+) from "(?P<before>.*?)" to "(?P<after>.*?)"(?=$| and )')
+
+
+def _parse_changed_fields(text: str) -> list[tuple[str, str, str]]:
+    parsed = []
+    position = 0
+    while True:
+        match = _FIELD.match(text, position)
+        if match is None:
+            raise ValueError(
+                f"{text[position:]!r} is not a field changed from one value to another"
+            )
+        parsed.append((match["field"], match["before"], match["after"]))
+        if match.end() == len(text):
+            return parsed
+        position = match.end() + len(" and ")
 
 
 @given(
@@ -107,10 +122,7 @@ def _confirm_derived_value_compared(dsl: Dsl, name: str, change: str) -> None:
 
 @then(parsers.re(r'the comparison shows derived value "(?P<name>[^"]+)" changed in (?P<fields>.+)'))
 def _confirm_derived_value_changed(dsl: Dsl, name: str, fields: str) -> None:
-    dsl.network.confirm_derived_value_changed(
-        name,
-        [(found["field"], found["before"], found["after"]) for found in _FIELD.finditer(fields)],
-    )
+    dsl.network.confirm_derived_value_changed(name, _parse_changed_fields(fields))
 
 
 @then("the network's results are those of its current version")
