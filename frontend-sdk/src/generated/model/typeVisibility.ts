@@ -54,7 +54,7 @@
  */
 
 /**
- * When a client lists the type: `always`, even when the network holds none; `when_present`, while the network holds one; `on_expand`, only once the reader asks for every type. A framework that says nothing gives `always`.
+ * When a client lists the type before the reader asks for every type: `always`, even when the network holds none; `when_present`, while the network holds one; `on_expand`, not at all. Once the reader asks, every type is listed, at 0 or not. A framework that says nothing gives `always`.
  */
 export type TypeVisibility = typeof TypeVisibility[keyof typeof TypeVisibility];
 

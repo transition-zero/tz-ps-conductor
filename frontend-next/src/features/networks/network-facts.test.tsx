@@ -302,6 +302,24 @@ test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Global
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 });
 
+test("each row draws the glyph its framework gives the type", async () => {
+	// Arrange
+	current = {
+		...current,
+		framework: "Calliope",
+		component_counts: { nodes: 5, techs: 9 },
+	};
+	types = ["nodes", "techs"];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const list = await (await panel()).findByRole("list", { name: "Components" });
+	const row = await within(list).findByRole("link", { name: "Techs 9" });
+	expect(row.querySelector("svg")).toHaveClass("fill-type-technology");
+});
+
 test("Show all types adds every other declared type, in the framework's order, with its count and link, and Show fewer hides them", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });

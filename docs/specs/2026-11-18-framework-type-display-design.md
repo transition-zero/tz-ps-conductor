@@ -11,7 +11,7 @@
 
 ## Backend
 
-A hand-kept table per framework, beside its registry, as `default_fields.py` and `attribute_groups.py` already are (`docs/specs/2026-11-06-attribute-groups-design.md`): `tz_ps_pypsa/registry/type_display.py` and `tz_ps_calliope/type_display.py`, each mapping a url token to its display. `ComponentType` (`tz_ps_models/component.py`) gains `display: ComponentTypeDisplay`; PyPSA's generated models project it (`make models`), Calliope builds it at runtime. A framework's `revision`, and so every `/frameworks/…` ETag, changes with it.
+A hand-kept table per framework, beside its registry, as `default_fields.py` and `attribute_groups.py` already are (`docs/specs/2026-11-06-attribute-groups-design.md`): `tz_ps_pypsa/registry/type_display.py` and `tz_ps_calliope/registry/type_display.py`, each mapping a url token to its display. `ComponentType` (`tz_ps_models/component.py`) gains `display: ComponentTypeDisplay`; PyPSA's generated models project it (`make models`), Calliope builds it at runtime. A framework's `revision`, and so every `/frameworks/…` ETag, changes with it.
 
 `ComponentTypeDisplay`:
 
@@ -19,7 +19,7 @@ A hand-kept table per framework, beside its registry, as `default_fields.py` and
 | --- | --- | --- |
 | `glyph` | `TypeGlyph` | Which drawing the frontend shows. |
 | `rank` | integer | Where the type sits in a list; ascending. |
-| `visibility` | `TypeVisibility`: `always` \| `when_present` \| `on_expand` | `always`: listed even at 0. `when_present`: listed when the network holds one. `on_expand`: listed only after Show all types. |
+| `visibility` | `TypeVisibility`: `always` \| `when_present` \| `on_expand` | Before Show all types, `always`: listed even at 0; `when_present`: listed when the network holds one; `on_expand`: not listed. Show all types lists every type, at 0 or not. |
 
 `TypeGlyph`: `node`, `line`, `link`, `transformer`, `generator`, `load`, `storage_unit`, `store`, `carrier`, `constraint`, `shape`, `standard_type`, `shunt`, `process`, `technology`, `generic`.
 

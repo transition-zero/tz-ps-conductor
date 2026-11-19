@@ -35,7 +35,7 @@ from tz_ps_calliope.registry.attribute_groups import (
     PAIRED_INPUTS,
     POSITION_BY_NAME,
 )
-from tz_ps_calliope.type_display import DISPLAY_BY_URL_TOKEN
+from tz_ps_calliope.registry.type_display import DISPLAY_BY_URL_TOKEN
 
 logger = logging.getLogger(__name__)
 
