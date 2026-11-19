@@ -6,7 +6,7 @@ In `frontend-next`, opening a project shows a placeholder that reads "Coming soo
 
 A project's page lists its networks, the one updated last first, with their buses, lines, generators, snapshots, last solve and when each was updated. A search box narrows the list by name, and any column sorts by clicking its header; the address holds both. The project's name is the page title: hover it to see a pencil, click it to type a new name in place, and nothing on the page moves while you do. Tick networks to delete several at once from a bar at the bottom of the page. The ⓘ in the header opens Project details: how many networks, when the project was created and last updated, the last solve, and a description you can edit in place. The ⋯ menu renames or deletes the project. New network makes a network in this project.
 
-**Left out:** Move to project… (#1680, waits on the server); the row ⓘ and Quick look (#1684); Queued and Running in Last solve (Decision 1); `SelectionBar` on other pages (each adopts it when built); a server search on `list_networks` (a project's networks come in one response); the design's Last solve filter (switched off in the design); other frameworks than PyPSA.
+**Left out:** Move to project… (#1680, waits on the server); the row ⓘ and Quick look (#1684); Queued and Running in Last solve (#1741's Decision 1); `SelectionBar` on other pages (each adopts it when built); a server search on `list_networks` (a project's networks come in one response); the design's Last solve filter (switched off in the design); other frameworks than PyPSA.
 
 ### Screenshots
 
@@ -33,14 +33,14 @@ From the design, 1440×900 captured at 1280×800 unless cropped. The design has 
 ### Design changes
 
 1. **The selection bar has Delete… only.** Move to project… waits for #1680, which waits on the server (`NetworkUpdate` takes only `name` and `description`). Picture: E.
-2. **The title is #2205's `PageHeaderTitle`, and its input matches it.** One page header across Home, Projects and this page (Decision 4). The design's input renders bolder and clips the name; Composer's `Editable` keeps the title's type, so starting an edit moves nothing. Picture: B.
+2. **The title is #2205's `PageHeaderTitle`, and its input matches it.** One page header across Home, Projects and this page (#1741's Decision 4). The design's input renders bolder and clips the name; Composer's `Editable` keeps the title's type, so starting an edit moves nothing. Picture: B.
 3. **"Try a different name."** The design's empty search says "or last solve", for a solve filter it has switched off. Picture: D.
 4. **The description edits in a textarea that wraps and grows,** with Shift+Enter for a new line (#2248's `EditableTextarea`). The design's one-line input scrolls the text out of sight. Picture: H.
 5. **No row ⓘ.** The design's Quick look button in the Name cell comes with #1684. Picture: the light page.
-6. **Last solve is the current version's outcome:** Succeeded, Failed, Infeasible, Invalid or Not run, from the network's own `status`. The design also shows Queued and Running; `list_networks` carries no `unfinished_run_status` (Decision 1). A solve in progress shows in the shell's run pill once the network is open. Picture: the light page.
+6. **Last solve is the current version's outcome:** Succeeded, Failed, Infeasible, Invalid or Not run, from the network's own `status`. The design also shows Queued and Running; `list_networks` carries no `unfinished_run_status` (#1741's Decision 1). A solve in progress shows in the shell's run pill once the network is open. Picture: the light page.
 7. **Loading, error and unknown project.** Placeholder rows while loading, as Home's (`frontend-next/src/features/home/recent-networks.tsx:35-44`); a failed read shows the problem's `detail` in place of the table; an unknown project shows the shell's Not found. Picture: row J.
-8. **Ticks clear whenever the rows change** (a search, a sort, a delete), and a delete is optimistic: the networks leave the table at once, and any the server refuses come back with a toast of its `detail`. This is #2205's Projects overview (its Design change 7). The design keeps a tick hidden by a search. Decision 2. Picture: row J.
-9. **Delete project… goes to `/projects`,** the overview it was listed on (Decision 6). The design does not say.
+8. **Ticks clear whenever the rows change** (a search, a sort, a delete), and a delete is optimistic: the networks leave the table at once, and any the server refuses come back with a toast of its `detail`. This is #2205's Projects overview (its Design change 7). The design keeps a tick hidden by a search. #1741's Decision 2. Picture: row J.
+9. **Delete project… goes to `/projects`,** the overview it was listed on (#1741's Decision 6). The design does not say.
 10. **An empty project shows the start cards bare,** as the owner drew it (picture: I): the header without Search networks, then `StartCards` (`frontend-next/src/features/home/start-cards.tsx:40-67`) without its "Build your first network" heading, left-aligned under the title. Import and Blank open with this project chosen.
 
 ## Why this is not trivial
@@ -58,7 +58,7 @@ All in `frontend-next`; no backend or contract change.
 
 - `src/routes/_shell/projects/$project/index.tsx`: `beforeLoad` awaits `getGetProjectQueryOptions(project)` (`isApiNotFound` → `notFound()`, as `networks/$name.tsx:9-20`); `loader` prefetches `getListNetworksQueryOptions(project)` with a `pendingComponent`; `validateSearch` for `search` and `sort`.
 - `src/features/projects/project-page.tsx`: `PageHeader` with the title, ⓘ, `ProjectMenu`, Search networks, `NewNetworkButton`; the table; the selection bar.
-- `src/features/projects/use-rename-project.ts`: Decision 5, the one rename path for the menu's dialog, the title and the drawer.
+- `src/features/projects/use-rename-project.ts`: #1741's Decision 5, the one rename path for the menu's dialog, the title and the drawer.
 - `src/features/projects/project-menu.tsx` (#2205): `onRename` and `onDeleted` props, so this page's Rename… opens the title's inline editor and a delete goes to `/projects`; Home's cards keep today's Rename dialog.
 - `src/features/networks/networks-table.tsx`: hide the Project column, sortable columns sorted on the client, and pass-through for selection.
 - `src/features/networks/utils.ts`: `networkRow(network: Network): NetworkSummary`.

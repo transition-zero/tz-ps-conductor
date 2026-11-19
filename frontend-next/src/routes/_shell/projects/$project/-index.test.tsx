@@ -1209,6 +1209,22 @@ test("a search that leaves the same rows showing still clears the ticks", async 
 	await waitFor(() => expect(bar()).toBeNull());
 });
 
+test("typing in the search clears the ticks before the search lands", async () => {
+	// Arrange
+	const { router } = await openPage();
+	await tickRow("A");
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"A",
+	);
+
+	// Assert
+	expect(bar()).toBeNull();
+	expect(router.state.location.search).toEqual({});
+});
+
 test("a header click clears the ticks", async () => {
 	// Arrange
 	await openPage();

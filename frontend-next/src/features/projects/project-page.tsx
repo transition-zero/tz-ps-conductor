@@ -192,6 +192,7 @@ export function ProjectPage() {
 							key={name}
 							kind="networks"
 							search={search}
+							onType={() => grid.current?.deselectAll()}
 							onSearch={(next) => {
 								if (!showing(false)) return;
 								grid.current?.deselectAll();
