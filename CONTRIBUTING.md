@@ -85,7 +85,7 @@ Search the open issues first. If the problem is new, open an issue that says:
 - The smallest input that reproduces it. A network file cut down to the components that
   matter is worth far more than a large one. Say so if the model is not yours to share,
   and describe its shape instead.
-- The log. `~/tz-ps-composer/logs/tz-ps-composer.log` holds it, and **Help → Open Logs**
+- The log. `~/tz-ps-composer/logs/tz-ps-conductor.log` holds it, and **Help → Open Logs**
   opens that folder in the desktop app.
 
 For a security problem, do not open an issue. [`SECURITY.md`](SECURITY.md) says where to
