@@ -1,4 +1,4 @@
-.PHONY: install api refresh drift lock-check lint lint-fix typecheck test check
+.PHONY: install api grammar refresh drift lock-check lint lint-fix typecheck test check
 
 install:
 	pnpm install
@@ -9,6 +9,12 @@ api:
 	pnpm generate-api
 	$(MAKE) refresh
 
+# Regenerate the expression parser in src/expressions/generated from contracts/grammar,
+# then refresh both apps' copies. Rerun after any change to the grammar or its messages.
+grammar:
+	pnpm generate-grammar
+	$(MAKE) refresh
+
 # Each app holds a copy of this package that only its own `pnpm install` updates, and
 # Vite keeps its pre-bundle of it in node_modules/.vite until that is removed. A
 # running dev server still needs a restart.
@@ -16,14 +22,18 @@ refresh:
 	cd ../frontend && pnpm install && rm -rf node_modules/.vite
 	cd ../frontend-next && pnpm install && rm -rf node_modules/.vite
 
-# Regenerates over the committed tree and compares the two, so a new, changed or removed
-# file fails whether or not it is staged. The committed tree is put back afterwards.
+# Regenerates the client and the parser over the committed trees and compares each, so
+# a new, changed or removed file fails whether or not it is staged. The committed trees
+# are put back afterwards.
 drift:
 	@set -e; tmp=$$(mktemp -d); \
-	trap 'rm -rf src/generated; cp -R "$$tmp/committed" src/generated; rm -rf "$$tmp"' EXIT; \
-	cp -R src/generated "$$tmp/committed"; \
+	trap 'rm -rf src/generated src/expressions/generated; cp -R "$$tmp/api" src/generated; cp -R "$$tmp/grammar" src/expressions/generated; rm -rf "$$tmp"' EXIT; \
+	cp -R src/generated "$$tmp/api"; \
+	cp -R src/expressions/generated "$$tmp/grammar"; \
 	pnpm generate-api; \
-	diff -r "$$tmp/committed" src/generated
+	pnpm generate-grammar; \
+	diff -r "$$tmp/api" src/generated; \
+	diff -r "$$tmp/grammar" src/expressions/generated
 
 # pnpm leaves the peer ranges it recorded for this `file:` package alone when
 # package.json changes, and a frozen install does not notice.

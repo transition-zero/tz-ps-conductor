@@ -13,8 +13,9 @@ as Layout does below.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
-  frontend-sdk/  # the API SDK both frontends depend on (pnpm + Orval). See
-                 # frontend-sdk/CLAUDE.md: how it is generated and refreshed.
+  frontend-sdk/  # the API SDK and expression language both frontends depend on (pnpm +
+                 # Orval + antlr-ng). See frontend-sdk/CLAUDE.md: how it is generated
+                 # and refreshed.
   frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.

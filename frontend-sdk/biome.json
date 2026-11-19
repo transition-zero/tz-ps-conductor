@@ -11,7 +11,8 @@
 			"**/src/**/*",
 			"**/scripts/**/*",
 			"**/orval.config.ts",
-			"!**/src/generated"
+			"!**/src/generated",
+			"!**/src/expressions/generated"
 		]
 	},
 	"formatter": {

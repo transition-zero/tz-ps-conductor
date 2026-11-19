@@ -1,6 +1,11 @@
 import { Token } from "antlr4ng";
 import { tokenStream } from "./syntax";
 
+export interface Range {
+	start: number;
+	end: number;
+}
+
 // The API and the parser count positions in code points; a JavaScript string counts
 // UTF-16 units, which differ for any character outside the Basic Multilingual Plane.
 export function utf16Offset(text: string, codePoints: number): number {
