@@ -110,6 +110,14 @@ _ORDER_CLAUSES = {
 }
 
 
+def summary_page_statements(order: NetworkOrder, search: str) -> tuple[str, str, tuple[str, ...]]:
+    where = "WHERE instr(name_sort, ?) > 0" if search else ""
+    matched: tuple[str, ...] = (normalise_name_case(search),) if search else ()
+    statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
+    count = f"SELECT COUNT(*) FROM network_summary {where}"
+    return statement, count, matched
+
+
 @dataclass(frozen=True)
 class IndexedNetwork:
     project_segment: str
@@ -175,10 +183,7 @@ class NetworkIndex:
         self, order: NetworkOrder, *, search: str = "", limit: int, offset: int
     ) -> tuple[list[IndexedNetwork], int]:
         """The rows of a page and the total, read in one transaction so they agree."""
-        where = "WHERE instr(name_sort, ?) > 0" if search else ""
-        matched: tuple[str, ...] = (normalise_name_case(search),) if search else ()
-        statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
-        count = f"SELECT COUNT(*) FROM network_summary {where}"
+        statement, count, matched = summary_page_statements(order, search)
         with self._open_connection() as connection:
             connection.execute("BEGIN")
             rows = connection.execute(statement, (*matched, limit, offset)).fetchall()

@@ -74,7 +74,7 @@ export function NetworksPage() {
 	const navigate = routeApi.useNavigate();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
-	const { data, error, isPlaceholderData, refetch } = useQuery(
+	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
 		networksQueryOptions(params),
 	);
 	const [removing, setRemoving] = useState(false);
@@ -193,6 +193,7 @@ export function NetworksPage() {
 		!data ||
 		(data.items.length === 0 &&
 			((isPlaceholderData && (data.total > 0 || !search)) ||
+				(isFetching && data.total > 0) ||
 				removing ||
 				deleting))
 	) {

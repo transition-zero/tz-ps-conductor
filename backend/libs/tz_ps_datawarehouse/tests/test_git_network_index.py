@@ -8,13 +8,12 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 from tz_ps_datawarehouse.adapters.outbound._summaries import list_summaries_in_order
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
-    _ORDER_CLAUSES,
-    _SELECT_SUMMARY,
     INDEX_FILE_NAME,
     SCHEMA_VERSION,
     IndexedNetwork,
     NetworkIndex,
     RowReplacement,
+    summary_page_statements,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     _write_wal_mode as write_wal_mode,
@@ -60,14 +59,11 @@ def test_every_order_reads_a_page_from_an_index_without_sorting_the_table(
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
     NetworkIndex(path).save_networks([build_indexed("acme", "a")])
-    where = "WHERE instr(name_sort, ?) > 0" if search else ""
-    statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT 50 OFFSET 0"
+    statement, _, matched = summary_page_statements(order, search)
 
     # Act
     with sqlite3.connect(path) as connection:
-        plan = connection.execute(
-            f"EXPLAIN QUERY PLAN {statement}", (search,) if search else ()
-        ).fetchall()
+        plan = connection.execute(f"EXPLAIN QUERY PLAN {statement}", (*matched, 50, 0)).fetchall()
 
     # Assert
     assert not [step for step in plan if "TEMP B-TREE" in step[-1]]

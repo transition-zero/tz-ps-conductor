@@ -587,13 +587,22 @@ test("leaving during a refused delete of the last page's only network and coming
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	let answer = () => {};
+	let listing: Promise<void> | undefined;
+	let refetching = false;
 	server.use(
 		getDeleteNetworkMockHandler(async () => {
 			await held;
 			throw problem(409, "A run of this network is still solving.");
 		}),
+		getListAllNetworksMockHandler(async (info) => {
+			if (listing) refetching = true;
+			await listing;
+			return listNetworks(info);
+		}),
 	);
 	onTestFinished(release);
+	onTestFinished(() => answer());
 	const { router } = await renderWithRouter({
 		initialLocation: "/networks?page=2",
 	});
@@ -606,9 +615,17 @@ test("leaving during a refused delete of the last page's only network and coming
 	await router.navigate({ to: "/projects" });
 	router.history.back();
 	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
+	listing = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
 	release();
 
 	// Assert
+	expect(await screen.findByText("Could not delete n051")).toBeVisible();
+	await waitFor(() => expect(refetching).toBe(true));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(router.state.location.search).toEqual({ page: 2 });
+	answer();
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n051"]));
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
