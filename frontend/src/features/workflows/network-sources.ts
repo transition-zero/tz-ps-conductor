@@ -9,6 +9,9 @@ import { stepLabel } from "./step-list";
 // reads an empty string as nothing chosen, so the key is a word.
 export const THE_NODE_ABOVE = "the-node-above";
 
+// The input of the pass, which a step of a loop's body reads wherever it sits.
+export const THE_LOOP_INPUT = "the-loop-input";
+
 const NETWORK_FIELD = "network";
 
 // The key of a value the field cannot read, which no source of its own ever matches.
@@ -40,7 +43,19 @@ export function listNetworkSources(
 		before.length > 0 || block.isInsideLoop
 			? [{ key: THE_NODE_ABOVE, label: "The node above", value: undefined }]
 			: [];
-	return [...above, ...sources];
+	// The first node of a body reads the pass input as the node above it, so naming it
+	// again would offer the same network twice.
+	const loopInput =
+		block.isInsideLoop && before.length > 0
+			? [
+					{
+						key: THE_LOOP_INPUT,
+						label: "The loop input, of this pass",
+						value: { $loop_input: {} } as WorkflowValue,
+					},
+				]
+			: [];
+	return [...above, ...loopInput, ...sources];
 }
 
 /** The key of the source a value names, which is a key no source holds where the field
@@ -49,7 +64,14 @@ export function readSourceKey(value: WorkflowValue | null | undefined): string {
 	if (value == null) {
 		return THE_NODE_ABOVE;
 	}
-	const held = value as { $output?: unknown; attributes?: unknown };
+	const held = value as {
+		$output?: unknown;
+		attributes?: unknown;
+		$loop_input?: unknown;
+	};
+	if (held.$loop_input !== undefined) {
+		return THE_LOOP_INPUT;
+	}
 	if (typeof held.$output !== "string") {
 		return `${UNREADABLE_PREFIX}${JSON.stringify(value)}`;
 	}

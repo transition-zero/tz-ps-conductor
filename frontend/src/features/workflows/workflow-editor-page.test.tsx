@@ -921,6 +921,46 @@ test("an argument a draft cleared shows once, with no value beside it", async ()
 	expect(within(node).getByText("no value")).toBeVisible();
 });
 
+test("a step inside a loop can read the input of the pass", async () => {
+	// Arrange
+	await openStoredEditor({
+		workflow: {
+			name: "raise-gas",
+			variables: [],
+			steps: [
+				{
+					kind: "loop_until",
+					id: "loop",
+					max_passes: 10,
+					on_limit: "stop",
+					body: [
+						{ kind: "step", id: "solve", step: "workflow.solve" },
+						{ kind: "step", id: "solve-2", step: "workflow.solve" },
+					],
+				},
+			],
+		},
+		layout: null,
+	});
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /The loop input/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[0].body[1].input).toEqual({
+			$loop_input: {},
+		}),
+	);
+});
+
 test("the node panel says which argument a step still needs", async () => {
 	// Arrange
 	await openEditor();
