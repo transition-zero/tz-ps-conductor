@@ -58,6 +58,20 @@ function pairEnding(
 		: { from: parent.version_id, to: shown.version_id };
 }
 
+export function changesPair(
+	items: readonly NetworkVersion[],
+	id: string | null | undefined,
+): { from: string; to: string } | null {
+	const parent = items.find(
+		(item) => item.version_id === id,
+	)?.parent_version_id;
+	return id == null ||
+		parent == null ||
+		!items.some((item) => item.version_id === parent)
+		? null
+		: { from: parent, to: id };
+}
+
 // `from`/`to` win over `version`, and `version` over Current; an empty `from` or `to`
 // is a cleared pick, while an id not in the list is ignored. When `from` or `to` is
 // given and names nothing, the default pair applies, not `version`.

@@ -1339,3 +1339,206 @@ test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", as
 		laneX(shown[3] as HTMLElement, 1),
 	);
 });
+
+// Swap and the stepper
+
+test("Swap puts Base in Compare and Compare in Base, and writes the pair to the URL", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=v6`,
+	});
+	await expectPair("v5", "v6");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	// Assert
+	await expectPair("v6", "v5");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v5" });
+});
+
+test("Swap with one version picked moves it to the other side, and with none picked is off", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=`,
+	});
+	await expectPair("v5", null);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	// Assert
+	await expectPair(null, "v5");
+	expect(searchOf(router)).toEqual({ from: "", to: "v5" });
+	await userEvent.click(await row(5));
+	await expectPair(null, null);
+	expect(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	).toBeDisabled();
+});
+
+test("a third pick after a Swap still replaces the pick made longest ago", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+	await expectPair("v5", "v2");
+
+	// Act
+	await userEvent.click(await row(4));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v4" });
+});
+
+test("the stepper moves Compare to the next version in the panel's order, and says which", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+	expect(screen.getByText("Compare · v5")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await expectPair("v2", "v6");
+	expect(searchOf(router)).toEqual({ from: "v2", to: "v6" });
+	expect(screen.getByText("Compare · v6")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v2", "v4");
+});
+
+test("the stepper steps over Base's version", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v5", "v4");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await expectPair("v5", "v7");
+});
+
+test("Newer is off at the top row and Older at the bottom row", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v7` });
+	await expectPair("v2", "v7");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Older version" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(await row(7));
+	await userEvent.click(await row(1));
+
+	// Assert
+	await expectPair("v2", "v1");
+	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
+});
+
+test("the stepper reaches a run newer than Current, by its id, and the run's own number is shared", async () => {
+	// Arrange
+	versions = [
+		...upTo(7).map((each, index) => ({
+			...each,
+			created_at: `2026-11-0${index + 1}T10:00:00Z`,
+		})),
+		{
+			...version(7),
+			version_id: "later-run",
+			parent_version_id: "v6",
+			created_at: "2026-11-09T10:00:00Z",
+			authoring_run_id: RUN_ID,
+		},
+	];
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v6&to=v7`,
+	});
+	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
+	);
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
+	);
+});
+
+test("without a Compare there is no stepper", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=` });
+	await expectPair("v5", null);
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Newer version" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Older version" })).toBeNull();
+});
+
+test("Swap and the stepper do not read the versions again", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			return { items: versions };
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+	await expectPair("v2", "v5");
+	const before = reads;
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+	await expectPair("v5", "v2");
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await expectPair("v5", "v1");
+
+	// Assert
+	expect(reads).toBe(before);
+});
+
+test("History opened from its tab has no Back or Close", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+});

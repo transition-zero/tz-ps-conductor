@@ -509,6 +509,7 @@ msgstr "At most {0} steps."
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
 
+#: src/features/history/compare-versions.tsx
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
@@ -595,6 +596,16 @@ msgstr "Change"
 msgid "Changed length"
 msgstr "Changed length"
 
+#: src/features/networks/version-history.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Changes"
+msgstr "Changes"
+
+#: src/features/networks/version-history.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Changes in v{number}"
+msgstr "Changes in v{number}"
+
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
@@ -627,6 +638,7 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
+#: src/features/history/compare-versions.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -668,7 +680,13 @@ msgstr "Coming soon"
 msgid "Compare"
 msgstr "Compare"
 
+#. placeholder {0}: i18n.number(compared.version_number)
 #: src/features/history/compare-versions.tsx
+msgid "Compare · v{0}"
+msgstr "Compare · v{0}"
+
+#: src/features/history/compare-versions.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Compare versions"
 msgstr "Compare versions"
 
@@ -1550,6 +1568,10 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/history/compare-versions.tsx
+msgid "Newer version"
+msgstr "Newer version"
+
 #: src/features/networks/version-history.tsx
 msgid "Newest versions"
 msgstr "Newest versions"
@@ -1681,6 +1703,10 @@ msgstr "off"
 #: src/features/runs/option-control.tsx
 msgid "Off"
 msgstr "Off"
+
+#: src/features/history/compare-versions.tsx
+msgid "Older version"
+msgstr "Older version"
 
 #: src/features/runs/solve-form.tsx
 msgid "on"
@@ -2124,6 +2150,10 @@ msgstr "Succeeded"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
+#: src/features/history/compare-versions.tsx
+msgid "Swap Base and Compare"
+msgstr "Swap Base and Compare"
+
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
@@ -2349,7 +2379,6 @@ msgstr "Use a length"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
-#: src/features/shell/crumbs.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
@@ -2373,6 +2402,10 @@ msgstr "v{0} · Current · {1}"
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#: src/features/shell/crumbs.tsx
+msgid "v{number}"
+msgstr "v{number}"
 
 #: src/features/shell/crumbs.tsx
 msgid "V{shown}"

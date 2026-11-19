@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { notFound, useNavigate, useParams } from "@tanstack/react-router";
+import {
+	notFound,
+	useNavigate,
+	useParams,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	type CSSProperties,
@@ -10,6 +16,7 @@ import {
 } from "react";
 import { CompareVersions } from "@/features/history/compare-versions";
 import {
+	buildHistory,
 	type HistorySearch,
 	isPinned,
 	type Pair,
@@ -25,6 +32,7 @@ import { isApiNotFound } from "@/lib/errors";
 declare module "@tanstack/react-router" {
 	interface HistoryState {
 		historyChecked?: boolean;
+		openedFrom?: string;
 	}
 }
 
@@ -90,8 +98,7 @@ export function HistoryPage({
 			void show(pair);
 	});
 
-	const pick = (id: string) => {
-		const next = pickVersion(pair, aged[0] ?? null, id);
+	const choose = (next: Pair, id: string) => {
 		const kept = [next.from, next.to];
 		setOrder([
 			...aged.filter((each) => each !== id && kept.includes(each)),
@@ -99,6 +106,36 @@ export function HistoryPage({
 		]);
 		void show(next);
 	};
+	const pick = (id: string) =>
+		choose(pickVersion(pair, aged[0] ?? null, id), id);
+	const swap = () => {
+		setOrder(aged);
+		void show({ from: pair.to, to: pair.from });
+	};
+	const { rows } = buildHistory(items ?? [], current);
+	const steps = rows
+		.map((row) => row.version.version_id)
+		.filter((id) => id !== pair.from);
+	const at = steps.indexOf(pair.to ?? "");
+	const stepTo = (id: string | undefined) =>
+		at === -1 || id === undefined
+			? null
+			: () => choose({ from: pair.from, to: id }, id);
+
+	const router = useRouter();
+	const openedFrom = useRouterState({
+		select: ({ location }) => location.state.openedFrom,
+	});
+	const close =
+		openedFrom === undefined ? undefined : () => router.history.back();
+	useEffect(() => {
+		if (close === undefined) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") close();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
 
 	return (
 		<HistoryPageFrame>
@@ -124,6 +161,10 @@ export function HistoryPage({
 					void versions.refetch();
 				}}
 				listFailed={versions.isError}
+				onSwap={swap}
+				newer={stepTo(steps[at - 1])}
+				older={stepTo(steps[at + 1])}
+				onClose={close}
 			/>
 		</HistoryPageFrame>
 	);
@@ -169,6 +210,9 @@ export function HistoryPageSkeleton() {
 				onRetry={() => {}}
 				onPickAgain={() => {}}
 				listFailed={false}
+				onSwap={() => {}}
+				newer={null}
+				older={null}
 			/>
 		</HistoryPageFrame>
 	);

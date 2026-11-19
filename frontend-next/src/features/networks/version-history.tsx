@@ -18,7 +18,9 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
+import { useChangesLink } from "@/features/history/use-changes-link";
+import { changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -26,6 +28,7 @@ import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
 import {
 	Card,
 	CardAction,
@@ -257,7 +260,7 @@ export function VersionHistoryRow({
 	lanes: RailLanes;
 	note?: string;
 } & (
-	| { link: LinkOptions }
+	| { link: LinkOptions; action?: ReactNode }
 	| {
 			pick?: VersionHistoryPick;
 			accentTop: boolean;
@@ -325,11 +328,18 @@ export function VersionHistoryRow({
 		</>
 	);
 	return (
-		<li>
+		<li className="group/row relative">
 			{"link" in mode ? (
-				<Link {...mode.link} className={cn(ROW, rowHeight)}>
-					{content}
-				</Link>
+				<>
+					<Link {...mode.link} className={cn(ROW, rowHeight)}>
+						{content}
+					</Link>
+					{mode.action !== undefined && (
+						<div className="absolute end-18 top-1/2 -translate-y-1/2 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+							{mode.action}
+						</div>
+					)}
+				</>
 			) : (
 				<>
 					<button
@@ -397,11 +407,12 @@ export function VersionHistory({
 	network: Network;
 	version?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name } = network;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
 	const latest = useQuery(getGetNetworkQueryOptions(project, name));
+	const changesLink = useChangesLink(project, name);
 	if (isApiNotFound(latest.error)) throw notFound();
 	if (!keepsNetworkHistory(capabilities.data)) return null;
 	const { history } = tabLinks(project, name, null);
@@ -458,6 +469,10 @@ export function VersionHistory({
 					>
 						{rows.map((row, index) => {
 							const current = row.version_id === latest.data?.version_id;
+							const changes = current
+								? null
+								: changesPair(items, row.version_id);
+							const number = i18n.number(row.version_number);
 							return (
 								<VersionHistoryRow
 									key={row.version_id}
@@ -475,6 +490,20 @@ export function VersionHistory({
 										index > 0 || newerHidden,
 										index < rows.length - 1 || olderHidden,
 									)}
+									action={
+										changes === null ? undefined : (
+											<Link
+												{...changesLink(changes)}
+												aria-label={t`Changes in v${number}`}
+												className={buttonVariants({
+													variant: "outline",
+													size: "xs",
+												})}
+											>
+												{t`Changes`}
+											</Link>
+										)
+									}
 									link={
 										current
 											? linkOptions({

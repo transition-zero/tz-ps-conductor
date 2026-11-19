@@ -12,6 +12,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { useChangesLink } from "@/features/history/use-changes-link";
+import { changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -320,20 +322,34 @@ function VersionItem({
 	version,
 	link,
 	mark,
+	changes,
 }: {
 	version: NetworkVersion;
 	link: ReactElement;
 	mark?: ReactNode;
+	changes?: ReactElement;
 }) {
 	const { t, i18n } = useLingui();
+	const number = i18n.number(version.version_number);
 	return (
-		<DropdownMenuItem render={link}>
-			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
-				{t`v${i18n.number(version.version_number)}`}
-			</span>
-			<span className="min-w-0 flex-1 truncate">{version.title}</span>
-			{mark}
-		</DropdownMenuItem>
+		<div className="group/row relative">
+			<DropdownMenuItem render={link}>
+				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+					{t`v${number}`}
+				</span>
+				<span className="min-w-0 flex-1 truncate">{version.title}</span>
+				{mark}
+			</DropdownMenuItem>
+			{changes !== undefined && (
+				<DropdownMenuItem
+					aria-label={t`Changes in v${number}`}
+					render={changes}
+					className="absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-highlighted:opacity-100"
+				>
+					{t`Changes`}
+				</DropdownMenuItem>
+			)}
+		</div>
 	);
 }
 
@@ -351,6 +367,7 @@ function VersionList({
 	const place = useCurrentPlace();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const { data } = useQuery(getListNetworkVersionsQueryOptions(project, name));
+	const changesLink = useChangesLink(project, name);
 	if (data === undefined) return null;
 	const currentId = network.data?.version_id;
 	const latest = data.items.find(({ version_id }) => version_id === currentId);
@@ -362,6 +379,10 @@ function VersionList({
 		)
 		.slice(-8)
 		.reverse();
+	const changesOf = (version: NetworkVersion) => {
+		const pair = changesPair(data.items, version.version_id);
+		return pair === null ? undefined : <Link {...changesLink(pair)} />;
+	};
 	return (
 		<>
 			{latest && (
@@ -384,6 +405,7 @@ function VersionList({
 									{...placeLink(project, name, version.version_id, place)}
 								/>
 							}
+							changes={changesOf(version)}
 							mark={
 								version.version_id === readOnly?.version_id && (
 									<span className="text-xs text-muted-foreground">{t`viewing`}</span>
