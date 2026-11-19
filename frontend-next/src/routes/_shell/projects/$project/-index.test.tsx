@@ -379,7 +379,7 @@ test("the ⓘ on a row opens Quick look over the project's page, and its Project
 	expect(await drawer.findByText("Five buses.")).toBeVisible();
 
 	// Act
-	await userEvent.click(drawer.getByRole("link", { name: /^Project/ }));
+	await userEvent.click(await drawer.findByRole("link", { name: /^Project/ }));
 
 	// Assert
 	await waitFor(() =>
