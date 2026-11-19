@@ -63,6 +63,7 @@ import {
 	setFinishedWhen,
 	setKeyword,
 } from "./workflow-edits";
+import { listWorkflowGaps, type WorkflowGap } from "./workflow-gaps";
 import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { SaveWorkflowButton } from "./workflow-save";
@@ -143,6 +144,11 @@ export function WorkflowEditorPage({
 	);
 	const checked = useWorkflowCheck(project, draft.workflow);
 	const { check } = checked;
+	// Each argument a step still needs, which the editor marks before a check answers.
+	const gaps = useMemo(
+		() => listWorkflowGaps(draft.workflow, descriptions),
+		[draft.workflow, descriptions],
+	);
 	const history = useUndoHistory(
 		`${project}/${name}`,
 		draft,
@@ -206,7 +212,7 @@ export function WorkflowEditorPage({
 						</>
 					)}
 					<SaveWorkflowButton
-						isRefused={checked.check?.refusal != null}
+						isRefused={checked.check?.refusal != null || gaps.length > 0}
 						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						project={project}
 						name={isStored ? name : undefined}
@@ -348,6 +354,7 @@ export function WorkflowEditorPage({
 										selectedId={selectedId}
 										onSelect={(id) => setSelectedId(readNodeId(id))}
 										refusal={checked.check?.refusal ?? undefined}
+										gaps={gaps}
 										onOrder={(parentId, orderedIds) =>
 											changeForm(
 												orderNodes(draft.workflow, parentId, orderedIds),
@@ -373,6 +380,7 @@ export function WorkflowEditorPage({
 							<WorkflowNodePanel
 								descriptions={descriptions}
 								refusal={check?.refusal ?? undefined}
+								gaps={gaps}
 								node={
 									selectedId === undefined
 										? undefined
@@ -516,6 +524,7 @@ function EditorGraph({
 	onSelect,
 	onOrder,
 	refusal,
+	gaps,
 }: {
 	draft: WorkflowDraft;
 	descriptions: Record<string, WorkflowStepDescription>;
@@ -526,6 +535,7 @@ function EditorGraph({
 	onSelect: (id: string | undefined) => void;
 	onOrder: (parentId: string | undefined, orderedIds: string[]) => void;
 	refusal: WorkflowRefusal | undefined;
+	gaps: readonly WorkflowGap[];
 }) {
 	const { items, links } = useMemo(
 		() =>
@@ -537,9 +547,17 @@ function EditorGraph({
 					selected: selectedPasses,
 					onSelect: onPass,
 				},
-				refusal,
+				{ refusal, gaps },
 			),
-		[draft.workflow, descriptions, statuses, selectedPasses, onPass, refusal],
+		[
+			draft.workflow,
+			descriptions,
+			statuses,
+			selectedPasses,
+			onPass,
+			refusal,
+			gaps,
+		],
 	);
 	return (
 		<FlowGraph

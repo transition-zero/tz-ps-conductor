@@ -197,6 +197,13 @@ def test_add_step_refuses_a_missing_argument() -> None:
         _start_workflow().add_step("cost", set_marginal_cost, generator="gas")
 
 
+def test_a_missing_argument_names_the_step_and_the_parameter() -> None:
+    with pytest.raises(MissingArgumentError) as refused:
+        _start_workflow().add_step("cost", set_marginal_cost, generator="gas")
+
+    assert (refused.value.step_id, refused.value.parameter) == ("cost", "cost_per_mwh")
+
+
 def test_add_step_refuses_an_unknown_argument() -> None:
     with pytest.raises(UnknownArgumentError, match="'cost'.*'carrier'"):
         _start_workflow().add_step(

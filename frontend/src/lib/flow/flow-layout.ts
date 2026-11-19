@@ -11,6 +11,8 @@ import type { Tone } from "#/ui/components/status";
 export interface FlowLine {
 	name: string;
 	value: string;
+	// The field is one the node cannot run without, so it is drawn as refused.
+	isRefused?: boolean;
 }
 
 // A pill at the end of a header.

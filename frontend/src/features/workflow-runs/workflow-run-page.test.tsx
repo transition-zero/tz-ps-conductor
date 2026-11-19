@@ -308,7 +308,7 @@ test("each argument of a step shows on its node, a reference as a modeller write
 	// Assert
 	const change = within(node("Change (raise)"));
 	expect(change.getAllByRole("term").map((term) => term.textContent)).toEqual([
-		"input",
+		"net",
 		"component_type",
 		"name",
 		"p_nom",
@@ -417,7 +417,7 @@ test("the calculate step shows the network that it reads and its expression as t
 	const calculate = within(node("Calculate (wind-mw)"));
 	expect(
 		calculate.getAllByRole("term").map((term) => term.textContent),
-	).toEqual(["input", "expression"]);
+	).toEqual(["net", "expression"]);
 	expect(
 		calculate.getAllByRole("definition").map((value) => value.textContent),
 	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
