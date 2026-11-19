@@ -52,7 +52,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: "",
 				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
-			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("p_nom", {
+				display_name: "P Nom",
+				description:
+					"Nominal power in MW~elec~. Ignored if `p_nom_extendable=True`.",
+				unit: "MW",
+				default: 0,
+			}),
 			field("marginal_cost", {
 				display_name: "Marginal Cost",
 				unit: "currency/MWh",
@@ -304,6 +310,79 @@ test("the sheet offers the required and common fields first, then all, never out
 		sheet.getByRole("button", { name: "Add series for P Max Pu" }),
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field's description opens under it from the button beside its name, and a field without one has no button", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const about = sheet.getByRole("button", { name: "About P Nom" });
+
+	// Act
+	await userEvent.click(about);
+
+	// Assert
+	const note = sheet.getByRole("note");
+	expect(about).toHaveAttribute("aria-expanded", "true");
+	expect(note).toHaveTextContent(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
+	expect(within(note).getByText("p_nom_extendable=True").tagName).toBe("CODE");
+	expect(within(note).getByText("elec").tagName).toBe("SUB");
+	expect(sheet.queryByRole("button", { name: "About Bus" })).toBeNull();
+
+	// Act
+	await userEvent.click(about);
+
+	// Assert
+	expect(sheet.queryByRole("note")).toBeNull();
+});
+
+test("a column's description opens from the button in its header", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+
+	// Act
+	await userEvent.click(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	);
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
+	expect(popover).toHaveTextContent("p_nom");
+	expect(popover).toHaveTextContent("Ignored if p_nom_extendable=True.");
+	expect(
+		within(await screen.findByTestId(gridTestId.headerCell("bus"))).queryByRole(
+			"button",
+			{ name: /^About / },
+		),
+	).toBeNull();
+});
+
+test("the grid asks for the type's field descriptions", async () => {
+	// Arrange
+	arrange();
+	const asked: (string | null)[] = [];
+	server.use(
+		http.get(
+			"*/frameworks/:framework/component-types/:type",
+			({ request, params }) => {
+				asked.push(new URL(request.url).searchParams.get("descriptions"));
+				return HttpResponse.json(DESCRIPTIONS[String(params.type)]);
+			},
+		),
+	);
+
+	// Act
+	await renderComponentGrid();
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+
+	// Assert
+	expect(asked).not.toHaveLength(0);
+	expect(asked.every((each) => each === "true")).toBe(true);
 });
 
 test("a field whose default is NaN shows no default", async () => {

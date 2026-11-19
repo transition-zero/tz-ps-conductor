@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { useHelp } from "#/features/forms/help";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -58,6 +59,7 @@ export function SheetRow({
 	required = false,
 	hint,
 	invalid,
+	help,
 	after,
 	children,
 }: {
@@ -67,12 +69,13 @@ export function SheetRow({
 	required?: boolean;
 	hint?: string;
 	invalid: boolean;
+	help?: { button: ReactNode; note: ReactNode };
 	after?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<Field data-invalid={invalid} className="gap-1.5">
-			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
 				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
 					{required && (
@@ -81,6 +84,8 @@ export function SheetRow({
 						</span>
 					)}
 				</FieldLabel>
+				{/* Keeps the sheet's rows as tight as before the button. */}
+				{help?.button && <span className="-my-1 flex">{help.button}</span>}
 				{(attribute !== undefined || hint !== undefined) && (
 					<span className="text-muted-foreground/70 text-xs">
 						{[attribute, hint].filter(Boolean).join(" · ")}
@@ -89,6 +94,7 @@ export function SheetRow({
 			</div>
 			<div className="flex min-w-0 flex-col gap-1">
 				{children}
+				{help?.note}
 				{after}
 			</div>
 		</Field>
@@ -373,6 +379,7 @@ export function SheetField({
 	series?: SheetSeries;
 }) {
 	const id = `add-component-${field.name}`;
+	const help = useHelp(field.display_name, field.description);
 	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
 	const separate = perName !== undefined;
 	const first = perName?.[0];
@@ -457,6 +464,7 @@ export function SheetField({
 			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
+			help={help}
 			after={after}
 		>
 			{series !== undefined && held !== undefined ? (

@@ -1,14 +1,10 @@
-import {
-	CaretRightIcon,
-	PlusIcon,
-	QuestionIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+import { CaretRightIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import { cn } from "cn";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
+import { useHelp } from "#/features/forms/help";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import {
@@ -141,39 +137,6 @@ export const SolveOptionsFields = withFieldGroup({
 		);
 	},
 });
-
-/** A field's description behind a button beside its label, rather than a line under it. */
-export function useHelp(label: string, description: string | undefined) {
-	const id = useId();
-	const [open, setOpen] = useState(false);
-	if (description === undefined) {
-		return { button: null, note: null };
-	}
-	return {
-		button: (
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-xs"
-				aria-label={`About ${label}`}
-				aria-expanded={open}
-				aria-controls={id}
-				onClick={() => setOpen(!open)}
-			>
-				<QuestionIcon />
-			</Button>
-		),
-		note: open ? (
-			<div
-				id={id}
-				role="note"
-				className="rounded-md border bg-muted/50 px-2.5 py-2 text-muted-foreground text-sm"
-			>
-				{description}
-			</div>
-		) : null,
-	};
-}
 
 function CheckboxField({
 	id,

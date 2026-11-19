@@ -120,13 +120,31 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	const user = userEvent.setup();
 	const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
 	const link = await within(cell).findByRole("link", { name: "2 series" });
+	const help = within(cell).getByRole("button", { name: /^About / });
 	cell.focus();
 
 	// Act
 	await user.tab();
 
 	// Assert
+	expect(help).toHaveFocus();
+
+	// Act
+	await user.tab();
+
+	// Assert
 	expect(link).toHaveFocus();
+
+	// Act
+	await user.tab({ shift: true });
+	await user.tab({ shift: true });
+
+	// Assert
+	expect(cell).toHaveFocus();
+
+	// Act
+	await user.tab();
+	await user.tab();
 
 	// Act
 	await user.keyboard("{Enter}");

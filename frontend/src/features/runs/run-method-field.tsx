@@ -2,6 +2,7 @@ import type { NetworkMethod } from "@tz-ps-conductor/sdk/generated/model/network
 import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { useHelp } from "#/features/forms/help";
 import { Field, FieldLabel } from "#/ui/components/field";
 import {
 	Select,
@@ -10,7 +11,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { useHelp } from "./solve-options-fields";
 
 /** Why `method` cannot run on the version `availability` was judged on, if it cannot. */
 export function methodRefusal(
