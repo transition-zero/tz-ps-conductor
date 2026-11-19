@@ -900,6 +900,27 @@ test("a step that reads the node above it holds no input of its own", async () =
 	);
 });
 
+test("an argument a draft cleared shows once, with no value beside it", async () => {
+	// Arrange
+	await openStoredEditor({
+		workflow: {
+			name: "raise-gas",
+			variables: [],
+			steps: [
+				{ kind: "step", id: "solve", step: "workflow.solve", input: null },
+			],
+		},
+		layout: null,
+	});
+
+	// Act
+	const node = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+
+	// Assert
+	expect(within(node).getAllByText("net")).toHaveLength(1);
+	expect(within(node).getByText("no value")).toBeVisible();
+});
+
 test("the node panel says which argument a step still needs", async () => {
 	// Arrange
 	await openEditor();

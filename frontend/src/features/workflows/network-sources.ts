@@ -5,8 +5,9 @@ import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import { stepLabel } from "./step-list";
 
-// The field reads the node above it, which is the key the form leaves out.
-export const THE_NODE_ABOVE = "";
+// The field reads the node above it, which is the key the form leaves out. A select
+// reads an empty string as nothing chosen, so the key is a word.
+export const THE_NODE_ABOVE = "the-node-above";
 
 const NETWORK_FIELD = "network";
 
