@@ -250,7 +250,7 @@ def test_a_conditional_read_of_a_calliope_network_answers_422_not_304(
     assert response.json()["type"] == "/problems/map-not-supported"
 
 
-def test_a_network_of_a_framework_this_deployment_lacks_says_so(
+def test_a_network_of_a_framework_this_deployment_lacks_answers_unknown_framework(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -263,10 +263,7 @@ def test_a_network_of_a_framework_this_deployment_lacks_says_so(
 
     # Assert
     assert response.status_code == 422, response.text
-    problem = response.json()
-    assert problem["type"] == "/problems/map-not-supported"
-    assert "not installed" in problem["detail"]
-    assert "have no map" not in problem["detail"]
+    assert response.json()["type"] == "/problems/unknown-framework"
 
 
 @pytest.mark.parametrize("backend", ["versioned", "unversioned"])
@@ -290,3 +287,47 @@ def test_a_component_with_a_blank_type_leaves_the_rest_of_the_map(
     # Assert
     assert response.status_code == 200, response.text
     assert response.json()["buses"]["name"] == ["north"]
+
+
+def test_a_load_whose_stored_type_has_spaces_answers_its_mean(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, default_storage)
+        create_project(client)
+        create_network(client, timesteps=("t0", "t1"))
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+        network.timesteps = ("t0", "t1")
+        load = ComponentModel(name="demand", component_type=" Load ")
+        network.add_or_replace(load)
+        load.set_parameter(Parameter(attribute="p_set", values=(2.0, 4.0)), check_capability=False)
+        get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
+
+        # Act
+        response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["loads"]["p_set"] == [3.0]
+
+
+def test_an_earlier_version_answers_its_own_map(client: TestClient) -> None:
+    # Arrange
+    network = Network(name="baseline", framework="pypsa")
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "north")
+    network.add_component("Load", "demand", bus="north", p_set=[1.0, 3.0])
+    project = Project.create("acme")
+    first = project.save_network(network, title="v1").version_id
+    network.add_or_replace_component("Load", "demand", bus="north", p_set=[5.0, 7.0])
+    project.save_network_version(network, title="v2")
+
+    # Act
+    response = get(client, _map_url(version=first))
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["version_id"] == first
+    assert response.headers["ETag"] == f'"{first}"'
+    assert response.json()["loads"]["p_set"] == [2.0]

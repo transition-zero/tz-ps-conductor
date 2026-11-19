@@ -30,13 +30,11 @@ class NetworkMap:
 
 
 def get_map_description(name: str, framework_name: str) -> MapDescription:
-    """Raises MapNotSupportedError when this deployment registers no such framework, or
-    the framework describes no map."""
-    if not Framework.is_registered(framework_name):
-        raise MapNotSupportedError(name, framework_name, is_installed=False)
+    """Raises UnknownFrameworkError as ``Framework.get`` does, and MapNotSupportedError
+    when the framework describes no map."""
     description = Framework.get(framework_name).map_description
     if description is None:
-        raise MapNotSupportedError(name, framework_name, is_installed=True)
+        raise MapNotSupportedError(name, framework_name)
     return description
 
 

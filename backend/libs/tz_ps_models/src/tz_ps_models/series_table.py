@@ -56,7 +56,8 @@ class SeriesIndex:
 @dataclass(frozen=True)
 class SeriesSelection:
     """Which series a read keeps. An empty set keeps every value of that column, and the
-    three sets AND together. A component type matches whatever its case."""
+    three sets AND together. A component type matches whatever its case and its surrounding
+    whitespace."""
 
     component_types: frozenset[str] = frozenset()
     attributes: frozenset[str] = frozenset()
@@ -69,10 +70,14 @@ class SeriesSelection:
             _is_kept(self.attributes, identity.attribute)
             and _is_kept(self.component_names, identity.component_name)
             and _is_kept(
-                frozenset(name.lower() for name in self.component_types),
-                identity.component_type.lower(),
+                frozenset(_normalise_type(name) for name in self.component_types),
+                _normalise_type(identity.component_type),
             )
         )
+
+
+def _normalise_type(component_type: str) -> str:
+    return component_type.strip().lower()
 
 
 def _is_kept(wanted: frozenset[str], value: str) -> bool:

@@ -49,8 +49,8 @@ def build_selection(
 
 @dataclass(frozen=True)
 class NetworkSeriesRead:
-    """The staged parquet lives until ``iterate_json`` finishes or ``discard`` runs, and
-    the caller makes sure one of them does."""
+    """Each read discards the staged parquet when it ends; a caller that reads nothing
+    calls ``discard``."""
 
     record: NetworkRecord
     staging: SeriesChangeStaging

@@ -7199,8 +7199,8 @@ paths:
         network holds none of has empty columns.
 
         A load's `p_set` held as a series answers the series' mean over every
-        timestep. A network whose framework has no map, or whose framework this server
-        does not install, answers 422 `map-not-supported`; only PyPSA networks have one.
+        timestep. A network whose framework has no map answers 422
+        `map-not-supported`; only PyPSA networks have one.
       parameters:
         - name: version
           in: query
@@ -7231,8 +7231,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            `map-not-supported`: the network's framework has no map, or is not
-            installed on this server. The `detail` says which.
+            The network's framework has no map (`map-not-supported`), or is not
+            registered in this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

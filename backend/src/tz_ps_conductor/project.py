@@ -382,7 +382,7 @@ class Project:
 
     def read_network_map(self, name: str, *, version_id: VersionId | None = None) -> NetworkMap:
         """An attribute held as a series answers the series' mean. Raises what
-        ``get_network`` raises, and MapNotSupportedError as ``get_map_description`` does."""
+        ``get_network`` raises, and what ``get_map_description`` raises."""
         key = NetworkKey(project=self.name, name=name)
         networks = self._warehouse.networks
         record = networks.get_record(key, version_id=version_id)
