@@ -127,15 +127,24 @@ def _rename_root(old: Path, new: Path) -> None:
     """The config file is rewritten before the rename, so a crash or a failed rename
     between the two leaves an old root whose config no longer names it, which the next
     start moves."""
+    path = old / CONFIG_FILENAME
+    locks: list[RootLock] = []
     try:
-        lock = RootLock(old, old / STATE_DIRECTORY)
-    except OSError as exc:
-        raise StorageRootNotMovedError(old, f"its lock cannot be taken: {exc}") from exc
+        locks.append(_take_root_lock(old, old))
+        # Read once: the file may be a pipe, which a second read would wait on for ever.
+        document = _read_old_config(path, old)
+        for root in _find_configured_root_inside(document, old):
+            locks.append(_take_root_lock(root, old))
+    except BaseException:
+        for lock in locks:
+            lock.stop()
+        raise
     try:
-        rewritten = _write_moved_config(old / CONFIG_FILENAME, old)
+        rewritten = document is not None and _write_moved_config(path, document, old)
         if sys.platform == "win32":
             # Windows refuses to rename a folder that holds an open file.
-            lock.stop()
+            for lock in locks:
+                lock.stop()
         try:
             old.rename(new)
         except OSError as exc:
@@ -148,20 +157,23 @@ def _rename_root(old: Path, new: Path) -> None:
                 old, f"renaming it to {new} failed: {exc}{note}"
             ) from exc
     finally:
-        lock.stop()
+        for lock in locks:
+            lock.stop()
 
 
-def _write_moved_config(path: Path, old: Path) -> bool:
-    """Points ``storage.root_path`` and ``logging.file.path`` at the same place under the
-    new default when they lie under the old root, so the next start neither creates an
-    empty old root nor logs into one, and answers whether it wrote. A file that cannot be
-    read stops the move, since what it names cannot be told. A link to a file inside the
-    old root is made relative, so it still reads after the rename; any link keeps its
-    target, which is what is rewritten."""
+def _take_root_lock(root: Path, old: Path) -> RootLock:
+    try:
+        return RootLock(root, root / STATE_DIRECTORY)
+    except OSError as exc:
+        raise StorageRootNotMovedError(old, f"the lock of {root} cannot be taken: {exc}") from exc
+
+
+def _read_old_config(path: Path, old: Path) -> dict[str, object] | None:
+    """A file that cannot be read stops the move, since what it names cannot be told."""
     # lexists, not exists: a link whose target cannot be reached must stop the move, not
     # count as no config.
     if not os.path.lexists(path):
-        return False
+        return None
     try:
         text = path.read_text(encoding="utf-8")
         document = json.loads(text) if text.strip() else {}
@@ -169,6 +181,29 @@ def _write_moved_config(path: Path, old: Path) -> bool:
         raise StorageRootNotMovedError(old, f"{path} cannot be read: {exc}") from exc
     if not isinstance(document, dict):
         raise StorageRootNotMovedError(old, f"{path} must hold a mapping of config keys")
+    return document
+
+
+def _find_configured_root_inside(document: dict[str, object] | None, old: Path) -> tuple[Path, ...]:
+    """The root the old config names inside the old root, once a backend has used it: that
+    backend locks this root's state folder, not the old root's."""
+    storage = document.get("storage") if document is not None else None
+    root_path = storage.get("root_path") if isinstance(storage, dict) else None
+    if not isinstance(root_path, str):
+        return ()
+    root = Path(root_path).expanduser()
+    inside = root.is_relative_to(old) or root.resolve().is_relative_to(old.resolve())
+    if not inside or root.resolve() == old.resolve() or not (root / STATE_DIRECTORY).is_dir():
+        return ()
+    return (root,)
+
+
+def _write_moved_config(path: Path, document: dict[str, object], old: Path) -> bool:
+    """Points ``storage.root_path`` and ``logging.file.path`` at the same place under the
+    new default when they lie under the old root, so the next start neither creates an
+    empty old root nor logs into one, and answers whether it wrote. A link to a file inside
+    the old root is made relative, so it still reads after the rename; any link keeps its
+    target, which is what is rewritten."""
     target = path.resolve()
     if path.is_symlink():
         # The link as written first: one that reaches an outside file through a link

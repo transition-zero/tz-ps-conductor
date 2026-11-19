@@ -36,6 +36,14 @@ Feature: The default storage root moves to its new name
       | holder                 |
       | from before the rename |
 
+  Scenario: An old root is not moved while a backend holds the root its config names inside it
+    Given an old root whose config file names "~/tz-ps-composer/data" as the storage root and logs under it
+    And a backend from before the rename holds the old root's data folder
+    When the config is first read
+    Then the start is refused because the old root's data folder is in use
+    And the old root's config file still names "~/tz-ps-composer/data" as the storage root
+    And no new root exists
+
   Scenario: An old root whose config file cannot be read is not moved, and the start is refused
     Given an old root whose config file is not JSON
     When the config is first read

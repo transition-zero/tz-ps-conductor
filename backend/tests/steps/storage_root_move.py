@@ -205,6 +205,22 @@ def _(root_move_context: RootMoveContext, holder: str) -> None:
     assert lines[0].strip() == "held"
 
 
+@given(parsers.parse("a backend {holder} holds the old root's data folder"))
+def _(root_move_context: RootMoveContext, holder: str) -> None:
+    data = root_move_context.old_root / "data"
+    child = subprocess.Popen(
+        [sys.executable, str(_ROOT_LOCK_CHILD), _HOLDERS[holder], str(data)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    root_move_context.children.append(child)
+    assert child.stdout is not None
+    lines = _start_reading(child.stdout)
+    wait_until(lambda: bool(lines), "the holder's status line")
+    assert lines[0].strip() == "held"
+
+
 @given("the old root's data folder is a link to a folder outside it")
 def _(root_move_context: RootMoveContext) -> None:
     if sys.platform == "win32":
@@ -382,6 +398,17 @@ def _(root_move_context: RootMoveContext) -> None:
 def _(root_move_context: RootMoveContext) -> None:
     assert isinstance(root_move_context.refusal, StorageRootInUseError)
     assert root_move_context.refusal.root == root_move_context.old_root
+
+
+@then("the start is refused because the old root's data folder is in use")
+def _(root_move_context: RootMoveContext) -> None:
+    assert isinstance(root_move_context.refusal, StorageRootInUseError)
+    assert root_move_context.refusal.root == root_move_context.old_root / "data"
+
+
+@then(parsers.parse('the old root\'s config file still names "{spelling}" as the storage root'))
+def _(root_move_context: RootMoveContext, spelling: str) -> None:
+    assert _read_config_file(root_move_context.old_root)["storage"] == {"root_path": spelling}
 
 
 @then(parsers.parse('the storage root is "{root_path}"'))
