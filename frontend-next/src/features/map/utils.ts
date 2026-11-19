@@ -434,13 +434,9 @@ type Bubble = {
 	buses: number;
 	label: string;
 	size: number;
-	west: number;
-	south: number;
-	east: number;
-	north: number;
 };
 
-type End = { key: string; at: Position; bubble: boolean };
+type End = { key: string; at: Position };
 
 export function drawZoom(
 	network: Network,
@@ -450,7 +446,6 @@ export function drawZoom(
 	const level = Math.floor(zoom);
 
 	// 1. Bubbles, and the bubble each gathered spot is drawn in
-	const spotById = new Map(network.spots.map((spot) => [spot.id, spot]));
 	const gathered = new Map<string, End>();
 	const bubbles: Feature<Point, Bubble>[] = [];
 	const mws: number[] = [];
@@ -458,24 +453,12 @@ export function drawZoom(
 		const { properties } = point;
 		if (!("cluster" in properties) || index === null) continue;
 		const at = point.geometry.coordinates as Position;
-		const end = { key: `bubble ${properties.cluster_id}`, at, bubble: true };
-		let [west, south, east, north] = [
-			Number.POSITIVE_INFINITY,
-			Number.POSITIVE_INFINITY,
-			Number.NEGATIVE_INFINITY,
-			Number.NEGATIVE_INFINITY,
-		];
+		const end = { key: `bubble ${properties.cluster_id}`, at };
 		for (const leaf of index.getLeaves(
 			properties.cluster_id,
 			Number.POSITIVE_INFINITY,
-		)) {
+		))
 			gathered.set(leaf.properties.id, end);
-			const [x, y] = spotById.get(leaf.properties.id)?.at ?? [0, 0];
-			west = Math.min(west, x);
-			south = Math.min(south, y);
-			east = Math.max(east, x);
-			north = Math.max(north, y);
-		}
 		mws.push(properties.mw);
 		bubbles.push(
 			feature(
@@ -485,10 +468,6 @@ export function drawZoom(
 					buses: properties.buses,
 					label: network.format.count(properties.buses),
 					size: 0,
-					west,
-					south,
-					east,
-					north,
 				},
 			),
 		);
@@ -544,11 +523,7 @@ export function drawZoom(
 
 	// 3. Branches between lone spots as themselves; the rest merged between their ends
 	const endOf = (spot: Spot): End =>
-		gathered.get(spot.id) ?? {
-			key: `bus ${spot.id}`,
-			at: spot.at,
-			bubble: false,
-		};
+		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
 	const lines: Feature<
 		LineString,
 		{
@@ -563,8 +538,10 @@ export function drawZoom(
 		{ name: string; width: number; offset: number }
 	>[] = [];
 	const symbols: Feature<Point, BranchSymbol>[] = [];
-	const merged = new Map<string, { ends: [End, End]; capacity: number }>();
-	let touchesBus = false;
+	const merged = new Map<
+		string,
+		{ ends: [End, End]; branches: Set<string>; capacity: number }
+	>();
 	for (const branch of network.branches) {
 		const real: Leg[] = [];
 		for (const leg of branch.legs) {
@@ -577,10 +554,15 @@ export function drawZoom(
 			if (a.key === b.key) continue;
 			const ends: [End, End] = a.key < b.key ? [a, b] : [b, a];
 			const key = `${ends[0].key}\u0000${ends[1].key}`;
-			const line = merged.get(key) ?? { ends, capacity: 0 };
-			line.capacity += Math.max(0, branch.capacity);
+			const line = merged.get(key) ?? {
+				ends,
+				branches: new Set<string>(),
+				capacity: 0,
+			};
+			const id = `${branch.type} ${branch.name}`;
+			if (!line.branches.has(id)) line.capacity += Math.max(0, branch.capacity);
+			line.branches.add(id);
 			merged.set(key, line);
-			touchesBus ||= !a.bubble || !b.bubble;
 		}
 		const [first] = real;
 		if (first === undefined) continue;
@@ -628,28 +610,21 @@ export function drawZoom(
 			symbols.push(branchSymbol("transformer", ...ends, branch.offset));
 	}
 
-	// The design draws no merged line while every end is a bubble.
 	let maxMerged = 0;
 	for (const { capacity } of merged.values())
 		maxMerged = Math.max(maxMerged, capacity);
-	const mergedLines = touchesBus
-		? [...merged.values()].map(({ ends, capacity }) =>
-				feature(
-					{
-						type: "LineString" as const,
-						coordinates: [ends[0].at, ends[1].at],
-					},
-					{
-						width:
-							maxMerged > 0
-								? MERGED_PX.min +
-									(MERGED_PX.max - MERGED_PX.min) *
-										Math.sqrt(capacity / maxMerged)
-								: MERGED_PX.min,
-					},
-				),
-			)
-		: [];
+	const mergedLines = [...merged.values()].map(({ ends, capacity }) =>
+		feature(
+			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
+			{
+				width:
+					maxMerged > 0
+						? MERGED_PX.min +
+							(MERGED_PX.max - MERGED_PX.min) * Math.sqrt(capacity / maxMerged)
+						: MERGED_PX.min,
+			},
+		),
+	);
 
 	return {
 		bubbles: collection(bubbles),

@@ -593,7 +593,6 @@ test("draws more buses and lines than a function call takes arguments", () => {
 
 const NONE = new Set<string>();
 
-// `count` buses `step` degrees apart in rows of ten from `from`, named in payload order.
 function grid(
 	prefix: string,
 	count: number,
@@ -802,22 +801,48 @@ describe("clustering", () => {
 		expect(merged[0]?.geometry.coordinates).toContainEqual([9, 54]);
 	});
 
-	test("draws no merged line when every bus is in a bubble", () => {
+	test("joins two bubbles by their only intertie, with or without a lone bus elsewhere", () => {
+		// Arrange
+		const buses = [
+			...grid("w", 40, 0.001, [6, 50]),
+			...grid("e", 40, 0.001, [12, 50]),
+		];
+		const lines = [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 }];
+
+		// Act
+		const bubblesOnly = drawAt(networkMap({ buses, lines }), 5);
+		const withLoneBus = drawAt(
+			networkMap({ buses: [...buses, { name: "solo", x: 9, y: 54 }], lines }),
+			5,
+		);
+
+		// Assert
+		expect(bubblesOnly.bubbles.features).toHaveLength(2);
+		expect(bubblesOnly.merged.features).toHaveLength(1);
+		expect(withLoneBus.merged.features).toHaveLength(1);
+	});
+
+	test("counts a fan's capacity once between the same two ends", () => {
 		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
 				...grid("e", 40, 0.001, [12, 50]),
+				{ name: "solo", x: 9, y: 54 },
 			],
-			lines: [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 }],
+			lines: [{ name: "west", bus0: "solo", bus1: "w000", s_nom: 100 }],
+			links: [
+				{ name: "fan", bus0: "solo", bus1: "e000", bus2: "e001", p_nom: 100 },
+			],
 		});
 
 		// Act
 		const drawn = drawAt(map, 5);
 
 		// Assert
-		expect(drawn.bubbles.features).toHaveLength(2);
-		expect(drawn.merged.features).toEqual([]);
+		expect(drawn.merged.features.map((f) => f.properties.width)).toEqual([
+			4, 4,
+		]);
 	});
 
 	test("draws a fan's leg between two lone buses as the link, and merges its leg into a bubble", () => {

@@ -47,7 +47,13 @@ function createDouble() {
 			zoomIn: vi.fn(),
 			zoomOut: vi.fn(),
 			fitBounds: vi.fn(),
+			easeTo: vi.fn(),
 			getZoom: () => camera.zoom,
+			getLayer: (id: string) => mapDouble.layers.get(id),
+			// What MapLibre has drawn under a point, which a test sets.
+			queryRenderedFeatures: vi.fn(
+				(_point: unknown, _options: unknown): unknown[] => [],
+			),
 			getMap: () => instance,
 		},
 		instance,

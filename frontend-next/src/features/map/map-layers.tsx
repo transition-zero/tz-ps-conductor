@@ -118,6 +118,24 @@ export function MapLayers({
 					}}
 				/>
 				<Layer
+					id="bus-dot-labels"
+					type="symbol"
+					filter={["all", ["!", ["get", "full"]], [">", ["get", "buses"], 1]]}
+					layout={{
+						"text-field": ["get", "label"],
+						"text-font": FONT,
+						"text-size": 11,
+						"text-anchor": "top",
+						"text-offset": [0, 0.6],
+						"text-optional": true,
+					}}
+					paint={{
+						"text-color": ink.foreground,
+						"text-halo-color": ink.halo,
+						"text-halo-width": 1.5,
+					}}
+				/>
+				<Layer
 					id="buses"
 					type="symbol"
 					filter={["get", "full"]}

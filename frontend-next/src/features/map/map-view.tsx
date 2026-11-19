@@ -15,7 +15,6 @@ import {
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
-	BUBBLE_FIT_PADDING,
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
@@ -129,14 +128,13 @@ export function MapView({
 		[network, zoom, index],
 	);
 	const pane = useRef<HTMLDivElement | null>(null);
-	const paneSize = () => ({
-		width: pane.current?.clientWidth ?? 0,
-		height: pane.current?.clientHeight ?? 0,
+	const fitOptions = () => ({
+		padding: fitPadding(
+			pane.current?.clientWidth ?? 0,
+			pane.current?.clientHeight ?? 0,
+		),
+		maxZoom: FIT_MAX_ZOOM,
 	});
-	const fitOptions = () => {
-		const { width, height } = paneSize();
-		return { padding: fitPadding(width, height), maxZoom: FIT_MAX_ZOOM };
-	};
 	const attach = useCallback((ref: MapRef | null) => {
 		map.current = ref;
 		if (ref === null) return;
@@ -215,21 +213,20 @@ export function MapView({
 					onMouseLeave={() => setCursor(undefined)}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
-						const bubble = event.features?.find(
-							(feature) => feature.layer.id === "bubbles",
-						)?.properties;
-						if (bubble === undefined || map.current === null) return;
-						const size = paneSize();
-						map.current.fitBounds(
-							[
-								[bubble.west, bubble.south],
-								[bubble.east, bubble.north],
-							],
-							{
-								padding: BUBBLE_FIT_PADDING * Math.min(size.width, size.height),
-								maxZoom: map.current.getZoom() + BUBBLE_ZOOM_STEPS,
-							},
-						);
+						// Not event.features, which can hold the last feature hovered.
+						const ref = map.current;
+						if (!ref?.getLayer("bubbles") || index === null) return;
+						const [bubble] = ref.queryRenderedFeatures(event.point, {
+							layers: ["bubbles"],
+						});
+						if (bubble?.geometry.type !== "Point") return;
+						ref.easeTo({
+							center: bubble.geometry.coordinates as [number, number],
+							zoom: Math.min(
+								index.getClusterExpansionZoom(Number(bubble.properties.id)),
+								ref.getZoom() + BUBBLE_ZOOM_STEPS,
+							),
+						});
 					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
 					onError={() =>

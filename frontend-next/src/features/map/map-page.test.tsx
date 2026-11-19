@@ -15,6 +15,7 @@ import {
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { MapPage } from "@/features/map/map-page";
+import { clusterIndex, drawNetwork } from "@/features/map/utils";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
@@ -929,13 +930,70 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 	expect(sourceNames("buses").length).toBeLessThan(100);
 });
 
-test("clicking a bubble fits its buses, at most three levels closer", async () => {
+// A hundred buses packed so tight they split only far beyond three levels in.
+const PACKED = networkMap({
+	buses: Array.from({ length: 100 }, (_, i) => ({
+		name: `b${String(i).padStart(3, "0")}`,
+		x: 10 + (i % 10) * 0.0001,
+		y: 50 + Math.floor(i / 10) * 0.0001,
+	})),
+});
+
+async function clickBubble(map: NetworkMap) {
+	mapDouble.camera.zoom = 1.5;
+	serveMap(map);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
+	});
+	return bubble;
+}
+
+test("clicking a bubble zooms in at most three levels, centred on it, even in a short pane", async () => {
 	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
-	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
+
+	// Act
+	const bubble = await clickBubble(PACKED);
+
+	// Assert
+	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
+		{ x: 10, y: 10 },
+		{ layers: ["bubbles"] },
+	);
+	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
+		center: bubble?.geometry.coordinates,
+		zoom: 4.5,
+	});
+});
+
+test("clicking a bubble that splits sooner zooms just far enough to split it", async () => {
+	// Act
+	const bubble = await clickBubble(GERMANY);
+
+	// Assert
+	const network = drawNetwork(GERMANY, { count: String, buses: String });
+	const expansion = clusterIndex(network, new Set())?.getClusterExpansionZoom(
+		Number(bubble?.properties.id),
+	);
+	expect(expansion).toBeGreaterThan(1.5);
+	expect(expansion).toBeLessThan(4.5);
+	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
+		center: bubble?.geometry.coordinates,
+		zoom: expansion,
+	});
+});
+
+test("a click acts on the bubble drawn under the pointer now, not the last one hovered", async () => {
+	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -945,19 +1003,34 @@ test("clicking a bubble fits its buses, at most three levels closer", async () =
 	// Act
 	act(() => {
 		fireMapEvent("onClick", {
-			features: [{ layer: { id: "bubbles" }, properties: bubble?.properties }],
+			point: { x: 10, y: 10 },
+			features: [{ layer: { id: "bubbles" }, ...bubble }],
 		});
 	});
 
 	// Assert
-	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
-	expect(mapDouble.ref.fitBounds).toHaveBeenCalledWith(
-		[
-			[6, 47.5],
-			[15, 56.5],
-		],
-		{ padding: expect.closeTo(224), maxZoom: 4.5 },
-	);
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
+});
+
+test("a merged spot drawn as a dot still reads its count", async () => {
+	// Arrange
+	serveMap(PACKED);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const labels = mapDouble.layers.get("bus-dot-labels") as {
+		filter: unknown;
+		layout: Record<string, unknown>;
+	};
+	expect(labels.filter).toEqual([
+		"all",
+		["!", ["get", "full"]],
+		[">", ["get", "buses"], 1],
+	]);
+	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
 });
 
 test("a bubble takes the pointer cursor while hovered", async () => {
