@@ -513,7 +513,12 @@ export function RunNetworkButton({
 						}}
 					>
 						<AlertDialogHeader className="min-w-0">
-							<AlertDialogTitle className="flex w-full min-w-0 gap-1 sm:group-data-[size=default]/alert-dialog-content:justify-start justify-center">
+							{/* The name's flex items are blocks, so without the label the dialog's
+							    computed name reads "Run name ?". */}
+							<AlertDialogTitle
+								aria-label={`Run ${network.name}?`}
+								className="flex w-full min-w-0 gap-1 sm:group-data-[size=default]/alert-dialog-content:justify-start justify-center"
+							>
 								Run <ClippedName name={network.name} after="?" />
 							</AlertDialogTitle>
 							<AlertDialogDescription className="w-full min-w-0">
@@ -525,7 +530,7 @@ export function RunNetworkButton({
 						</AlertDialogHeader>
 						{changed !== undefined && (
 							<Alert className="min-w-0">
-								<p>
+								<p className="min-w-0">
 									<ClippedName name={network.name} />
 									{changed === "opened"
 										? " changed since this dialog was opened, so nothing was run."
