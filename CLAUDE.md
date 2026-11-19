@@ -42,10 +42,11 @@ checkout's `backend/.venv`.** A sync there that leaves out the `dev` group of
 `backend/pyproject.toml` removes `pre-commit`, and every commit in every worktree then
 fails with "No module named pre_commit". Three syncs do that: `--no-dev`,
 `--only-group`, and `--package <member>`. `make -C backend serve` and the root `make
-dev` run the first and the last, in `backend/scripts/serve.sh`. `make install` or `make -C backend install` run in a worktree repoints the hook at that
-worktree's venv instead. Run `make -C backend install` in the main checkout to put it
-back. Do not judge a commit by filtering its output for `Failed` alone; check that the
-commit exists.
+dev` run the first and the last, in `backend/scripts/serve.sh`. `make install` or `make
+-C backend install` run in a worktree repoints the hook at that worktree's venv
+instead, and every commit fails once that worktree is removed. Run `make -C backend
+install` in the main checkout to put it back. Do not judge a commit by filtering its
+output for `Failed` alone; check that the commit exists.
 
 **In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`, then
 `make -C <dir> install` for `frontend-sdk`, `frontend`, `frontend-next` and `desktop`.**
@@ -156,8 +157,8 @@ points at a deleted file is worse than no comment.
 
 ### A feature larger than one PR is an epic
 
-`/tz-skills:epic` runs the process, and its `epic-body.md` is the shape of an epic's
-body. **Create no sub-issues until the owner approves the epic.**
+`/tz-skills:epic` runs the process. **Create no sub-issues until the owner approves the
+epic.**
 
 ## Capabilities
 
