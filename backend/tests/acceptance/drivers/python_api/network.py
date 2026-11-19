@@ -13,20 +13,25 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     RESULTS_RUN_ID,
+    ConstraintProblem,
     CopiedFrom,
     CustomConstraint,
+    DerivedValue,
     NetworkOrder,
     NetworkStatus,
+    ProblemSeverity,
     VersionId,
 )
 from tz_ps_models.errors import (
     Inconsistency,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     PartYearInvestmentWarning,
 )
 
 from tests.acceptance.drivers.compared_versions import ComparedVersions, summarise_timesteps
+from tests.acceptance.drivers.interfaces import DerivedValueEntry, ExpressionProblem
 from tests.acceptance.drivers.python_api.listing import (
     find_network_summary,
     list_network_summaries,
@@ -51,8 +56,6 @@ if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
         DerivedValueChange,
-        DerivedValueEntry,
-        ExpressionProblem,
         ListingOrder,
         SeriesKey,
         SliceRefusal,
@@ -95,6 +98,7 @@ class PythonNetworkDriver:
         self._copied_from: CopiedFrom | None = None
         self._read: NetworkRecord | None = None
         self._noted: VersionId | None = None
+        self._check: dict[str, list[ExpressionProblem]] | None = None
 
     def has_network(
         self,
@@ -243,38 +247,90 @@ class PythonNetworkDriver:
         self._noted = self._choose_version("current")
 
     def has_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        self._update_derived_values(derived_values, None)
 
     def set_derived_values(
         self, derived_values: Sequence[DerivedValueEntry], title: str | None = None
     ) -> None:
-        raise NotImplementedError
+        self._start_action()
+        try:
+            self._update_derived_values(derived_values, title)
+        except (InvalidDerivedValuesError, VersionConflictError, ValueError) as refusal:
+            self._refusal = refusal
 
     def check_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        self._start_action()
+        problems = self._get_project().list_derived_value_problems(
+            self._name, _build_derived_values(derived_values)
+        )
+        self._check = {entry.name: [] for entry in derived_values}
+        for problem in problems:
+            self._check.setdefault(problem.name, []).append(_describe_problem(problem))
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
-        raise NotImplementedError
+        held = self._get_project().get_network_record(self._name).derived_values
+        found = [
+            DerivedValueEntry(value.name, value.expression, value.unit, value.description)
+            for value in held
+        ]
+        if found != list(derived_values):
+            raise AssertionError(
+                f"expected the derived values {list(derived_values)}, found {found}"
+            )
 
     def confirm_current_version_titled(self, title: str) -> None:
-        raise NotImplementedError
+        found = self._list_versions()[-1].title
+        if found != title:
+            raise AssertionError(f"expected the current version titled {title!r}, found {found!r}")
 
     def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
-        raise NotImplementedError
+        if not isinstance(self._refusal, InvalidDerivedValuesError):
+            raise AssertionError(
+                f"expected derived value {name!r} refused, found {self._refusal!r}"
+            )
+        found = [_describe_problem(held) for held in self._refusal.problems if held.name == name]
+        expected = (True, problem.severity, problem.position, problem.end)
+        if [
+            (held.message.startswith(problem.message), held.severity, held.position, held.end)
+            for held in found
+        ] != [expected]:
+            raise AssertionError(
+                f"expected derived value {name!r} refused with {problem}, found {found}"
+            )
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
-        raise NotImplementedError
+        refusal = self._refusal
+        if not isinstance(refusal, ValueError) or name.casefold() not in str(refusal).casefold():
+            raise AssertionError(
+                f"expected a refusal naming the repeated name {name!r}, found {refusal!r}"
+            )
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
-        raise NotImplementedError
+        if self._check is None:
+            raise AssertionError("expected a check of derived values, found none")
+        found = self._check.get(name)
+        if found != list(problems):
+            raise AssertionError(
+                f"expected the check to find {list(problems)} for {name!r}, found {found}"
+            )
 
     def confirm_derived_value_compared(self, name: str, change: DerivedValueChange) -> None:
-        raise NotImplementedError
+        self._get_compared().confirm_derived_value(name, change)
 
     def confirm_derived_value_changed(
         self, name: str, fields: Sequence[tuple[str, object, object]]
     ) -> None:
-        raise NotImplementedError
+        self._get_compared().confirm_derived_value_changed(name, fields)
+
+    def _update_derived_values(
+        self, derived_values: Sequence[DerivedValueEntry], title: str | None
+    ) -> None:
+        self._get_project().update_derived_values(
+            self._name,
+            _build_derived_values(derived_values),
+            title=_TITLE if title is None else title,
+            expected_version_id=self._version_read,
+        )
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
@@ -590,9 +646,14 @@ class PythonNetworkDriver:
             description_changed=comparison.has_changed_description,
             description=(comparison.from_record.description, comparison.to_record.description),
             constraints_changed=any((constraints.added, constraints.removed, constraints.changed)),
-            derived_values_changed=any(
-                (derived_values.added, derived_values.removed, derived_values.changed)
-            ),
+            derived_values_added=frozenset(held.name for held in derived_values.added),
+            derived_values_removed=frozenset(held.name for held in derived_values.removed),
+            derived_values_changed={
+                held.name: tuple(
+                    (field.field, field.from_value, field.to_value) for field in held.fields
+                )
+                for held in derived_values.changed
+            },
             counts=(
                 sum(len(compared.added) for compared in components.values()),
                 sum(len(compared.removed) for compared in components.values()),
@@ -935,6 +996,27 @@ class PythonNetworkDriver:
         if self._copied_from is None:
             raise AssertionError("expected a copy of the network, found none")
         return self._copied_from
+
+
+def _build_derived_values(derived_values: Sequence[DerivedValueEntry]) -> list[DerivedValue]:
+    return [
+        DerivedValue(
+            name=entry.name,
+            expression=entry.expression,
+            unit=entry.unit,
+            description=entry.description,
+        )
+        for entry in derived_values
+    ]
+
+
+def _describe_problem(problem: ConstraintProblem) -> ExpressionProblem:
+    return ExpressionProblem(
+        "error" if problem.severity is ProblemSeverity.ERROR else "warning",
+        problem.message,
+        -1 if problem.position is None else problem.position,
+        -1 if problem.end is None else problem.end,
+    )
 
 
 def _list_project_networks(project: str) -> dict[str, NetworkRecord]:

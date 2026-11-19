@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import ComparedChange, SeriesKey
+    from tests.acceptance.drivers.interfaces import ComparedChange, DerivedValueChange, SeriesKey
 
 Timesteps = tuple[int, str, str]
 """The count of snapshots, then the first and the last label, ``""`` for none."""
@@ -29,7 +29,9 @@ class ComparedVersions:
     description_changed: bool
     description: tuple[str, str]
     constraints_changed: bool
-    derived_values_changed: bool
+    derived_values_added: frozenset[str]
+    derived_values_removed: frozenset[str]
+    derived_values_changed: Mapping[str, FieldChanges]
     counts: tuple[int, int, int]
 
     def confirm_component(self, component_type: str, name: str, change: ComparedChange) -> None:
@@ -94,11 +96,36 @@ class ComparedVersions:
             "snapshots": self.timesteps_changed,
             "description": self.description_changed,
             "constraints": self.constraints_changed,
-            "derived values": self.derived_values_changed,
+            "derived values added": sorted(self.derived_values_added),
+            "derived values removed": sorted(self.derived_values_removed),
+            "derived values changed": dict(self.derived_values_changed),
         }
         found = {name: value for name, value in differences.items() if value}
         if found:
             raise AssertionError(f"expected no difference, found {found}")
+
+    def confirm_derived_value(self, name: str, change: DerivedValueChange) -> None:
+        listed = {
+            "added": self.derived_values_added,
+            "removed": self.derived_values_removed,
+            "changed": frozenset(self.derived_values_changed),
+        }
+        found = [held for held, names in listed.items() if name in names]
+        expected = [] if change == "unchanged" else [change]
+        if found != expected:
+            raise AssertionError(
+                f"expected derived value {name!r} {change}, found it in {found or 'none'} of "
+                f"{ {held: sorted(names) for held, names in listed.items()} }"
+            )
+
+    def confirm_derived_value_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        found = self.derived_values_changed.get(name)
+        if found != tuple(fields):
+            raise AssertionError(
+                f"expected derived value {name!r} changed in {list(fields)}, found {found}"
+            )
 
 
 def summarise_timesteps(labels: Sequence[str]) -> Timesteps:

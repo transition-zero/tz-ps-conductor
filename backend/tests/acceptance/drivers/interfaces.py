@@ -508,7 +508,8 @@ class NetworkDriver(Protocol):
 
     def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
         """The last change of the derived values was refused, and ``problem`` is the only
-        problem it names for ``name``."""
+        problem it names for ``name``. The message found starts with ``problem``'s, as a
+        message may go on to list what the network offers."""
         ...
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:

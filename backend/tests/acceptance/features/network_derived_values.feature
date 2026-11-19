@@ -98,7 +98,7 @@ Feature: A network's derived values
     Examples:
       | case                      | expression             | position | end | message                                                                   |
       | a comparison              | sum(Generator.p) <= 5  | 17       | 19  | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
-      | an unknown attribute      | Generator.p_nim        | 10       | 15  | `Generator.p_nim` is not an attribute.                                    |
+      | an unknown attribute      | Generator.p_nim        | 10       | 15  | `Generator.p_nim` is not a quantity a constraint can use.                 |
       | a measure of an attribute | supply(Generator.p)    | 0        | 19  | `supply` takes components, or nothing for all of them.                    |
       | a condition outside count | sum(Generator.p > 1)   | 4        | 19  | A condition can be used only inside `count`, `mean` or `where`.           |
       | where with no value       | where(Generator.p > 1) | 0        | 22  | `where` takes a condition and one or two values.                          |
