@@ -18,7 +18,7 @@ export function MapPage({
 	name: string;
 	version?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const network = useQuery({
 		...getGetNetworkQueryOptions(project, name),
 		enabled: version === undefined,
@@ -36,8 +36,11 @@ export function MapPage({
 				: undefined,
 	});
 	const drawn = useMemo(
-		() => (map.data === undefined ? null : drawNetwork(map.data)),
-		[map.data],
+		() =>
+			map.data === undefined
+				? null
+				: drawNetwork(map.data, (count) => i18n.number(count)),
+		[map.data, i18n],
 	);
 	if (isApiNotFound(map.error)) throw notFound();
 	if (version === undefined && network.data === undefined) {

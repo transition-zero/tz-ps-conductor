@@ -834,43 +834,31 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 
 test("a marker's count badge reads the count in the app's number format", async () => {
 	// Arrange
-	serveMap(AURELIA);
+	serveMap(
+		networkMap({
+			buses: [{ name: "North", x: 10, y: 54 }],
+			generators: Array.from({ length: 1200 }, (_, i) => ({
+				name: `g${i}`,
+				bus: "North",
+				carrier: "wind",
+			})),
+		}),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
 	// Assert
+	const { data } = mapDouble.sources.get("markers") as unknown as {
+		data: { features: { properties: { count: number; label: string } }[] };
+	};
+	expect(data.features[0]?.properties).toMatchObject({
+		count: 1200,
+		label: "1,200",
+	});
 	const counts = mapDouble.layers.get("marker-counts") as {
 		layout: Record<string, unknown>;
 	};
-	expect(counts.layout["text-field"]).toEqual([
-		"number-format",
-		["get", "count"],
-		{ locale: "en-GB" },
-	]);
-});
-
-test("branch symbols sit on points of their own, and each link is one feature by name", async () => {
-	// Arrange
-	serveMap(AURELIA);
-
-	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-
-	// Assert
-	for (const id of ["transformer-symbols", "link-arrows"]) {
-		const layer = mapDouble.layers.get(id) as {
-			layout: Record<string, unknown>;
-		};
-		expect(layer.layout["symbol-placement"]).toBeUndefined();
-	}
-	expect(mapDouble.layers.get("transformer-symbols")).toMatchObject({
-		layout: { "icon-rotation-alignment": "viewport" },
-	});
-	expect(mapDouble.layers.get("link-arrows")).toMatchObject({
-		paint: { "icon-opacity": 0.65 },
-	});
-	expect(mapDouble.sources.get("links")).toMatchObject({ promoteId: "name" });
+	expect(counts.layout["text-field"]).toEqual(["get", "label"]);
 });

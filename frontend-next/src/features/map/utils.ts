@@ -29,6 +29,7 @@ type Marker = {
 	color: string | null;
 	outline: boolean;
 	count: number;
+	label: string;
 	size: number;
 	// In icon units, which icon-size scales.
 	offset: Position;
@@ -115,10 +116,14 @@ function branchSymbol(
 			: glyph === "arrow"
 				? [0, offset * units]
 				: [-Math.sin(angle) * offset * units, Math.cos(angle) * offset * units];
+	const middle = (y0 + y1) / 2;
 	return feature(
 		{
 			type: "Point",
-			coordinates: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+			coordinates: [
+				(from[0] + to[0]) / 2,
+				((2 * Math.atan(Math.exp(-middle)) - Math.PI / 2) * 180) / Math.PI,
+			],
 		},
 		{
 			glyph,
@@ -132,7 +137,10 @@ function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
 
-export function drawNetwork(map: NetworkMap) {
+export function drawNetwork(
+	map: NetworkMap,
+	formatCount: (count: number) => string = String,
+) {
 	const at = new Map<string, Position>();
 	map.buses.name.forEach((name, i) => {
 		const x = map.buses.x[i] ?? null;
@@ -193,16 +201,6 @@ export function drawNetwork(map: NetworkMap) {
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
-	let maxCapacity = 0;
-	for (const { capacity } of branches)
-		maxCapacity = Math.max(maxCapacity, capacity);
-	const width = (capacity: number) =>
-		maxCapacity > 0
-			? BRANCH_PX.min +
-				(BRANCH_PX.max - BRANCH_PX.min) *
-					Math.sqrt(Math.max(0, capacity) / maxCapacity)
-			: BRANCH_PX.min;
-
 	type Leg = { branch: Branch; end: string; from: Position; to: Position };
 	const legsOf = branches.map((branch) => {
 		const from = at.get(branch.from);
@@ -216,6 +214,15 @@ export function drawNetwork(map: NetworkMap) {
 		}
 		return legs;
 	});
+	let maxCapacity = 0;
+	for (const [leg] of legsOf)
+		if (leg) maxCapacity = Math.max(maxCapacity, leg.branch.capacity);
+	const width = (capacity: number) =>
+		maxCapacity > 0
+			? BRANCH_PX.min +
+				(BRANCH_PX.max - BRANCH_PX.min) *
+					Math.sqrt(Math.max(0, capacity) / maxCapacity)
+			: BRANCH_PX.min;
 
 	// Lines and transformers are drawn from the earlier-named bus; a link keeps its
 	// direction, so a link drawn the other way takes the opposite offset. A fan is one
@@ -299,7 +306,7 @@ export function drawNetwork(map: NetworkMap) {
 			return [name, color && CSS.supports("color", color) ? color : null];
 		}),
 	);
-	type Group = Omit<Marker, "size" | "offset" | "badge"> & {
+	type Group = Omit<Marker, "size" | "offset" | "badge" | "label"> & {
 		scale: "power" | "demand" | "energy";
 		value: number;
 	};
@@ -371,7 +378,7 @@ export function drawNetwork(map: NetworkMap) {
 							(MARKER_PX.max - MARKER_PX.min) *
 								Math.sqrt(Math.max(0, value) / max)
 						: MARKER_PX.min;
-				return { ...marker, size };
+				return { ...marker, size, label: formatCount(marker.count) };
 			},
 		);
 		const orbit =

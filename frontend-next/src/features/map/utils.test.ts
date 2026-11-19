@@ -235,6 +235,24 @@ describe("drawNetwork", () => {
 		expect(offsets.get("bc")).not.toBe(0);
 	});
 
+	test("scales branch widths to the largest branch it draws, not one it cannot", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				lines: [
+					{ name: "drawn", bus0: "a", bus1: "b", s_nom: 100 },
+					{ name: "undrawn", bus0: "a", bus1: "unset", s_nom: 10_000 },
+				],
+			}),
+		);
+
+		// Assert
+		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
+			2.5,
+		]);
+	});
+
 	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
 		// Act
 		const drawn = drawNetwork(
@@ -361,9 +379,32 @@ describe("drawNetwork branch symbols", () => {
 		);
 
 		// Assert
-		expect(symbols(drawn)).toEqual([
-			{ at: [2, 51], glyph: "transformer", rotate: 0, offset: [0, 0] },
+		expect(symbols(drawn)).toMatchObject([
+			{ glyph: "transformer", rotate: 0, offset: [0, 0] },
 		]);
+	});
+
+	test("puts a symbol on its leg as MapLibre draws it, straight on the Mercator map", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: [
+					{ name: "south-west", x: 5, y: 47 },
+					{ name: "north-east", x: 15, y: 55 },
+				],
+				transformers: [{ name: "t", bus0: "south-west", bus1: "north-east" }],
+			}),
+		);
+
+		// Assert
+		const mercatorY = (lat: number) =>
+			-Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+		const [at] = symbols(drawn).map((symbol) => symbol.at);
+		expect(at?.[0]).toBeCloseTo(10);
+		expect(mercatorY(at?.[1] ?? 0)).toBeCloseTo(
+			(mercatorY(47) + mercatorY(55)) / 2,
+		);
+		expect(at?.[1]).not.toBeCloseTo(51);
 	});
 
 	test("draws no symbol for a transformer between buses at one spot", () => {
@@ -414,7 +455,6 @@ describe("drawNetwork branch symbols", () => {
 		// Assert
 		const [east, west] = symbols(drawn);
 		expect(east?.glyph).toBe("arrow");
-		expect(east?.at).toEqual([1.5, 50.5]);
 		expect(east?.rotate).toBeLessThan(0);
 		expect(east?.rotate).toBeGreaterThan(-90);
 		expect(west?.rotate).toBeCloseTo((east?.rotate ?? 0) + 180);
@@ -432,20 +472,34 @@ describe("drawNetwork branch symbols", () => {
 		);
 
 		// Assert
-		expect(symbols(drawn).map(({ at, offset }) => [at, offset])).toEqual([
-			[
-				[1.5, 50.5],
-				[0, 0],
-			],
-			[
-				[2, 51],
-				[0, 0],
-			],
+		expect(symbols(drawn).map(({ offset }) => offset)).toEqual([
+			[0, 0],
+			[0, 0],
 		]);
 	});
 });
 
 describe("drawNetwork markers", () => {
+	test("labels a marker's count with the formatter it is given", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				generators: [
+					{ name: "g1", bus: "a", carrier: "gas" },
+					{ name: "g2", bus: "a", carrier: "gas" },
+				],
+			}),
+			(count) => `n=${count}`,
+		);
+
+		// Assert
+		expect(drawn.markers.features[0]?.properties).toMatchObject({
+			count: 2,
+			label: "n=2",
+		});
+	});
+
 	test("sizes a bus's loads by their summed demand, a negative load included", () => {
 		// Act
 		const drawn = drawNetwork(

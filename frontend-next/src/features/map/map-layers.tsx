@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { Layer, Source } from "@vis.gl/react-maplibre";
 import {
 	ARROW_PX,
@@ -30,7 +29,6 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawNetwork>;
 	ink: MapInk;
 }) {
-	const { i18n } = useLingui();
 	const fill = (glyph: string, color: string) =>
 		`${glyph}|${color}|fill|${ink.halo}`;
 	return (
@@ -151,11 +149,7 @@ export function MapLayers({
 					type="symbol"
 					filter={[">", ["get", "count"], 1]}
 					layout={{
-						"text-field": [
-							"number-format",
-							["get", "count"],
-							{ locale: i18n.locale },
-						],
+						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": BADGE_TEXT_PX,
 						"text-offset": ["get", "badge"],
