@@ -1,8 +1,12 @@
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getDeleteNetworkMockHandler,
+	getListAllNetworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import {
 	renderWithRouter,
 	screen,
@@ -324,4 +328,193 @@ test("a failed read shows the server's detail, and Retry shows the networks once
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n001", "gb/n002"]));
 	expect(screen.queryByText("Could not load your networks")).toBeNull();
+});
+
+async function tickRow(name: string) {
+	const id = gridTestId.selectionColumnCheckbox(`gb/${name}`);
+	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
+	await userEvent.click(screen.getByTestId(id));
+}
+
+const bar = () => screen.queryByRole("toolbar", { name: "Selected" });
+
+async function confirmDelete(count: number) {
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: `Delete ${count} networks`,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+}
+
+test("ticking three and deleting them removes all three at once, and the pager's count drops by three", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const started: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			started.push(`${params.project}/${params.name}`);
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+	expect(bar()).toHaveTextContent("3 selected");
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	await waitFor(() => expect(rowNames()).not.toContain("gb/n001"));
+	expect(rowNames()).not.toContain("gb/n003");
+	expect(rowNames()).not.toContain("gb/n005");
+	expect(rowNames()).toHaveLength(47);
+	expect(screen.getByText("1–50 of 117")).toBeVisible();
+	expect(bar()).toBeNull();
+	await waitFor(() =>
+		expect(started.sort()).toEqual(["gb/n001", "gb/n003", "gb/n005"]),
+	);
+	release();
+	await waitFor(() => expect(rowNames()).toHaveLength(50));
+	expect(screen.getByText("1–50 of 117")).toBeVisible();
+});
+
+test("when one of three answers 409, it comes back with a toast naming it and the problem's detail", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			if (params.name === "n003")
+				throw problem(409, "A run of this network is still solving.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	expect(await screen.findByText("Could not delete n003")).toBeVisible();
+	expect(
+		screen.getByText("A run of this network is still solving."),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
+	);
+	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+	expect(screen.queryByText(/^Deleted/)).toBeNull();
+});
+
+test("ticking two and moving to page 2 leaves none ticked", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	await tickRow("n002");
+	expect(bar()).toHaveTextContent("2 selected");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+
+	// Assert
+	expect(await screen.findByText("51–100 of 120")).toBeVisible();
+	await waitFor(() => expect(bar()).toBeNull());
+	await userEvent.click(
+		screen.getByRole("link", { name: "Go to previous page" }),
+	);
+	await screen.findByText("1–50 of 120");
+	expect(
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
+	).not.toBeChecked();
+});
+
+test("Esc on a ticked row clears the ticks", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	await tickRow("n002");
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n002")),
+	).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(bar()).toBeNull());
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
+	).not.toBeChecked();
+});
+
+test("Esc in the dialog closes it with the ticks kept, and Esc again clears the ticks", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	await tickRow("n002");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+	await waitFor(() =>
+		expect(
+			within(dialog).getByRole("button", { name: "Cancel" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(bar()).toHaveTextContent("2 selected");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(bar()).toBeNull());
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
+	).not.toBeChecked();
+});
+
+test("the Copy a network picker still opens after a bulk delete", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	const openPicker = async () => {
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to make a network" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Copy a network…" }),
+		);
+		return screen.findByRole("dialog", { name: "Copy a network" });
+	};
+	const picker = await openPicker();
+	await within(picker).findByText("n001");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await tickRow("n001");
+	await tickRow("n002");
+
+	// Act
+	await confirmDelete(2);
+
+	// Assert
+	await waitFor(() => expect(rowNames()[0]).toBe("gb/n003"));
+	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+	const reopened = await openPicker();
+	expect(await within(reopened).findByText("n003")).toBeVisible();
+	expect(within(reopened).queryByText("n001")).toBeNull();
 });

@@ -219,8 +219,16 @@ export function DataGrid<TRow>({
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row.
-				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
+				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
+					if (
+						onSelectionChange &&
+						event instanceof KeyboardEvent &&
+						event.key === "Escape"
+					) {
+						api.deselectAll();
+						return;
+					}
 					if (
 						!(event instanceof KeyboardEvent) ||
 						event.key !== "Enter" ||

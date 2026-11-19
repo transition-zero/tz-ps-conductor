@@ -46,7 +46,7 @@ export function DeleteNetworksDialog({
 						const updated = relative(network.updated_at);
 						return (
 							<li
-								key={network.name}
+								key={`${network.project}/${network.name}`}
 								className="flex items-center justify-between gap-4 px-4 py-2"
 							>
 								<span className="min-w-0 truncate">{network.name}</span>
