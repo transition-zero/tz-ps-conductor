@@ -13,7 +13,7 @@ _CAP = {"name": "cap", "expression": "sum(TechNode.flow_cap) <= 5", "description
 _FLOOR = {"name": "floor", "expression": "sum(TechNode.flow_cap) >= 1"}
 
 
-def _read_model(composer: object) -> ReadModel:
+def _read_model(conductor: object) -> ReadModel:
     """ccgt, a supply tech of power, at region1."""
     techs = pd.Index(["ccgt"], name="techs")
     carriers = pd.MultiIndex.from_tuples([("ccgt", "power")], names=["techs", "carriers"])
@@ -28,12 +28,12 @@ def _read_model(composer: object) -> ReadModel:
         settings={"mode": "base"},
         math={},
         custom_parameters=frozenset(),
-        composer=composer,
+        conductor=conductor,
     )
 
 
-def _import(composer: object) -> NetworkModel:
-    return CalliopeFramework().import_network(_read_model(composer))
+def _import(conductor: object) -> NetworkModel:
+    return CalliopeFramework().import_network(_read_model(conductor))
 
 
 def _list_warnings(caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
@@ -45,7 +45,7 @@ def _build_text(constraints: object) -> str:
     return json.dumps({"constraints": constraints})
 
 
-def test_an_import_reads_the_constraints_that_the_composer_attribute_holds(
+def test_an_import_reads_the_constraints_that_the_conductor_attribute_holds(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
@@ -58,7 +58,7 @@ def test_an_import_reads_the_constraints_that_the_composer_attribute_holds(
     assert [warning.location for warning in _list_warnings(caplog)] == []
 
 
-def test_an_import_of_a_file_without_the_composer_attribute_holds_no_constraints(
+def test_an_import_of_a_file_without_the_conductor_attribute_holds_no_constraints(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
@@ -68,20 +68,20 @@ def test_an_import_of_a_file_without_the_composer_attribute_holds_no_constraints
 
 
 @pytest.mark.parametrize(
-    ("composer", "location", "message"),
+    ("conductor", "location", "message"),
     [
-        pytest.param("{constraints", "composer", "not valid JSON", id="not JSON"),
-        pytest.param(5, "composer", "not valid JSON", id="not text"),
+        pytest.param("{constraints", "conductor", "not valid JSON", id="not JSON"),
+        pytest.param(5, "conductor", "not valid JSON", id="not text"),
         pytest.param(json.dumps([_CAP]), "constraints", "must be an object", id="a list"),
         pytest.param(_build_text("cap"), "constraints", "must be a list", id="text constraints"),
         pytest.param(_build_text(None), "constraints", "must be a list", id="null constraints"),
     ],
 )
-def test_a_composer_attribute_of_the_wrong_shape_is_one_reported_problem(
-    caplog: pytest.LogCaptureFixture, composer: object, location: str, message: str
+def test_a_conductor_attribute_of_the_wrong_shape_is_one_reported_problem(
+    caplog: pytest.LogCaptureFixture, conductor: object, location: str, message: str
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        imported = _import(composer)
+        imported = _import(conductor)
 
     [warning] = _list_warnings(caplog)
     assert (warning.location, message in warning.message) == (location, True), warning

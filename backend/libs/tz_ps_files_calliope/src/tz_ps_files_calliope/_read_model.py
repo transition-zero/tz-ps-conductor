@@ -10,7 +10,7 @@ from typing import Any
 import pandas as pd
 import xarray as xr
 from tz_ps_calliope import ReadModel
-from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
+from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE
 from tz_ps_calliope.math_yaml import hash_math_content
 from tz_ps_calliope.registry import Dtype, EntryKind, load_registry, read_registry_version
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, GLOBAL_NAME
@@ -58,15 +58,15 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     validate_config(init, _read_mapping(decoded, "runtime", "runtime"))
     validate_labels(inputs)
     math = _read_mapping(_read_mapping(decoded, "math", "math"), "init", "math.init")
-    composer = inputs.attrs.get(COMPOSER_ATTRIBUTE)
+    conductor = inputs.attrs.get(CONDUCTOR_ATTRIBUTE)
     applies_constraints_math = CONSTRAINTS_MATH_NAME in math
-    if composer is None and applies_constraints_math:
+    if conductor is None and applies_constraints_math:
         _log_constraints_math_left_out()
-    elif composer is not None and not applies_constraints_math:
+    elif conductor is not None and not applies_constraints_math:
         # The attribute outlives an edit that removes the maths, and the constraints it holds
         # are then not the ones the file solves under.
-        _log_composer_attribute_left_out()
-        composer = None
+        _log_conductor_attribute_left_out()
+        conductor = None
     inputs = _remove_constraint_lookups(inputs, math)
     applied = _build_math(init, math)
     custom = _list_custom_inputs(applied)
@@ -85,17 +85,17 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         math=applied,
         custom_parameters=frozenset(custom),
         undeclared_inputs=frozenset(undeclared),
-        composer=composer,
+        conductor=conductor,
     )
     validate_tech_level_values(read)
     validate_tech_node_names(read)
     return read
 
 
-def _log_composer_attribute_left_out() -> None:
+def _log_conductor_attribute_left_out() -> None:
     logger.warning(
         "The file holds the `%s` attribute but no `%s` maths, so its constraints are left out.",
-        COMPOSER_ATTRIBUTE,
+        CONDUCTOR_ATTRIBUTE,
         CONSTRAINTS_MATH_NAME,
         extra=NetworkFileWarning.build_log_extra("constraints"),
     )
@@ -106,7 +106,7 @@ def _log_constraints_math_left_out() -> None:
         "The file holds the `%s` maths but no `%s` attribute, so the maths and its "
         "constraints are left out.",
         CONSTRAINTS_MATH_NAME,
-        COMPOSER_ATTRIBUTE,
+        CONDUCTOR_ATTRIBUTE,
         extra=NetworkFileWarning.build_log_extra("constraints"),
     )
 
