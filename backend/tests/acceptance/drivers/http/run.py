@@ -489,6 +489,7 @@ class HttpRunDriver(HttpDriver):
         confirm_values(f"the total of {expression!r}", [row["total"]], [total])
 
     def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        self._clear_calculation()
         path = f"/runs/{self._get_run()['id']}/derived-values"
         if drafts is None:
             response = self._send("GET", path)
@@ -498,12 +499,17 @@ class HttpRunDriver(HttpDriver):
         self._keep_calculation(response)
 
     def calculate_results_derived_values(self, project: str, network: str) -> None:
+        self._clear_calculation()
         self._calculated_network = f"/projects/{project}/networks/{network}"
         response = self._send("GET", f"{self._calculated_network}/results/derived-values")
         if response.status_code == httpx.codes.CONFLICT:
             self._calculation_refusal = response
             return
         self._keep_calculation(response)
+
+    def _clear_calculation(self) -> None:
+        self._calculation = None
+        self._calculation_refusal = None
 
     def _keep_calculation(self, response: httpx.Response) -> None:
         expect(response, httpx.codes.OK)

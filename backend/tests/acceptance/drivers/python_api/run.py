@@ -575,6 +575,7 @@ class PythonRunDriver:
         confirm_values(f"the total of {expression!r}", [found], [total])
 
     def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        self._clear_calculation()
         run = self._get_run()
         key, version = run.runner.get_authored_version(run.run_id)
         project = Project.get(key.project)
@@ -588,11 +589,16 @@ class PythonRunDriver:
         )
 
     def calculate_results_derived_values(self, project: str, network: str) -> None:
+        self._clear_calculation()
         self._calculated_network = (project, network)
         try:
-            self._calculation = Project.get(project).calculate_derived_values(network)
+            self._calculation = self._find_project(project).calculate_derived_values(network)
         except NetworkNotSolvedError as refusal:
             self._calculation_refusal = refusal
+
+    def _clear_calculation(self) -> None:
+        self._calculation = None
+        self._calculation_refusal = None
 
     def _get_calculation(self) -> DerivedValueResults:
         if self._calculation is None:
