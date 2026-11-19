@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import stat
 import sys
 import time
 from enum import StrEnum
@@ -184,7 +185,12 @@ def _write_moved_config(path: Path, old: Path) -> bool:
         return False
     partial = target.with_name(f"{target.name}.{os.getpid()}.tmp")
     try:
-        partial.write_text(f"{json.dumps(document, indent=2)}\n", encoding="utf-8")
+        # Created with the file's own mode, so a private config never becomes readable.
+        mode = stat.S_IMODE(target.stat().st_mode)
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        os.chmod(partial, mode)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as partial_file:
+            partial_file.write(f"{json.dumps(document, indent=2)}\n")
         os.replace(partial, target)
     except OSError as exc:
         partial.unlink(missing_ok=True)
@@ -207,9 +213,34 @@ def _build_moved_path(value: object, old: Path) -> str | None:
     against the working folder, as the config read reads it."""
     if not isinstance(value, str):
         return None
-    resolved = Path(value).expanduser().resolve()
-    old_resolved = old.resolve()
-    if not resolved.is_relative_to(old_resolved):
+    inner = _find_inner_path(Path(value).expanduser(), old)
+    if inner is None:
         return None
-    inner = resolved.relative_to(old_resolved).as_posix()
     return DEFAULT_ROOT_PATH if inner == "." else f"{DEFAULT_ROOT_PATH}/{inner}"
+
+
+def _find_inner_path(path: Path, old: Path) -> str | None:
+    """Where ``path`` lies under ``old``, read from its spelling first, so a path through a
+    link inside the old root, such as ``data`` pointing at ``/srv/data``, still counts;
+    then with links followed, for a spelling that reaches the old root another way."""
+    for candidate, root in (
+        (Path(os.path.normpath(path.absolute())), Path(os.path.normpath(old.absolute()))),
+        (path.resolve(), old.resolve()),
+    ):
+        if candidate.is_relative_to(root):
+            return candidate.relative_to(root).as_posix()
+    return None
+
+
+def validate_config_file_stays(config_file: Path, variable: str) -> None:
+    """Raises StorageRootNotMovedError when ``variable`` names a file inside the old root
+    that the move would take away, so the next start would find nothing at that path."""
+    old = Path(FORMER_DEFAULT_ROOT_PATH).expanduser()
+    if not old.is_dir() or Path(DEFAULT_ROOT_PATH).expanduser().exists():
+        return
+    if _find_inner_path(config_file, old) is not None:
+        raise StorageRootNotMovedError(
+            old,
+            f"{variable} names {config_file}, inside it, which the move would take away; "
+            f"move that file out of {old}, or point {variable} at another, then start again",
+        )

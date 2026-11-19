@@ -83,6 +83,7 @@ from tz_ps_conductor.root_move import (
     find_ignored_old_config,
     log_root_move,
     migrate_default_root,
+    validate_config_file_stays,
 )
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
@@ -600,8 +601,16 @@ def _read_sections() -> dict[str, object]:
         _migrate_unless_named({})
         return _read_default_file()
     sections = _validate_sections(_parse(raw))
-    _migrate_unless_named(sections)
+    _migrate_unless_named(sections, None if _is_inline(raw) else Path(raw).expanduser())
     return sections
+
+
+def _is_inline(raw: str) -> bool:
+    try:
+        json.loads(raw)
+    except json.JSONDecodeError:
+        return False
+    return True
 
 
 def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str, object]:
@@ -618,13 +627,15 @@ def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str,
     return document
 
 
-def _migrate_unless_named(sections: Mapping[str, object]) -> None:
+def _migrate_unless_named(sections: Mapping[str, object], config_file: Path | None = None) -> None:
     """The one place that decides whether the old default root moves: unless the document
     names a root of its own. A later read that finds nothing to move keeps the answer an
     earlier one gave, for the log."""
     global _root_move
     storage = sections.get(StorageConfig.key)
     named = isinstance(storage, dict) and "root_path" in storage
+    if not named and config_file is not None:
+        validate_config_file_stays(config_file, ENV_VAR)
     with _lock:
         move = find_ignored_old_config() if named else migrate_default_root()
         if move is not None:

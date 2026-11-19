@@ -17,10 +17,13 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   running" and quits; the backend's exit code for this is 4.
 - Before the rename the data was `~/tz-ps-composer`. When only that folder exists, the app
   runs `tz-ps-conductor migrate-root` before it reads any config, which moves it, with its
-  `config.json`, to `~/tz-ps-conductor`. When the move cannot be made, for example while
-  another Conductor holds the old folder, the app says why and quits, moving nothing, and
-  keeps what the move printed in `userData/migrate-root.log`. `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, or a
-  `TZ_PS_CONDUCTOR_CONFIG` that names a root, stops the move.
+  `config.json`, to `~/tz-ps-conductor`. When the move is refused, for example while
+  another Conductor holds the old folder or `TZ_PS_CONDUCTOR_CONFIG` names a file inside
+  it, the app says why and quits, moving nothing. When the settings cannot be read, the
+  folder may already have moved, and the app says to look in `~/tz-ps-conductor`. Either
+  way it keeps what the move printed in `userData/migrate-root.log`.
+  `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, or a `TZ_PS_CONDUCTOR_CONFIG` that names a root, stops
+  the move.
 - The app reads `~/tz-ps-conductor/config.json`, or the document that `TZ_PS_CONDUCTOR_CONFIG`
   names, as `serve` does. It overrides the port with the one it remembers in
   `userData/backend.json`, or lets the OS pick a free one when it has none or that one is

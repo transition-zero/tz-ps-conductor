@@ -1611,6 +1611,7 @@ test("refuses to start, making no new folder, when the move fails", async () => 
 		env: environment(path.join(scratch, "root"), {
 			...fakeBackendEnvironment(),
 			HOME: home,
+			USERPROFILE: home,
 			[ROOT_VARIABLE]: undefined,
 			FAKE_BACKEND_MIGRATE: "failed",
 		}),
@@ -1634,6 +1635,7 @@ test("the real backend moves the old default folder with its settings, and serve
 	// Act
 	const { app, page } = await launch({
 		HOME: home,
+		USERPROFILE: home,
 		[ROOT_VARIABLE]: undefined,
 	});
 	await expectProjectsPage(page);

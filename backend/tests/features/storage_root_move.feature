@@ -43,6 +43,14 @@ Feature: The default storage root moves to its new name
     And the old root remains
     And no new root exists
 
+  Scenario: A config variable that names the old root's config file stops the move
+    Given an old root whose config file sets 3 solves at once
+    And the config variable names the old root's config file
+    When the config is first read
+    Then the start is refused because the config variable names a file in the old root
+    And the old root still holds its files
+    And no new root exists
+
   Scenario: An old root whose config file is empty moves
     Given an old root whose config file is empty
     When the config is first read
@@ -54,6 +62,13 @@ Feature: The default storage root moves to its new name
     When the config is first read
     Then the new root holds the old root's files
     And the config sets 3 solves at once
+
+  Scenario: A storage root reached through a link inside the old root still reaches its data
+    Given an old root whose config file names "~/tz-ps-composer/data" as the storage root and logs under it
+    And the old root's data folder is a link to a folder outside it
+    When the config is first read
+    Then the storage root is "~/tz-ps-conductor/data"
+    And the storage root reaches the linked folder
 
   Scenario: Nothing moves while the --root flag names the old root itself
     Given an old root whose config file sets 3 solves at once

@@ -184,6 +184,28 @@ def _(root_move_context: RootMoveContext, holder: str) -> None:
     assert lines[0].strip() == "held"
 
 
+@given("the old root's data folder is a link to a folder outside it")
+def _(root_move_context: RootMoveContext) -> None:
+    if sys.platform == "win32":
+        pytest.skip("a symbolic link needs a privilege a Windows runner may lack")
+    outside = root_move_context.home / "outside"
+    outside.mkdir()
+    (outside / "kept").write_text("outside", encoding="utf-8")
+    (root_move_context.old_root / "data").symlink_to(outside)
+
+
+@then("the storage root reaches the linked folder")
+def _(root_move_context: RootMoveContext) -> None:
+    assert root_move_context.storage is not None
+    kept = root_move_context.storage.resolved_root_path / "kept"
+    assert kept.read_text(encoding="utf-8") == "outside"
+
+
+@given("the config variable names the old root's config file")
+def _(root_move_context: RootMoveContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, str(root_move_context.old_root / "config.json"))
+
+
 @given("the --root flag names the old root")
 def _(root_move_context: RootMoveContext) -> None:
     configure_run(build_parser(), root=root_move_context.old_root)
@@ -312,6 +334,12 @@ def _(root_move_context: RootMoveContext) -> None:
 def _(root_move_context: RootMoveContext) -> None:
     assert isinstance(root_move_context.refusal, StorageRootNotMovedError)
     assert str(root_move_context.old_root / "config.json") in str(root_move_context.refusal)
+
+
+@then("the start is refused because the config variable names a file in the old root")
+def _(root_move_context: RootMoveContext) -> None:
+    assert isinstance(root_move_context.refusal, StorageRootNotMovedError)
+    assert ENV_VAR in str(root_move_context.refusal)
 
 
 @then("the old root remains")
