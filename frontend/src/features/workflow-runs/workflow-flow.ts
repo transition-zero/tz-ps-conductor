@@ -9,6 +9,15 @@ import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workfl
 import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
 import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import {
+	listGapsOfStep,
+	NO_VALUE,
+	type WorkflowGap,
+} from "#/features/workflows/workflow-gaps";
+import {
+	LOOP_FIELDS,
+	readFieldLabel,
+} from "#/features/workflows/workflow-node-fields";
 import type {
 	FlowBox,
 	FlowGroup,
@@ -51,6 +60,8 @@ interface Scope {
 	// The one refusal the check answered, which names one node and may name one of its
 	// parameters.
 	refusal?: WorkflowRefusal;
+	// Each required argument the draft gives no value, which the editor finds itself.
+	gaps?: readonly WorkflowGap[];
 }
 
 interface BuiltItem<Item extends FlowItem> {
@@ -69,13 +80,14 @@ export function buildWorkflowFlow(
 	form: WorkflowForm,
 	descriptions: WorkflowRunGraphStepDescriptions,
 	statuses?: WorkflowStatuses,
-	refusal?: WorkflowRefusal,
+	marks?: { refusal?: WorkflowRefusal; gaps?: readonly WorkflowGap[] },
 ): WorkflowFlow {
 	return buildColumn(form.steps, undefined, {
 		descriptions,
 		loop: undefined,
 		run: statuses && { statuses, passes: [] },
-		refusal,
+		refusal: marks?.refusal,
+		gaps: marks?.gaps,
 	});
 }
 
@@ -90,9 +102,9 @@ function markRefusal(
 	}
 	return {
 		isRefused: true,
-		// The editor draws the first positional parameter as `input`, so a line is marked
-		// only where the server's name is one the node draws.
-		...(refusal.parameter != null && { refusedName: refusal.parameter }),
+		...(refusal.parameter != null && {
+			refusedName: readFieldLabel(refusal.parameter),
+		}),
 		reason: refusal.message,
 	};
 }
@@ -173,18 +185,27 @@ function buildBranchesLines(node: WorkflowBranchesNode): FlowLine[] {
 function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	const description = scope.descriptions[node.step];
 	const title = description?.label ?? node.step;
+	const gaps = listGapsOfStep(scope.gaps ?? [], node.id);
 	const box: FlowBox = {
 		kind: "box",
 		...markRefusal(node.id, scope),
+		...(gaps.size > 0 && { isRefused: true }),
 		id: node.id,
 		label: `${title} (${node.id})`,
 		title,
 		aside: node.id,
 		lines: [
-			...("input" in node ? [line("input", node.input)] : []),
+			...("input" in node
+				? [line(readInputName(scope, node), node.input)]
+				: []),
 			...Object.entries(node.keywords ?? {}).map(([name, value]) =>
 				line(name, value),
 			),
+			...[...gaps].map((parameter) => ({
+				name: parameter,
+				value: NO_VALUE,
+				isRefused: true,
+			})),
 		],
 		...(description?.description != null && {
 			description: description.description,
@@ -199,8 +220,8 @@ function buildLoopUntil(
 	scope: Scope,
 ): BuiltItem<FlowGroup> {
 	const lines = [
-		line("Pass limit", node.max_passes),
-		line("At the pass limit", node.on_limit),
+		line(LOOP_FIELDS.max_passes.label, node.max_passes),
+		line(LOOP_FIELDS.on_limit.label, node.on_limit),
 	];
 	return buildLoop(
 		{ id: node.id, title: "Loop until", lines, body: node.body },
@@ -311,6 +332,12 @@ function buildBranch(
 
 function line(name: string, value: WorkflowValue | null | undefined): FlowLine {
 	return { name, value: formatWorkflowValue(value ?? null) };
+}
+
+/** The step's own name for its first positional parameter, so a node names the argument
+ * the server names in a refusal. */
+function readInputName(scope: Scope, node: WorkflowStepNode): string {
+	return scope.descriptions[node.step]?.parameters?.[0]?.name ?? "input";
 }
 
 function listReadLinks(

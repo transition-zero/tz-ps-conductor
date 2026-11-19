@@ -64,8 +64,17 @@ const SOLVE = workflowStepDescription("workflow.solve", {
 
 const FORM = {
 	name: "raise-gas",
-	variables: [],
-	steps: [{ kind: "step" as const, id: "solve", step: "workflow.solve" }],
+	variables: [{ name: "base", type: "NetworkRef" }],
+	// The solve reads the network variable, so the draft needs no other argument and the
+	// editor marks no gap on it.
+	steps: [
+		{
+			kind: "step" as const,
+			id: "solve",
+			step: "workflow.solve",
+			input: { $var: "base" },
+		},
+	],
 };
 
 const EDITOR = "/projects/Demo/workflows/raise-gas";
@@ -87,7 +96,7 @@ async function openStored(...handlers: Parameters<typeof server.use>) {
 // opens the editor on a draft that already holds a change.
 const EDITED_FORM = {
 	...FORM,
-	variables: [{ name: "head_room", type: "float" }],
+	variables: [...FORM.variables, { name: "head_room", type: "float" }],
 };
 
 async function openStoredEdited(...handlers: Parameters<typeof server.use>) {

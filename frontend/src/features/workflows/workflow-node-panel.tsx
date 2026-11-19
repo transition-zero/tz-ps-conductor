@@ -12,6 +12,12 @@ import { Button } from "#/ui/components/button";
 import { FieldError } from "#/ui/components/field";
 import { stepLabel } from "./step-list";
 import { StepValueField } from "./step-value-field";
+import {
+	listGapsOfStep,
+	NEEDS_A_VALUE,
+	type WorkflowGap,
+} from "./workflow-gaps";
+import { LOOP_FIELDS } from "./workflow-node-fields";
 import { listNetworkVariables } from "./workflow-variables-panel";
 
 const NO_SELECTION = "Pick a node to edit it.";
@@ -21,6 +27,8 @@ export interface NodePanelProps {
 	node: WorkflowNode | undefined;
 	// The refusal the check answered, which belongs to one node and one of its parameters.
 	refusal?: WorkflowRefusal;
+	// Each required argument of the draft that has no value, over every node.
+	gaps: readonly WorkflowGap[];
 	description: WorkflowStepDescription | undefined;
 	// Every step the server lists, by its name, so a loop knows which of its own steps
 	// answers whether the network is feasible.
@@ -71,6 +79,7 @@ function NodeControls({
 	onLimitReached,
 	onFinishedWhen,
 	refusal,
+	gaps,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
@@ -90,6 +99,7 @@ function NodeControls({
 	if (description === undefined) {
 		return <p className="text-muted-foreground text-sm">{READ_ONLY}</p>;
 	}
+	const missing = listGapsOfStep(gaps, node.id);
 	return (
 		<>
 			{description.parameters.map((parameter, index) => (
@@ -101,7 +111,10 @@ function NodeControls({
 					references={listNetworkVariables(variables).map(
 						(variable) => variable.name,
 					)}
-					refusal={readRefusal(refusal, node.id, parameter.name)}
+					refusal={
+						readRefusal(refusal, node.id, parameter.name) ??
+						(missing.has(parameter.name) ? NEEDS_A_VALUE : undefined)
+					}
 					framework={readFramework(variables)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
@@ -115,18 +128,6 @@ function NodeControls({
 		</>
 	);
 }
-
-// The editor names each field of a loop itself: the server describes a step's parameters,
-// but it describes no node kind.
-const PASS_LIMIT = {
-	label: "Pass limit",
-	hint: "The most passes the loop runs. It stops earlier when its finished-when test holds.",
-} as const;
-
-const AT_THE_LIMIT = {
-	label: "At the pass limit",
-	hint: "What the loop does once it reaches the pass limit. Stop ends the run as not converged. Continue gives the last pass's output to the steps after the loop.",
-} as const;
 
 const NO_STOPPING_STEP =
 	"No step of this loop answers whether the network is feasible, so the loop has no test to stop on. Add a Solve step to the loop.";
@@ -156,8 +157,8 @@ function LoopControls({
 		<>
 			<StepValueField
 				name="max_passes"
-				label={PASS_LIMIT.label}
-				hint={PASS_LIMIT.hint}
+				label={LOOP_FIELDS.max_passes.label}
+				hint={LOOP_FIELDS.max_passes.hint}
 				type={{ kind: "integer", is_optional: false }}
 				refusal={refusal}
 				value={node.max_passes}
@@ -165,8 +166,8 @@ function LoopControls({
 			/>
 			<StepValueField
 				name="on_limit"
-				label={AT_THE_LIMIT.label}
-				hint={AT_THE_LIMIT.hint}
+				label={LOOP_FIELDS.on_limit.label}
+				hint={LOOP_FIELDS.on_limit.hint}
 				type={{
 					kind: "enum",
 					is_optional: false,

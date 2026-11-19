@@ -829,10 +829,39 @@ test("a workflow the check refuses cannot be saved", async () => {
 	);
 
 	// Act
-	await screen.findByText(/The check refuses this workflow/);
+	await screen.findByText("Fix the errors, then save.");
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});
+
+test("a step that needs an argument names it on its node, before a check answers", async () => {
+	// Arrange
+	await openEditor();
+
+	// Act
+	await addSolve();
+
+	// Assert
+	const node = await screen.findByRole("group", { name: /Solve/ });
+	expect(within(node).getByText("net")).toBeVisible();
+	expect(within(node).getByText("no value")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});
+
+test("the node panel says which argument a step still needs", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+
+	// Act
+	fireEvent.click(await screen.findByRole("group", { name: /Solve/ }));
+
+	// Assert
+	const panel = screen.getByRole("region", { name: "Node" });
+	expect(
+		within(panel).getByText(/needs a value here before it can run/),
+	).toBeVisible();
 });
 
 test("the node the check refuses is marked", async () => {
@@ -855,7 +884,7 @@ test("the node the check refuses is marked", async () => {
 
 	// Assert
 	// The check runs after a pause, so the mark waits for its answer.
-	await screen.findByText(/The check refuses this workflow/, undefined, {
+	await screen.findByText("Fix the errors, then save.", undefined, {
 		timeout: 3000,
 	});
 	const node = await screen.findByRole("group", { name: /Solve/ });

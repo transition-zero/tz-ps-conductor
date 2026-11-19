@@ -22,8 +22,7 @@ const NO_VERSION =
 	"The editor does not know which version it opened. Reload the page, and make the edit again.";
 const REFUSED = "The workflow could not be saved.";
 const SAVED = "Saved.";
-const REFUSED_DRAFT =
-	"The check refuses this workflow. Fix the step the graph marks, then save.";
+const REFUSED_DRAFT = "Fix the errors, then save.";
 
 export function SaveWorkflowButton({
 	project,

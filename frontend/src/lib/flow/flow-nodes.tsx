@@ -257,29 +257,55 @@ function Lines({
 	}
 	return (
 		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 pb-2 text-xs leading-5">
-			{lines.map(({ name, value }) => (
-				<Line key={name} name={name} value={value} />
+			{lines.map((line) => (
+				<Line
+					key={line.name}
+					line={line}
+					isRefused={isRefusedLine(line, refusedName)}
+				/>
 			))}
-			{reason !== undefined && <Line name="reason" value={reason} />}
+			{reason !== undefined && (
+				<Line line={{ name: "reason", value: reason }} />
+			)}
 		</dl>
 	);
 }
 
-function Line({ name, value }: FlowLine) {
+function Line({ line, isRefused }: { line: FlowLine; isRefused?: boolean }) {
 	return (
 		<div className="contents">
 			<dt
-				className="truncate text-muted-foreground"
-				title={name}
+				className={cn(
+					"truncate",
+					isRefused === true
+						? "font-medium text-destructive"
+						: "text-muted-foreground",
+				)}
+				title={line.name}
 				style={HOVERABLE}
 			>
-				{name}
+				{line.name}
 			</dt>
-			<dd className="truncate font-mono" title={value} style={HOVERABLE}>
-				{value}
+			<dd
+				className={cn(
+					"truncate font-mono",
+					isRefused === true && "text-destructive",
+				)}
+				title={line.value}
+				style={HOVERABLE}
+			>
+				{line.value}
 			</dd>
 		</div>
 	);
+}
+
+/** A line the check named, or one the editor marks because the field has no value. */
+function isRefusedLine(
+	line: FlowLine,
+	refusedName: string | undefined,
+): boolean {
+	return line.isRefused === true || line.name === refusedName;
 }
 
 // `nopan` keeps a press on a dot from starting a pan of the graph.
@@ -353,7 +379,7 @@ function WrappedLines({
 				<WrappedLine
 					key={line.name}
 					line={line}
-					isRefused={line.name === refusedName}
+					isRefused={isRefusedLine(line, refusedName)}
 					charsPerLine={charsPerLine}
 				/>
 			))}

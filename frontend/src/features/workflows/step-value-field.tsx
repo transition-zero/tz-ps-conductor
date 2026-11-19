@@ -4,6 +4,7 @@ import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
+import { FieldError } from "#/ui/components/field";
 import {
 	HoverCard,
 	HoverCardContent,
@@ -64,6 +65,9 @@ export function StepValueField(props: StepValueFieldProps) {
 				isLabelled={false}
 			>
 				<p className="text-muted-foreground text-sm">{note}</p>
+				{props.refusal !== undefined && (
+					<FieldError>{props.refusal}</FieldError>
+				)}
 				<StuckReference {...props} />
 			</FieldRow>
 		);
