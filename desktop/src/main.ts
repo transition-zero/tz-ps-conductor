@@ -1,4 +1,5 @@
-import { availableParallelism, homedir, totalmem } from "node:os";
+import { rmSync } from "node:fs";
+import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -15,11 +16,19 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
+import {
+	DEFAULT_ROOT,
+	expandHome,
+	FORMER_DEFAULT_ROOT,
+	saveMovedConfigFile,
+} from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
-import { readSettings } from "./settings.ts";
+import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
+import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
+import { findBackendProgram, readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
@@ -37,8 +46,16 @@ import {
 	type Updater,
 	type UpdateState,
 } from "./updates.ts";
+import {
+	copyOldUserData,
+	OLD_USER_DATA_FOLDER,
+	skipOldUserData,
+	throwawayUserData,
+	USER_DATA_FOLDER,
+	type UserDataCopy,
+} from "./user-data.ts";
 
-const PRODUCT_NAME = "TZ Power System Composer";
+const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
 const STABLE_AFTER_MS = 60_000;
 // A cold storage root takes about 17 s to report listening.
@@ -46,8 +63,15 @@ const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
+const MIGRATE_ROOT_LOG_FILE = "migrate-root.log";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const CHANNEL_NAMES: Record<UpdateChannel, string> = {
+	stable: "Stable",
+	rc: "Release Candidate",
+	beta: "Beta",
+	nightly: "Nightly",
+};
 
 const webPreferences: WebPreferences = {
 	preload: path.join(import.meta.dirname, "preload.cjs"),
@@ -56,22 +80,116 @@ const webPreferences: WebPreferences = {
 	sandbox: true,
 };
 
-if (app.requestSingleInstanceLock()) {
+// A --user-data-dir, as the tests give, names the folder instead; pinning would override
+// it. The old folder is then its sibling.
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
+}
+const userData = app.getPath("userData");
+const oldUserData = path.join(path.dirname(userData), OLD_USER_DATA_FOLDER);
+let copy: UserDataCopy | Error;
+try {
+	// Electron emits `ready` only once this top-level await settles.
+	copy = await copyOldUserData(userData);
+} catch (error) {
+	copy = error as Error;
+}
+if (copy === "old-app-running") {
+	stopBeforeStart(
+		`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`,
+	);
+} else if (copy instanceof Error) {
+	// The next launch tries again, unless the user starts without the old settings.
+	stopBeforeStart(
+		`${PRODUCT_NAME} could not copy the settings in ${oldUserData}`,
+		copy.message,
+		() => skipOldUserData(userData),
+	);
+} else if (app.requestSingleInstanceLock()) {
+	if (copy === "copied") {
+		console.log(`Copied the settings of ${OLD_USER_DATA_FOLDER}`);
+	}
 	run();
 } else {
 	app.quit();
 }
 
+/** Chromium writes its profile into userData once ready, and a folder that is not empty
+ * would never be copied into, so this launch writes to a throwaway folder. `startFresh`,
+ * when given, is offered as a choice, and the app relaunches after it. Windows may keep
+ * the folder at quit; the next stopped launch removes it. */
+function stopBeforeStart(
+	message: string,
+	detail?: string,
+	startFresh?: () => void,
+): void {
+	const throwaway = throwawayUserData(tmpdir());
+	app.setPath("userData", throwaway);
+	app.on("quit", () => {
+		try {
+			rmSync(throwaway, { recursive: true, force: true });
+		} catch {}
+	});
+	void app.whenReady().then(async () => {
+		console.error(detail === undefined ? message : `${message}: ${detail}`);
+		const { response } = await dialog.showMessageBox({
+			type: "warning",
+			message,
+			detail,
+			buttons:
+				startFresh === undefined
+					? ["Quit"]
+					: ["Quit", "Start without the old settings"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		if (response === 1 && startFresh !== undefined) {
+			try {
+				startFresh();
+				app.relaunch();
+			} catch (error) {
+				await dialog.showMessageBox({
+					type: "error",
+					message: `${PRODUCT_NAME} could not start without the old settings`,
+					detail: `Make sure ${userData} can be written, for example by freeing disk space, then open ${PRODUCT_NAME} again. Keep ${oldUserData}: it still holds the old settings.\n\n${(error as Error).message}`,
+					buttons: ["Quit"],
+				});
+			}
+		}
+		app.quit();
+	});
+}
+
 function run(): void {
-	const settings = readSettings(process.env, {
+	const installation = {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
 		platform: process.platform,
+	};
+	// Reads no config until a backend launch, so it can come before the move.
+	const settings = readSettings(process.env, {
+		...installation,
 		loginPath: pathCache(
 			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
 			app.getVersion(),
 		),
 	});
+	const migration = migrateDefaultRoot(
+		findBackendProgram(process.env, installation),
+		settings.env,
+		installation.home,
+		path.join(app.getPath("userData"), MIGRATE_ROOT_LOG_FILE),
+	);
+	if ("detail" in migration) {
+		// Starting now would make an empty storage folder beside the old one.
+		refuseStart(migration);
+		return;
+	}
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
@@ -126,7 +244,7 @@ function run(): void {
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
-				void window?.loadURL(statusPage("Composer stopped. Restarting…"));
+				void window?.loadURL(statusPage("Conductor stopped. Restarting…"));
 				void offerLog();
 			},
 			failed: (error) => void failed(error),
@@ -153,7 +271,7 @@ function run(): void {
 			if (!shown && result !== undefined && "message" in result) {
 				void dialog.showMessageBox({
 					type: "warning",
-					message: "Composer could not apply the settings",
+					message: "Conductor could not apply the settings",
 					detail: result.message,
 				});
 			}
@@ -180,7 +298,7 @@ function run(): void {
 		showingNotice = true;
 		const response = await showMessage({
 			type: "info",
-			message: "Composer shows product tips and surveys",
+			message: "Conductor shows product tips and surveys",
 			detail:
 				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
 			buttons: ["OK", "Turn Off"],
@@ -198,7 +316,7 @@ function run(): void {
 		offeringLog = true;
 		const { response } = await dialog.showMessageBox(window, {
 			type: "warning",
-			message: "Composer stopped unexpectedly",
+			message: "Conductor stopped unexpectedly",
 			detail: "It is restarting. The log may say why it stopped.",
 			buttons: ["Open the log folder", "Close"],
 			defaultId: 1,
@@ -216,10 +334,10 @@ function run(): void {
 		const options = {
 			type: "error" as const,
 			message: rootInUse
-				? "Composer is already running"
-				: "Composer could not start",
+				? "Conductor is already running"
+				: "Conductor could not start",
 			detail: rootInUse
-				? `${error.message}.\n\nClose the other Composer, then open this one again.`
+				? `${error.message}.\n\nClose the other Conductor, then open this one again.`
 				: error.message,
 			buttons: rootInUse ? ["Quit"] : ["Open the log folder", "Quit"],
 			defaultId: 0,
@@ -252,8 +370,8 @@ function run(): void {
 		if (process.platform !== "darwin") {
 			if (Notification.isSupported()) {
 				new Notification({
-					title: `Composer ${version} is ready`,
-					body: "It installs when you quit Composer.",
+					title: `Conductor ${version} is ready`,
+					body: "It installs when you quit Conductor.",
 				}).show();
 			}
 			return;
@@ -264,7 +382,7 @@ function run(): void {
 	async function offerDownload(version: string): Promise<void> {
 		const response = await showMessage({
 			type: "info",
-			message: `Composer ${version} is available`,
+			message: `Conductor ${version} is available`,
 			detail:
 				"This Mac cannot install it in place. Download it from its release page, then replace the app.",
 			buttons: ["Open the download page", "Later"],
@@ -302,8 +420,8 @@ function run(): void {
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
-				message: `Composer ${version} is ready`,
-				detail: "It installs when you quit Composer, or now if you restart.",
+				message: `Conductor ${version} is ready`,
+				detail: "It installs when you quit Conductor, or now if you restart.",
 				buttons: ["Restart to install", "Later"],
 				defaultId: 0,
 				cancelId: 1,
@@ -316,7 +434,7 @@ function run(): void {
 				type: "warning",
 				message:
 					status === "unavailable"
-						? "Composer cannot check for updates"
+						? "Conductor cannot check for updates"
 						: "The update check failed",
 				detail:
 					status !== "unavailable"
@@ -334,15 +452,16 @@ function run(): void {
 		} else if (status === "idle") {
 			await showMessage({
 				type: "info",
-				message: "Composer is up to date",
-				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				message: "Conductor is up to date",
+				detail: `${app.getVersion()} is the newest ${CHANNEL_NAMES[updates.state.channel].toLowerCase()} version.`,
 				buttons: ["Close"],
 			});
 		} else if (status === "available" || status === "downloading") {
 			await showMessage({
 				type: "info",
-				message: `Composer ${version} is downloading`,
-				detail: "It installs when you quit Composer once the download is done.",
+				message: `Conductor ${version} is downloading`,
+				detail:
+					"It installs when you quit Conductor once the download is done.",
 				buttons: ["Close"],
 			});
 		}
@@ -356,7 +475,7 @@ function run(): void {
 			await showMessage({
 				type: "info",
 				message: "A run is in progress",
-				detail: `Composer ${updates.state.version} installs when you quit with no run in progress.`,
+				detail: `Conductor ${updates.state.version} installs when you quit with no run in progress.`,
 				buttons: ["Close"],
 			});
 			return;
@@ -394,8 +513,8 @@ function run(): void {
 		updateItems.push(
 			{
 				label: "Update Channel",
-				submenu: (["stable", "nightly"] as const).map((choice) => ({
-					label: choice === "stable" ? "Stable" : "Nightly",
+				submenu: UPDATE_CHANNELS.map((choice) => ({
+					label: CHANNEL_NAMES[choice],
 					type: "radio" as const,
 					checked: channel === choice,
 					click: () => void chooseChannel(choice),
@@ -463,7 +582,9 @@ function run(): void {
 	): (event: IpcMainInvokeEvent, ...args: unknown[]) => T {
 		return (event, ...args) => {
 			if (!isBackend(event.senderFrame?.url ?? "")) {
-				throw new Error("Only Composer's own pages may use the desktop bridge");
+				throw new Error(
+					"Only Conductor's own pages may use the desktop bridge",
+				);
 			}
 			return handler(...args);
 		};
@@ -489,7 +610,7 @@ function run(): void {
 		ipcMain.handle(
 			"updates:set-channel",
 			fromBackend((channel) =>
-				channel === "stable" || channel === "nightly"
+				isUpdateChannel(channel)
 					? chooseChannel(channel)
 					: Promise.reject(new Error(`No update channel ${String(channel)}`)),
 			),
@@ -567,7 +688,7 @@ function run(): void {
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
-		void created.loadURL(statusPage("Starting Composer…"));
+		void created.loadURL(statusPage("Starting Conductor…"));
 		created.on("closed", () => {
 			window = undefined;
 		});
@@ -616,6 +737,40 @@ function run(): void {
 		if (app.isPackaged || github !== undefined) {
 			updates.start();
 		}
+	});
+}
+
+function refuseStart(
+	migration: Extract<RootMigration, { readonly detail: string }>,
+): void {
+	const old = expandHome(FORMER_DEFAULT_ROOT, homedir());
+	const fresh = expandHome(DEFAULT_ROOT, homedir());
+	const { message, remedy } = {
+		"in-use": {
+			message: "Conductor is already running",
+			remedy: `Another Conductor is using ${old}, so it could not be moved to ${fresh}. Close the other Conductor, then open this one again.`,
+		},
+		"config-error": {
+			message: "Conductor could not read its settings",
+			remedy: `The storage folder may already have moved from ${old} to ${fresh}. Fix the settings file there, then open Conductor again.`,
+		},
+		failed: {
+			message: `Conductor could not move ${old}`,
+			remedy: `The folder is still where it was. Fix the cause, then open Conductor again, which moves it to ${fresh}.`,
+		},
+	}[migration.outcome];
+	const detail = `${migration.detail}\n\n${remedy}\n\nWhat the move printed is in ${migration.log}.`;
+	console.error(`${message}: ${detail}`);
+	void app.whenReady().then(async () => {
+		await dialog.showMessageBox({
+			type: "error",
+			message,
+			detail,
+			buttons: ["Quit"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		app.quit();
 	});
 }
 

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from tz_ps_models import NamedModel, NetworkRef
 from tz_ps_models.framework import Framework
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow.errors import MalformedNameError, TypeMismatchError, UnknownFrameworkError
 
 

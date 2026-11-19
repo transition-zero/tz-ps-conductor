@@ -34,10 +34,7 @@ from tz_ps_expressions.errors import (
     ConstraintSyntaxError,
     DivisionByZeroError,
 )
-from tz_ps_expressions.evaluation import (
-    ValueSource,
-    calculate_derived_value,
-)
+from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
 from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,

@@ -5,7 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -16,18 +16,19 @@ from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel,
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
+from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.expected_failures import (
     build_stale_names_check,
     mark_expected_failures,
     read_expected_failures,
 )
-from tz_ps_composer import logging_config, update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_persistence
+from tz_ps_conductor import logging_config, update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
 
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.project import Project
 
 
 class TwiceSolvedNetwork(NamedTuple):
@@ -58,7 +59,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         PYPSA_COVERAGE_OPTION,
         action="store_true",
-        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+        help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
 
 
@@ -73,9 +74,9 @@ def pytest_collection_modifyitems(
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
-    """The ports are a point-in-time assessment of what the composer covers, run on
-    demand with ``make pypsa-coverage``. In CI they added about 40 minutes to each test job."""
-    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    """The notebooks added about 40 minutes to each CI test job. ``make pypsa-coverage`` and
+    CI's ``pypsa-weightings`` job pass the option."""
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
             item.add_marker(skip)
@@ -130,20 +131,39 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture
-def versioned_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def versioned_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     if _is_on_postgresql(request.config):
         url: str = request.getfixturevalue("postgresql_url")
-        return {"warehouse_kind": WarehouseKind.POSTGRESQL.value, "warehouse_url": url}
+        return {
+            "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+            "warehouse_settings": {"url": url},
+        }
     return {"warehouse_kind": WarehouseKind.GIT.value}
 
 
 @pytest.fixture
-def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+def default_storage(request: pytest.FixtureRequest) -> dict[str, object]:
     """Empty on git, so a test reads the config of a deployment that names no storage."""
     if _is_on_postgresql(request.config):
-        storage: dict[str, str] = request.getfixturevalue("versioned_storage")
+        storage: dict[str, object] = request.getfixturevalue("versioned_storage")
         return storage
     return {}
+
+
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
+    ids=lambda kind: kind.value,
+)
+def warehouse_kind(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> WarehouseKind:
+    kind: WarehouseKind = request.param
+    storage: dict[str, object] = {"warehouse_kind": kind.value}
+    if kind is WarehouseKind.POSTGRESQL:
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+    return kind
 
 
 @pytest.fixture
@@ -156,7 +176,7 @@ def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore
 
 
 @pytest.fixture
-def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str, str]]:
+def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[str, object]]:
     """The storage section each word of a scenario names."""
     return {
         "versioned": versioned_storage,
@@ -166,7 +186,7 @@ def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str,
 
 @pytest.fixture(autouse=True)
 def isolated_dependencies(
-    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> None:
     """The env var must be replaced, not just left to a test's own value: a developer
     running the suite locally may have it set for a real deployment."""
@@ -224,9 +244,9 @@ def solved_project(register_stub_framework: Callable[[str], Framework]) -> "Proj
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -271,9 +291,9 @@ def solved_generators(
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
     from tz_ps_testing.series_parquet import write_series_parquet
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     def write(
         framework: str = "pypsa",
@@ -352,9 +372,9 @@ def twice_solved_project(
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
-    from tz_ps_composer.dependencies import get_warehouse
-    from tz_ps_composer.network import Network
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.dependencies import get_warehouse
+    from tz_ps_conductor.network import Network
+    from tz_ps_conductor.project import Project
 
     register_stub_framework("acme-fw")
     project = Project.create("acme")
@@ -472,3 +492,34 @@ def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
 @pytest.fixture
 def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Framework:
     return register_stub_framework("acme-fw")
+
+
+@pytest.fixture(scope="session")
+def conductor_server(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ConductorServer]:
+    """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
+    `--versioned-warehouse=postgresql`."""
+    root = tmp_path_factory.mktemp("warehouse")
+    if request.config.getoption(VERSIONED_WAREHOUSE_OPTION) != POSTGRESQL:
+        with start_server(_build_storage(root, WarehouseKind.GIT)) as server:
+            yield server
+        return
+    from tz_ps_testing.postgresql import create_test_database
+
+    database = create_test_database(request.getfixturevalue("postgresql_server"))
+    url = next(database)
+    try:
+        with start_server(_build_storage(root, WarehouseKind.POSTGRESQL, url)) as server:
+            yield server
+    finally:
+        next(database, None)
+
+
+def _build_storage(
+    root: Path, kind: WarehouseKind, warehouse_url: str | None = None
+) -> dict[str, str]:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    if warehouse_url is not None:
+        storage["warehouse_url"] = warehouse_url
+    return storage

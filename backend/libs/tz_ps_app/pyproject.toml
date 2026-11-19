@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 dependencies = [
     # git, so the published wheel installs the default database with no extra.
-    "tz-ps-composer-backend[pypsa,git]",
+    "tz-ps-conductor-backend[pypsa,git]",
     "tz-ps-http",
     "tz-ps-models",
     "tz-ps-pypsa",
@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tz-ps-composer = "tz_ps_app.__main__:main"
+tz-ps-conductor = "tz_ps_app.__main__:main"
 
 [dependency-groups]
 dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
@@ -31,7 +31,7 @@ artifacts = ["src/tz_ps_app/static"]
 packages = ["src/tz_ps_app"]
 
 [tool.uv.sources]
-tz-ps-composer-backend = { workspace = true }
+tz-ps-conductor-backend = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }

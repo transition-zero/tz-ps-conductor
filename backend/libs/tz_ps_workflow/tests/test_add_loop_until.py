@@ -47,7 +47,7 @@ from tz_ps_workflow.steps import (
 _LITERAL_STEPS = """\
 from typing import Literal
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

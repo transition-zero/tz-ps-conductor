@@ -13,6 +13,9 @@ import yaml
 _WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
 _BUILD_WHEEL = "./.github/workflows/build-wheel.yml"
 _PUBLISHING_WORKFLOWS = ["release.yml", "nightly-release.yml"]
+_POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32", reason="the steps are bash scripts that only run on ubuntu-latest"
+)
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -58,11 +61,14 @@ def _job_running(jobs: dict[str, Any], command: str) -> str:
     return named[0]
 
 
-def test_a_release_is_dispatched_with_a_bump_and_an_opt_in_dry_run() -> None:
+def test_a_release_is_dispatched_with_a_bump_a_pre_release_label_and_an_opt_in_dry_run() -> None:
     inputs = _triggers(_load("release.yml"))["workflow_dispatch"]["inputs"]
 
     assert inputs["bump"]["type"] == "choice"
     assert inputs["bump"]["options"] == ["major", "minor", "patch"]
+    assert inputs["prerelease"]["type"] == "choice"
+    assert inputs["prerelease"]["options"] == ["none", "rc", "beta"]
+    assert inputs["prerelease"]["default"] == "none"
     assert inputs["dry_run"]["type"] == "boolean"
     assert inputs["dry_run"]["default"] is False
 
@@ -92,20 +98,171 @@ def test_a_dry_run_releases_nothing(workflow: str) -> None:
         assert "!inputs.dry_run" in _compact(jobs[name].get("if"))
 
 
-@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
-def test_a_real_release_is_refused_off_main(workflow: str) -> None:
+@pytest.mark.parametrize(
+    ("workflow", "guard"),
+    [
+        (
+            "release.yml",
+            "${{!inputs.dry_run&&inputs.prerelease=='none'&&github.ref!='refs/heads/main'}}",
+        ),
+        ("nightly-release.yml", "${{!inputs.dry_run&&github.ref!='refs/heads/main'}}"),
+    ],
+)
+def test_a_real_release_is_refused_off_main(workflow: str, guard: str) -> None:
     jobs = _load(workflow)["jobs"]
     guarded = {
         name
         for name, job in jobs.items()
         for step in job.get("steps", [])
-        if "exit 1" in str(step.get("run", ""))
-        and _compact(step.get("if")) == "${{!inputs.dry_run&&github.ref!='refs/heads/main'}}"
+        if "exit 1" in str(step.get("run", "")) and _compact(step.get("if")) == guard
     }
 
     assert guarded, f"no step in {workflow} refuses a real release off main"
     for name in _publishing_jobs(jobs):
         assert guarded <= _ancestors(jobs, name)
+
+
+def test_a_release_is_built_with_the_planned_versions() -> None:
+    jobs = _load("release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/release_plan.py")
+    builders = [job for job in jobs.values() if job.get("uses") == _BUILD_WHEEL]
+
+    assert '--prerelease "$PRERELEASE"' in _run_line(jobs[plan], "release_plan.py")
+    assert [_compact(job["with"]["version"]) for job in builders] == [
+        f"${{{{needs.{plan}.outputs.version}}}}"
+    ]
+
+
+def test_only_a_pre_release_is_published_as_one() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    step = next(
+        step for step in jobs[publish]["steps"] if "gh release create" in str(step.get("run", ""))
+    )
+
+    assert _compact(step["env"]["PRERELEASE"]) == (
+        "${{inputs.prerelease!='none'&&'--prerelease'||''}}"
+    )
+    assert " $PRERELEASE " in _run_line(jobs[publish], "gh release create")
+
+
+def test_a_releases_notes_start_at_the_planned_previous_tag() -> None:
+    jobs = _load("release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/release_plan.py")
+    publish = _job_running(jobs, "gh release create")
+    step = next(
+        step for step in jobs[publish]["steps"] if "gh release create" in str(step.get("run", ""))
+    )
+
+    assert _compact(step["env"]["PREVIOUS"]) == f"${{{{needs.{plan}.outputs.previous}}}}"
+    assert '${PREVIOUS:+-f previous_tag_name="$PREVIOUS"}' in step["run"]
+
+
+def test_a_release_prunes_its_own_pre_releases_only_once_it_is_published() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    prune = _job_running(jobs, "gh release delete")
+
+    assert publish in _ancestors(jobs, prune)
+    assert "inputs.prerelease=='none'" in _compact(jobs[prune]["if"])
+
+
+# Answers as gh does: a release in GONE_RELEASES or a tag in GONE_TAGS is already deleted,
+# and DENIED fails every tag deletion as GitHub refusing the token would.
+_FAKE_GH = """#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+if [[ $1 == release ]]; then
+  [[ " $GONE_RELEASES " == *" $3 "* ]] && { echo "release not found" >&2; exit 1; }
+else
+  [[ -n $DENIED ]] && { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
+  if [[ " $GONE_TAGS " == *" ${4##*/} "* ]]; then
+    echo "gh: Reference does not exist (HTTP 422)" >&2
+    exit 1
+  fi
+fi
+exit 0
+"""
+
+
+def _prune(tmp_path: Path, prune: str, **env: str) -> tuple[int, list[str]]:
+    jobs = _load("release.yml")["jobs"]
+    step = jobs[_job_running(jobs, "gh release delete")]["steps"][0]
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    gh = bin_dir / "gh"
+    gh.write_text(_FAKE_GH, encoding="utf-8")
+    gh.chmod(0o755)
+
+    completed = _run_in(
+        step["run"],
+        tmp_path,
+        {
+            "PRUNE": prune,
+            "GH_REPO": "owner/repo",
+            "LOG": str(log),
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            **env,
+        },
+    )
+
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return completed.returncode, calls
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("prune", "touched"),
+    [
+        ("v1.3.0-rc.1 v1.3.0-beta.2", ["v1.3.0-rc.1", "v1.3.0-beta.2"]),
+        ("v1.3.0-rc.1 v1.3.0", ["v1.3.0-rc.1"]),
+        ("v1.2.4-nightly.20261101", []),
+    ],
+)
+def test_the_prune_deletes_each_release_and_tag_of_pre_release_tags_only(
+    tmp_path: Path, prune: str, touched: list[str]
+) -> None:
+    # Act
+    code, calls = _prune(tmp_path, prune)
+
+    # Assert
+    assert (code == 0) == (len(touched) == len(prune.split()))
+    assert calls == [
+        call
+        for tag in touched
+        for call in (
+            f"release delete {tag} --yes",
+            f"api -X DELETE repos/owner/repo/git/refs/tags/{tag}",
+        )
+    ]
+
+
+@_POSIX_ONLY
+def test_a_rerun_prune_finishes_past_a_release_or_tag_already_deleted(tmp_path: Path) -> None:
+    # Act
+    code, calls = _prune(
+        tmp_path,
+        "v1.3.0-rc.1 v1.3.0-rc.2 v1.3.0-beta.1",
+        GONE_RELEASES="v1.3.0-rc.1 v1.3.0-rc.2",
+        GONE_TAGS="v1.3.0-rc.1",
+    )
+
+    # Assert
+    assert code == 0
+    assert calls[-1] == "api -X DELETE repos/owner/repo/git/refs/tags/v1.3.0-beta.1"
+
+
+@_POSIX_ONLY
+def test_a_prune_github_refuses_fails(tmp_path: Path) -> None:
+    # Act
+    code, calls = _prune(tmp_path, "v1.3.0-rc.1 v1.3.0-rc.2", DENIED="1")
+
+    # Assert
+    assert code != 0
+    assert calls == [
+        "release delete v1.3.0-rc.1 --yes",
+        "api -X DELETE repos/owner/repo/git/refs/tags/v1.3.0-rc.1",
+    ]
 
 
 def test_the_built_wheel_and_sdist_are_kept_as_a_workflow_artifact() -> None:
@@ -214,7 +371,9 @@ def test_pages_are_deployed_only_after_a_release_is_published() -> None:
 
     assert len(deployers) == 1
     assert publish in _ancestors(jobs, deployers[0])
-    assert "!inputs.dry_run" in _compact(jobs[deployers[0]].get("if"))
+    assert _compact(jobs[deployers[0]].get("if")) == (
+        "${{!inputs.dry_run&&inputs.prerelease=='none'}}"
+    )
     assert {"pages": "write", "id-token": "write"}.items() <= jobs[deployers[0]][
         "permissions"
     ].items()
@@ -267,9 +426,6 @@ def test_nothing_is_deployed_while_the_api_variable_is_unset() -> None:
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 _CODEOWNERS = _REPOSITORY_ROOT / ".github" / "CODEOWNERS"
 _TEAM = "@transition-zero/software-team"
-_POSIX_ONLY = pytest.mark.skipif(
-    sys.platform == "win32", reason="the steps are bash scripts that only run on ubuntu-latest"
-)
 # Previews moved to transition-zero/composer-previews (#815). The dated install-and-deploy
 # spec keeps a one-line notice that names none of these.
 _RETIRED_PREVIEW_NAMES = [
@@ -361,6 +517,8 @@ _DESKTOP_FILES = [
     "desktop/release/*.AppImage",
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",
+    "desktop/release/rc*.yml",
+    "desktop/release/beta*.yml",
 ]
 _EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-self-hosted"]
 _CHANNEL_CHECK = "Check the update metadata is for this version's channel"
@@ -485,6 +643,9 @@ def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
         ("0.1.0", {"latest.yml": "0.1.0", "latest-mac.yml": "0.1.0"}, True),
         ("0.1.1-nightly.20261020", {"nightly-linux.yml": "0.1.1-nightly.20261020"}, True),
         ("0.1.1-nightly.20261020", {"latest-linux.yml": "0.1.1-nightly.20261020"}, False),
+        ("0.2.0-rc.3", {"rc.yml": "0.2.0-rc.3", "rc-linux.yml": "0.2.0-rc.3"}, True),
+        ("0.2.0-beta.1", {"beta-mac.yml": "0.2.0-beta.1"}, True),
+        ("0.2.0-rc.3", {"latest.yml": "0.2.0-rc.3"}, False),
         ("0.1.0", {"nightly.yml": "0.1.0"}, False),
         ("0.1.0", {"latest.yml": "0.0.0"}, False),
         ("0.1.0", {}, False),
@@ -509,8 +670,15 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
     )
 
     assert (completed.returncode == 0) == passes, completed.stdout + completed.stderr
-    expected = f"CHANNEL={'nightly' if 'nightly' in version else 'latest'}\n" if passes else ""
+    channel = version.partition("-")[2].partition(".")[0] or "latest"
+    expected = f"CHANNEL={channel}\n" if passes else ""
     assert github_env.read_text(encoding="utf-8") == expected
+
+
+def test_only_a_nightly_copies_its_update_metadata_to_the_latest_names() -> None:
+    step = _step_named(_package_job(), "Copy a nightly's update metadata to the latest names")
+
+    assert step["if"] == "env.CHANNEL == 'nightly'"
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
@@ -579,12 +747,12 @@ def test_the_release_globs_only_directories_the_checkout_does_not_fill(workflow:
 
 def test_a_release_builds_the_desktop_app_on_every_platform() -> None:
     jobs = _load("release.yml")["jobs"]
-    version = _job_running(jobs, "next_version.py")
+    plan = _job_running(jobs, "release_plan.py")
     call = jobs[_desktop_caller(jobs)]
 
     assert {key: _compact(value) for key, value in call["with"].items()} == {
-        "version": f"${{{{needs.{version}.outputs.version}}}}",
-        "wheel_version": f"${{{{needs.{version}.outputs.version}}}}",
+        "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
+        "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
     }
 
 

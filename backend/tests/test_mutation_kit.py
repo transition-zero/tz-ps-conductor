@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 pytestmark = pytest.mark.mutation_kit
 
 _SETTINGS = BACKEND / "mutation.toml"
@@ -160,13 +162,24 @@ tests = ["tests/"]
     return settings
 
 
-def _run_kit(settings: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+# mutmut and the kill matrix each run until the settings' minute limit, so one kit phase
+# outlasts a single wait.
+_KIT_TIMEOUT_SECONDS = 10 * TIMEOUT_SECONDS
+
+
+def _run_kit(
+    settings: Path, *arguments: str, variables: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    # An inherited `-n` loads xdist into mutmut's forked pytest, which aborts on macOS.
+    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     return subprocess.run(
         [sys.executable, "-m", "ci_scripts.mutation_kit", "--settings", str(settings), *arguments],
         cwd=BACKEND,
+        env=inherited | (variables or {}),
         capture_output=True,
         text=True,
         check=False,
+        timeout=_KIT_TIMEOUT_SECONDS,
     )
 
 
@@ -348,6 +361,72 @@ def test_the_module_holds_only_its_own_names():
 
 
 @_RUNS_MUTMUT
+def test_check_names_a_test_that_fails_only_in_mutmuts_stats_run(tmp_path: Path) -> None:
+    # Arrange
+    stats_test = """
+
+def test_runs_outside_the_stats_run():
+    import os
+    assert os.environ.get("MUTANT_UNDER_TEST") != "stats"
+"""
+    settings = _write_project(tmp_path, extra_tests=stats_test)
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 1
+    assert "tests/test_unit.py::test_runs_outside_the_stats_run" in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_that_breaks_an_import_in_a_conftest_errors_every_test_it_plans(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    double_test = """
+
+def test_double_answers():
+    from calc.maths import double
+    assert double(2) is not None
+"""
+    settings = _write_project(tmp_path, extra_tests=double_test)
+    maths = tmp_path / "src" / "calc" / "maths.py"
+    maths.write_text(maths.read_text() + "\nassert double(1) == 2\n")
+    (tmp_path / "tests" / "conftest.py").write_text("import calc.maths  # noqa: F401\n")
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    results = {row["result"] for row in rows if ".x_double__" in row["mutant"]}
+    assert results == {"error"}
+
+
+@_RUNS_MUTMUT
+def test_a_mutant_whose_tests_have_a_pytest_config_of_their_own_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    member = tmp_path / "tests" / "member"
+    member.mkdir()
+    (tmp_path / "tests" / "test_describe.py").rename(member / "test_describe.py")
+    (member / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\nmarkers = ["inspects_code: x"]\n'
+    )
+
+    # Act
+    _run_week(settings, tmp_path / "results")
+
+    # Assert
+    rows = _read_rows(tmp_path / "results" / "report" / "kills.jsonl")
+    tests = {row["test"] for row in rows if ".x_describe__" in row["mutant"]}
+    assert tests == {"tests/member/test_describe.py::test_describe_names_a_positive_value"}
+
+
+@_RUNS_MUTMUT
 def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path, pytest_config='pythonpath = ["src"]')
@@ -364,6 +443,66 @@ def test_a_pytest_pythonpath_that_hides_the_mutants_stops_the_matrix(tmp_path: P
     # Assert
     assert completed.returncode != 0
     assert "pythonpath setting, hides it" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_that_cannot_find_the_tests_of_the_coverage_run_stops(tmp_path: Path) -> None:
+    # Arrange
+    renaming_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True, params=[os.environ.get("COVERAGE_CORE", "unset")])
+def core(request):
+    return request.param
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(renaming_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
+
+
+@_RUNS_MUTMUT
+def test_a_matrix_whose_tests_fail_with_no_mutant_stops(tmp_path: Path) -> None:
+    # Arrange
+    matrix_only_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def passes_outside_the_matrix():
+    assert "MUTATION_KIT_RECORD" not in os.environ or "COVERAGE_CORE" in os.environ
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(matrix_only_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
 
 
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:
@@ -513,6 +652,27 @@ def test_mutate_fails_when_mutmut_cannot_run_the_suite(tmp_path: Path) -> None:
 
 
 @_RUNS_MUTMUT
+def test_the_kit_keeps_pytest_addopts_out_of_the_pytests_it_starts(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    variables = {"PYTEST_ADDOPTS": "--no-such-option"}
+    coverage = tmp_path / "coverage"
+
+    # Act
+    covered = _run_kit(settings, "coverage", "--output", str(coverage), variables=variables)
+    mutated = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(coverage)),
+        *("--output", str(tmp_path / "calc")),
+        variables=variables,
+    )
+
+    # Assert
+    assert covered.returncode == 0, covered.stdout + covered.stderr
+    assert mutated.returncode == 0, mutated.stdout + mutated.stderr
+
+
+@_RUNS_MUTMUT
 def test_check_refuses_a_session_that_runs_no_test(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)
@@ -525,3 +685,188 @@ def test_check_refuses_a_session_that_runs_no_test(tmp_path: Path) -> None:
     # Assert
     assert completed.returncode != 0
     assert "no test fails under mutmut" not in completed.stdout
+
+
+def test_the_coverage_run_gives_pytest_the_arguments_after_the_double_dash(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+
+    # Act
+    _run_coverage(settings, tmp_path / "coverage", "-k", "describe")
+
+    # Assert
+    assert _read_results(tmp_path / "coverage") == {
+        "tests/test_describe.py::test_describe_names_a_positive_value": "passed"
+    }
+
+
+def test_the_shards_combined_record_what_one_whole_run_records(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "whole")
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    _run_coverage(settings, tmp_path / "shards" / "2", "-k", "not unit")
+
+    # Act
+    completed = _combine(tmp_path, expect=2)
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert _read_results(tmp_path / "combined") == _read_results(tmp_path / "whole")
+    source = (tmp_path / "src" / "calc" / "maths.py").resolve()
+    every_line = range(1, len(_SOURCE.splitlines()) + 1)
+    assert _map_tests_by_line(tmp_path / "combined", source, every_line) == _map_tests_by_line(
+        tmp_path / "whole", source, every_line
+    )
+
+
+# The plan job runs before the project is installed, so it may import only the standard
+# library; a finder that refuses every other module proves it.
+_PLAN_SCRIPT = """
+import sys
+
+
+class _RefuseEveryInstalledModule:
+    def find_spec(self, name, path=None, target=None):
+        root = name.partition(".")[0]
+        if root in sys.stdlib_module_names or root in ("ci_scripts", "mutation_kit"):
+            return None
+        raise ImportError(name + " is not installed")
+
+
+sys.meta_path.insert(0, _RefuseEveryInstalledModule())
+
+from ci_scripts.mutation_kit.__main__ import main
+
+sys.exit(main(["--settings", sys.argv[1], "plan"]))
+"""
+
+
+def test_plan_runs_with_nothing_installed(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    settings.write_text(
+        settings.read_text().replace("workers = 2", "workers = 2\ncoverage_shards = 3")
+    )
+
+    # Act
+    completed = subprocess.run(
+        [sys.executable, "-c", _PLAN_SCRIPT, str(settings)],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=TIMEOUT_SECONDS,
+    )
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    lines = dict(line.split("=", 1) for line in completed.stdout.splitlines() if "=" in line)
+    assert json.loads(lines["shards"]) == [
+        {"name": "1", "pytest": "--shard=1/3"},
+        {"name": "2", "pytest": "--shard=2/3"},
+        {"name": "3", "pytest": "--shard=3/3"},
+    ]
+    assert lines["shard_count"] == "3"
+
+
+def test_plan_gives_one_part_no_shard_option(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+
+    # Act
+    completed = _run_kit(settings, "plan")
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert 'shards=[{"name": "1", "pytest": ""}]' in completed.stdout
+    assert "shard_count=1" in completed.stdout
+
+
+def test_combine_refuses_a_folder_that_holds_no_shard(tmp_path: Path) -> None:
+    # Arrange
+    _write_project(tmp_path)
+    (tmp_path / "shards").mkdir()
+
+    # Act
+    completed = _combine(tmp_path, expect=4)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds no coverage run to combine" in completed.stderr
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_refuses_fewer_parts_than_the_run_expects(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+
+    # Act
+    completed = _combine(tmp_path, expect=2)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds 1 of the 2 parts of the suite" in completed.stderr
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_refuses_a_part_that_holds_no_coverage_database(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    _run_coverage(settings, tmp_path / "shards" / "2", "-k", "not unit")
+    (tmp_path / "shards" / "2" / "coverage.sqlite").unlink()
+
+    # Act
+    completed = _combine(tmp_path, expect=2)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "holds no coverage.sqlite" in completed.stderr
+    assert not (tmp_path / "combined" / "coverage.sqlite").exists()
+
+
+def test_combine_keeps_an_earlier_result_when_it_refuses_a_part(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_coverage(settings, tmp_path / "combined")
+    earlier = (tmp_path / "combined" / "coverage.sqlite").read_bytes()
+    _run_coverage(settings, tmp_path / "shards" / "1", "-k", "unit")
+    (tmp_path / "shards" / "1" / "test-runs.jsonl").unlink()
+
+    # Act
+    completed = _combine(tmp_path, expect=1)
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert (tmp_path / "combined" / "coverage.sqlite").read_bytes() == earlier
+
+
+def _combine(root: Path, *, expect: int) -> subprocess.CompletedProcess[str]:
+    return _run_kit(
+        root / "mutation.toml",
+        "combine",
+        "--shards",
+        str(root / "shards"),
+        "--expect",
+        str(expect),
+        "--output",
+        str(root / "combined"),
+    )
+
+
+def _run_coverage(settings: Path, output: Path, *pytest_arguments: str) -> None:
+    arguments = ("coverage", "--output", str(output), "--", *pytest_arguments)
+    completed = _run_kit(settings, *arguments)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _read_results(coverage: Path) -> dict[str, str]:
+    records = _load_kit("records").read_run_records(coverage / "test-runs.jsonl")
+    return {record.test: record.result for record in records}
+
+
+def _map_tests_by_line(coverage: Path, source: Path, lines: range) -> dict[int, set[str]]:
+    tests = _load_kit("coverage_map").CoverageMap(coverage / "coverage.sqlite")
+    return {line: tests.list_tests_running(source, [line]) for line in lines}

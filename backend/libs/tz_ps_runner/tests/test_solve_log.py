@@ -95,7 +95,11 @@ def test_a_log_that_cannot_be_stored_does_not_fail_the_solve(
     )
     runner.solvers.add_solver(_TalkingSolver("Running HiGHS"))
     run_id = run_store.submit(
-        RunRequest(input=StoredVersionInput(network=stored_network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_network),
+            target=NewVersionTarget(),
+        )
     ).run_id
     job_id = run_store.get_latest_job(run_id).job_id
 

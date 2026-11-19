@@ -10,13 +10,13 @@ from tz_ps_models import DerivedValue, Framework
 from tz_ps_models.expressions import Cells
 
 from tests.support.waits import wait_until
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     DerivedValuesNotSupportedError,
     NetworkNotSolvedError,
     RunValuesNotHeldError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"

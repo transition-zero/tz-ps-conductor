@@ -1,5 +1,5 @@
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import { getCompareNetworkVersionsMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import { getCompareNetworkVersionsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { network, version } from "#/test/fixtures";
@@ -329,6 +329,7 @@ test("restore from the comparison's header restores the version compared from", 
 			series: { added: [], removed: [], changed: [] },
 			constraints: { added: [], removed: [], changed: [] },
 			derived_values: { added: [], removed: [], changed: [] },
+			snapshot_weightings: { changed: false, weightings: [] },
 			summary: { added: 0, removed: 0, changed: 0 },
 		}),
 	);

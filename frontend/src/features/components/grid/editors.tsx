@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import {
 	type ChangeEvent,
@@ -79,6 +79,8 @@ function defaultLabel(field: FieldDescription): string {
 export function TextEditor({
 	label,
 	initial,
+	typed,
+	caretIn,
 	placeholder,
 	numeric = false,
 	cell,
@@ -90,6 +92,8 @@ export function TextEditor({
 }: {
 	label: string;
 	initial: string;
+	typed?: string;
+	caretIn?: EditorProps["caretIn"];
 	placeholder?: string;
 	numeric?: boolean;
 	cell: EditorProps["cell"];
@@ -101,18 +105,39 @@ export function TextEditor({
 	// Takes a Ctrl/Cmd+Enter in place of `onCommit`, once the text checks.
 	onCommitAll?: (text: string, value: unknown) => void;
 }) {
-	const [text, setText] = useState(initial);
+	const [text, setText] = useState(typed ?? initial);
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
 	// Read on unmount, which a click elsewhere causes without a blur.
-	const pending = useRef({ text: initial, settled: false });
+	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ check, onCommit });
 	latest.current = { check, onCommit };
 
+	// Read once: the grid re-renders an open editor, and a later read has forgotten the
+	// double-click, which would select everything typed so far.
+	const [caret] = useState(() =>
+		typed === undefined ? caretIn?.(initial) : undefined,
+	);
 	useLayoutEffect(() => {
-		input.current?.focus();
-		input.current?.select();
-	}, []);
+		const element = input.current;
+		element?.focus();
+		if (element === null) {
+			return;
+		}
+		if (typed !== undefined) {
+			element.setSelectionRange(typed.length, typed.length);
+		} else if (caret === undefined) {
+			element.select();
+		} else {
+			element.setSelectionRange(caret, caret);
+			// The browser would otherwise leave a long value scrolled to its end.
+			const length = Math.max(element.value.length, 1);
+			element.scrollLeft = Math.max(
+				0,
+				(element.scrollWidth * caret) / length - element.clientWidth / 2,
+			);
+		}
+	}, [typed, caret]);
 
 	useEffect(
 		() => () => {
@@ -222,7 +247,15 @@ function asText(value: unknown): string {
 	return value === null || value === undefined ? "" : String(value);
 }
 
-export function ValueEditor({ row, colId, close, cell, range }: EditorProps) {
+export function ValueEditor({
+	row,
+	colId,
+	close,
+	cell,
+	range,
+	typed,
+	caretIn,
+}: EditorProps) {
 	const { fields, context, field } = useEditScope(colId);
 	if (field === undefined) {
 		return null;
@@ -233,6 +266,8 @@ export function ValueEditor({ row, colId, close, cell, range }: EditorProps) {
 		<TextEditor
 			label={field.display_name}
 			initial={initial}
+			typed={typed}
+			caretIn={caretIn}
 			placeholder={defaultPlaceholder(field)}
 			numeric={isNumeric(field)}
 			cell={cell}
@@ -292,7 +327,14 @@ export function ReferenceEditor({ row, colId, close }: EditorProps) {
 	);
 }
 
-export function NameEditor({ row, colId, close, cell }: EditorProps) {
+export function NameEditor({
+	row,
+	colId,
+	close,
+	cell,
+	typed,
+	caretIn,
+}: EditorProps) {
 	const { context } = useEditScope(colId);
 	const { data } = useSuspenseQuery(
 		componentRowsWithOutputsQueryOptions(
@@ -313,6 +355,8 @@ export function NameEditor({ row, colId, close, cell }: EditorProps) {
 		<TextEditor
 			label="Name"
 			initial={row.body.name}
+			typed={typed}
+			caretIn={caretIn}
 			cell={cell}
 			check={(text) => {
 				const name = text.trim();

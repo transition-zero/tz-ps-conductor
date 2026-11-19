@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
 	getListComponentsQueryKey,
-} from "@tz-ps-composer/sdk/generated/components/components";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+} from "@tz-ps-conductor/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
@@ -12,22 +12,22 @@ import {
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
 	getGetNetworkVersionQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -791,9 +791,9 @@ test("the network page shows its time axis and how many input series it holds", 
 
 	// Assert
 	const axis = timeAxisOf();
-	expect(axis.getByText("3")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T00:00")).toBeInTheDocument();
-	expect(axis.getByText("2030-01-01T02:00")).toBeInTheDocument();
+	expect(axis.getByText("Hourly · 3 timesteps")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 00:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01 02:00")).toBeInTheDocument();
 	expect(await axis.findByText("3 held")).toBeInTheDocument();
 });
 
@@ -822,6 +822,12 @@ test("a network with no time axis and no series says so", async () => {
 		),
 	).toBeInTheDocument();
 	expect(await timeAxisOf().findByText("None")).toBeInTheDocument();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Edit weightings…" }),
+	).toBeNull();
+	expect(
+		timeAxisOf().queryByRole("button", { name: "Weight by spacing" }),
+	).toBeNull();
 });
 
 function cacheSeriesReads(

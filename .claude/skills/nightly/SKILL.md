@@ -94,7 +94,9 @@ one line, and the run stops.
 
 1. `bash .claude/skills/nightly/setup-gh.sh` — installs `gh` when missing; `gh` then
    authenticates from `GH_TOKEN`. Every later shell command starts with
-   `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Record
+   `export PATH="/opt/node24/bin:$HOME/.local/bin:$PATH"`, since each Bash call is a fresh
+   shell. The environment's default `node` is 22, but `frontend/package.json` needs 24, as
+   CI runs, and a check under 22 can pass where CI fails. Record
    `ME=$(gh api user --jq .login)`; if it is empty, end the run with that as the final
    message. Then
    `bash .claude/skills/nightly/setup-trufflehog.sh`, which installs the pinned TruffleHog
@@ -192,7 +194,8 @@ Report only: this phase changes nothing on GitHub except the checklist comment. 
    deletes a branch.
 3. **Epics to tidy:** an open issue labelled `epic` whose sub-issues are all closed (close
    the epic?), and one whose first sub-issue's PR has merged while its body still holds the
-   design rather than "The design is `docs/specs/<file>` on `main`" (run `/epic sync <n>`).
+   design rather than "The design is `docs/specs/<file>` on `main`" (run
+   `/tz-skills:epic sync <n>`).
 
 Each finding is an item in the checklist (Phase 4).
 

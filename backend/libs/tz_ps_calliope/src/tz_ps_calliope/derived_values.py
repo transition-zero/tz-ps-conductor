@@ -71,7 +71,7 @@ def _find_target(parameter_type: ParameterType) -> str | None:
 
 class ValueLookup:
     """What a derived value's check and calculation read of Calliope's registry and of one
-    network: each component's ``techs`` and ``nodes`` are where Composer places it, as
+    network: each component's ``techs`` and ``nodes`` are where Conductor places it, as
     Calliope's results are. ``None`` as the network reads the registry alone."""
 
     def __init__(self, network: NetworkModel | None) -> None:

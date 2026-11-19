@@ -13,7 +13,7 @@ class LoadFailureReason(StrEnum):
     local file at all, a directory included.
 
     No member names a framework or a file format. This vocabulary belongs to the
-    ``FileLoader`` contract, which every framework's reader raises against, so a member
+    ``NetworkFileReader`` contract, which every format's reader raises against, so a member
     naming either would leave a second reader reporting its failure in the wrong terms,
     or growing the vocabulary one member per format. ``LOAD_FAILED`` is the catch-all,
     and which reader failed, in what format, is in the detail.
@@ -129,6 +129,18 @@ class DuplicateHandoverKeyError(Exception):
 
     def __str__(self) -> str:
         return f"a handover's objects cannot share the key {str(self.key)!r}"
+
+
+class UnknownScheduledJobError(Exception):
+    """The name reaches ``Exception.__init__`` so that ``args`` matches the constructor, as
+    ``ObjectNotFoundError`` does."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+    def __str__(self) -> str:
+        return f"no scheduled job is named {self.name!r}"
 
 
 class StepNotRecordedError(Exception):

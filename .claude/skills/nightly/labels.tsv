@@ -18,7 +18,7 @@ needs owner	d93f0b	A design choice or a larger ask waits for the PR's author; th
 needs owner review	d93f0b	The PR steward fixed this Dependabot PR; the Dependabot owner removes this label to let it merge
 decided-by-bot	c5def5	The PR body records a Minor decision the PR steward made
 steward:promote	5319e7	Set by the PR steward: a workflow marks this draft ready, then removes the label
-epic:approved	0e8a16	The epic's owner approved it: /epic approve may create its sub-issues
+epic:approved	0e8a16	The epic's owner approved it: /tz-skills:epic approve may create its sub-issues
 merge-risk:minimal	ededed	Set by the PR steward: CodeRabbit rates the merge risk Minimal
 merge-risk:low	1d76db	Set by the PR steward: CodeRabbit rates the merge risk Low
 merge-risk:moderate	fbca04	Set by the PR steward: CodeRabbit rates the merge risk Moderate

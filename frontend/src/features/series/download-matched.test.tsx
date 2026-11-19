@@ -1,17 +1,18 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
+import { clearDraftFromAnotherTab, storeDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -32,6 +33,7 @@ import {
 } from "#/test/render";
 import {
 	answerUnchanged,
+	captureBatches,
 	capturePatches,
 	serveSeriesCsv,
 	serveTypeSeries,
@@ -233,13 +235,11 @@ test("with unsaved edits, Download CSV asks to save the draft first, then downlo
 	await userEvent.click(await matchedButton());
 	const dialog = within(
 		await screen.findByRole("dialog", {
-			name: "Save the series draft before downloading",
+			name: "Save the draft before downloading",
 		}),
 	);
 	expect(requests).toEqual([]);
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 	await waitFor(() => expect(downloads).toHaveLength(1));
 
 	// Assert
@@ -247,6 +247,205 @@ test("with unsaved edits, Download CSV asks to save the draft first, then downlo
 	expect(patches[0]?.ifMatch).toBe('"v-7"');
 	expect(requests.map(({ body }) => body.version)).toEqual(["v-10"]);
 	expect(await downloads[0]?.text).toBe(WIDE_SERIES.csv);
+});
+
+test("the save before a download that another tab's save or discard empties stays closed after the next edit", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await typeInto(0, "plain", "9");
+	await userEvent.click(await matchedButton());
+	await screen.findByRole("dialog", {
+		name: "Save the draft before downloading",
+	});
+	clearDraftFromAnotherTab();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await typeInto(1, "plain", "8");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("1", "plain"))).toHaveTextContent(
+			"8",
+		),
+	);
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("the save before a download saves the whole draft, components and series, as one version", async () => {
+	// Arrange
+	arrangeSet();
+	const batches = captureBatches();
+	const patches = capturePatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "plain",
+				patch: { carrier: "solar" },
+				before: { carrier: "wind" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderSet();
+	await typeInto(0, "plain", "9");
+
+	// Act
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(batches.map(({ ifMatch, form }) => ({ ifMatch, form }))).toEqual([
+		{ ifMatch: '"v-7"', form: true },
+	]);
+	expect(patches).toEqual([]);
+	expect(requests.map(({ body }) => body.version)).toEqual(["v-9"]);
+});
+
+test("the download after the save asks for the matched components under the names the save gave them, leaving out those it deleted", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "plain",
+				patch: { name: "renamed" },
+				before: { name: "plain" },
+			},
+			{
+				op: "delete",
+				type: "generators",
+				name: "idle",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderSet();
+	await typeInto(0, "+plus", "9");
+
+	// Act
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(requests.map(({ body }) => body.components)).toEqual([
+		["renamed", "=SUM(A1)", "with,comma", 'say "hi"', "+plus"],
+	]);
+});
+
+test("Go to cell on a refusal in the save before a download opens the refused component's type", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches(() =>
+		problemResponse(
+			422,
+			"invalid-component-attributes",
+			"operations[0]: the component's attributes are not valid",
+			{
+				errors: [
+					{ location: "operations[0].carrier", message: "Unknown carrier." },
+				],
+			},
+		),
+	);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "plain",
+				patch: { carrier: "solar" },
+				before: { carrier: "wind" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+	await typeInto(0, "plain", "9");
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Go to cell" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/generators",
+		),
+	);
+	expect(downloads).toEqual([]);
+});
+
+test("a 412 on the save before a download saves nothing and shows the one draft stale", async () => {
+	// Arrange
+	arrangeSet();
+	let current = "v-7";
+	server.use(
+		getGetNetworkMockHandler(() =>
+			network("Iberia 2035", "iberia-base", {
+				version_id: current,
+				timesteps: WIDE_SERIES.timesteps,
+				component_counts: { generators: WIDE_SERIES.components.length },
+			}),
+		),
+	);
+	capturePatches(() => {
+		current = "v-8";
+		return problemResponse(412, "precondition-failed", "Changed.");
+	});
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	await renderSet();
+	await typeInto(0, "plain", "9");
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	const bar = within(await screen.findByRole("region", { name: "Draft" }));
+	expect(await bar.findByText("STALE")).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(requests).toEqual([]);
 });
 
 test("a refused download shows the server's reason in a toast and saves no file", async () => {

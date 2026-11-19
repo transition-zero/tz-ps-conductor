@@ -42,6 +42,9 @@ class Measure:
     """False for one number for the whole run."""
     framework_units: Mapping[str, str] = field(default_factory=dict, hash=False)
     """The unit on a framework that reports its own, keyed as ``frameworks`` is."""
+    component_types: frozenset[str] | None = None
+    """The types a measure has rows of, such as a price only buses have; None for every
+    type. A client lists the measure only on the types named."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -73,6 +76,22 @@ MEASURES = (
         MEGAWATT,
         False,
         frozenset({PYPSA}),
+    ),
+    Measure(
+        "optimal_energy_capacity",
+        "The energy capacity the solve chose for each store and storage unit.",
+        MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
+    ),
+    Measure(
+        "installed_energy_capacity",
+        "The energy capacity each store and storage unit had before the solve.",
+        MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        component_types=frozenset({"Store", "StorageUnit"}),
     ),
     Measure(
         "supply",
@@ -107,12 +126,45 @@ MEASURES = (
         framework_units={CALLIOPE: COST},
     ),
     Measure(
+        "start_up_opex",
+        "The start-up cost each component paid in each timestep, which opex includes.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+    ),
+    Measure(
+        "shut_down_opex",
+        "The shut-down cost each component paid in each timestep, which opex includes.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+    ),
+    Measure(
         "revenue",
         "What each component earned at the market price in each timestep.",
         CURRENCY,
         True,
         frozenset({PYPSA}),
         is_priced=True,
+    ),
+    Measure(
+        "congestion_rent",
+        "What each line earned from the price difference between its buses, in each timestep.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+        is_priced=True,
+        component_types=frozenset({"Line"}),
+    ),
+    Measure(
+        "load_weighted_price",
+        "Each bus's price over the horizon, weighted at each timestep by the objective "
+        "weighting and by all that the bus withdraws.",
+        CURRENCY_PER_MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        is_priced=True,
+        component_types=frozenset({"Bus"}),
     ),
 )
 

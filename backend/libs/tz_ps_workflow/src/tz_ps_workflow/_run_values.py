@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import JsonValue, TypeAdapter
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 from tz_ps_workflow._frameworks import is_other_framework
 from tz_ps_workflow._graph import Variable, WorkflowGraph
 from tz_ps_workflow._types import build_type_text

@@ -1,8 +1,8 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
-import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
+import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
 import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
@@ -27,6 +27,9 @@ export function referenceTargets(
 
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
+
+export const isBool = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
 
 export const isSeriesCapable = (field: FieldDescription) =>
 	field.series_support !== "none" && !field.is_output;
@@ -96,30 +99,38 @@ function compareSuffixes(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Ranked inputs, then ranked outputs, each in rank order, then the rest as declared.
-function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
+// Ranked inputs, then ranked outputs, each in rank order, then a committable type's
+// unit commitment outputs, then the rest as declared.
+function inRankOrder(
+	fields: readonly FieldDescription[],
+	committable: boolean,
+): FieldDescription[] {
 	const group = (field: FieldDescription) =>
-		field.default_rank === null ? 2 : field.is_output ? 1 : 0;
+		field.default_rank !== null
+			? field.is_output
+				? 1
+				: 0
+			: committable &&
+					field.is_output &&
+					field.group === ParameterGroup.unit_commitment
+				? 2
+				: 3;
 	return [...fields].sort(
 		(a, b) =>
 			group(a) - group(b) || (a.default_rank ?? 0) - (b.default_rank ?? 0),
 	);
 }
 
-// Each output follows the input it is paired with, after the rank order has parted them,
-// unless the output is ranked and its input is not: it then keeps its rank.
+// An unranked output follows its paired input when that input is unranked too, so the
+// ranked outputs stay ahead of every unranked one.
 function afterItsInput(
 	fields: readonly FieldDescription[],
 ): FieldDescription[] {
 	const byName = new Map(fields.map((field) => [field.name, field]));
-	const paired = (field: FieldDescription) => {
-		const input =
-			field.paired_input === null ? undefined : byName.get(field.paired_input);
-		return (
-			input !== undefined &&
-			(field.default_rank === null || input.default_rank !== null)
-		);
-	};
+	const paired = (field: FieldDescription) =>
+		field.default_rank === null &&
+		field.paired_input !== null &&
+		byName.get(field.paired_input)?.default_rank === null;
 	return fields
 		.filter((field) => !paired(field))
 		.flatMap((field) => [
@@ -172,6 +183,7 @@ export function gridFields(
 	return afterItsInput(
 		inRankOrder(
 			description.fields.filter((field) => outputs || !field.is_output),
+			rows.some((row) => row.committable === true),
 		),
 	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
@@ -198,6 +210,52 @@ export function defaultColumns(
 			)
 			.map((field) => field.name),
 	);
+}
+
+const EVENT_COSTS = [
+	{ output: "start_up", cost: "start_up_cost", words: "start-up" },
+	{ output: "shut_down", cost: "shut_down_cost", words: "shut-down" },
+];
+
+// A start-up or shut-down output reads 1 where nothing is charged for it, as the
+// solver is then free to set it. A column header covers every row, so the note shows
+// only when every row's cost is 0. A cost held as a series is not in a body, so a type
+// with one for the cost gets no note.
+export function zeroCostNotes(
+	fields: readonly FieldDescription[],
+	rows: readonly ComponentBody[],
+	series: TypeSeries = NO_SERIES,
+): Record<string, string> {
+	const notes: Record<string, string> = {};
+	for (const { output, cost, words } of EVENT_COSTS) {
+		const costField = fields.find((field) => field.name === cost);
+		if (
+			costField !== undefined &&
+			Object.keys(series[cost] ?? {}).length === 0 &&
+			rows.length > 0 &&
+			rows.every(
+				(row) => (isSet(row, cost) ? row[cost] : costField.default) === 0,
+			)
+		) {
+			notes[output] = `Not events: the ${words} cost is 0.`;
+		}
+	}
+	return notes;
+}
+
+export function defaultOutputs(
+	fields: readonly FieldDescription[],
+	rows: readonly ComponentBody[],
+): string[] {
+	const committable = rows.some((row) => row.committable === true);
+	return fields
+		.filter(
+			(field) =>
+				field.is_output &&
+				(field.default_rank !== null ||
+					(committable && field.group === ParameterGroup.unit_commitment)),
+		)
+		.map((field) => field.name);
 }
 
 // `fields` in the order the server lists the type's attributes, which is by group with

@@ -1,13 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
-import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
+import type { NetworkSeriesWrite } from "@tz-ps-conductor/sdk/generated/model/networkSeriesWrite";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
 import {
 	useUpdateNetworkSeries,
 	useWriteNetworkSeriesItem,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	type ComponentProps,
 	type ReactNode,
@@ -407,10 +407,12 @@ export function SaveFooter({
 	submitting,
 	ready,
 	onCancel,
+	label = "Save as a new version",
 }: {
 	submitting: boolean;
 	ready: boolean;
 	onCancel: () => void;
+	label?: string;
 }) {
 	return (
 		<DialogFooter>
@@ -423,7 +425,7 @@ export function SaveFooter({
 				Cancel
 			</Button>
 			<Button type="submit" disabled={submitting || !ready}>
-				{submitting ? "Saving…" : "Save as a new version"}
+				{submitting ? "Saving…" : label}
 			</Button>
 		</DialogFooter>
 	);

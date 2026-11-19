@@ -20,7 +20,6 @@ from tz_ps_datawarehouse import (
     CorruptRecordError,
     NetworkNotFoundError,
     ProjectNotFoundError,
-    ReservedProjectError,
     SolveResult,
     VersionNotFoundError,
 )
@@ -149,7 +148,7 @@ class TestAListingSurvivesAnUnreadableRecord:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path)
 
-        records = warehouse.list_records("acme")
+        records = warehouse.read_records_in_project("acme")
 
         assert [record.key.name for record in records] == ["baseline"]
         assert records[0].framework_name == "pypsa"
@@ -178,16 +177,15 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.get_version(NetworkKey(project="acme", name="baseline"))
 
-    def test_a_listing_of_a_record_with_no_readable_identity_reports_corruption(
+    def test_a_record_listing_leaves_out_a_record_with_no_readable_identity(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
 
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.read_records_in_project("acme") == []
 
-    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+    def test_a_null_framework_name_is_corrupt_to_a_read_and_left_out_of_a_record_listing(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         warehouse._create_the_first_version(_network(), title="first")
@@ -196,8 +194,7 @@ class TestAListingSurvivesAnUnreadableRecord:
 
         with pytest.raises(CorruptRecordError):
             warehouse.list("acme")
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.read_records_in_project("acme") == []
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 
@@ -678,13 +675,17 @@ class TestRecords:
         # Assert
         assert len(reads) == 1
 
-    def test_list_records_covers_the_same_networks_as_list(
+    def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
         warehouse._create_the_first_version(_network(project="acme", name="a"), title="v1")
         warehouse._create_the_first_version(_network(project="other", name="c"), title="v1")
-        assert [record.key for record in warehouse.list_records()] == warehouse.list()
-        assert [record.key for record in warehouse.list_records("acme")] == warehouse.list("acme")
+        assert [
+            summary.key for summary in warehouse.list_summaries(limit=10).items
+        ] == warehouse.list()
+        assert [
+            record.key for record in warehouse.read_records_in_project("acme")
+        ] == warehouse.list("acme")
 
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:
@@ -721,13 +722,6 @@ class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
         assert project_warehouse.get("acme").project.description == "Acme's networks"
-
-    def test_refuses_creating_the_unassigned_project_explicitly(
-        self, project_warehouse: GitJsonProjectWarehouse
-    ) -> None:
-        with pytest.raises(ReservedProjectError):
-            project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectUpdate:
@@ -839,14 +833,21 @@ class TestAProjectDeletedWithItsNetworks:
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         # Assert
-        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert [record.project.name for record in projects.list()] == ["other"]
         assert networks.list() == [NetworkKey(project="other", name="baseline")]
 
 
 class TestProjectExists:
-    def test_unassigned_project_always_exists(
+    def test_the_unassigned_project_does_not_exist_until_it_is_created(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
+        # Arrange
+        assert not project_warehouse.exists("")
+
+        # Act
+        project_warehouse.create(ProjectModel(name=""))
+
+        # Assert
         assert project_warehouse.exists("")
 
     def test_false_for_a_path_traversal_name(
@@ -877,7 +878,7 @@ class TestProjectListing:
     ) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
-        assert [record.project.name for record in project_warehouse.list()] == ["", "alpha", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["alpha", "zeta"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:

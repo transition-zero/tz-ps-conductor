@@ -9,8 +9,9 @@
   them, the explorer reads pages until a random `total`, and every test that renders
   the shell hangs.
 - **`setup.ts` resets, after each test, every store the app keeps at module level**:
-  toasts, the IndexedDB stand-in, the loaded series drafts, the unstored drafts and the
-  folder imports. The folder imports are forgotten before the Import networks dialog
+  toasts, the IndexedDB stand-in, the loaded drafts and the folder imports. It waits for
+  the drafts' queued writes before it clears the IndexedDB stand-in, or a write lands in
+  the next test. The folder imports are forgotten before the Import networks dialog
   closes, since the close would send a running import to a toast. A store left out
   leaks into the next test.
 - **`canvas.ts` stands in for the canvas jsdom lacks,** so uPlot paints; it paints in a

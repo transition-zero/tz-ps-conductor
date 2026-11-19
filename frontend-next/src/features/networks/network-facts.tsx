@@ -1,0 +1,570 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkOptions, notFound } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type {
+	Network,
+	NetworkStatus,
+	Run,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { type ReactNode, useState } from "react";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
+import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
+import {
+	componentRows,
+	describeWeighting,
+	isSameWeighting,
+	typeLabel,
+	weightingLabel,
+	weightingNames,
+} from "@/features/networks/utils";
+import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
+import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
+import { latestRunQueryOptions } from "@/features/runs/utils";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
+import { isApiNotFound } from "@/lib/errors";
+import { useRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import {
+	Blocks,
+	CalendarClock,
+	ChevronFirst,
+	ChevronLast,
+	ChevronRight,
+	Clock,
+	Copy,
+	FolderOpen,
+	GitCommitHorizontal,
+	ListChecks,
+	Weight,
+} from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+const ROW =
+	"flex w-full items-center gap-3 rounded-lg px-2 py-1.25 text-start text-sm";
+const LINK_ROW = "group/row transition-colors hover:bg-foreground/6";
+const ROW_ICON = "size-4.5";
+const ICON = "flex size-6 shrink-0 items-center justify-center";
+
+const OUTCOME_DOT: Record<NetworkStatus, string> = {
+	succeeded: RUN_STATUS_DOT.succeeded,
+	failed: RUN_STATUS_DOT.failed,
+	invalid: RUN_STATUS_DOT.failed,
+	infeasible: "bg-warning",
+	not_run: "border border-dashed border-foreground-faint",
+};
+
+function Chevron({ shown }: { shown: boolean }) {
+	return shown ? (
+		<ChevronRight className="-ms-2 -me-1 size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover/row:opacity-100" />
+	) : (
+		<span className="-ms-2 -me-1 w-3.5 shrink-0" />
+	);
+}
+
+function Row({
+	icon,
+	label,
+	value,
+	link,
+	onClick,
+	muted = false,
+	className,
+}: {
+	icon: ReactNode;
+	label: ReactNode;
+	value: ReactNode;
+	link?: LinkOptions;
+	onClick?: () => void;
+	muted?: boolean;
+	className?: string;
+}) {
+	const body = (
+		<>
+			<span
+				className={cn(
+					ICON,
+					muted ? "text-muted-foreground" : "text-foreground",
+				)}
+			>
+				{icon}
+			</span>
+			<span className="shrink-0 text-foreground">{label}</span>{" "}
+			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
+				{value}
+			</span>
+			<Chevron shown={link !== undefined || onClick !== undefined} />
+		</>
+	);
+	if (onClick !== undefined)
+		return (
+			<button
+				type="button"
+				onClick={onClick}
+				className={cn(ROW, LINK_ROW, className)}
+			>
+				{body}
+			</button>
+		);
+	return link === undefined ? (
+		<div className={cn(ROW, className)}>{body}</div>
+	) : (
+		<Link {...link} className={cn(ROW, LINK_ROW, className)}>
+			{body}
+		</Link>
+	);
+}
+
+function Dot({ className }: { className: string }) {
+	return (
+		<span
+			aria-hidden
+			className={cn("size-1.75 shrink-0 rounded-full", className)}
+		/>
+	);
+}
+
+function Stamp({ label }: { label: string }) {
+	const shown = timestepLabel(label);
+	const [, date, time] =
+		/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}.*)$/.exec(shown) ?? [];
+	return time === undefined ? (
+		<span className="truncate">{shown}</span>
+	) : (
+		<span className="truncate">
+			{date}
+			<span className="sr-only"> </span>
+			<span className="ms-2.5 text-muted-foreground">{time}</span>
+		</span>
+	);
+}
+
+function ComponentRows({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t, i18n } = useLingui();
+	const { project, name } = network;
+	const types = useQuery(
+		getListFrameworkComponentTypesQueryOptions(network.framework),
+	);
+	const counts = network.component_counts ?? {};
+	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+	const links = tabLinks(project, name, version ?? null);
+	const [expanded, setExpanded] = useState(false);
+	const declared = types.isError ? undefined : types.data?.items;
+	const rows =
+		declared === undefined ? [] : componentRows(declared, counts, expanded);
+	const hides =
+		declared !== undefined &&
+		componentRows(declared, counts).length <
+			componentRows(declared, counts, true).length;
+	return (
+		<>
+			{types.isError ? (
+				<ReadFailed
+					error={types.error}
+					onRetry={() => void types.refetch()}
+					className="p-2"
+				/>
+			) : (
+				types.data === undefined && (
+					<div className="flex flex-col gap-2 p-2">
+						{["a", "b", "c", "d", "e"].map((key) => (
+							<Skeleton key={key} className="h-5 w-full bg-foreground/8" />
+						))}
+					</div>
+				)
+			)}
+			<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
+				{rows.map(({ token, glyph, count }) => (
+					<li key={token}>
+						<Row
+							icon={<ComponentGlyph glyph={glyph} />}
+							label={typeLabel(token)}
+							value={i18n.number(count)}
+							link={componentTypeLink(project, name, version ?? null, token)}
+						/>
+					</li>
+				))}
+				<li>
+					<Link
+						{...links.components}
+						className={cn(
+							ROW,
+							LINK_ROW,
+							"mt-0.5 py-1.75 font-medium text-foreground-secondary hover:text-foreground",
+						)}
+					>
+						<span className={cn(ICON, "text-muted-foreground")}>
+							<Blocks className="size-4" />
+						</span>
+						<span>{t`All components`}</span>{" "}
+						<span className="ms-auto font-normal text-muted-foreground tabular-nums">
+							{i18n.number(total)}
+						</span>
+						<Chevron shown />
+					</Link>
+				</li>
+			</ul>
+			{hides && (
+				<Button
+					variant="link"
+					size="xs"
+					onClick={() => setExpanded((shown) => !shown)}
+				>
+					{expanded ? t`Show fewer` : t`Show all types`}
+				</Button>
+			)}
+		</>
+	);
+}
+
+type Versions = ReturnType<typeof useNetworkVersions>;
+
+function Failed({
+	query,
+}: {
+	query: { error: unknown; refetch: () => unknown };
+}) {
+	return (
+		<ReadFailed
+			error={query.error}
+			onRetry={() => void query.refetch()}
+			className="items-end text-end"
+		/>
+	);
+}
+
+function VersionRow({
+	network,
+	versions,
+}: {
+	network: Network;
+	versions: Versions;
+}) {
+	const { t, i18n } = useLingui();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { project, name } = network;
+	const shown = versions.data?.items.find(
+		(each) => each.version_id === network.version_id,
+	);
+	return (
+		<Row
+			icon={<GitCommitHorizontal className={ROW_ICON} />}
+			label={t`Version`}
+			value={
+				versions.isError ? (
+					<Failed query={versions} />
+				) : versions.data === undefined ? (
+					<Skeleton className="h-4 w-32 bg-foreground/8" />
+				) : (
+					shown && (
+						<span className="truncate">
+							{shown.title
+								? t`v${i18n.number(shown.version_number)} · ${shown.title}`
+								: t`v${i18n.number(shown.version_number)}`}
+						</span>
+					)
+				)
+			}
+			link={
+				!versions.isError && keepsNetworkHistory(capabilities.data)
+					? {
+							to: "/projects/$project/networks/$name/versions",
+							params: { project, name },
+						}
+					: undefined
+			}
+		/>
+	);
+}
+
+function LastSolveRow({
+	network,
+	version,
+	versions,
+}: {
+	network: Network;
+	version?: string;
+	versions: Versions;
+}) {
+	const { t } = useLingui();
+	const { project, name } = network;
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		enabled: version === undefined,
+	});
+	const failed = version === undefined && latest.isError;
+	return (
+		<Row
+			icon={<ListChecks className={ROW_ICON} />}
+			label={t`Last solve`}
+			value={
+				version !== undefined ? (
+					<VersionOutcome status={network.status ?? "not_run"} />
+				) : failed ? (
+					<Failed query={latest} />
+				) : latest.data === undefined ? (
+					<Skeleton className="h-4 w-28 bg-foreground/8" />
+				) : (
+					<RunOutcome run={latest.data.items[0]} versions={versions} />
+				)
+			}
+			link={
+				failed || version !== undefined
+					? undefined
+					: {
+							to: "/projects/$project/networks/$name/solve",
+							params: { project, name },
+						}
+			}
+		/>
+	);
+}
+
+function RunOutcome({ run, versions }: { run?: Run; versions: Versions }) {
+	const { t, i18n } = useLingui();
+	const words = useRunStatusLabels();
+	if (run === undefined) return <VersionOutcome status="not_run" />;
+	const word = words[run.status];
+	const number = versions.data?.items.find(
+		(each) => each.version_id === run.network?.version_id,
+	)?.version_number;
+	return (
+		<>
+			<Dot className={RUN_STATUS_DOT[run.status]} />
+			<span className="truncate">
+				{number === undefined ? word : t`${word} on v${i18n.number(number)}`}
+			</span>
+		</>
+	);
+}
+
+function VersionOutcome({ status }: { status: NetworkStatus }) {
+	const words = useNetworkStatusLabels();
+	return (
+		<>
+			<Dot className={OUTCOME_DOT[status]} />
+			<span>{words[status]}</span>
+		</>
+	);
+}
+
+function WeightingsRow({
+	network,
+	version,
+	onEdit,
+}: {
+	network: Network;
+	version?: string;
+	onEdit?: () => void;
+}) {
+	const { t } = useLingui();
+	const weightings = useQuery(
+		getGetNetworkSnapshotWeightingsQueryOptions(
+			network.project,
+			network.name,
+			version === undefined ? undefined : { version },
+		),
+	);
+	if (isApiNotFound(weightings.error)) throw notFound();
+	const label = t`Weightings`;
+	const icon = <Weight className={ROW_ICON} />;
+	if (weightings.data === undefined || weightings.isError)
+		return (
+			<li>
+				<Row
+					icon={icon}
+					label={label}
+					value={
+						weightings.isError ? (
+							<Failed query={weightings} />
+						) : (
+							<Skeleton className="h-4 w-36 bg-foreground/8" />
+						)
+					}
+				/>
+			</li>
+		);
+	const held = weightings.data.weightings;
+	const kinds = weightingNames(held)
+		.map((kind) => [kind, held[kind] ?? []] as const)
+		.filter(([, values]) => values.length > 0);
+	const [first] = kinds;
+	if (first === undefined) return null;
+	const shared = kinds.every(([, values]) => isSameWeighting(values, first[1]));
+	return (
+		<li>
+			<Row
+				icon={icon}
+				label={label}
+				onClick={onEdit}
+				value={
+					<span className="truncate">
+						{shared ? describeWeighting(first[1]) : t`Differ by kind`}
+					</span>
+				}
+			/>
+			{!shared && (
+				<ul className="flex flex-col gap-0.5 pb-1 text-sm">
+					{kinds.map(([kind, values]) => (
+						<li key={kind} className="flex items-center gap-3 ps-11 pe-2">
+							<span className="text-muted-foreground">
+								{weightingLabel(kind)}
+							</span>{" "}
+							<span className="ms-auto text-end text-foreground-secondary tabular-nums">
+								{describeWeighting(values)}
+							</span>
+							<Chevron shown={false} />
+						</li>
+					))}
+				</ul>
+			)}
+		</li>
+	);
+}
+
+export function NetworkFacts({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t } = useLingui();
+	const relative = useRelativeTime();
+	const versions = useNetworkVersions(network.project, network.name);
+	const { project } = network;
+	const timesteps = network.timesteps ?? [];
+	const first = timesteps[0];
+	const last = timesteps[timesteps.length - 1];
+	const copiedFrom = versions.data?.items[0]?.copied_from;
+	const count = timesteps.length;
+	const [editingAxis, setEditingAxis] = useState(false);
+	const [editingWeightings, setEditingWeightings] = useState(false);
+
+	return (
+		<>
+			<div className="mx-1 rounded-xl bg-background p-1">
+				<ComponentRows network={network} version={version} />
+			</div>
+			<div aria-hidden className="-mx-3 mt-4 border-t" />
+			<ul aria-label={t`Facts`} className="mt-3 flex flex-col gap-0.5 px-1">
+				<li>
+					<Row
+						icon={<FolderOpen className={ROW_ICON} />}
+						label={t`Project`}
+						value={<span className="truncate">{project}</span>}
+						link={{ to: "/projects/$project", params: { project } }}
+					/>
+				</li>
+				{copiedFrom && (
+					<li>
+						<Row
+							icon={<Copy className={ROW_ICON} />}
+							label={t`Copied from`}
+							value={<span className="truncate">{copiedFrom.network}</span>}
+							link={{
+								to: "/projects/$project/networks/$name/versions/$version",
+								params: {
+									project: copiedFrom.project,
+									name: copiedFrom.network,
+									version: copiedFrom.version_id,
+								},
+							}}
+						/>
+					</li>
+				)}
+				<li>
+					<VersionRow network={network} versions={versions} />
+				</li>
+				<li>
+					<Row
+						icon={<CalendarClock className={ROW_ICON} />}
+						label={t`Snapshots`}
+						muted={count === 0}
+						onClick={
+							version === undefined ? () => setEditingAxis(true) : undefined
+						}
+						value={
+							count === 0 ? (
+								<span className="text-muted-foreground">{t`Not set`}</span>
+							) : (
+								t`${plural(count, { one: "# snapshot", other: "# snapshots" })}`
+							)
+						}
+					/>
+				</li>
+				{first !== undefined && last !== undefined && (
+					<>
+						<li>
+							<Row
+								icon={<ChevronFirst className={ROW_ICON} />}
+								label={t`First snapshot`}
+								value={<Stamp label={first} />}
+							/>
+						</li>
+						<li>
+							<Row
+								icon={<ChevronLast className={ROW_ICON} />}
+								label={t`Last snapshot`}
+								value={<Stamp label={last} />}
+							/>
+						</li>
+						<WeightingsRow
+							network={network}
+							version={version}
+							onEdit={
+								version === undefined
+									? () => setEditingWeightings(true)
+									: undefined
+							}
+						/>
+					</>
+				)}
+				<li>
+					<LastSolveRow
+						network={network}
+						version={version}
+						versions={versions}
+					/>
+				</li>
+				<li>
+					<Row
+						icon={<Clock className={ROW_ICON} />}
+						label={t`Last updated`}
+						value={relative(network.updated_at)}
+					/>
+				</li>
+			</ul>
+			{version === undefined && (
+				<>
+					<EditTimeAxisDialog
+						network={network}
+						open={editingAxis}
+						onOpenChange={setEditingAxis}
+					/>
+					<EditWeightingsDialog
+						network={network}
+						open={editingWeightings}
+						onOpenChange={setEditingWeightings}
+					/>
+				</>
+			)}
+		</>
+	);
+}

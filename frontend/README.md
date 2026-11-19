@@ -1,6 +1,6 @@
 # Frontend
 
-Frontend for the TZ Power System Composer — a React SPA built with Vite and
+Frontend for Conductor — a React SPA built with Vite and
 TanStack Router.
 
 | Piece | Choice |
@@ -9,7 +9,7 @@ TanStack Router.
 | Routing | TanStack Router, file-based |
 | Server state | TanStack Query |
 | Forms | TanStack Form |
-| API client | `@tz-ps-composer/sdk`, in `../frontend-sdk/` |
+| API client | `@tz-ps-conductor/sdk`, in `../frontend-sdk/` |
 | Components | shadcn/ui on Base UI |
 | Styling | Tailwind |
 | Tests | Vitest + Testing Library + MSW |

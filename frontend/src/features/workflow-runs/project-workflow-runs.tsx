@@ -6,9 +6,9 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
-import { getListWorkflowRunsQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
+import { getListWorkflowRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { formatMoment, formatSolveTime } from "#/features/runs/run-format";
 import { formatCount } from "#/lib/format-number";
@@ -41,6 +41,9 @@ export function prefetchProjectWorkflowRuns(
 export function ProjectWorkflowRuns({ project }: { project: string }) {
 	const [page, setPage] = useState(1);
 	const runs = useQuery(workflowRunsQueryOptions(project, page));
+	if (runs.data?.total === 0) {
+		return null;
+	}
 	return (
 		<PageSection title="Workflow runs" className="shrink-0">
 			<RunList runs={runs} />
@@ -62,9 +65,6 @@ function RunList({ runs }: { runs: UseQueryResult<WorkflowRunPage> }) {
 		) : (
 			<Skeleton className="h-24 w-full" />
 		);
-	}
-	if (runs.data.items.length === 0) {
-		return <Remark>No workflow runs yet.</Remark>;
 	}
 	return (
 		<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-md border bg-background text-sm">

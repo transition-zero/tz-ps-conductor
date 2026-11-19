@@ -1,18 +1,18 @@
 import { File as NodeFile } from "node:buffer";
 import { fireEvent } from "@testing-library/react";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -31,6 +31,7 @@ import {
 	networkPage,
 	portFamily,
 } from "#/test/fixtures";
+import { refuseIndexedDbWrites } from "#/test/indexed-db";
 import { renderComponentGrid } from "#/test/networks";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { LABELS } from "#/test/series";
@@ -952,9 +953,7 @@ describe("storage", () => {
 		arrange();
 		const dialog = await importFile(textFile("g.csv", "name,bus\nG1,ES1\n"));
 		await review(dialog);
-		vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-			throw new DOMException("full", "QuotaExceededError");
-		});
+		refuseIndexedDbWrites();
 
 		// Act
 		await userEvent.click(

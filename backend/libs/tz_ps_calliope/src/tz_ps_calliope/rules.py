@@ -24,12 +24,13 @@ from tz_ps_calliope.registry import load_registry
 GLOBAL_NAME: Final = "global"
 TRANSMISSION: Final = "transmission"
 _LINKS: Final = ("link_from", "link_to")
+_TIMESTEP_WEIGHTS: Final = "timestep_weights"
 # A TechNode's values are its Tech's at one node, so the two are one level.
 _LEVELS: Final = {TECH: TECH, TECH_NODE: TECH, NODE: NODE, GLOBAL: GLOBAL}
 _MOST_SPECIFIC_FIRST: Final = (TECH, NODE, GLOBAL)
 # Calliope's AttrStr, the names its maths files take.
 _MATH_NAME: Final = re.compile(r"[^_^\d]\w*")
-CONSTRAINTS_MATH_NAME: Final = "composer_constraints"
+CONSTRAINTS_MATH_NAME: Final = "conductor_constraints"
 """The maths name a solve applies the network's custom constraints under, after every file
 of `Global.math`, which therefore may not hold it."""
 
@@ -44,6 +45,7 @@ def list_network_problems(model: NetworkModel) -> list[Inconsistency]:
     components = _group_by_type(model)
     return [
         *_list_global_problems(components),
+        *_list_timestep_weight_problems(components),
         *_list_tech_node_problems(components),
         *_list_link_problems(model, components),
         *_list_math_problems(model, components),
@@ -97,6 +99,29 @@ def _list_global_problems(components: _Components) -> list[Inconsistency]:
         for held in components.get(GLOBAL, ())
         if held.name != GLOBAL_NAME
     ]
+
+
+# Calliope 0.7.0 weighs every timestep of a model that is not clustered 1, and drops the
+# weights it is given without a word; Conductor refuses clustering.
+def _list_timestep_weight_problems(components: _Components) -> list[Inconsistency]:
+    return [
+        _build_problem(held, _TIMESTEP_WEIGHTS, "a Calliope network weighs every timestep 1")
+        for held in components.get(GLOBAL, ())
+        if not all(_is_one(value) for value in _list_timestep_weights(held))
+    ]
+
+
+def _list_timestep_weights(component: ComponentModel) -> list[object]:
+    held = component.metadata.get(_TIMESTEP_WEIGHTS)
+    values: list[object] = [] if held is None else [held]
+    for parameter in component.parameters:
+        if parameter.attribute == _TIMESTEP_WEIGHTS:
+            values.extend(parameter.values)
+    return values
+
+
+def _is_one(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value == 1
 
 
 def _list_tech_node_problems(components: _Components) -> list[Inconsistency]:
@@ -221,7 +246,7 @@ def _check_entries(content: Mapping[Any, Any]) -> list[str]:
             reasons.append(f"names {name!r}, which is not a maths name (one word in snake_case)")
         elif name == CONSTRAINTS_MATH_NAME:
             reasons.append(
-                f'names "{name}", but Composer applies the network\'s custom constraints under '
+                f'names "{name}", but Conductor applies the network\'s custom constraints under '
                 "that name; rename it"
             )
         elif entry is None and name not in built_in:

@@ -18,6 +18,7 @@ import {
 import { SheetRow } from "./sheet-field";
 
 export const MOST_NAMES = 100;
+export const NAME_INPUT_ID = "add-component-name";
 
 export interface NameEntry {
 	id: number;
@@ -64,7 +65,7 @@ export function NamesField({
 	const prefix = useId();
 	const single = names.length === 1;
 	const inputId = (entry: NameEntry) =>
-		single ? "add-component-name" : `${prefix}-${entry.id}`;
+		single ? NAME_INPUT_ID : `${prefix}-${entry.id}`;
 
 	useEffect(() => {
 		if (focus === undefined) {
@@ -109,7 +110,7 @@ export function NamesField({
 			<SheetRow
 				label="Name"
 				htmlFor={inputId(first)}
-				hint="required"
+				required
 				invalid={error !== undefined}
 				after={after}
 			>
@@ -119,6 +120,7 @@ export function NamesField({
 					value={first.text}
 					onChange={(event) => onChange(0, event.target.value)}
 					onPaste={paste(0)}
+					aria-required
 					className="h-7"
 				/>
 			</SheetRow>
@@ -129,7 +131,7 @@ export function NamesField({
 		<SheetRow
 			label="Names"
 			htmlFor={first === undefined ? "" : inputId(first)}
-			hint="required"
+			required
 			// An invalid row reddens every name; each name marks only itself.
 			invalid={false}
 			after={after}
@@ -150,6 +152,7 @@ export function NamesField({
 						<RemovableInput
 							id={inputId(entry)}
 							aria-label={`Name ${index + 1}`}
+							aria-required
 							value={entry.text}
 							onChange={(event) => onChange(index, event.target.value)}
 							onKeyDown={onKeyDown}

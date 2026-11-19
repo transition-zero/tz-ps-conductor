@@ -19,7 +19,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 @pytest.mark.parametrize(

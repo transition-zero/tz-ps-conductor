@@ -16,14 +16,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
+    ComponentsChangeRefusedError,
     CorruptRecordError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -33,15 +34,17 @@ from tz_ps_datawarehouse import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
-    UNASSIGNED_PROJECT_TOKEN,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    MethodNotApplicableError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     ValueCountError,
     ValueShapeError,
 )
@@ -52,14 +55,16 @@ from tz_ps_runner import (
     RunFinishedError,
     RunNotFinishedError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     FileTooLargeError,
+    ImportFinishedError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
@@ -69,6 +74,8 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -81,9 +88,14 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.errors import (
+    ExportFileGoneError,
+    ExportFinishedError,
+    ExportNotSucceededError,
+    NetworkNotSolvedError,
+)
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,
@@ -107,7 +119,7 @@ from tz_ps_http.schemas import (
     LocatedError,
     PositionedError,
     build_problem_schemas,
-    build_series_patch_schemas,
+    build_streamed_body_schemas,
 )
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -171,6 +183,10 @@ def _build_run_was_cancelled_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
 
 
+def _build_run_wrote_no_results_detail(exc: Exception) -> str:
+    return str(exc)
+
+
 def _build_run_has_finished_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
 
@@ -205,10 +221,6 @@ def _current_version(exc: Exception) -> str:
         f"version {refused.version_id!r} is the current version of network "
         f"{refused.key.name!r} and cannot be deleted"
     )
-
-
-def _reserved_project(_exc: Exception) -> str:
-    return f"project {UNASSIGNED_PROJECT_TOKEN!r} is the unassigned project and cannot be changed"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -345,6 +357,14 @@ def _build_constraint_error(
     )
 
 
+def _build_snapshot_weighting_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidSnapshotWeightingsError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -359,6 +379,15 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
         for failure in cast(InvalidSolveParamsError, exc).failures
     ]
     return {"errors": [error.model_dump() for error in errors]}
+
+
+def _build_method_not_applicable_detail(exc: Exception) -> str:
+    return cast(MethodNotApplicableError, exc).reason.unmet_detail
+
+
+def _build_method_not_applicable(exc: Exception) -> dict[str, Any]:
+    refused = cast(MethodNotApplicableError, exc)
+    return {"method": refused.method, "reason": refused.reason.value}
 
 
 @dataclass(frozen=True)
@@ -417,6 +446,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
@@ -448,9 +478,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
-    ReservedProjectError: Problem(
-        409, "reserved-project", "Project is reserved", _reserved_project
-    ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     LastVersionError: Problem(409, "last-version", "Version is the network's only version"),
     CurrentVersionCannotBeDeletedError: Problem(
@@ -460,12 +487,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "version-has-derived-versions", "Other versions derive from this version"
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
+    # A change built against the version a route read fits it, so a refusal means another
+    # writer moved the network on before a write that takes no parent.
+    ComponentsChangeRefusedError: Problem(
+        409, "version-conflict", "Network changed during the write"
+    ),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(
         409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
     ),
     RunCancelledError: Problem(
         409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunWroteNoResultsError: Problem(
+        409, "run-wrote-no-results", "Run wrote no results", _build_run_wrote_no_results_detail
     ),
     RunFinishedError: Problem(
         409, "run-finished", "Run has finished", _build_run_has_finished_detail
@@ -490,6 +525,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     WorkflowRunUnreadableError: Problem(
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
+    ),
+    MethodNotApplicableError: Problem(
+        409,
+        "method-not-applicable",
+        "Method cannot run on this version",
+        _build_method_not_applicable_detail,
+        _build_method_not_applicable,
     ),
     InvalidComponentAttributesError: Problem(
         422,
@@ -547,6 +589,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_derived_value_problems,
         log_detail=str,
     ),
+    InvalidSnapshotWeightingsError: Problem(
+        422,
+        "invalid-snapshot-weightings",
+        "Invalid snapshot weightings",
+        members=_build_snapshot_weighting_problems,
+    ),
     InvalidSolveParamsError: Problem(
         422,
         "invalid-solve-params",
@@ -556,6 +604,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
+    ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
+    UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
         "stored-network-unreadable",
@@ -571,6 +625,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
+    ImportFinishedError: Problem(409, "import-finished", "Import has finished"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
@@ -755,7 +810,7 @@ level 9."""
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -799,8 +854,8 @@ def _set_openapi_description(app: FastAPI) -> None:
         # `model`, which would file it under the route's own media type; problem
         # documents are served as problem+json.
         schemas.update(build_problem_schemas())
-        # A route reading its body as bytes names its schema by hand, so none files it.
-        schemas.update(build_series_patch_schemas())
+        # A route reading its body as it streams names its schema by hand, so none files it.
+        schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
         return document
 

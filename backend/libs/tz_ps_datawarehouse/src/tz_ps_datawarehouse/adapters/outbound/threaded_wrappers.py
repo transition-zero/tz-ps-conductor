@@ -8,6 +8,9 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     CopiedFrom,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -19,11 +22,14 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkExport,
     NetworkImport,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     Outcome,
     ProjectAlias,
@@ -44,9 +50,11 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -158,6 +166,7 @@ class ThreadedNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -166,6 +175,7 @@ class ThreadedNetworkWarehouse:
             key,
             change,
             title,
+            components_change=components_change,
             description=description,
             expected_version_id=expected_version_id,
         )
@@ -295,8 +305,19 @@ class ThreadedNetworkWarehouse:
             self._networks.rename, key, new_name, expected_version_id=expected_version_id
         )
 
-    async def delete(self, key: NetworkKey) -> None:
-        await to_thread(self._networks.delete, key)
+    async def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        await to_thread(
+            self._networks.delete,
+            key,
+            expected_version_id=expected_version_id,
+            expected_import_id=expected_import_id,
+        )
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         await to_thread(self._networks.delete_version, key, version_id)
@@ -307,8 +328,10 @@ class ThreadedNetworkWarehouse:
     async def list_aliases(self) -> list[NetworkAlias]:
         return await to_thread(self._networks.list_aliases)
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        return await to_thread(self._networks.list_records, project)
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return await to_thread(self._networks.list_summaries, order, limit=limit, offset=offset)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return await to_thread(self._networks.list, project)
@@ -325,6 +348,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
 
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)
@@ -426,8 +452,54 @@ class ThreadedImportStore:
     async def list_pending_dispatches(self) -> list[NetworkImport]:
         return await to_thread(self._store.list_pending_dispatches)
 
+    async def list_cancelled_to_clean_up(self) -> list[NetworkImport]:
+        return await to_thread(self._store.list_cancelled_to_clean_up)
+
     async def mark_running(self, import_id: str) -> ImportStatus:
         return await to_thread(self._store.mark_running, import_id)
 
+    async def mark_saving(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_saving, import_id)
+
+    async def mark_cancelled(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_cancelled, import_id)
+
+    async def mark_cleaned_up(self, import_id: str) -> None:
+        await to_thread(self._store.mark_cleaned_up, import_id)
+
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)
+
+
+class ThreadedExportStore:
+    def __init__(self, store: ExportStore) -> None:
+        self._store = store
+
+    async def submit(self, request: ExportRequest) -> NetworkExport:
+        return await to_thread(self._store.submit, request)
+
+    async def get(self, export_id: str) -> NetworkExport:
+        return await to_thread(self._store.get, export_id)
+
+    async def has_export(self, export_id: str) -> bool:
+        return await to_thread(self._store.has_export, export_id)
+
+    async def record_dispatch(self, export_id: str, workflow_id: str) -> RecordResult:
+        return await to_thread(self._store.record_dispatch, export_id, workflow_id)
+
+    async def record_redispatch(
+        self, export_id: str, held_by: str, workflow_id: str
+    ) -> RecordResult:
+        return await to_thread(self._store.record_redispatch, export_id, held_by, workflow_id)
+
+    async def list_pending_dispatches(self) -> list[NetworkExport]:
+        return await to_thread(self._store.list_pending_dispatches)
+
+    async def mark_running(self, export_id: str) -> ExportStatus:
+        return await to_thread(self._store.mark_running, export_id)
+
+    async def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return await to_thread(self._store.mark_cancelled, export_id)
+
+    async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
+        return await to_thread(self._store.record_outcome, export_id, outcome)

@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
 import { measuresQueryOptions } from "#/features/statistics/built-in-statistics";
 import { derivedValuesQueryOptions } from "#/features/statistics/custom-statistics";
@@ -12,6 +12,27 @@ const STATISTIC = "statistic:";
 
 export const isStatisticName = (name: string) =>
 	name.startsWith(MEASURE) || name.startsWith(STATISTIC);
+
+const ENERGY_CAPACITIES = [
+	"optimal_energy_capacity",
+	"installed_energy_capacity",
+];
+
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+// A Store's capacity is its energy capacity, in MWh, so it has no row of these.
+function isOffered(measure: string, componentType: string) {
+	return !(
+		componentType === "Store" &&
+		(measure === "optimal_capacity" || measure === "installed_capacity")
+	);
+}
+
+export function defaultStatistics(componentType: string): string[] {
+	return STORAGE_TYPES.includes(componentType)
+		? ENERGY_CAPACITIES.map((measure) => MEASURE + measure)
+		: [];
+}
 
 type ByComponent = Record<string, Record<string, number>>;
 
@@ -53,6 +74,7 @@ function put(
 // each is listed; a built-in one says so in the framework's description.
 export function useStatisticFields(
 	framework: string,
+	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
 ): FieldDescription[] {
 	const published = useQuery(
@@ -61,7 +83,13 @@ export function useStatisticFields(
 	return useMemo(
 		() => [
 			...(published?.measures ?? [])
-				.filter((measure) => measure.dimensions.includes("components"))
+				.filter(
+					(measure) =>
+						measure.dimensions.includes("components") &&
+						isOffered(measure.name, componentType) &&
+						(measure.component_types === null ||
+							measure.component_types.includes(componentType)),
+				)
 				.map((measure) =>
 					statisticField(MEASURE + measure.name, measure.name, measure.unit),
 				),
@@ -73,7 +101,7 @@ export function useStatisticFields(
 				),
 			),
 		],
-		[published, custom],
+		[published, componentType, custom],
 	);
 }
 

@@ -9,7 +9,7 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import build_client, build_config, get, poll_until_terminal
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
 _QUERY_LIMIT_BYTES = 67_108_864
@@ -30,7 +30,7 @@ UseComputeConfig = Callable[[int, int], None]
 
 @pytest.fixture
 def use_compute_config(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> UseComputeConfig:
     def use(solve_limit_bytes: int, query_limit_bytes: int) -> None:
         compute = {
