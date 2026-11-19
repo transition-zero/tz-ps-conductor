@@ -18,6 +18,7 @@ from tests.steps.api_client import (
     patch,
     poll_until_terminal,
     post,
+    put,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -352,3 +353,26 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then(parsers.parse("the drafts are {liveness}"))
 def _(lifecycle_context: LifecycleContext, liveness: str) -> None:
     assert _body(lifecycle_context)["is_live"] is (liveness == "live")
+
+
+@when(parsers.re(r"the derived values of the network are replaced with (?P<derived>\[.*\])$"))
+def _(lifecycle_context: LifecycleContext, derived: str) -> None:
+    url = f"{network_url()}/derived-values"
+    lifecycle_context.response = put(
+        _client(lifecycle_context), url, {"derived_values": json.loads(derived)}
+    )
+
+
+@when(parsers.re(r"the derived values (?P<derived>\[.*\]) are checked against the network$"))
+def _(lifecycle_context: LifecycleContext, derived: str) -> None:
+    url = f"{network_url()}/derived-values:check"
+    lifecycle_context.response = post(
+        _client(lifecycle_context), url, {"derived_values": json.loads(derived)}
+    )
+
+
+@then(parsers.parse('the derived values check refuses "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
+    problems = _body(lifecycle_context)["derived_values"][0]["problems"]
+    expected = {"severity": "error", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems

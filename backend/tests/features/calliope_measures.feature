@@ -1,5 +1,5 @@
 # Bound to tests/steps/calliope_measures.py, with wordings from calliope_solve.py,
-# calliope_constraints.py, network_derived_values.py, derived_value_results.py,
+# calliope_constraints.py, derived_value_results.py,
 # run_measures.py and api_lifecycle.py, and run by tests/test_features.py.
 #
 # The notebook network, on Calliope, as calliope_constraints.feature describes it: ccgt at

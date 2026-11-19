@@ -23,7 +23,6 @@ from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
-from tests.steps.derived_value_check import *  # noqa: F401, F403
 from tests.steps.derived_value_results import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
 from tests.steps.framework_hook import *  # noqa: F401, F403
@@ -35,7 +34,6 @@ from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_constraints import *  # noqa: F401, F403
-from tests.steps.network_derived_values import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_export_cancellations import *  # noqa: F401, F403
 from tests.steps.network_file_exports import *  # noqa: F401, F403
