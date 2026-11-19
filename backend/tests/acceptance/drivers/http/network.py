@@ -279,7 +279,11 @@ class HttpNetworkDriver(HttpDriver):
             f"two derived values share the name {name!r}",
         )
         messages = [error["message"] for error in refusal.get("errors", [])]
-        if not any(name.casefold() in message.casefold() for message in messages):
+        if not any(
+            "derived value names are not unique" in message.casefold()
+            and name.casefold() in message.casefold()
+            for message in messages
+        ):
             raise AssertionError(
                 f"expected a refusal naming the repeated name {name!r}, found {messages}"
             )
