@@ -3943,14 +3943,12 @@ source = { editable = "libs/tz_ps_models" }
 dependencies = [
     { name = "numpy" },
     { name = "pydantic" },
-    { name = "tz-ps-expressions" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2.12" },
-    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
 ]
 
 [[package]]
