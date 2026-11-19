@@ -4,7 +4,12 @@ import {
 	useIsMutating,
 	useQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Navigate } from "@tanstack/react-router";
+import {
+	getRouteApi,
+	Navigate,
+	useMatchRoute,
+	useRouter,
+} from "@tanstack/react-router";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
@@ -64,6 +69,8 @@ export function NetworksPage() {
 	const { t } = useLingui();
 	const params = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
+	const matchRoute = useMatchRoute();
+	const router = useRouter();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
 	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
@@ -206,7 +213,14 @@ export function NetworksPage() {
 							kind="networks"
 							search={search}
 							onType={() => grid.current?.deselectAll()}
-							onSearch={(next) =>
+							onSearch={(next) => {
+								if (
+									!matchRoute({
+										to: "/networks",
+										pending: router.state.status === "pending",
+									})
+								)
+									return;
 								void navigate({
 									search: (prev) => ({
 										...prev,
@@ -214,8 +228,8 @@ export function NetworksPage() {
 										page: undefined,
 									}),
 									replace: true,
-								})
-							}
+								});
+							}}
 						/>
 					)}
 					<NewNetworkButton

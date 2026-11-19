@@ -20,7 +20,7 @@ def build_network_summary(record: NetworkRecord) -> NetworkSummary:
 
 def normalise_name_case(name: str) -> str:
     """PostgreSQL's ``lower()`` is its counterpart there."""
-    return name.lower()
+    return "".join(character.lower() for character in name)
 
 
 _SORT_KEYS: dict[NetworkOrder, tuple[Callable[[NetworkSummary], Any], bool]] = {

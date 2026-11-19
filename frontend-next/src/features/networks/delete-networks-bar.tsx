@@ -80,6 +80,9 @@ export function DeleteNetworksBar({
 			removeListItems<Named>(queryClient, listPath, (item) =>
 				chosen.some(sameNetwork(item)),
 			);
+			const optimistic = before.map(([key]) =>
+				queryClient.getQueryData<Page>(key),
+			);
 			const settled = await Promise.allSettled(
 				chosen.map(({ project, name }) =>
 					deleteNetwork.mutateAsync({ project, name }),
@@ -89,14 +92,13 @@ export function DeleteNetworksBar({
 			const refused = chosen.filter(
 				(_, i) => settled[i]?.status === "rejected",
 			);
-			removeListItems<Named>(queryClient, listPath, (item) =>
-				gone.some(sameNetwork(item)),
-			);
-			for (const [key, page] of before) {
+			for (const [i, [key, page]] of before.entries()) {
 				const back =
 					page?.items?.filter((item) => refused.some(sameNetwork(item))) ?? [];
 				queryClient.setQueryData<Page>(key, (now) => {
 					if (!now?.items) return now;
+					if (now !== optimistic[i] && now.items.length !== now.total)
+						return now;
 					const missing = back.filter(
 						(item) => !now.items.some(sameNetwork(item)),
 					);
@@ -110,6 +112,9 @@ export function DeleteNetworksBar({
 					};
 				});
 			}
+			removeListItems<Named>(queryClient, listPath, (item) =>
+				gone.some(sameNetwork(item)),
+			);
 			const deleted = gone.length;
 			if (deleted > 0)
 				toast.add({

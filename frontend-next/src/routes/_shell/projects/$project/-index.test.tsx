@@ -518,6 +518,47 @@ test("a rename follows from an address that leaves a + unescaped", async () => {
 	);
 });
 
+test("a rename refused after leaving and coming back leaves the new edit's editor without its word", async () => {
+	// Arrange
+	let refuse = () => {};
+	const held = new Promise<void>((resolve) => {
+		refuse = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			await held;
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	onTestFinished(refuse);
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Aurelia" },
+		}),
+	);
+	await screen.findByRole("grid", { name: "Networks" });
+	await userEvent.click(
+		within(screen.getByRole("heading", { level: 1 })).getByRole("button"),
+	);
+	const input = screen.getByRole("textbox", { name: "Project name" });
+
+	// Act
+	refuse();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(input).not.toHaveAccessibleDescription(
+		"A project of that name already exists.",
+	);
+	expect(input).toHaveValue("Aurelia");
+});
+
 test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
 	// Arrange
 	server.use(
@@ -532,10 +573,12 @@ test("a name already taken leaves the title's editor open with the typed name an
 
 	// Assert
 	const input = await screen.findByRole("textbox", { name: "Project name" });
-	expect(input).toHaveValue("Aurelia v2");
-	expect(input).toHaveAccessibleDescription(
-		"A project of that name already exists.",
+	await waitFor(() =>
+		expect(input).toHaveAccessibleDescription(
+			"A project of that name already exists.",
+		),
 	);
+	expect(input).toHaveValue("Aurelia v2");
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
 
 	// Arrange
@@ -777,10 +820,11 @@ test("while the project is read, nothing offers to make a network in it", async 
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	networks = [];
 	server.use(
 		getGetProjectMockHandler(async () => {
 			await held;
-			return getGetProjectResponseMock({ name: "Aurelia", network_count: 3 });
+			return getGetProjectResponseMock({ name: "Aurelia", network_count: 0 });
 		}),
 	);
 
@@ -794,12 +838,19 @@ test("while the project is read, nothing offers to make a network in it", async 
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(screen.queryByRole("button", { name: "New network" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Import a network/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Blank network/ })).toBeNull();
 	release();
 	await act(() => navigated);
 	expect(
 		await screen.findByRole("button", { name: "New network" }),
 	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: /Import a network/ }),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: /Blank network/ })).toBeVisible();
 });
 
 test("under a base path, renaming moves the page to the new name under it", async () => {
@@ -1061,20 +1112,23 @@ test("a search still being typed stays with its project when another opens", asy
 	// Arrange
 	networks = [...networks, network("Other", 0, { project: "Taken" })];
 	const { router } = await openPage();
-	await userEvent.type(
-		screen.getByRole("searchbox", { name: "Search networks" }),
-		"wind",
-	);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
+		target: { value: "wind" },
+	});
 	expect(router.state.location.search).toEqual({});
 
 	// Act
-	await act(() =>
-		router.navigate({
-			to: "/projects/$project",
-			params: { project: "Taken" },
-		}),
-	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+	const going = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(() => going);
+	await act(() => vi.advanceTimersByTimeAsync(400));
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Taken");
@@ -1099,10 +1153,49 @@ test("a search whose wait ends while another project opens stays with its own pr
 		}),
 	);
 	const { router } = await openPage();
-	await userEvent.type(
-		screen.getByRole("searchbox", { name: "Search networks" }),
-		"wind",
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
+		target: { value: "wind" },
+	});
+	const going = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(100));
+	expect(router.state.status).toBe("pending");
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(400));
+	vi.useRealTimers();
+	releaseTaken();
+	await act(() => going);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Taken"),
 	);
+	expect(router.state.location.search).toEqual({});
+});
+
+test("a header click while another project opens leaves that project's order alone", async () => {
+	// Arrange
+	let releaseTaken = () => {};
+	const takenHeld = new Promise<void>((resolve) => {
+		releaseTaken = resolve;
+	});
+	server.use(
+		getGetProjectMockHandler(async ({ params }) => {
+			if (params.project === "Taken") await takenHeld;
+			const found = projects.find((p) => p.name === params.project);
+			if (!found) throw problem(404, "No such project.");
+			return found;
+		}),
+	);
+	onTestFinished(releaseTaken);
+	const { router } = await openPage();
 	const going = router.navigate({
 		to: "/projects/$project",
 		params: { project: "Taken" },
@@ -1110,7 +1203,7 @@ test("a search whose wait ends while another project opens stays with its own pr
 	await waitFor(() => expect(router.state.status).toBe("pending"));
 
 	// Act
-	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+	await clickHeader("Name");
 	releaseTaken();
 	await act(() => going);
 
@@ -1134,18 +1227,23 @@ test("a search whose wait ends while one of its networks opens leaves the person
 		}),
 	);
 	const { router } = await openPage();
-	await userEvent.type(
-		screen.getByRole("searchbox", { name: "Search networks" }),
-		"wind",
-	);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
+		target: { value: "wind" },
+	});
 	const going = router.navigate({
 		to: "/projects/$project/networks/$name",
 		params: { project: "Aurelia", name: "A" },
 	});
-	await waitFor(() => expect(router.state.status).toBe("pending"));
+	await act(() => vi.advanceTimersByTimeAsync(100));
+	expect(router.state.status).toBe("pending");
 
 	// Act
-	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+	await act(() => vi.advanceTimersByTimeAsync(400));
+	vi.useRealTimers();
 	releaseNetwork();
 	await act(() => going);
 

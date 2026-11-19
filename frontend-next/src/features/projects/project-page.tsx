@@ -68,9 +68,13 @@ export function ProjectPage() {
 	const grid = useRef<DataGridHandle>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
+	const [followed, setFollowed] = useState<string>();
+	const [titleKey, setTitleKey] = useState(name);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
+		setFollowed(undefined);
+		if (name !== followed) setTitleKey(name);
 	}
 	const showing = (fuzzy: boolean) =>
 		Boolean(
@@ -111,7 +115,7 @@ export function ProjectPage() {
 				{problemOf(error)?.detail ?? t`Could not load the networks. Try again.`}
 			</p>
 		);
-	} else if (!matches) {
+	} else if (!matches || (rows?.length === 0 && !project)) {
 		body = <NetworksTableSkeleton />;
 	} else if (rows?.length === 0) {
 		body = (
@@ -131,14 +135,15 @@ export function ProjectPage() {
 				networks={matches}
 				showProject={false}
 				sort={toGridSort(sort)}
-				onSortChange={(next) =>
+				onSortChange={(next) => {
+					if (!showing(false)) return;
 					void navigate({
 						search: (prev) => ({
 							...prev,
 							sort: fromGridSort(next, NETWORKS_SORTS),
 						}),
-					})
-				}
+					});
+				}}
 				noRows={
 					<EmptyState
 						icon={<SearchIcon />}
@@ -154,9 +159,11 @@ export function ProjectPage() {
 		<div>
 			<PageHeader>
 				<ProjectTitle
+					key={titleKey}
 					name={name}
 					editing={renaming}
 					onEditingChange={setRenaming}
+					onFollow={setFollowed}
 				/>
 				<PageHeaderActions>
 					{project && (
@@ -256,26 +263,23 @@ function ProjectTitle({
 	name,
 	editing,
 	onEditingChange,
+	onFollow,
 }: {
 	name: string;
 	editing: boolean;
 	onEditingChange: (editing: boolean) => void;
+	onFollow: (name: string) => void;
 }) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
 	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
-	const [shownName, setShownName] = useState(name);
 	const refusalId = useId();
-	if (shownName !== name) {
-		setShownName(name);
-		setRefusal(undefined);
-	}
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
 		try {
-			await renameProject(name, to);
+			await renameProject(name, to, onFollow);
 		} catch (error) {
 			const page = router.state.matches.find(
 				(match) => match.routeId === "/_shell/projects/$project/",

@@ -2820,6 +2820,19 @@ def test_list_summaries_reads_every_search_character_literally(tools: _Tools) ->
     assert [summary.key.name for summary in percent.items] == ["a%b"]
 
 
+def test_list_summaries_finds_a_search_ending_in_a_capital_sigma_inside_a_name(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    _add_network(tools, "acme", "ΟΣΑ")
+
+    # Act
+    page = tools.networks.list_summaries(search="ΟΣ", limit=100)
+
+    # Assert
+    assert [summary.key.name for summary in page.items] == ["ΟΣΑ"]
+
+
 def test_list_summaries_pages_through_the_matches(tools: _Tools) -> None:
     # Arrange
     for name in ["a1", "a2", "b3", "a4", "a5"]:

@@ -1,13 +1,16 @@
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListAllNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
+	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -249,6 +252,44 @@ test("typing wind shows only networks whose name holds it in any case, from page
 	expect(requests.at(-1)?.get("offset")).toBe("0");
 });
 
+test("a search whose wait ends while another page opens leaves the person going there", async () => {
+	// Arrange
+	let releaseProjects = () => {};
+	const projectsHeld = new Promise<void>((resolve) => {
+		releaseProjects = resolve;
+	});
+	let holdProjects = false;
+	server.use(
+		getListProjectsMockHandler(async () => {
+			if (holdProjects) await projectsHeld;
+			return { items: [], total: 0, limit: 6, offset: 0 };
+		}),
+	);
+	onTestFinished(releaseProjects);
+	const { router } = await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	holdProjects = true;
+	const going = router.navigate({ to: "/projects" });
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
+		target: { value: "wind" },
+	});
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(400));
+	vi.useRealTimers();
+	releaseProjects();
+	await act(() => going);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	expect(router.state.location.search).toEqual({});
+});
+
 test("a page past the end, with three pages, shows page 3", async () => {
 	// Act
 	const { router } = await renderWithRouter({
@@ -441,6 +482,56 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+});
+
+test("a refused delete whose page was read again meanwhile does not come back a second time", async () => {
+	// Arrange
+	let refuse = () => {};
+	const deleteHeld = new Promise<void>((resolve) => {
+		refuse = resolve;
+	});
+	let releaseLists = () => {};
+	const listsHeld = new Promise<void>((resolve) => {
+		releaseLists = resolve;
+	});
+	let holdLists = false;
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			await deleteHeld;
+			throw problem(409, "A run of this network is still solving.");
+		}),
+		getListAllNetworksMockHandler(async (info) => {
+			if (holdLists) await listsHeld;
+			return listNetworks(info);
+		}),
+	);
+	onTestFinished(releaseLists);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/networks",
+	});
+	await screen.findByText("1–50 of 120");
+	await tickRow("n050");
+	await confirmDelete(1);
+	await waitFor(() => expect(rowNames()).not.toContain("gb/n050"));
+	networks = [network("n000", -1), ...networks];
+	await queryClient.invalidateQueries({
+		queryKey: [getListAllNetworksQueryKey()[0]],
+	});
+	await screen.findByText("1–50 of 121");
+	holdLists = true;
+
+	// Act
+	refuse();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Could not delete n050: A run of this network is still solving.",
+		),
+	).toBeVisible();
+	expect(rowNames()).toHaveLength(50);
+	expect(rowNames()).not.toContain("gb/n050");
+	expect(screen.getByText("1–50 of 121")).toBeVisible();
 });
 
 test("ticking two and moving to page 2 leaves none ticked", async () => {
