@@ -416,16 +416,23 @@ def test_a_name_a_url_cannot_carry_is_refused_before_the_upload(
     assert _list_staged_files() == []
 
 
-@pytest.mark.parametrize("file_name", [_EXAMPLE, "garbage.nc"], ids=["succeeded", "failed"])
-def test_an_ended_import_discards_its_staged_file(running_api: _Api, file_name: str) -> None:
+@pytest.mark.parametrize(
+    ("file_name", "status"),
+    [(_EXAMPLE, "succeeded"), ("garbage.nc", "failed")],
+    ids=["succeeded", "failed"],
+)
+def test_an_ended_import_discards_its_staged_file(
+    running_api: _Api, file_name: str, status: str
+) -> None:
     # Arrange
     response = running_api.upload(file_name, "iberia")
     assert response.status_code == 202, response.text
 
     # Act
-    running_api.wait_for_end(response.json()["id"])
+    ended = running_api.wait_for_end(response.json()["id"])
 
     # Assert
+    assert ended["status"] == status, ended
     _wait_until_nothing_is_staged()
 
 
