@@ -13,15 +13,17 @@ import {
 	COMPARE_NAME,
 	COMPARE_VALUE,
 } from "@/features/history/constants";
+import { useSectionText } from "@/features/history/use-section-text";
 import {
 	type CompareAttribute,
 	type CompareGroup,
-	type CompareSection,
 	compareGroups,
-	otherChangedSections,
+	type PlainRow,
+	type SectionGroup,
+	type SectionList,
 } from "@/features/history/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, weightingLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { cn } from "@/lib/utils";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
@@ -101,6 +103,15 @@ function fieldTitle(field: string, display: string | undefined) {
 		: { label: field, key: null };
 }
 
+function useChangesTo() {
+	const { t } = useLingui();
+	return (count: number, words: string) =>
+		t`${plural(count, {
+			one: `# change to ${words}`,
+			other: `# changes to ${words}`,
+		})}`;
+}
+
 function Delta({ from, to }: { from: unknown; to: unknown }) {
 	const number = useNumber();
 	if (typeof from !== "number" || typeof to !== "number" || from === to) {
@@ -121,12 +132,60 @@ function Delta({ from, to }: { from: unknown; to: unknown }) {
 	);
 }
 
+function CompareRowsTable({
+	id,
+	label,
+	section = false,
+	children,
+}: {
+	id?: string;
+	label: string;
+	section?: boolean;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	return (
+		<table
+			id={id}
+			aria-label={label}
+			className="w-full table-fixed border-t border-dashed"
+		>
+			<colgroup>
+				<col className="w-3/10 lg:w-7/20" />
+				<col className="w-1/4" />
+				{section ? <col /> : <col className="w-1/4" />}
+				{!section && <col className="w-1/5 lg:w-3/20" />}
+			</colgroup>
+			<thead className="text-xs font-medium text-muted-foreground lg:sr-only">
+				<tr>
+					<th scope="col" className="p-0">
+						<span className="sr-only">{section ? t`Field` : t`Component`}</span>
+					</th>
+					<th scope="col" className={cn(ROW_BASE, "text-start font-medium")}>
+						{t`Base`}
+					</th>
+					<th scope="col" className={cn(ROW_COMPARE, "text-start font-medium")}>
+						{t`Compare`}
+					</th>
+					{!section && (
+						<th scope="col" className="p-0">
+							<span className="sr-only">{t`Delta`}</span>
+						</th>
+					)}
+				</tr>
+			</thead>
+			<tbody>{children}</tbody>
+		</table>
+	);
+}
+
 function CompareTableRow({
 	heading,
 	label,
 	count,
 	open,
 	onToggle,
+	section = false,
 	children,
 }: {
 	heading: ReactNode;
@@ -134,9 +193,9 @@ function CompareTableRow({
 	count: string;
 	open: boolean;
 	onToggle: () => void;
+	section?: boolean;
 	children: ReactNode;
 }) {
-	const { t } = useLingui();
 	const rows = useId();
 	return (
 		<div className="border-b last:border-b-0">
@@ -172,41 +231,9 @@ function CompareTableRow({
 				</span>
 			</button>
 			{open && (
-				<table
-					id={rows}
-					aria-label={label}
-					className="w-full table-fixed border-t border-dashed"
-				>
-					<colgroup>
-						<col className="w-3/10 lg:w-7/20" />
-						<col className="w-1/4" />
-						<col className="w-1/4" />
-						<col className="w-1/5 lg:w-3/20" />
-					</colgroup>
-					<thead className="text-xs font-medium text-muted-foreground lg:sr-only">
-						<tr>
-							<th scope="col" className="p-0">
-								<span className="sr-only">{t`Component`}</span>
-							</th>
-							<th
-								scope="col"
-								className={cn(ROW_BASE, "text-start font-medium")}
-							>
-								{t`Base`}
-							</th>
-							<th
-								scope="col"
-								className={cn(ROW_COMPARE, "text-start font-medium")}
-							>
-								{t`Compare`}
-							</th>
-							<th scope="col" className="p-0">
-								<span className="sr-only">{t`Delta`}</span>
-							</th>
-						</tr>
-					</thead>
-					<tbody>{children}</tbody>
-				</table>
+				<CompareRowsTable id={rows} label={label} section={section}>
+					{children}
+				</CompareRowsTable>
 			)}
 		</div>
 	);
@@ -262,6 +289,7 @@ function CompareTableGroup({
 			compare: t`Removed`,
 		},
 	];
+	const changesTo = useChangesTo();
 	const attributeRow = ({ field, rows }: CompareAttribute) => {
 		const description = fieldOf(field);
 		const { label: shownLabel, key } = fieldTitle(
@@ -275,10 +303,7 @@ function CompareTableGroup({
 				key={id}
 				heading={
 					<>
-						{t`${plural(rows.length, {
-							one: `# change to ${shownLabel}`,
-							other: `# changes to ${shownLabel}`,
-						})}`}
+						{changesTo(rows.length, shownLabel)}
 						{key !== null && (
 							<>
 								{" "}
@@ -384,10 +409,245 @@ function CompareTableGroup({
 	);
 }
 
+function PlainSectionRow({ row }: { row: PlainRow }) {
+	const { t } = useLingui();
+	const text = useSectionText();
+	const context = !row.counted;
+	if (row.kind === "labels-differ" || row.kind === "values-differ") {
+		const name =
+			row.kind === "labels-differ"
+				? t`Labels`
+				: row.name === undefined
+					? t`Weightings`
+					: weightingLabel(row.name);
+		return (
+			<tr>
+				<th scope="row" className={ROW_NAME}>
+					{name}
+				</th>
+				<td colSpan={2} className={cn(ROW_BASE, "text-foreground")}>
+					{row.kind === "labels-differ" ? t`Labels differ` : t`Values differ`}
+				</td>
+			</tr>
+		);
+	}
+	const [name, from, to] =
+		row.kind === "timesteps"
+			? [
+					{ count: t`Snapshots`, first: t`Start`, last: t`End` }[row.field],
+					text.stamp(row.from),
+					text.stamp(row.to),
+				]
+			: row.kind === "weighting"
+				? [
+						weightingLabel(row.name),
+						text.weighting(row.from),
+						text.weighting(row.to),
+					]
+				: [t`Description`, text.words(row.from), text.words(row.to)];
+	return (
+		<tr>
+			<th scope="row" className={ROW_NAME}>
+				{name}
+				{context && <span className="sr-only"> {t`(unchanged)`}</span>}
+			</th>
+			<td className={cn(ROW_BASE, "text-muted-foreground")} title={from}>
+				{from}
+			</td>
+			<td
+				className={cn(
+					ROW_COMPARE,
+					context ? "text-muted-foreground" : "text-foreground",
+				)}
+				title={to}
+			>
+				{to}
+			</td>
+		</tr>
+	);
+}
+
+function CompareSectionList({
+	label,
+	list,
+	declared,
+	open,
+	onToggle,
+}: {
+	label: string;
+	list: SectionList;
+	declared: readonly ComponentTypeSummary[] | undefined;
+	open: ReadonlySet<string>;
+	onToggle: (key: string) => void;
+}) {
+	const { t, i18n } = useLingui();
+	const text = useSectionText();
+	const n = list.rows.length;
+	const total = i18n.number(n);
+	const changesTo = useChangesTo();
+	const field = list.field ?? "";
+	const words =
+		{
+			expression: t`Expression`,
+			unit: t`Unit`,
+			description: t`Description`,
+		}[field] ?? field;
+	const presence = (kind: "added" | "removed"): [string, string] => {
+		switch (list.section) {
+			case "constraints":
+				return kind === "added"
+					? [
+							t`${plural(n, { one: "# constraint added", other: "# constraints added" })}`,
+							t`Constraints added`,
+						]
+					: [
+							t`${plural(n, { one: "# constraint removed", other: "# constraints removed" })}`,
+							t`Constraints removed`,
+						];
+			case "derived_values":
+				return kind === "added"
+					? [
+							t`${plural(n, { one: "# derived value added", other: "# derived values added" })}`,
+							t`Derived values added`,
+						]
+					: [
+							t`${plural(n, { one: "# derived value removed", other: "# derived values removed" })}`,
+							t`Derived values removed`,
+						];
+			case "series":
+				return kind === "added"
+					? [t`${total} series added`, t`Series added`]
+					: [t`${total} series removed`, t`Series removed`];
+		}
+	};
+	const [title, tableLabel] =
+		list.kind === "field"
+			? [changesTo(n, words), words]
+			: list.kind === "length"
+				? [t`${total} series changed length`, t`Changed length`]
+				: presence(list.kind);
+	const count =
+		list.kind === "added"
+			? t`${i18n.number(n)} added`
+			: list.kind === "removed"
+				? t`${i18n.number(n)} removed`
+				: t`${i18n.number(n)} changed`;
+	return (
+		<CompareTableRow
+			heading={title}
+			label={t`${label} · ${tableLabel}`}
+			count={count}
+			open={open.has(list.id)}
+			onToggle={() => onToggle(list.id)}
+			section
+		>
+			{list.rows.map((row) => {
+				const length = (value: number | undefined) =>
+					value === undefined ? undefined : text.values(value);
+				const [from, to] =
+					list.kind === "added"
+						? ["—", length(row.length) ?? t`Added`]
+						: list.kind === "removed"
+							? [
+									length(row.length) ?? t`Present`,
+									row.length === undefined ? t`Removed` : "—",
+								]
+							: list.kind === "length"
+								? [length(Number(row.from)), length(Number(row.to))]
+								: [text.words(row.from), text.words(row.to)];
+				const identity = row.series;
+				const singular =
+					identity === undefined
+						? ""
+						: (declared?.find((type) => type.url_token === identity.type)
+								?.component_type ?? identity.type);
+				return (
+					<tr key={row.key}>
+						<th scope="row" className={ROW_NAME}>
+							{identity === undefined ? (
+								row.name
+							) : (
+								<>
+									{`${singular}.${identity.attribute}`}{" "}
+									<span className="text-foreground-faint">{row.name}</span>
+								</>
+							)}
+						</th>
+						<td className={cn(ROW_BASE, "text-muted-foreground")} title={from}>
+							{from}
+						</td>
+						<td className={cn(ROW_COMPARE, "text-foreground")} title={to}>
+							{to}
+						</td>
+					</tr>
+				);
+			})}
+		</CompareTableRow>
+	);
+}
+
+function CompareSectionGroup({
+	group,
+	declared,
+	open,
+	onToggle,
+}: {
+	group: SectionGroup;
+	declared: readonly ComponentTypeSummary[] | undefined;
+	open: ReadonlySet<string>;
+	onToggle: (key: string) => void;
+}) {
+	const { t } = useLingui();
+	const { section } = group;
+	const label = {
+		timesteps: t`Time axis`,
+		snapshot_weightings: t`Snapshot weightings`,
+		description: t`Description`,
+		constraints: t`Custom constraints`,
+		derived_values: t`Derived values`,
+		series: t`Series`,
+	}[section];
+	return (
+		<div data-type={section} className="border-b">
+			<div className="sticky top-0 z-10 flex h-10 items-center border-b bg-muted px-5">
+				<h3 className="flex items-center gap-2 text-sm font-semibold">
+					<ComponentGlyph
+						glyph={section === "constraints" ? "constraint" : "generic"}
+					/>
+					{label}
+				</h3>
+			</div>
+			{group.plain.length > 0 && (
+				<CompareRowsTable label={label} section>
+					{group.plain.map((row) => (
+						<PlainSectionRow key={row.key} row={row} />
+					))}
+				</CompareRowsTable>
+			)}
+			{group.lists.map((list) => (
+				<CompareSectionList
+					key={list.id}
+					label={label}
+					list={list}
+					declared={declared}
+					open={open}
+					onToggle={onToggle}
+				/>
+			))}
+			{section === "series" && (
+				<p className="px-5 py-2 text-xs text-muted-foreground">
+					{t`Series are compared by length, not by value.`}
+				</p>
+			)}
+		</div>
+	);
+}
+
 export function CompareTable({
 	project,
 	name,
 	comparison,
+	sections,
 	current,
 	declared,
 	fieldsOf,
@@ -397,6 +657,7 @@ export function CompareTable({
 	project: string;
 	name: string;
 	comparison: NetworkVersionComparison;
+	sections: readonly SectionGroup[];
 	current: string | undefined;
 	declared: readonly ComponentTypeSummary[] | undefined;
 	fieldsOf: (token: string) => readonly FieldDescription[] | undefined;
@@ -407,22 +668,12 @@ export function CompareTable({
 	const groups = compareGroups(comparison.components, declared, (token) =>
 		fieldsOf(token)?.map((field) => field.name),
 	);
-	const others = otherChangedSections(comparison);
 	const atVersion = (id: string) => (id === current ? null : id);
 	const versions = {
 		from: atVersion(comparison.from.version_id),
 		to: atVersion(comparison.to.version_id),
 	};
-	const sectionNames: Record<CompareSection, string> = {
-		timesteps: t`time axis`,
-		snapshot_weightings: t`snapshot weightings`,
-		description: t`description`,
-		constraints: t`custom constraints`,
-		derived_values: t`derived values`,
-		series: t`series`,
-	};
-
-	if (groups.length === 0 && others.length === 0) {
+	if (groups.length === 0 && sections.length === 0) {
 		return (
 			<Empty className="flex-none gap-1 py-16">
 				<EmptyHeader className="gap-1">
@@ -432,7 +683,6 @@ export function CompareTable({
 			</Empty>
 		);
 	}
-	const also = others.map((section) => sectionNames[section]).join(", ");
 	return (
 		<ScrollArea className="min-h-0 flex-1" viewportClassName="scroll-pt-10">
 			<div className="pb-16">
@@ -451,11 +701,15 @@ export function CompareTable({
 						onToggle={onToggle}
 					/>
 				))}
-				{others.length > 0 && (
-					<p className="px-5 py-4 text-sm text-muted-foreground">
-						{t`Also changed: ${also}`}
-					</p>
-				)}
+				{sections.map((group) => (
+					<CompareSectionGroup
+						key={group.section}
+						group={group}
+						declared={declared}
+						open={open}
+						onToggle={onToggle}
+					/>
+				))}
 			</div>
 		</ScrollArea>
 	);
