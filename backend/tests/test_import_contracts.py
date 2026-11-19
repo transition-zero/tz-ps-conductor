@@ -403,6 +403,10 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
 _SQL_TOOLKITS = ("sqlalchemy", "alembic")
 _SQL_TOOLKIT_IMPORTERS = {
     "libs/tz_ps_datawarehouse": "owns every engine, statement and migration",
+    "libs/tz_ps_durable_runner": (
+        "a start renames DBOS's rows of the former application name, and DBOSClient "
+        "takes the Engine that holds them"
+    ),
     "libs/tz_ps_testing": (
         "the answered_numbers fixture listens on SQLAlchemy's own Engine, and the "
         "run-store writer holds a store at an old revision with Alembic"

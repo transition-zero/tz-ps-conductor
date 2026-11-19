@@ -2,7 +2,8 @@
 
 The table and column names here come from ``dbos/_schemas/system_database.py``, which DBOS
 keeps private, so the next major version of the ``dbos>=3,<4`` pin is where they break. No
-other module names them.
+other test module names them; the durable runner names ``workflow_status`` itself, in the
+list of tables its rename moves rows of.
 """
 
 from __future__ import annotations
