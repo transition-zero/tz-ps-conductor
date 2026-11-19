@@ -253,6 +253,51 @@ def test_a_file_whose_constraints_maths_was_removed_imports_without_them_and_war
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
 
 
+def _as_before_the_rename(inputs: xr.Dataset) -> xr.Dataset:
+    changed = inputs.rename(
+        {
+            name: f"composer_{str(name).removeprefix('conductor_')}"
+            for name in inputs.data_vars
+            if str(name).startswith("conductor_")
+        }
+    )
+    changed.attrs["composer"] = changed.attrs.pop(CONDUCTOR_ATTRIBUTE)
+    return changed
+
+
+def _config_as_before_the_rename(decoded: dict[str, Any]) -> dict[str, Any]:
+    init = decoded.get("init", {})
+    extra = [name.replace("conductor_", "composer_") for name in init.get("extra_math", [])]
+    return {**decoded, "init": {**init, "extra_math": extra}}
+
+
+def _math_as_before_the_rename(attributes: dict[str, Any]) -> dict[str, Any]:
+    return {**attributes, "math": attributes["math"].replace("conductor_", "composer_")}
+
+
+def test_a_file_from_before_the_rename_imports_without_its_constraints_maths_and_warns(
+    tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    written = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP), written)
+    path = rewrite_calliope_file(
+        written,
+        inputs=_as_before_the_rename,
+        config=_config_as_before_the_rename,
+        attributes=_math_as_before_the_rename,
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = _import_again(path)
+
+    # Assert
+    (warning,) = _list_warnings(caplog)
+    assert imported == _load_national_scale()
+    assert "`composer_constraints`" in warning.message
+
+
 def _with_t_timesteps(model: NetworkModel) -> NetworkModel:
     model.timesteps = tuple(timestep.replace(" ", "T") for timestep in model.timesteps)
     return model
