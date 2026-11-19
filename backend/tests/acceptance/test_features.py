@@ -51,5 +51,6 @@ from tests.acceptance.steps.weighted_custom_constraints import *  # noqa: F401, 
 from tests.acceptance.steps.weighted_derived_values import *  # noqa: F401, F403
 from tests.acceptance.steps.weighted_reductions import *  # noqa: F401, F403
 from tests.acceptance.steps.weighted_run_measures import *  # noqa: F401, F403
+from tests.acceptance.steps.workflow_runs import *  # noqa: F401, F403
 
 scenarios("features")

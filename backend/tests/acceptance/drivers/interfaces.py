@@ -1478,3 +1478,108 @@ class RunDriver(Protocol):
         """The solve was refused with a problem at ``location``, such as ``objective[1]``,
         whose message names ``label``."""
         ...
+
+
+WorkflowName = Literal["one-solve", "raise-gas", "price-check"]
+"""The workflows a modeller writes in a notebook, each built from the published steps.
+``one-solve`` loads a network, solves it and saves the solved network. ``raise-gas`` loads
+it, checks it has the generator ``gas``, and solves in the loop ``raise-loop``, adding
+``step_mw`` to the gas after each infeasible solve, up to ``max_passes`` passes, then saves
+the feasible network. ``price-check`` sets the gas price to ``gas_price``, sets it back to
+50 when the price is above 50, and solves."""
+
+
+@dataclass(frozen=True)
+class PassSolve:
+    """The solve of one pass of ``raise-loop``: its step status, and the gas and network
+    status of the network in its result."""
+
+    pass_number: int
+    gas_mw: float
+    status: str
+
+
+class WorkflowDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A driver holds one scenario's workflow run: ``run_to_end`` starts it, and every later call
+    reads that run."""
+
+    def run_to_end(
+        self,
+        project: str,
+        network: str,
+        workflow: WorkflowName,
+        values: Mapping[str, float],
+    ) -> None:
+        """Runs ``workflow`` on the current version of the network, with ``values`` for its
+        variables, and waits until the run ends."""
+        ...
+
+    def confirm_status(self, status: str) -> None: ...
+
+    def confirm_step_keys(self, step_keys: Sequence[str]) -> None:
+        """The run recorded these steps, and no other, in this order."""
+        ...
+
+    def confirm_every_step_status(self, status: str) -> None: ...
+
+    def confirm_step_status(self, step_key: str, status: str) -> None: ...
+
+    def confirm_step_not_run(self, step_key: str) -> None: ...
+
+    def confirm_step_failed(self, step_key: str, error_type: str, word: str | None) -> None:
+        """``word``, when given, is in the step's error message."""
+        ...
+
+    def confirm_objective(self, step_key: str, objective: float) -> None:
+        """The objective of the result of the solve ``step_key``."""
+        ...
+
+    def confirm_pass_solves(self, solves: Sequence[PassSolve]) -> None:
+        """The run's solves are these, in this order, one for each pass."""
+        ...
+
+    def confirm_last_pass(self, solve: PassSolve) -> None: ...
+
+    def confirm_infeasible_reasons(self, pass_numbers: Sequence[int], word: str) -> None:
+        """The solve of each pass is infeasible, with a reason that names ``word``."""
+        ...
+
+    def confirm_infeasible_results(self, pass_numbers: Sequence[int]) -> None:
+        """The result of the solve of each pass is not feasible, holds the reason its step
+        shows, and has no objective."""
+        ...
+
+    def confirm_result_networks(self, solves: Sequence[PassSolve]) -> None:
+        """The network in the result of the solve of each pass has that pass's gas and
+        status."""
+        ...
+
+    def confirm_solver_logs(self, pass_numbers: Sequence[int], word: str) -> None:
+        """The log of the solve run of each pass holds a line from the solver that names
+        ``word``."""
+        ...
+
+    def confirm_ended_before(self, pass_numbers: Sequence[int], step_key: str) -> None:
+        """The solve of each pass ended before the step ``step_key`` started."""
+        ...
+
+    def confirm_current_solved(
+        self, project: str, network: str, status: str, objective: float
+    ) -> None: ...
+
+    def confirm_current_value(
+        self, project: str, network: str, component: tuple[str, str], attribute: str, value: float
+    ) -> None:
+        """``component`` is a component type and a name."""
+        ...
+
+    def confirm_written_by(self, project: str, network: str, step_key: str) -> None:
+        """The run's step ``step_key`` wrote the network's current version, after the version
+        the run started from."""
+        ...
+
+    def confirm_only_starting_version(self, project: str, network: str) -> None:
+        """The network holds the version the run started from, and no other."""
+        ...
