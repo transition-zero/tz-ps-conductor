@@ -848,9 +848,9 @@ test("a click in the tick column beside the box does not open the row", async ()
 		/>,
 	);
 	await screen.findByText("Cestas");
-	const cell = screen
-		.getByTestId(gridTestId.selectionColumnCheckbox("p1"))
-		.closest("[col-id=ag-Grid-SelectionColumn]");
+	const cell = (
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("p1"))
+	).closest("[col-id=ag-Grid-SelectionColumn]");
 
 	// Act
 	await userEvent.click(cell as Element);

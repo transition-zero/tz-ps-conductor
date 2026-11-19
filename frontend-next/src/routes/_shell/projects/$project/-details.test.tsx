@@ -376,6 +376,7 @@ test("a read of the project still under way when a description saves cannot brin
 	const before = { ...project, network_count: networks.length };
 	server.use(
 		getGetProjectMockHandler(async () => {
+			if (started) return { ...project, network_count: networks.length };
 			started = true;
 			await held;
 			return before;
@@ -399,6 +400,39 @@ test("a read of the project still under way when a description saves cannot brin
 	});
 
 	// Assert
+	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
+});
+
+test("a description save that interrupts a newer read of the project reads it again", async () => {
+	// Arrange
+	const { queryClient, drawer, details } = await openDetails();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	server.use(
+		getGetProjectMockHandler(async () => {
+			reads += 1;
+			if (reads === 1) await held;
+			return { ...project, network_count: networks.length };
+		}),
+	);
+	networks = [...networks, network("B", 0)];
+	void queryClient.invalidateQueries({
+		queryKey: getGetProjectQueryKey("Aurelia"),
+	});
+	await waitFor(() => expect(reads).toBe(1));
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+
+	// Act
+	await userEvent.keyboard("Kept{Enter}");
+	release();
+
+	// Assert
+	await waitFor(() => expect(fact(drawer, "Networks")).toHaveTextContent("2"));
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
 });
 

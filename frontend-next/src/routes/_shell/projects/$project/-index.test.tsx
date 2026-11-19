@@ -498,6 +498,25 @@ test("clicking the title, typing a new name and pressing Enter moves the page to
 	expect(screen.getByRole("button", { name: "Aurelia v2" })).toHaveFocus();
 });
 
+test("a rename follows from an address that leaves a + unescaped", async () => {
+	// Arrange
+	projects = [getGetProjectResponseMock({ name: "A+B", network_count: 3 })];
+	networks = networks.map((n) => ({ ...n, project: "A+B" }));
+	acceptRenames();
+	const { router } = await openPage("/projects/A+B");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "A+B" }));
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "C{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/C"),
+	);
+});
+
 test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
 	// Arrange
 	server.use(
@@ -1361,6 +1380,34 @@ test("a network deleted with others opens as Not found, not from what was cached
 	expect(
 		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "B")),
 	).toBeDefined();
+});
+
+test("a double click on Delete deletes each network once", async () => {
+	// Arrange
+	const deletes: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deletes.push(params.name as string);
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.dblClick(
+		within(dialog).getByRole("button", { name: "Delete" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["C"]));
+	expect(deletes.sort()).toEqual(["A", "B"]);
 });
 
 test("Delete… waits until the delete before it has finished", async () => {

@@ -147,6 +147,8 @@ function ProjectDescription({ project }: { project: Project }) {
 				data: { description },
 			});
 			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
+				const interrupted =
+					queryClient.isFetching({ queryKey: key, exact: true }) > 0;
 				await queryClient.cancelQueries({ queryKey: key, exact: true });
 				queryClient.setQueryData<Project>(
 					key,
@@ -157,6 +159,8 @@ function ProjectDescription({ project }: { project: Project }) {
 							last_updated_at: updated.last_updated_at,
 						},
 				);
+				if (interrupted)
+					void queryClient.invalidateQueries({ queryKey: key, exact: true });
 			}
 		} catch (error) {
 			setRefusal(

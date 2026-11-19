@@ -68,7 +68,7 @@ export function DeleteNetworksDialog({
 						variant="destructive"
 						size="lg"
 						className="me-auto"
-						onClick={() => onDelete(networks)}
+						onClick={() => open && onDelete(networks)}
 					>
 						{t`Delete`}
 					</Button>
