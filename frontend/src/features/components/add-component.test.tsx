@@ -312,7 +312,7 @@ test("the sheet offers the required and common fields first, then all, never out
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
 });
 
-test("a field's description opens under it from the button beside its name, and a field without one has no button", async () => {
+test("a field's description opens from the button beside its name, and a field without one has no button", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -323,20 +323,16 @@ test("a field's description opens under it from the button beside its name, and 
 	await userEvent.click(about);
 
 	// Assert
-	const note = sheet.getByRole("note");
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
 	expect(about).toHaveAttribute("aria-expanded", "true");
-	expect(note).toHaveTextContent(
+	expect(popover).toHaveTextContent(
 		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
 	);
-	expect(within(note).getByText("p_nom_extendable=True").tagName).toBe("CODE");
-	expect(within(note).getByText("elec").tagName).toBe("SUB");
+	expect(within(popover).getByText("p_nom_extendable=True").tagName).toBe(
+		"CODE",
+	);
+	expect(within(popover).getByText("elec").tagName).toBe("SUB");
 	expect(sheet.queryByRole("button", { name: "About Bus" })).toBeNull();
-
-	// Act
-	await userEvent.click(about);
-
-	// Assert
-	expect(sheet.queryByRole("note")).toBeNull();
 });
 
 test("a column's description opens from the button in its header", async () => {

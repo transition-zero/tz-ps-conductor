@@ -12,7 +12,7 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
-import { useHelp } from "#/features/forms/help";
+import { HelpPopover } from "#/features/forms/help";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -69,7 +69,7 @@ export function SheetRow({
 	required?: boolean;
 	hint?: string;
 	invalid: boolean;
-	help?: { button: ReactNode; note: ReactNode };
+	help?: ReactNode;
 	after?: ReactNode;
 	children: ReactNode;
 }) {
@@ -85,7 +85,7 @@ export function SheetRow({
 					)}
 				</FieldLabel>
 				{/* Keeps the sheet's rows as tight as before the button. */}
-				{help?.button && <span className="-my-1 flex">{help.button}</span>}
+				{help && <span className="-my-1 flex">{help}</span>}
 				{(attribute !== undefined || hint !== undefined) && (
 					<span className="text-muted-foreground/70 text-xs">
 						{[attribute, hint].filter(Boolean).join(" · ")}
@@ -94,7 +94,6 @@ export function SheetRow({
 			</div>
 			<div className="flex min-w-0 flex-col gap-1">
 				{children}
-				{help?.note}
 				{after}
 			</div>
 		</Field>
@@ -379,7 +378,6 @@ export function SheetField({
 	series?: SheetSeries;
 }) {
 	const id = `add-component-${field.name}`;
-	const help = useHelp(field.display_name, field.description);
 	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
 	const separate = perName !== undefined;
 	const first = perName?.[0];
@@ -464,7 +462,15 @@ export function SheetField({
 			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
-			help={help}
+			help={
+				field.description ? (
+					<HelpPopover
+						label={field.display_name}
+						name={field.name}
+						description={field.description}
+					/>
+				) : undefined
+			}
 			after={after}
 		>
 			{series !== undefined && held !== undefined ? (

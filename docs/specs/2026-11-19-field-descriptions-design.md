@@ -11,16 +11,14 @@ the app. This brings them back in `frontend/`, in the pattern the run dialog alr
 
 ## The pattern to match: the run dialog's help
 
-`frontend/src/features/runs/solve-options-fields.tsx:145-176`, `useHelp(label, description)`:
+The run dialog showed a solve option's description behind a `?` button directly after
+its label, a ghost `icon-xs` button with `QuestionIcon` named "About <label>", which
+toggled a note under the control (`useHelp`, then in `runs/solve-options-fields.tsx`). A
+field with no description had no button.
 
-- a ghost `icon-xs` button with `QuestionIcon` directly after the field's label, named
-  "About <label>", with `aria-expanded` and `aria-controls`;
-- clicking it toggles a note, `role="note"`, `rounded-md border bg-muted/50 px-2.5 py-2
-  text-muted-foreground text-sm`, below the control;
-- a field with no description gets neither.
-
-Help is on demand (click, not hover), stays open while the user reads and types, and is
-reachable by keyboard. The design keeps those three properties on both new surfaces.
+Help is on demand (click, not hover), stays open while the user reads, and is reachable
+by keyboard. The design keeps those three properties everywhere it shows help; section 1
+says why it is now a popover rather than a note.
 
 ## What the descriptions look like
 
@@ -30,42 +28,44 @@ maximum of 286. They carry two kinds of markup: backticks around attribute names
 
 ## The design
 
-### 1. One help hook, moved to `features/forms`
+### 1. One help popover, in `features/forms`
 
-`useHelp` moves from `features/runs` to `features/forms/help.tsx` beside `field-message`,
-unchanged in behaviour except that an empty description counts as none, and renders its text through a small `DescriptionText` that turns
-`` `x` `` into `<code>` and `~x~` into `<sub>`. The run dialog keeps its look; its
-descriptions gain the formatting where they use either mark.
+**Revised (2026-11-19):** the sheet and the run dialog first kept the run dialog's
+toggled note, with a popover only in the grid's headers. On seeing them side by side
+the owner chose the popover everywhere, so one field's help looks the same in all three
+places. `useHelp` and its note go.
+
+`HelpPopover` in `features/forms/help.tsx`, beside `field-message`, is the `?` button
+(ghost, `icon-xs`, `QuestionIcon`, "About <label>") and the popover it opens: the label
+as its title, the attribute or option name in mono beside it where there is one, and the
+description through `DescriptionText`, which turns `` `x` `` into `<code>` and `~x~`
+into `<sub>`. It renders nothing for a missing or empty description. The run dialog's
+solve options, its Method select, the Add sheet and the grid's headers all use it.
 
 ### 2. The Add sheet
 
-`SheetRow` (`add/sheet-field.tsx`) takes `help: { button, note }` again:
+`SheetRow` (`add/sheet-field.tsx`) takes `help` again, the field's `HelpPopover`:
 
 ```
  Nominal power *  (?)  p_nom · MW
- ┌──────────────────────────────┐
- │ 100                        MW│
- └──────────────────────────────┘
- ┌──────────────────────────────────────────────┐
- │ Nominal power for limits on p in optimization.│   ← note, only while open
- │ Ignored if p_nom_extendable=True.             │
- └──────────────────────────────────────────────┘
-                              Separate values →
+ ┌──────────────────────────────┐   ┌─────────────────────────────────┐
+ │ 100                        MW│   │ Nominal power            p_nom  │
+ └──────────────────────────────┘   │ Nominal power for limits on p   │
+                                    │ in optimization. Ignored if     │
+                                    │ p_nom_extendable=True.          │
+                                    └─────────────────────────────────┘
 ```
 
 - The button sits between the label (and its `*`) and the muted `attribute · hint` text,
-  as it sits between label and control in the run dialog.
-- The note goes under the control and above `after` (the "Separate values" link), as in
-  the run dialog, where it is the first part of `message`. With separate values, there is
-  one note for the field, under the list of names, not one per name.
-- A field held as a series, and a series-only field, keep the button; the note sits under
-  the held series or the Add series menu.
+  as it sits after the label in the run dialog. It keeps the sheet's rows as tight as
+  before.
+- With separate values there is one button for the field, not one per name.
+- A field held as a series, and a series-only field, keep the button.
 - Error and warning stay in `FieldControl` and the accessible description as now.
 
 ### 3. The grid's column headers
 
-A header cannot hold an inline note, so the nearest equivalent of the run dialog's
-toggle is a popover opened by the same button.
+The same `HelpPopover`, in the column's header.
 
 ```
  ┌────────────────────────┬──────────────────────┐
@@ -153,5 +153,5 @@ in the grid), and the API keeps the framework's text as received.
   components page is still a placeholder. When that page is built, its field help follows
   the redesign's pattern and reuses `HelpTooltip`, not this design.
 - The series sheet's description line (`series/series-sheet.tsx`), which also lost
-  `field.description`, can take the same `useHelp` beside its title. Not in this change
+  `field.description`, can take the same `HelpPopover` beside its title. Not in this change
   unless asked.

@@ -252,7 +252,7 @@ them is a review finding. Paths are under `src/`.
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A field's description behind a help button beside its label; in a popover where a note has no room, as in a column header; its backtick and tilde marks as code and subscript | `useHelp`, `HelpPopover`, `DescriptionText` | `features/forms/help` |
+| A field's description in a popover from a help button beside its label or in its column header; its backtick and tilde marks as code and subscript | `HelpPopover`, `DescriptionText` | `features/forms/help` |
 | A component type's fields with their descriptions, the one query for them in `features/components` | `componentTypeQueryOptions` | `features/components/component-type` |
 | A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
 | A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |

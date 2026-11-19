@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { type ReactNode, useId } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
-import { useHelp } from "#/features/forms/help";
+import { HelpPopover } from "#/features/forms/help";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import {
@@ -196,13 +196,14 @@ function OptionField(props: OptionProps) {
 	const error =
 		refusal ??
 		(touched && blocked === undefined ? problemOf(option, value) : undefined);
-	const help = useHelp(label, option.description);
-	const message = (
-		<>
-			{help.note}
-			<FieldMessage description={blocked} />
-		</>
+	const help = (
+		<HelpPopover
+			label={label}
+			name={option.name}
+			description={option.description}
+		/>
 	);
+	const message = <FieldMessage description={blocked} />;
 	const kind = controlOf(option);
 	const off = disabled || blocked !== undefined;
 
@@ -214,7 +215,7 @@ function OptionField(props: OptionProps) {
 						{...props}
 						disabled={off}
 						label={label}
-						help={help.button}
+						help={help}
 						message={message}
 					/>
 				</FieldControl>
@@ -228,7 +229,7 @@ function OptionField(props: OptionProps) {
 					<CheckboxField
 						id={id}
 						label={label}
-						help={help.button}
+						help={help}
 						message={message}
 						checked={value === true}
 						disabled={off}
@@ -242,7 +243,7 @@ function OptionField(props: OptionProps) {
 		<Field data-invalid={error !== undefined} className="gap-1.5">
 			<div className="flex items-center gap-1">
 				<FieldLabel htmlFor={id}>{label}</FieldLabel>
-				{help.button}
+				{help}
 			</div>
 			{kind === "select" ? (
 				<Select
