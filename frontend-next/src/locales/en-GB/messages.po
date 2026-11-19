@@ -782,7 +782,7 @@ msgstr "Every unit"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
@@ -929,7 +929,7 @@ msgstr "Importing {name}"
 msgid "In progress"
 msgstr "In progress"
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 msgid "Infeasible"
 msgstr "Infeasible"
 
@@ -937,7 +937,7 @@ msgstr "Infeasible"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -1180,7 +1180,7 @@ msgstr "None"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/projects/project-details.tsx
 msgid "Not run"
 msgstr "Not run"
@@ -1328,7 +1328,7 @@ msgid "Quarterly"
 msgstr "Quarterly"
 
 #: src/features/networks/import-network-dialog.tsx
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
@@ -1432,7 +1432,7 @@ msgstr "Row {number}: a quoted value is not closed."
 msgid "Run {0} already solved this version with these options."
 msgstr "Run {0} already solved this version with these options."
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
@@ -1509,7 +1509,7 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"

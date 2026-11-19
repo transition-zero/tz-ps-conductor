@@ -11,6 +11,7 @@ import {
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
+import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -99,6 +100,7 @@ export function NetworksTable({
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
+	const words = useLastSolveWords();
 	const navigate = useNavigate();
 	const sortable = onSortChange !== undefined;
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
@@ -150,7 +152,9 @@ export function NetworksTable({
 				colId: "last_solve",
 				headerName: t`Last solve`,
 				width: 140,
-				valueGetter: ({ data }) => data?.status,
+				valueGetter: ({ data }) => data,
+				comparator: (a: NetworkSummary, b: NetworkSummary) =>
+					words[a.status].localeCompare(words[b.status]),
 				cellRenderer: LastSolveCell,
 			},
 			{
@@ -172,7 +176,7 @@ export function NetworksTable({
 				cellRenderer: ActionsCell,
 			},
 		];
-	}, [t, i18n, showProject, sortable]);
+	}, [t, i18n, words, showProject, sortable]);
 
 	return (
 		<DataGrid

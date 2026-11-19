@@ -66,23 +66,27 @@ export function ProjectPage() {
 	const { search, sort } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const matchRoute = useMatchRoute();
+	const router = useRouter();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const searchBox = useRef<HTMLInputElement>(null);
+	const grid = useRef<DataGridHandle>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
 	}
-	const leaveIfShown = async () => {
-		if (
+	const showing = () =>
+		Boolean(
 			matchRoute({
 				to: "/projects/$project",
 				params: { project: name },
 				fuzzy: true,
-			})
-		)
-			await navigate({ to: "/projects" });
+				pending: router.state.status === "pending",
+			}),
+		);
+	const leaveIfShown = async () => {
+		if (showing()) await navigate({ to: "/projects" });
 	};
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
@@ -131,6 +135,7 @@ export function ProjectPage() {
 			<ProjectNetworks
 				key={name}
 				project={name}
+				grid={grid}
 				searchBox={searchBox}
 				networks={matches}
 				showProject={false}
@@ -187,12 +192,14 @@ export function ProjectPage() {
 							key={name}
 							kind="networks"
 							search={search}
-							onSearch={(next) =>
+							onSearch={(next) => {
+								if (!showing()) return;
+								grid.current?.deselectAll();
 								void navigate({
 									search: (prev) => ({ ...prev, search: next }),
 									replace: true,
-								})
-							}
+								});
+							}}
 						/>
 					)}
 					{project && (
@@ -218,17 +225,18 @@ export function ProjectPage() {
 
 function ProjectNetworks({
 	project,
+	grid,
 	searchBox,
 	networks,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
+	grid: RefObject<DataGridHandle | null>;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const refresh = useRefreshLists();
-	const grid = useRef<DataGridHandle>(null);
 	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
 	const [deleting, setDeleting] = useState(false);
 	const [confirming, setConfirming] = useState<{
@@ -264,7 +272,7 @@ function ProjectNetworks({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [ticked.length, dialogOpen]);
+	}, [ticked.length, dialogOpen, grid]);
 
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
@@ -272,6 +280,7 @@ function ProjectNetworks({
 		grid.current?.deselectAll();
 		const path = getListNetworksQueryKey(project)[0];
 		await queryClient.cancelQueries({ queryKey: [path] });
+		const before = queryClient.getQueriesData({ queryKey: [path] });
 		removeListItems<Network>(queryClient, path, (item) =>
 			chosen.some((network) => network.name === item.name),
 		);
@@ -280,7 +289,13 @@ function ProjectNetworks({
 				deleteNetwork.mutateAsync({ project, name: network.name }),
 			),
 		);
-		const deleted = settled.filter((result) => result.status === "fulfilled");
+		const deleted = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
+		if (deleted.length < chosen.length) {
+			for (const [key, page] of before) queryClient.setQueryData(key, page);
+			removeListItems<Network>(queryClient, path, (item) =>
+				deleted.some((network) => network.name === item.name),
+			);
+		}
 		if (deleted.length > 0)
 			toast.add({
 				title: t`Deleted ${plural(deleted.length, { one: "# network", other: "# networks" })}`,

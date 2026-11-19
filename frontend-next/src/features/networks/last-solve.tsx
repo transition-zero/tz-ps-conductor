@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect } from "react";
+import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { isInFlight, refreshAfterRun } from "@/features/runs/utils";
@@ -16,7 +16,6 @@ const DOT = {
 };
 
 export function LastSolve({ network }: { network: NetworkSummary }) {
-	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const solving = network.unfinished_run_status !== null;
 	const { data, isFetching } = useQuery(
@@ -42,15 +41,7 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 	const shown = isInFlight(run)
 		? run.status
 		: (network.unfinished_run_status ?? network.status);
-	const words: Record<typeof shown, string> = {
-		queued: t`Queued`,
-		running: t`Running`,
-		succeeded: t`Succeeded`,
-		failed: t`Failed`,
-		invalid: t`Invalid`,
-		infeasible: t`Infeasible`,
-		not_run: t`Not run`,
-	};
+	const words = useLastSolveWords();
 	if (shown === "not_run")
 		return <span className="text-foreground-faint">{words.not_run}</span>;
 	return (
