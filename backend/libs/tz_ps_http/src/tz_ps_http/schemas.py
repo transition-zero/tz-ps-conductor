@@ -23,6 +23,8 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
@@ -55,9 +57,9 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -938,6 +940,22 @@ class NetworkImport(BaseModel):
     network: Network | None = None
     warnings: list[WriteWarning]
     dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):

@@ -1,18 +1,18 @@
 import { File as NodeFile } from "node:buffer";
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import {

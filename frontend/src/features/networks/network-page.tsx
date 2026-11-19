@@ -14,12 +14,12 @@ import {
 	getListNetworkVersionsQueryOptions,
 	updateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { loadDraft } from "#/features/components/draft/store";
@@ -189,14 +189,24 @@ export function NetworkPage({
 				<ImportedSummary network={network} />
 				<div className="flex flex-wrap items-start gap-4">
 					<div className="flex min-w-0 flex-[999_1_36rem] flex-col gap-6">
-						<div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-4">
-							<LatestRunCard
-								latest={latest}
-								isPending={latestRuns.isPending}
-								isError={latestRuns.isError}
-								changed={changedSinceRun(latest, network, draft !== undefined)}
-							/>
-							<NetworkTimeAxis network={network} />
+						{/* Latest run gives up its width first, so the time axis keeps its
+						    actions on one line until the two cards stack. */}
+						<div className="flex flex-wrap gap-4">
+							<div className="grid min-w-0 flex-[999_1_15rem]">
+								<LatestRunCard
+									latest={latest}
+									isPending={latestRuns.isPending}
+									isError={latestRuns.isError}
+									changed={changedSinceRun(
+										latest,
+										network,
+										draft !== undefined,
+									)}
+								/>
+							</div>
+							<div className="grid min-w-0 flex-[1_1_auto]">
+								<NetworkTimeAxis network={network} />
+							</div>
 						</div>
 						<NetworkComponents network={network} />
 						<NetworkConstraints network={network} />

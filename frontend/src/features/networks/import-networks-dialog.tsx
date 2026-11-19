@@ -5,8 +5,8 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	type ReactNode,
 	type RefObject,
@@ -22,7 +22,6 @@ import {
 } from "#/features/capabilities/capabilities";
 import { FieldControl } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
-import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	type CollectedFiles,
 	type CollectProgress,
@@ -252,9 +251,7 @@ function ImportFiles({
 }
 
 function Title({ project }: { project: string }) {
-	return (
-		<DialogTitle>Import networks into {projectLabel(project)}</DialogTitle>
-	);
+	return <DialogTitle>Import networks into {project}</DialogTitle>;
 }
 
 function Footer({ children }: { children: ReactNode }) {

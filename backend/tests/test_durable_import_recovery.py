@@ -43,8 +43,8 @@ from tests.support.durable_import_child import (
     build_runner,
 )
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import NetworkImports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkImports, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_series_staging_space,

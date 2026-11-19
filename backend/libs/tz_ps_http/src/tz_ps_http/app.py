@@ -18,6 +18,7 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
@@ -57,7 +58,7 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
@@ -73,6 +74,7 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
     UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
@@ -86,9 +88,14 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.errors import (
+    ExportFileGoneError,
+    ExportFinishedError,
+    ExportNotSucceededError,
+    NetworkNotSolvedError,
+)
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,
@@ -439,6 +446,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
@@ -597,6 +605,10 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
+    ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
@@ -798,7 +810,7 @@ level 9."""
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,

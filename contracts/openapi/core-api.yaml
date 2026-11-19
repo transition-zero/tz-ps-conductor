@@ -1,11 +1,11 @@
 openapi: 3.1.0
 
 info:
-  title: TZ Power System Composer — core API
+  title: Conductor — core API
   version: 0.1.0
   summary: Create power system networks, populate them with components, run optimisations, and retrieve results.
   description: |
-    The TZ Power System Composer API provides programmatic access to the
+    The Conductor API provides programmatic access to the
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
@@ -67,6 +67,7 @@ tags:
   - name: registry
   - name: runs
   - name: imports
+  - name: exports
   - name: workflow-runs
   - name: capabilities
 
@@ -229,6 +230,12 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Opaque id of an import, as returned by import_network.
+    ExportId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Opaque id of an export, as returned by export_network.
     WorkflowRunId:
       name: id
       in: path
@@ -3047,7 +3054,7 @@ components:
           type: string
           enum: [solver, pypsa, linopy, composer]
           description: >-
-            What wrote the line. `composer` marks a line Composer wrote itself: that the
+            What wrote the line. `composer` marks a line Conductor wrote itself: that the
             attempt restarted after a recovery, or how many lines the cap dropped.
         text: {type: string}
 
@@ -3193,6 +3200,87 @@ components:
     ImportPhase:
       type: string
       enum: [reading, saving]
+
+    NetworkExport:
+      type: object
+      description: >-
+        One version of a network on its way to one file, or written to one. Download the
+        file from `/exports/{id}/file` once `status` is `succeeded`.
+      required:
+        [id, status, project, name, version_id, framework, format, file_name, submitted_at]
+      properties:
+        id: {type: string}
+        status: {$ref: '#/components/schemas/ExportStatus'}
+        project:
+          type: string
+          description: The network's project; `_unassigned` for none.
+        name:
+          type: string
+          description: The network's name.
+        version_id:
+          type: string
+          description: >-
+            The version the export writes, fixed when it was submitted: the current
+            version then, unless the request named another.
+        framework:
+          type: string
+          description: The framework of the file format.
+        format:
+          type: string
+          description: The file format the export writes, such as `pypsa-netcdf`.
+        file_name:
+          type: string
+          description: >-
+            The name the download offers: the network's name with the format's file
+            extension.
+        submitted_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the export began writing the file. Null until it does.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the export succeeded, failed or was cancelled. Null until it does. An
+            export that failed or was cancelled before it started has this and no
+            `started_at`.
+        error:
+          type: [string, 'null']
+          description: Why the export failed, in words. Null unless `status` is `failed`.
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/ExportFailureReason'
+            - type: 'null'
+          description: Why the export failed, as a category. Null unless `status` is `failed`.
+
+    ExportStatus:
+      type: string
+      description: >-
+        `cancelled` is an export `cancel_export` stopped; it wrote no file, and every
+        object it had written is deleted.
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    ExportFailureReason:
+      type: string
+      description: >-
+        Why an export failed. The not-found names and `unknown-file-format` match the
+        problem slugs a refusal at submit uses, for a project, network, version or format
+        that went away while the export waited. `network-file-unwritable` is a network
+        the format's writer refused, `out-of-memory` a write over the solve memory limit,
+        `dispatch-error` an export nothing would queue, and `unknown` anything else, which
+        the server log explains.
+      enum:
+        - project-not-found
+        - network-not-found
+        - version-not-found
+        - unknown-file-format
+        - network-file-unwritable
+        - out-of-memory
+        - dispatch-error
+        - unknown
 
     ImportFailureReason:
       type: string
@@ -3402,6 +3490,11 @@ components:
           description: >-
             The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`,
             `str`, or the name of an Enum of a step package.
+        framework:
+          type: string
+          description: >-
+            The framework of the network that a network variable names, such as `pypsa`.
+            Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
           description: Absent when the variable has no default.
@@ -4607,6 +4700,160 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}:export:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [exports]
+      operationId: export_network
+      summary: Export one version of a network to one file.
+      description: |
+        The export is queued and runs as a job: poll the Location until its status is
+        terminal, then download the file from `/exports/{id}/file`. The file is the
+        one the network's framework writes for itself, so a network exports only in a
+        format of its own framework.
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            `GET /capabilities` lists with `can_export`, for the network's framework.
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: The version to export. Left out, the current version.
+      responses:
+        '202':
+          description: Accepted. Location header points at the export resource.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: |
+            The project, the network or the version was not found
+            (`project-not-found`, `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error, including a format this deployment cannot export for the
+            network's framework (`unknown-file-format`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    get:
+      tags: [exports]
+      operationId: get_export
+      summary: Get an export's status.
+      description: |
+        Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
+        says why.
+      responses:
+        '200':
+          description: The export.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    post:
+      tags: [exports]
+      operationId: cancel_export
+      summary: Cancel a queued or running export.
+      description: >-
+        The export reads as `cancelled` at once. A queued export never starts. A running
+        one stops the write of its file, which is why the answer is 202. Every object the
+        export left, its file included, is deleted. Cancelling a cancelled export changes
+        nothing and answers 202 again.
+      responses:
+        '202':
+          description: The export, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The export succeeded or failed, so its outcome stands and nothing was
+            cancelled (`export-finished`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}/file:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    get:
+      tags: [exports]
+      operationId: get_export_file
+      summary: Download an export's file.
+      description: |
+        The file, as an attachment named by the export's `file_name`. The media type
+        follows the file extension: `application/x-netcdf` for `.nc`, and
+        `application/octet-stream` for an extension with no known type. The response
+        streams, so a browser writes the file while it arrives.
+
+        A full download deletes the file, and so does a restart of the server. A
+        download that breaks keeps it, so the client can ask again.
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/x-netcdf:
+              schema: {type: string, format: binary}
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The export is queued, running, failed or cancelled, so it has no file
+            (`export-not-succeeded`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: |
+            A full download or a restart of the server deleted the file
+            (`export-file-gone`). Export the version again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}:copy:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -4769,6 +5016,12 @@ paths:
         Every snapshot weighting the network's framework declares, with one value
         for each snapshot. A snapshot weighting is the number of hours one snapshot
         stands for in a solve. A framework that declares none answers none.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
       responses:
         '200':
           description: The weightings, at the version the `ETag` names.
@@ -4778,7 +5031,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSnapshotWeightings'}
         '404':
-          description: Project or network not found (`project-not-found`, `network-not-found`).
+          description: |
+            The project, the network or the version was not found
+            (`project-not-found`, `network-not-found`, `version-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

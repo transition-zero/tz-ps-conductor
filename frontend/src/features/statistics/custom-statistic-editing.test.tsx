@@ -1,20 +1,20 @@
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { ExpressionPreview } from "@tz-ps-composer/sdk/generated/model/expressionPreview";
-import type { ExpressionPreviewRequest } from "@tz-ps-composer/sdk/generated/model/expressionPreviewRequest";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { ExpressionPreview } from "@tz-ps-conductor/sdk/generated/model/expressionPreview";
+import type { ExpressionPreviewRequest } from "@tz-ps-conductor/sdk/generated/model/expressionPreviewRequest";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
@@ -642,6 +642,21 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 	await waitFor(() => expect(optionLabels()).toEqual(["objectivecost"]));
 	await userEvent.keyboard("{Enter}");
 	expect(box).toHaveValue("objective()");
+});
+
+test("the empty expression box shows an example statistic", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+
+	// Act
+	const { box } = await openAddDialog();
+
+	// Assert
+	expect(box).toHaveAttribute(
+		"placeholder",
+		"e.g. mean(Bus.marginal_price, over=time)",
+	);
 });
 
 test("the custom statistic editor offers every component type, and a type's results and references", async () => {

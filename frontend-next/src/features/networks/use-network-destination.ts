@@ -1,18 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useCreateProject } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useCreateProject } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useState } from "react";
-import {
-	nameRefusal,
-	nextNewName,
-	projectNameProblem,
-} from "@/features/forms/names";
+import { nameProblem, nameRefusal, nextNewName } from "@/features/forms/names";
 import { NEW_PROJECT } from "@/features/networks/constants";
-import { UNASSIGNED } from "@/features/projects/constants";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
@@ -31,9 +26,8 @@ export function useNetworkDestination(initialProject?: string) {
 	const frameworks = useQuery(getListFrameworksQueryOptions());
 
 	const projectNames = projects.data?.items.map((item) => item.name) ?? [];
-	const owned = projectNames.filter((name) => name !== UNASSIGNED);
 	const frameworkNames = frameworks.data?.items.map((item) => item.name) ?? [];
-	const defaultProject = initialProject ?? owned[0] ?? NEW_PROJECT;
+	const defaultProject = initialProject ?? projectNames[0] ?? NEW_PROJECT;
 	const defaultFramework: string =
 		frameworkNames.find((name) => name.toLowerCase() === "pypsa") ??
 		(frameworkNames.length === 1 ? (frameworkNames[0] ?? "") : "");
@@ -76,7 +70,7 @@ export function useNetworkDestination(initialProject?: string) {
 				values.projectName,
 				projectNames,
 				projectTaken,
-				projectNameProblem,
+				nameProblem,
 			) ??
 			(takenProject !== undefined && takenProject === values.projectName.trim()
 				? projectTaken
@@ -89,9 +83,11 @@ export function useNetworkDestination(initialProject?: string) {
 		: undefined;
 
 	const choices =
-		values.project === "" || isNewProject || owned.includes(values.project)
-			? owned
-			: [values.project, ...owned];
+		values.project === "" ||
+		isNewProject ||
+		projectNames.includes(values.project)
+			? projectNames
+			: [values.project, ...projectNames];
 	const ready =
 		projects.isSuccess &&
 		frameworks.isSuccess &&

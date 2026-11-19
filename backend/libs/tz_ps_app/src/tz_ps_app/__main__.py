@@ -20,7 +20,7 @@ from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
 from tz_ps_app.seed import SAMPLE_PROJECT, seed
-from tz_ps_composer import (
+from tz_ps_conductor import (
     InvalidConfigError,
     StorageRootInUseError,
     get_config,
@@ -30,7 +30,7 @@ from tz_ps_composer import (
     stop_root_lock,
     stop_runner,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
@@ -59,7 +59,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tz-ps-composer")
+    parser = argparse.ArgumentParser(prog="tz-ps-conductor")
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="serve the app and its API on one port")
@@ -224,7 +224,7 @@ class _ReportingServer(uvicorn.Server):
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
-        print(f"Serving Composer at {url}", flush=True)
+        print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()

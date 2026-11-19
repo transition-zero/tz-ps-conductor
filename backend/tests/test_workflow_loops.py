@@ -36,8 +36,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -64,7 +64,7 @@ def _build_raise_gas() -> Workflow:
     """The design's sample."""
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))

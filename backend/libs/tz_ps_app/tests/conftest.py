@@ -4,8 +4,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from tz_ps_composer.dependencies import clear_dependencies
-from tz_ps_composer.logging_config import clear_logging_handlers
+from tz_ps_conductor.dependencies import clear_dependencies
+from tz_ps_conductor.logging_config import clear_logging_handlers
 
 
 @pytest.fixture(autouse=True)

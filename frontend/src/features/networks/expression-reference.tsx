@@ -3,17 +3,17 @@ import {
 	queryOptions,
 	useQuery,
 } from "@tanstack/react-query";
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { ExpressionPreview } from "@tz-ps-composer/sdk/generated/model/expressionPreview";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
+import type { ExpressionPreview } from "@tz-ps-conductor/sdk/generated/model/expressionPreview";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getPreviewNetworkExpressionMutationKey,
 	previewNetworkExpression,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { Fragment, useMemo } from "react";
 import { CellsTable, formatCell } from "#/features/runs/cells";
 import { callAt } from "#/lib/expressions/call-at";

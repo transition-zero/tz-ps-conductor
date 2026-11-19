@@ -1,19 +1,19 @@
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowsMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { failTheListing, tree } from "#/test/explorer";
+import { countText, failTheListing, tree } from "#/test/explorer";
 import {
 	network,
 	networkPage,
@@ -52,7 +52,7 @@ test.each([
 		// Assert
 		expect(
 			await tree().findByRole("link", { name: "Iberia 2035" }),
-		).toBeInTheDocument();
+		).toHaveAttribute("title", "Iberia 2035");
 		expect(
 			screen.queryByRole("navigation", { name: "Frameworks" }),
 		).not.toBeInTheDocument();
@@ -67,7 +67,7 @@ async function projectItem(name: string) {
 	return within(item);
 }
 
-test("<No Project> comes first, then the projects in the API's order", async () => {
+test("_unassigned is listed under its own name, in the API's order", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -79,105 +79,12 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	await tree().findByRole("link", { name: "<No Project>" });
+	await tree().findByRole("link", { name: "_unassigned" });
 	expect(
 		tree()
 			.getAllByRole("link")
 			.map((link) => link.textContent),
-	).toEqual(["<No Project>", "Acme", "beta"]);
-	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
-});
-
-test("<No Project> is left out of the tree while it holds no networks", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getListProjectsMockHandler(
-			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
-		),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	await tree().findAllByRole("link");
-	await waitFor(() =>
-		expect(
-			tree()
-				.getAllByRole("link")
-				.map((link) => link.textContent),
-		).toEqual(["Acme", "beta"]),
-	);
-});
-
-function holdTheReservedListing() {
-	server.use(
-		http.get("*/projects/_unassigned/networks", async () => {
-			await delay("infinite");
-			return HttpResponse.json(networkPage([]));
-		}),
-	);
-}
-
-test("<No Project> is left out of the tree while its listing loads", async () => {
-	// Arrange
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
-		),
-	);
-	holdTheReservedListing();
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	await tree().findByRole("link", { name: "beta" });
-	expect(
-		tree()
-			.getAllByRole("link")
-			.map((link) => link.textContent),
-	).toEqual(["Acme", "beta"]);
-});
-
-test("<No Project> is left out of the tree when its listing fails", async () => {
-	// Arrange
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("Acme"), project("_unassigned")]),
-		),
-		http.get("*/projects/_unassigned/networks", () =>
-			HttpResponse.json({}, { status: 500 }),
-		),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	await tree().findByRole("link", { name: "Acme" });
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	expect(
-		tree().queryByRole("link", { name: "<No Project>" }),
-	).not.toBeInTheDocument();
-});
-
-test("on a network page in <No Project>, the tree shows it while its listing loads", async () => {
-	// Arrange
-	serveIberiaWithBase();
-	server.use(getGetProjectMockHandler(project("_unassigned")));
-	holdTheReservedListing();
-
-	// Act
-	await renderWithRouter({
-		initialLocation: "/projects/_unassigned/networks/iberia-base",
-	});
-
-	// Assert
-	expect(
-		await tree().findByRole("link", { name: "<No Project>" }),
-	).toBeInTheDocument();
+	).toEqual(["Acme", "_unassigned", "beta"]);
 });
 
 // Each renders a full 200-project page into the tree, which a shared CI runner takes
@@ -256,23 +163,16 @@ test(
 	PAGING_TIMEOUT,
 );
 
-test("a warehouse with networks only in <No Project> shows it and says there are no projects", async () => {
+test("a warehouse with no projects says so in the tree", async () => {
 	// Arrange
-	server.use(
-		getListProjectsMockHandler(projectPage([project("_unassigned")])),
-		getListNetworksMockHandler(
-			networkPage([network("_unassigned", "loose-network")]),
-		),
-	);
+	server.use(getListProjectsMockHandler(projectPage([])));
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	expect(
-		(await tree().findAllByRole("link")).map((link) => link.textContent),
-	).toEqual(["<No Project>"]);
-	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
+	expect(await tree().findByText("No projects yet.")).toBeInTheDocument();
+	expect(tree().queryAllByRole("link")).toHaveLength(0);
 	await userEvent.click(tree().getByRole("button", { name: "New project" }));
 	expect(
 		await screen.findByRole("dialog", { name: "New project" }),
@@ -310,7 +210,10 @@ test("the current project is selected and expanded to its networks", async () =>
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
+			projectPage([
+				project("_unassigned"),
+				project("Iberia 2035", { network_count: 2 }),
+			]),
 		),
 		getListNetworksMockHandler(
 			networkPage([
@@ -330,9 +233,7 @@ test("the current project is selected and expanded to its networks", async () =>
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
 	const item = await projectItem("Iberia 2035");
-	expect(
-		item.getByText((_, element) => element?.textContent === "2 networks"),
-	).toBeInTheDocument();
+	expect(item.getByText(countText("2 networks"))).toBeInTheDocument();
 });
 
 test("on a network's page the network is selected, not its project", async () => {
@@ -358,7 +259,7 @@ test("on a network's page the network is selected, not its project", async () =>
 	expect(projectLink).not.toHaveAttribute("aria-current");
 });
 
-test("expanding a project loads its networks once and shows the count", async () => {
+test("expanding a project loads its networks once", async () => {
 	// Arrange
 	let requests = 0;
 	server.use(
@@ -373,8 +274,7 @@ test("expanding a project loads its networks once and shows the count", async ()
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
-	const item = await projectItem("Sandbox");
-	expect(item.queryByText("1")).not.toBeInTheDocument();
+	await projectItem("Sandbox");
 
 	// Act
 	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
@@ -384,8 +284,36 @@ test("expanding a project loads its networks once and shows the count", async ()
 		"href",
 		"/projects/Sandbox/networks/scratch",
 	);
-	expect(item.getByText("1")).toBeInTheDocument();
 	expect(requests).toBe(1);
+});
+
+test("every collapsed project shows its network count from the listing, without listing its networks", async () => {
+	// Arrange
+	const listed: string[] = [];
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([
+				project("Sandbox", { network_count: 3 }),
+				project("Iberia 2035", { network_count: 1 }),
+			]),
+		),
+		getListNetworksMockHandler(({ params }) => {
+			listed.push(String(params.project));
+			return networkPage([]);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		(await projectItem("Sandbox")).getByText(countText("3 networks")),
+	).toBeInTheDocument();
+	expect(
+		(await projectItem("Iberia 2035")).getByText(countText("1 network")),
+	).toBeInTheDocument();
+	expect(listed).toEqual([]);
 });
 
 function arrangeDemoWithWorkflows() {
@@ -544,11 +472,11 @@ test("while the first page loads the rail shows skeleton rows", async () => {
 		tree().getByRole("status", { name: "Loading projects" }),
 	).toBeInTheDocument();
 	expect(
-		screen.getByRole("heading", { name: "<No Project>" }),
+		screen.getByRole("heading", { name: "_unassigned" }),
 	).toBeInTheDocument();
 	release();
 	expect(
-		await tree().findByRole("link", { name: "<No Project>" }),
+		await tree().findByRole("link", { name: "_unassigned" }),
 	).toBeInTheDocument();
 });
 
@@ -568,7 +496,7 @@ test("a failed listing shows an error in the rail and leaves the shell standing"
 		screen.getByRole("navigation", { name: "breadcrumb" }),
 	).toBeInTheDocument();
 	expect(
-		screen.getByRole("heading", { name: "<No Project>" }),
+		screen.getByRole("heading", { name: "_unassigned" }),
 	).toBeInTheDocument();
 });
 
@@ -590,7 +518,7 @@ test("Try again reloads a listing that failed", async () => {
 	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
 });
 
-test("a project's node menu offers New network, Import network and Delete, <No Project>'s no Delete", async () => {
+test("every project's node menu offers New network, Import network and Delete, _unassigned's included", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -598,29 +526,25 @@ test("a project's node menu offers New network, Import network and Delete, <No P
 		),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
+	const menuOf = async (name: string) => {
+		await userEvent.click(
+			await tree().findByRole("button", { name: `${name} actions` }),
+		);
+		const items = (await screen.findAllByRole("menuitem")).map(
+			(item) => item.textContent,
+		);
+		await userEvent.keyboard("{Escape}");
+		return items;
+	};
 
 	// Act
-	await userEvent.click(
-		await tree().findByRole("button", { name: "Sandbox actions" }),
-	);
-	const sandboxItems = (await screen.findAllByRole("menuitem")).map(
-		(item) => item.textContent,
-	);
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		tree().getByRole("button", { name: "<No Project> actions" }),
-	);
-	const reservedItems = (await screen.findAllByRole("menuitem")).map(
-		(item) => item.textContent,
-	);
+	const sandboxItems = await menuOf("Sandbox");
+	const unassignedItems = await menuOf("_unassigned");
 
 	// Assert
-	expect(sandboxItems).toEqual([
-		"New network",
-		"Import network",
-		"Delete project",
-	]);
-	expect(reservedItems).toEqual(["New network", "Import network"]);
+	const items = ["New network", "Import network", "Delete project"];
+	expect(sandboxItems).toEqual(items);
+	expect(unassignedItems).toEqual(items);
 });
 
 test("Import network in a project's node menu opens New network on Load a network", async () => {

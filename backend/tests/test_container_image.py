@@ -13,7 +13,7 @@ from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_testing.paths import REPOSITORY
 
-from tz_ps_composer.logging_config import LoggingConfig
+from tz_ps_conductor.logging_config import LoggingConfig
 
 _DEPLOY = REPOSITORY / "deploy"
 
@@ -89,7 +89,7 @@ def test_the_image_takes_its_database_as_a_build_argument_that_defaults_to_git()
     # Assert
     assert "ARG DATABASE=git" in instructions
     assert any(
-        line.startswith("ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json")
+        line.startswith("ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json")
         for line in instructions
     )
 
@@ -116,7 +116,7 @@ def _run_instruction(marker: str, database: str, tmp_path: Path) -> _CommandRun:
         fake.chmod(0o755)
     dist = tmp_path / "dist"
     dist.mkdir()
-    (dist / "tz_ps_composer-1.0.0-py3-none-any.whl").touch()
+    (dist / "tz_ps_conductor-1.0.0-py3-none-any.whl").touch()
     calls = tmp_path / "calls"
     process = subprocess.run(
         ["sh", "-c", command.replace("/tmp/dist", str(dist))],
@@ -250,7 +250,7 @@ def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
     # Assert
     assert logging.console_level == "INFO"
     assert logging.file is not None
-    assert logging.file.path == "/data/logs/tz-ps-composer.log"
+    assert logging.file.path == "/data/logs/tz-ps-conductor.log"
     assert logging.file.level == "INFO"
 
 
@@ -286,7 +286,7 @@ def _run_entrypoint(
     entrypoint.chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for program in ("tz-ps-composer", "tz-ps-http"):
+    for program in ("tz-ps-conductor", "tz-ps-http"):
         fake = bin_dir / program
         fake.write_text(_FAKE_SCRIPT, encoding="utf-8")
         fake.chmod(0o755)
@@ -297,9 +297,9 @@ def _run_entrypoint(
         "FAKE_FAILS": fails,
     }
     if seed is not None:
-        environment["TZ_PS_COMPOSER_SEED"] = seed
+        environment["TZ_PS_CONDUCTOR_SEED"] = seed
     if mode is not None:
-        environment["TZ_PS_COMPOSER_MODE"] = mode
+        environment["TZ_PS_CONDUCTOR_MODE"] = mode
     process = subprocess.Popen(
         [str(entrypoint)],
         env=environment,
@@ -318,7 +318,7 @@ def test_the_entrypoint_seeds_before_it_serves_when_asked(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-composer seed", "tz-ps-composer serve --no-open"]
+    assert run.commands == ["tz-ps-conductor seed", "tz-ps-conductor serve --no-open"]
 
 
 @_POSIX_ONLY
@@ -331,7 +331,7 @@ def test_the_entrypoint_serves_without_seeding_unless_asked(
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-composer serve --no-open"]
+    assert run.commands == ["tz-ps-conductor serve --no-open"]
 
 
 @_POSIX_ONLY
@@ -341,7 +341,7 @@ def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode != 0
-    assert run.commands == ["tz-ps-composer seed"]
+    assert run.commands == ["tz-ps-conductor seed"]
 
 
 @_POSIX_ONLY
@@ -352,7 +352,7 @@ def test_serve_takes_over_the_entrypoint_process_so_it_receives_the_stop_signal(
     run = _run_entrypoint(tmp_path, seed=None)
 
     # Assert
-    assert run.calls == [(str(run.pid), "tz-ps-composer serve --no-open")]
+    assert run.calls == [(str(run.pid), "tz-ps-conductor serve --no-open")]
 
 
 @_POSIX_ONLY
@@ -365,7 +365,7 @@ def test_the_entrypoint_serves_the_app_and_its_api_unless_told_otherwise(
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-composer serve --no-open"]
+    assert run.commands == ["tz-ps-conductor serve --no-open"]
 
 
 @_POSIX_ONLY
@@ -375,7 +375,7 @@ def test_the_entrypoint_serves_the_api_alone_in_api_mode(tmp_path: Path) -> None
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["tz-ps-composer seed", "tz-ps-http"]
+    assert run.commands == ["tz-ps-conductor seed", "tz-ps-http"]
     assert run.calls[-1][0] == str(run.pid)
 
 
@@ -387,7 +387,7 @@ def test_the_entrypoint_refuses_a_mode_it_does_not_know(tmp_path: Path) -> None:
     # Assert
     assert run.returncode != 0
     assert run.commands == []
-    assert "TZ_PS_COMPOSER_MODE" in run.stderr
+    assert "TZ_PS_CONDUCTOR_MODE" in run.stderr
 
 
 @_POSIX_ONLY

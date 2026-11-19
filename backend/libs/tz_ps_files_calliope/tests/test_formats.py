@@ -33,13 +33,18 @@ def test_each_calliope_format_is_described_once(
     ) == described
 
 
-@pytest.mark.parametrize("advertised", [CalliopeNetCDF, CalliopeYaml])
-def test_each_calliope_format_reads_and_does_not_yet_write(
-    advertised: type[NetworkFileReader],
+@pytest.mark.parametrize(
+    ("advertised", "is_writer"), [(CalliopeNetCDF, True), (CalliopeYaml, False)]
+)
+def test_the_netcdf_format_reads_and_writes_and_the_yaml_format_only_reads(
+    advertised: type[NetworkFileReader], is_writer: bool
 ) -> None:
-    reader: NetworkFileReader = advertised()
+    file_format = advertised()
 
-    assert not isinstance(reader, NetworkFileWriter)
+    assert (
+        isinstance(file_format, NetworkFileReader),
+        isinstance(file_format, NetworkFileWriter),
+    ) == (True, is_writer)
 
 
 def test_the_netcdf_format_reads_a_netcdf_file_without_calliope(

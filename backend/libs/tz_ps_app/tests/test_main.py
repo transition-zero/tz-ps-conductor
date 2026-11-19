@@ -33,7 +33,7 @@ from tz_ps_app.__main__ import (
 from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
@@ -64,7 +64,7 @@ def test_no_command_prints_usage_and_exits_2(capsys: pytest.CaptureFixture[str])
         main([])
 
     assert exit_info.value.code == 2
-    assert "usage: tz-ps-composer" in capsys.readouterr().err
+    assert "usage: tz-ps-conductor" in capsys.readouterr().err
 
 
 def _refuse_to_serve(server: uvicorn.Server) -> None:
@@ -105,7 +105,7 @@ def _write_default_config(text: str) -> Path:
 
 _DEFAULT_DOCUMENT: dict[str, dict[str, object]] = {
     "storage": {"root_path": "/from-file", "warehouse_kind": "NON_VERSIONED"},
-    "logging": {"file": {"path": "/logs/composer.log"}},
+    "logging": {"file": {"path": "/logs/conductor.log"}},
     "http_server": {"host": "0.0.0.0", "port": 8081},
 }
 
@@ -336,12 +336,12 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
     output = served.output.read_text(encoding="utf-8", errors="replace")
     assert status == 200
-    assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
+    assert f"Serving Conductor at http://127.0.0.1:{served.port}/" in output
     assert "INFO uvicorn.error Application shutdown complete." in _read_log_file(served.root)
 
 
 def _read_log_file(root: Path) -> str:
-    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+    return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
@@ -443,7 +443,7 @@ def test_serve_on_port_0_reports_a_url_that_answers(
     # Assert
     assert not url.endswith(":0/")
     assert _read_status(f"{url}api/projects") == 200
-    assert f"Serving Composer at {url}" in served.read_stdout()
+    assert f"Serving Conductor at {url}" in served.read_stdout()
 
 
 def test_serve_on_a_host_name_reports_the_address_it_bound(

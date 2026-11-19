@@ -53,8 +53,8 @@ const backend =
 				"backend",
 				".venv",
 				...(process.platform === "win32"
-					? ["Scripts", "tz-ps-composer.exe"]
-					: ["bin", "tz-ps-composer"]),
+					? ["Scripts", "tz-ps-conductor.exe"]
+					: ["bin", "tz-ps-conductor"]),
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
@@ -83,7 +83,7 @@ test.beforeAll(() => {
 	if (backend === undefined) {
 		return;
 	}
-	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
+	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-conductor`;
 	if (process.env.CI && !existsSync(backend)) {
 		throw new Error(missing);
 	}
@@ -447,7 +447,7 @@ test("restarts a crashed backend and offers its log", async () => {
 		return { offered, opened };
 	});
 	expect(seen).toEqual({
-		offered: ["Composer stopped unexpectedly"],
+		offered: ["Conductor stopped unexpectedly"],
 		opened: [path.join(root, "logs")],
 	});
 	await app.close();
@@ -748,8 +748,8 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		.poll(() => recorded(app))
 		.toEqual({
 			offered: [
-				`Composer ${stable} is available`,
-				`Composer ${nightly} is available`,
+				`Conductor ${stable} is available`,
+				`Conductor ${nightly} is available`,
 			],
 			opened: [`${releasePage}/v${stable}`, `${releasePage}/v${nightly}`],
 		});
@@ -792,7 +792,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 		.toBe("available");
 	await page.waitForTimeout(500);
 	expect((await recorded(app)).offered).toEqual([
-		`Composer ${stable} is available`,
+		`Conductor ${stable} is available`,
 	]);
 	await app.close();
 });
@@ -843,7 +843,7 @@ test("with no gh, does not fail and links the releases page", async () => {
 	await expect
 		.poll(() => recorded(app))
 		.toEqual({
-			offered: ["Composer cannot check for updates"],
+			offered: ["Conductor cannot check for updates"],
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
@@ -1253,7 +1253,7 @@ test("a save the backend refuses is rolled back, and the window says why", async
 
 	// Assert
 	await expect(settings.getByRole("alert")).toHaveText(
-		"The server refused the new Solves at once, so Composer went back to the previous settings.",
+		"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1306,9 +1306,9 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		)
 		.toEqual([
 			expect.objectContaining({
-				message: "Composer could not apply the settings",
+				message: "Conductor could not apply the settings",
 				detail:
-					"The server refused the new Solves at once, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 			}),
 		]);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
@@ -1317,7 +1317,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 	await app.close();
 });
 
-test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+test("settings given inline in TZ_PS_CONDUCTOR_CONFIG show read-only", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend(
 		{},
@@ -1462,7 +1462,9 @@ test("Change… switches the storage folder: the backend serves from the new one
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
 	await expect(
-		settings.getByText(`Composer does not move your data. It stays in ${old}.`),
+		settings.getByText(
+			`Conductor does not move your data. It stays in ${old}.`,
+		),
 	).toBeVisible();
 	const before = listFiles(old);
 
@@ -1475,7 +1477,7 @@ test("Change… switches the storage folder: the backend serves from the new one
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: fresh } });
 	expect(listFiles(fresh)).toEqual(
-		expect.arrayContaining([".git", path.join("logs", "tz-ps-composer.log")]),
+		expect.arrayContaining([".git", path.join("logs", "tz-ps-conductor.log")]),
 	);
 	expect(listFiles(old)).toEqual(before);
 	await recordOpenedPaths(app);
@@ -1522,7 +1524,7 @@ test("a folder that cannot be written to, or that nests with the current one, is
 	await app.close();
 });
 
-test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
+test("TZ_PS_CONDUCTOR_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
 	// Arrange
 	const { app, root } = await launchOnFakeBackend({});
 
@@ -1547,7 +1549,7 @@ test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the var
 	await app.close();
 });
 
-test("a folder another Composer holds rolls back, and the window says it is in use", async () => {
+test("a folder another Conductor holds rolls back, and the window says it is in use", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
 	const held = path.join(scratch, "held");
@@ -1565,7 +1567,7 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 
 	// Assert
 	await expect(settings.getByRole("alert")).toContainText(
-		"Another Composer is using that folder, so Composer went back to the previous settings.",
+		"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: old } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1668,7 +1670,7 @@ test("Write a log file Off writes a null file and takes Log detail away, and On 
 test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		logging: { file: { path: "/var/log/composer.log" } },
+		logging: { file: { path: "/var/log/conductor.log" } },
 	});
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
@@ -1683,7 +1685,7 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 
 	// Assert
 	expect(readSettingsFile()).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	await app.close();
 });
@@ -1875,7 +1877,7 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 		storage: { root_path: fresh },
 		logging: { file: { level: "DEBUG" } },
 	});
-	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	const log = path.join(fresh, "logs", "tz-ps-conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
@@ -1893,7 +1895,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		settingsFile(),
 		JSON.stringify({
 			storage: { root_path: root },
-			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 		}),
 	);
 
@@ -1905,7 +1907,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 	await expectProjectsPage(page);
 
 	// Assert
-	const log = path.join(root, "diagnostics", "composer.log");
+	const log = path.join(root, "diagnostics", "conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);

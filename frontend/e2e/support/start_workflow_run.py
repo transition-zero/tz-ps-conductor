@@ -1,4 +1,4 @@
-"""Starts the workflow of milestone 1 in the storage that TZ_PS_COMPOSER_CONFIG names,
+"""Starts the workflow of milestone 1 in the storage that TZ_PS_CONDUCTOR_CONFIG names,
 prints the run id as soon as the run is recorded, and ends when the run ends. With
 --hold-first-solve, the first solve waits until stdin closes."""
 
@@ -21,7 +21,7 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 MAX_PASSES = 10
 
@@ -37,7 +37,7 @@ def build_raise_gas() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=MAX_PASSES)
         .add_step("load", load, Var("base"))

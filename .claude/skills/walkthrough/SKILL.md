@@ -1,6 +1,6 @@
 ---
 name: walkthrough
-description: Build a PyPSA or Calliope example notebook in the Composer UI from an empty project, check its answer, and publish it as a wiki walkthrough with screenshots, a captioned video, and its findings as GitHub issues. /walkthrough create <notebook url>, /walkthrough refresh [name...] to replay walkthroughs on a newer commit, /walkthrough review [name...] to have reviewers look through a video for slow, confusing or broken steps.
+description: Build a PyPSA or Calliope example notebook in the Conductor UI from an empty project, check its answer, and publish it as a wiki walkthrough with screenshots, a captioned video, and its findings as GitHub issues. /walkthrough create <notebook url>, /walkthrough refresh [name...] to replay walkthroughs on a newer commit, /walkthrough review [name...] to have reviewers look through a video for slow, confusing or broken steps.
 argument-hint: "create <notebook url> | refresh [name...] | review [name...]"
 ---
 

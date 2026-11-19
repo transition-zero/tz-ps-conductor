@@ -2,15 +2,15 @@ import { Menu } from "@base-ui/react/menu";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -56,9 +56,11 @@ function Switcher({
 	onIntent,
 	children,
 	footer,
+	title,
 }: {
 	trigger: ReactNode;
 	label: string;
+	title?: string;
 	className?: string;
 	search?: string;
 	query: { value: string; onValueChange: (value: string) => void };
@@ -73,6 +75,7 @@ function Switcher({
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					aria-label={label}
+					title={title}
 					onPointerEnter={onIntent}
 					onFocus={onIntent}
 					className={cn(
@@ -421,18 +424,23 @@ export function VersionBadge({
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
+	const title = locked ? readOnly.title || undefined : undefined;
+	const shown = i18n.number(number);
 
 	return (
 		<Switcher
-			label={t`Version ${i18n.number(number)}, open versions`}
+			label={
+				locked
+					? t`Version ${shown}, read-only, open versions`
+					: t`Version ${shown}, open versions`
+			}
+			title={title}
 			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span>
-						{locked
-							? t`V${i18n.number(number)} · Read-only`
-							: t`V${i18n.number(number)}`}
+					<span className="max-w-60 truncate">
+						{title === undefined ? t`V${shown}` : t`V${shown} · ${title}`}
 					</span>
 					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
 				</>

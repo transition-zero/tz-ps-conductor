@@ -14,7 +14,7 @@ resolution-markers = [
 members = [
     "tz-ps-app",
     "tz-ps-calliope",
-    "tz-ps-composer-backend",
+    "tz-ps-conductor-backend",
     "tz-ps-datawarehouse",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
@@ -786,7 +786,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.162.5"
+version = "0.163.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -797,9 +797,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4e/7b/ae546e10f153fcf9a6afd8b9fe4730bdfeb8fdcb93178d54122973ef3f4c/fastapi-0.162.5.tar.gz", hash = "sha256:1ca37f64f61c99cebd38636e67525fb721c5e8c1169f07f2a35d73b0a63265d4", size = 531785, upload-time = "2026-11-11T22:29:53.177Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/98/5411252e1c08bdd919c5d55774cebe9da0bebfb174c4e4ffa1a5821935ff/fastapi-0.163.0.tar.gz", hash = "sha256:ef55fa066d74b922aac7231af7869c4469b88ca00cac5d0421e42ceee213a902", size = 543109, upload-time = "2026-11-14T16:53:16.356Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/10/19/5b9abfa67a29b862e509911eef40f4901f78aa48de32ad1f939b5c2b165e/fastapi-0.162.5-py3-none-any.whl", hash = "sha256:5303c67415fde762889ca337db79d27b755b8bd09cef314fa7a4340bb30bfd2b", size = 151782, upload-time = "2026-11-11T22:29:51.47Z" },
+    { url = "https://files.pythonhosted.org/packages/de/b0/2d68e967b2fc6012ef1e7e91253c8222a2a895a45dee3677562deb93987e/fastapi-0.163.0-py3-none-any.whl", hash = "sha256:7572550ab4935e3ff373dc0191aea410d6c48127cc5477bc290b992fe539e345", size = 154381, upload-time = "2026-11-14T16:53:14.67Z" },
 ]
 
 [[package]]
@@ -1046,6 +1046,34 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/20/5e/8b21c908ee94db28f2de58326c8a25e361b3d504f145f7972f096028a908/highspy-1.15.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:cb8b8298a74786e1cbc1a9e102b7749e2bbd9c41826ffd4a1d7ba738232646ff", size = 6637185, upload-time = "2026-07-02T12:02:58.165Z" },
     { url = "https://files.pythonhosted.org/packages/25/81/8f984e500536ca40a8fb1d74ecb7a213e170683adcfd01edee8e21e5735b/highspy-1.15.1-cp314-cp314-win32.whl", hash = "sha256:780c021441f548711818833d3a986fcb253849734aa00c3bf83d342c38b03629", size = 2362473, upload-time = "2026-07-02T12:03:00.147Z" },
     { url = "https://files.pythonhosted.org/packages/bf/97/e85d751aaba8231e86915077532fd584711d30aa9eb85c26331e2bd87596/highspy-1.15.1-cp314-cp314-win_amd64.whl", hash = "sha256:864258c59aeaea9d3bd7ccdd10c03258e2be764e2cf1e21f829fd1f8d8c15d57", size = 2813851, upload-time = "2026-07-02T12:03:01.836Z" },
+]
+
+[[package]]
+name = "highspy-extras"
+version = "1.15.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/64/763d257e3190d9f785837794e8d7a31fc5c669b9166d334b03d5cbddd3f6/highspy_extras-1.15.1.tar.gz", hash = "sha256:2ef56244aef126af706638d2d75252ae811cebb607fd432a0ddba890ad79057d", size = 343266, upload-time = "2026-07-02T12:02:33.066Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/f0/8eb0a8ee6b05023dd36b3c49612fd7fda4de1b78a2aa23124f5677001711/highspy_extras-1.15.1-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:b148e28d3a67661efc0925df19008ca550303836c0882189fe10e1bffc653f37", size = 55287, upload-time = "2026-07-02T12:01:53.804Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/44/9075bd37d7ff51e8093e0878e1b143127c9dc9f0745b0c6a0abf04948763/highspy_extras-1.15.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:4b61d85c96930e768b76bf8b4a4cda341f23bbc51045ac239a586bd87e5476c2", size = 52427, upload-time = "2026-07-02T12:01:54.948Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/da/9911cb018fc9f348cc81467f5579d757a9a0860031abf4d7dac953eddc15/highspy_extras-1.15.1-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b4bee66aa63f029509cca7d8be78af3b0bcd44e8494fb4c2c8505902890654ab", size = 153733, upload-time = "2026-07-02T12:01:56.063Z" },
+    { url = "https://files.pythonhosted.org/packages/27/49/4da5c8050ad37f0e33dd54201bfc8643850a27953a04fe33aa959a27a488/highspy_extras-1.15.1-cp313-cp313-manylinux_2_24_i686.manylinux_2_28_i686.whl", hash = "sha256:3d4339d937531d7edef136cdda75d507e9a2ae08f3b803301c36938e4f9be6d2", size = 137781, upload-time = "2026-07-02T12:01:57.532Z" },
+    { url = "https://files.pythonhosted.org/packages/20/84/4ba01e96c83b6dddf9b9fceb687e8fd4f5a8fb7c30525eaf2e377d73ba73/highspy_extras-1.15.1-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e2c1d36ee4d9b585ec5b32d99426cd55ad3d5e9e4c9360c9ded31b787485391c", size = 192516, upload-time = "2026-07-02T12:01:58.744Z" },
+    { url = "https://files.pythonhosted.org/packages/30/9d/c3aa819fb60bfb5cac9d708d9f852fdb714b520d9061812905eba8021275/highspy_extras-1.15.1-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:45b89c7c017006387c29c028a2ccb504747c9e839caaa84699f871515be896a7", size = 1135928, upload-time = "2026-07-02T12:02:00.027Z" },
+    { url = "https://files.pythonhosted.org/packages/74/66/b7355f002811b188c0eb0393600083b920b1b552885e0f7b3fcd5e9943a0/highspy_extras-1.15.1-cp313-cp313-musllinux_1_2_i686.whl", hash = "sha256:bdefd63ba7618e009a97b1c9595566a4fdf26216c80adc3d196982a26d4abd37", size = 1276509, upload-time = "2026-07-02T12:02:01.515Z" },
+    { url = "https://files.pythonhosted.org/packages/71/9a/38c3abd1ad8f06b976e1ad2916fb4a5aead325862bd2a22f84cc6f4d173d/highspy_extras-1.15.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:9375935edd4612439635127d3e186772f9933bb89fe8a97bcdef6961ddb76cde", size = 1225049, upload-time = "2026-07-02T12:02:02.834Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/98/d4ee9e0df8d68b14e87ff671a0397be71327acb5f41c28ec8c1818af0dec/highspy_extras-1.15.1-cp313-cp313-win32.whl", hash = "sha256:4c26303c300dace04bf17c111c23978d06f932a928b70add16a80ed4695b38c6", size = 82130, upload-time = "2026-07-02T12:02:04.266Z" },
+    { url = "https://files.pythonhosted.org/packages/48/92/c5729f3e2a882eae7ec5600c1a60fec2d89645ae43c34b64392de6797ae1/highspy_extras-1.15.1-cp313-cp313-win_amd64.whl", hash = "sha256:2f0ce064968feae55b618ec086a87c0e6ab7c429330a1b3e44903958b314d1b0", size = 110058, upload-time = "2026-07-02T12:02:05.38Z" },
+    { url = "https://files.pythonhosted.org/packages/19/9a/e2797ab7cb880212735b4175a9e0e457d9529a7f8cfca4bcfa9460510d70/highspy_extras-1.15.1-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:e6f633d7d76845f8a4f21dbe6d517e5f22a6733b1c8cb840df1c434af383e2fb", size = 55336, upload-time = "2026-07-02T12:02:06.659Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/19/4249f1f6094bda0465ef18cd6926c7fb7c0779b06213a9841dcd83240ab3/highspy_extras-1.15.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:e8df83d52ef3737800b1d30c6913287d841e761c27ae90c14f72146b04e66e73", size = 52428, upload-time = "2026-07-02T12:02:07.675Z" },
+    { url = "https://files.pythonhosted.org/packages/be/b7/15c95637da7b55d20d26d01a6920cb793524c1629d877b0502fbca698dde/highspy_extras-1.15.1-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3571d5b7e8ed1514d3a954ed15ad9b44b4a9d8eb5dece19b70790568927df80f", size = 153733, upload-time = "2026-07-02T12:02:08.776Z" },
+    { url = "https://files.pythonhosted.org/packages/42/dc/b83f5c8ff257c36ffe3f100bb8b46ed8da0491745b4a6a6f6bd15d749465/highspy_extras-1.15.1-cp314-cp314-manylinux_2_24_i686.manylinux_2_28_i686.whl", hash = "sha256:f16aaa55f0dcd9b5709b76e392d0ed1fe06cb6f7674daaa5f3a0d18b8180e330", size = 137766, upload-time = "2026-07-02T12:02:09.987Z" },
+    { url = "https://files.pythonhosted.org/packages/96/2e/39dec936229d0337ae39fe82ce6e46a10216e296f1dcee7e23821021ea36/highspy_extras-1.15.1-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4fcb5752dc97b307b7edf4ca1b9fdf68dc167c93ea3a5c1220003eb8ee524e65", size = 192516, upload-time = "2026-07-02T12:02:11.203Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/00/26b2d7ea2814d826e8e9a43adade92678ec36ce0cdbf60c6838efda68f94/highspy_extras-1.15.1-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:f7db4e154a5f5c84dd653c1af63beee548831eda786a567a4a77f6f2485bb1ff", size = 1135928, upload-time = "2026-07-02T12:02:12.77Z" },
+    { url = "https://files.pythonhosted.org/packages/64/73/e49e3208b69750571249143114efa0419d7e7bb9d579e5f280efe66655e4/highspy_extras-1.15.1-cp314-cp314-musllinux_1_2_i686.whl", hash = "sha256:af647ce8f6283901cfee4060dcf8be0f25145e737132e2f1aaff2c25b24e35bf", size = 1276509, upload-time = "2026-07-02T12:02:14.383Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/a5/d37fbca1b8e515cebcb9a16a4df979fe4c77855dd45badab39cc9db8ee68/highspy_extras-1.15.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:9d97fe33710489ffc3b3bec1786c9023fcafefe72408b299772c197513f1228a", size = 1224963, upload-time = "2026-07-02T12:02:16.029Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/5e/8183e98ac2530e13b778b4236e6c18e071c145c3c75260aa927fa5d7f335/highspy_extras-1.15.1-cp314-cp314-win32.whl", hash = "sha256:4dbdbef55c36e4579317a9e2ed03a0bb18cfb3feacff7591c0384c58177f3266", size = 84663, upload-time = "2026-07-02T12:02:17.713Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/7b/196db022b7074c36a9af238d183c0115881a23abec99ac8e14f49ddee4b1/highspy_extras-1.15.1-cp314-cp314-win_amd64.whl", hash = "sha256:a9d2f40b955a5b95060e3628512a1d2e8790178119d55fea6cada54a99f6d555", size = 112926, upload-time = "2026-07-02T12:02:18.843Z" },
 ]
 
 [[package]]
@@ -3442,7 +3470,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_app" }
 dependencies = [
     { name = "fastapi" },
-    { name = "tz-ps-composer-backend", extra = ["git", "pypsa"] },
+    { name = "tz-ps-conductor-backend", extra = ["git", "pypsa"] },
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
@@ -3459,7 +3487,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
-    { name = "tz-ps-composer-backend", extras = ["pypsa", "git"], editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -3503,7 +3531,7 @@ requires-dist = [
 dev = [{ name = "numpy", specifier = ">=2" }]
 
 [[package]]
-name = "tz-ps-composer-backend"
+name = "tz-ps-conductor-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -3721,6 +3749,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_durable_runner" }
 dependencies = [
     { name = "dbos" },
+    { name = "sqlalchemy" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
@@ -3735,6 +3764,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dbos", specifier = ">=3,<4" },
+    { name = "sqlalchemy", specifier = ">=2" },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
@@ -3770,6 +3800,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pyyaml" },
     { name = "tz-ps-calliope" },
+    { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-reader-support" },
@@ -3782,6 +3813,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
@@ -3821,7 +3853,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "numpy" },
     { name = "python-multipart" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
@@ -3833,16 +3865,16 @@ dependencies = [
 
 [package.optional-dependencies]
 calliope = [
-    { name = "tz-ps-composer-backend", extra = ["calliope"] },
+    { name = "tz-ps-conductor-backend", extra = ["calliope"] },
 ]
 git = [
-    { name = "tz-ps-composer-backend", extra = ["git"] },
+    { name = "tz-ps-conductor-backend", extra = ["git"] },
 ]
 postgresql = [
-    { name = "tz-ps-composer-backend", extra = ["postgresql"] },
+    { name = "tz-ps-conductor-backend", extra = ["postgresql"] },
 ]
 pypsa = [
-    { name = "tz-ps-composer-backend", extra = ["pypsa"] },
+    { name = "tz-ps-conductor-backend", extra = ["pypsa"] },
 ]
 
 [package.dev-dependencies]
@@ -3856,11 +3888,11 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "numpy", specifier = ">=2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "tz-ps-composer-backend", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
+    { name = "tz-ps-conductor-backend", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
+    { name = "tz-ps-conductor-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
@@ -4007,8 +4039,8 @@ dependencies = [
     { name = "calliope" },
     { name = "numpy" },
     { name = "pandas" },
-    { name = "pyyaml" },
     { name = "tz-ps-calliope" },
+    { name = "tz-ps-files-calliope" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-solver-support" },
@@ -4025,8 +4057,8 @@ requires-dist = [
     { name = "calliope", specifier = "==0.7.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pandas", specifier = ">=3.0.5" },
-    { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-files-calliope", editable = "libs/tz_ps_files_calliope" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-solver-support", editable = "libs/tz_ps_solver_support" },
@@ -4041,6 +4073,8 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
+    { name = "highspy" },
+    { name = "highspy-extras" },
     { name = "pypsa" },
     { name = "tz-ps-expressions" },
     { name = "tz-ps-files-pypsa" },
@@ -4058,6 +4092,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "highspy", specifier = "==1.15.1" },
+    { name = "highspy-extras", specifier = "==1.15.1" },
     { name = "pypsa", specifier = "==1.4.0" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-files-pypsa", editable = "libs/tz_ps_files_pypsa" },
@@ -4103,12 +4139,14 @@ dependencies = [
     { name = "embedded-postgres" },
     { name = "psutil" },
     { name = "pytest" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-calliope" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-local-objectstore" },
     { name = "tz-ps-ports" },
+    { name = "tz-ps-pypsa" },
     { name = "tz-ps-runner" },
     { name = "tz-ps-workflow" },
 ]
@@ -4119,12 +4157,14 @@ requires-dist = [
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },
-    { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
 ]
@@ -4135,8 +4175,9 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_workflow" }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse" },
+    { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -4150,8 +4191,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]

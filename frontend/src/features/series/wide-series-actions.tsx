@@ -1,11 +1,11 @@
 import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { savedName } from "#/features/components/draft/record";
 import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";

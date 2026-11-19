@@ -115,7 +115,7 @@ def test_every_output_records_its_foreach() -> None:
     assert registry.entries["flow_cap"].foreach == ("nodes", "techs", "carriers")
     assert registry.entries["flow_cap"].math_file == "base"
     # milp declares purchased_units as a variable; operate declares it as a parameter
-    # for operate mode only, which Composer does not run.
+    # for operate mode only, which Conductor does not run.
     assert registry.entries["purchased_units"].kind is EntryKind.VARIABLE
     assert set(registry.math_files) == _BUILTIN_MATH_FILES
     assert registry.math_files["base"].dimensions == (

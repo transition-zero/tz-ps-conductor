@@ -7,21 +7,21 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import {
 	getGetImportQueryKey,
 	getGetImportQueryOptions,
 	useCancelImport,
 	useImportNetwork,
-} from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+} from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
@@ -43,6 +43,12 @@ import { CheckIcon, FileUpIcon, Loader2Icon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { toast } from "@/ui/toast";
+
+declare module "@tanstack/react-router" {
+	interface HistoryState {
+		imported?: NetworkImport;
+	}
+}
 
 const POLL_MS = 1_000;
 
@@ -174,17 +180,20 @@ function BackgroundImport({
 		told.current = true;
 		if (imported.status === "succeeded") {
 			landImported(queryClient, imported);
-			toast.add({
+			const shown = toast.add({
 				title: title(imported),
 				description: summary(imported),
 				type: "success",
 				actionProps: {
 					children: t`Open`,
-					onClick: () =>
+					onClick: () => {
+						toast.close(shown);
 						void navigate({
 							to: "/projects/$project/networks/$name",
 							params: { project: imported.project, name: imported.name },
-						}),
+							state: (previous) => ({ ...previous, imported }),
+						});
+					},
 				},
 			});
 		} else if (imported.status === "failed") {
@@ -368,6 +377,7 @@ function ImportNetworkForm({
 					void navigate({
 						to: "/projects/$project/networks/$name",
 						params: { project: imported.project, name: imported.name },
+						state: (previous) => ({ ...previous, imported }),
 					});
 				}}
 				onNameTaken={(imported) => {

@@ -1,20 +1,20 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkMethodsMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunMockHandler,
 	getListNetworkMethodsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -1992,7 +1992,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	const help = await dialog.findByRole("button", { name: "About Solver" });
 	expect(
 		dialog.queryByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).not.toBeInTheDocument();
 
@@ -2003,7 +2003,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	expect(help).toHaveAttribute("aria-expanded", "true");
 	expect(
 		dialog.getByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).toBeVisible();
 });

@@ -263,7 +263,7 @@ test("Enter on a cell holding a select moves focus into it", async () => {
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
-test("a sortable header announces its hint in Composer's words", async () => {
+test("a sortable header announces its hint in Conductor's words", async () => {
 	// Arrange
 	render(
 		<DataGrid
@@ -282,7 +282,7 @@ test("a sortable header announces its hint in Composer's words", async () => {
 	expect(await screen.findByText(/Press Enter to sort/)).toBeInTheDocument();
 });
 
-test("an empty table says so in Composer's words", async () => {
+test("an empty table says so in Conductor's words", async () => {
 	// Act
 	render(
 		<DataGrid
@@ -426,13 +426,17 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 				: gridTestId.autoGroupCell("row-group-technology-wind"),
 		),
 	).toHaveTextContent("wind");
-	expect(
-		await screen.findByTestId(
-			community
-				? gridTestId.textFilterInstanceInput(technologyFilter)
-				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-		),
-	).toBeInTheDocument();
+	// The filter popup can re-render after it opens, so the input is queried again until
+	// the one in the page is found, not held from a first render.
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(
+				community
+					? gridTestId.textFilterInstanceInput(technologyFilter)
+					: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+			),
+		).toBeInTheDocument(),
+	);
 });
 
 test("a numeric column with a class of its own stays right-aligned", async () => {

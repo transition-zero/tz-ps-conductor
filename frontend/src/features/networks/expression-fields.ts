@@ -1,6 +1,6 @@
-import type { ComponentTypeSummaryPage } from "@tz-ps-composer/sdk/generated/model/componentTypeSummaryPage";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ComponentTypeSummaryPage } from "@tz-ps-conductor/sdk/generated/model/componentTypeSummaryPage";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { AttributeWords } from "#/lib/expressions/reference";
 
 // The fields of `componentType`, once the type listing gives its token.

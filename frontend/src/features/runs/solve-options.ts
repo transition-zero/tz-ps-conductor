@@ -1,5 +1,5 @@
-import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { RunCreateSolveParams } from "@tz-ps-conductor/sdk/generated/model/runCreateSolveParams";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import {
 	type ProblemMapping,
 	problemSlug,

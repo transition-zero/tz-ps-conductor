@@ -29,10 +29,10 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import dependencies, solve_process
-from tz_ps_composer.dependencies import ENV_VAR
-from tz_ps_composer.logging_config import LoggingConfig, configure_logging
-from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
+from tz_ps_conductor import dependencies, solve_process
+from tz_ps_conductor.dependencies import ENV_VAR
+from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
+from tz_ps_conductor.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
 _POLL_SECONDS = 0.05
 
@@ -91,7 +91,7 @@ def _build_with(
     loaded: list[str] = []
     registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
-    monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
+    monkeypatch.setattr(solve_process, "load_solve_runtime", loaded.append)
     monkeypatch.setattr(
         solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
     )
@@ -182,7 +182,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-    log_file = {"path": str(tmp_path / "composer.log")}
+    log_file = {"path": str(tmp_path / "conductor.log")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
@@ -203,7 +203,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
         )
 
     # Assert
-    assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
+    assert (applied, (tmp_path / "conductor.log").exists()) == ([], False)
 
 
 def _solve_in_a_solve_process(
@@ -214,7 +214,7 @@ def _solve_in_a_solve_process(
     log_context: Mapping[str, str] | None = None,
     first: Callable[[], object] | None = None,
 ) -> str:
-    """Solves through the composer's own preparation under the default config, with the
+    """Solves through the conductor's own preparation under the default config, with the
     parent's logging configured as the API configures it, and answers the parent's file.
 
     The parent solves inside a request of its own, which the solve process does not hold."""
@@ -330,11 +330,11 @@ import sys
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_composer import solve_process
+from tz_ps_conductor import solve_process
 framework, library = sys.argv[1:]
 solver = SolverRegistry(SolverDependencies(InMemoryObjectStore())).get_solver(framework)
 before = library in sys.modules
-solve_process._load_solve_runtime(solver.framework)
+solve_process.load_solve_runtime(solver.framework)
 print(before, library in sys.modules)
 """
 

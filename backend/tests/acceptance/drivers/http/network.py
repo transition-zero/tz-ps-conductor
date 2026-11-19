@@ -307,14 +307,12 @@ class HttpNetworkDriver(HttpDriver):
     def _create_network(
         self, project: str, network: str, framework: str, snapshots: Sequence[str]
     ) -> None:
-        expect(self._send("POST", "/projects", json={"name": project}), httpx.codes.CREATED)
         self._project, self._name, self._framework = project, network, framework
         body = {"name": network, "framework": framework, "timesteps": list(snapshots)}
         response = self._send("POST", f"/projects/{project}/networks", json=body)
         expect(response, httpx.codes.CREATED)
 
     def _import_network(self, project: str, network: str, framework: str, path: Path) -> None:
-        expect(self._send("POST", "/projects", json={"name": project}), httpx.codes.CREATED)
         self._project, self._name, self._framework = project, network, framework
         self._import_file(project, network, framework, path)
 

@@ -1,5 +1,5 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import type { VersionRef } from "#/features/versions/version-body";
 

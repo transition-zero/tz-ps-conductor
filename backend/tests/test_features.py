@@ -48,6 +48,8 @@ from tests.steps.network_constraints import *  # noqa: F401, F403
 from tests.steps.network_copies import *  # noqa: F401, F403
 from tests.steps.network_derived_values import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
+from tests.steps.network_file_export_cancellations import *  # noqa: F401, F403
+from tests.steps.network_file_exports import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_import_cancellations import *  # noqa: F401, F403
 from tests.steps.network_renames import *  # noqa: F401, F403
@@ -87,6 +89,8 @@ from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_constraints import *  # noqa: F401, F403
+from tests.steps.workflow_network_variables import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403

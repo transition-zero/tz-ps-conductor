@@ -4,7 +4,7 @@ import struct
 
 import duckdb
 
-from tz_ps_composer.series_csv import _JS_NUMBER_MACROS
+from tz_ps_conductor.series_csv import _JS_NUMBER_MACROS
 
 
 def test_a_nan_with_its_sign_bit_set_is_written_as_nan() -> None:

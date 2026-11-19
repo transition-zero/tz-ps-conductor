@@ -28,7 +28,7 @@ _START_FAULT: Final = "the run could not start"
 
 
 class WorkflowEngine:
-    """The engine that the ``tz_ps_composer.workflow_runs`` entry point announces. It reads
+    """The engine that the ``tz_ps_conductor.workflow_runs`` entry point announces. It reads
     each run from storage, so a run continues in any process after a restart."""
 
     def __init__(self, workflow_run_store: WorkflowRunStore, object_store: ObjectStore) -> None:

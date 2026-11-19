@@ -8,6 +8,9 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     CopiedFrom,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -19,6 +22,7 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkExport,
     NetworkImport,
     NetworkKey,
     NetworkModel,
@@ -46,6 +50,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
@@ -464,3 +469,37 @@ class ThreadedImportStore:
 
     async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, import_id, outcome)
+
+
+class ThreadedExportStore:
+    def __init__(self, store: ExportStore) -> None:
+        self._store = store
+
+    async def submit(self, request: ExportRequest) -> NetworkExport:
+        return await to_thread(self._store.submit, request)
+
+    async def get(self, export_id: str) -> NetworkExport:
+        return await to_thread(self._store.get, export_id)
+
+    async def has_export(self, export_id: str) -> bool:
+        return await to_thread(self._store.has_export, export_id)
+
+    async def record_dispatch(self, export_id: str, workflow_id: str) -> RecordResult:
+        return await to_thread(self._store.record_dispatch, export_id, workflow_id)
+
+    async def record_redispatch(
+        self, export_id: str, held_by: str, workflow_id: str
+    ) -> RecordResult:
+        return await to_thread(self._store.record_redispatch, export_id, held_by, workflow_id)
+
+    async def list_pending_dispatches(self) -> list[NetworkExport]:
+        return await to_thread(self._store.list_pending_dispatches)
+
+    async def mark_running(self, export_id: str) -> ExportStatus:
+        return await to_thread(self._store.mark_running, export_id)
+
+    async def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return await to_thread(self._store.mark_cancelled, export_id)
+
+    async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
+        return await to_thread(self._store.record_outcome, export_id, outcome)

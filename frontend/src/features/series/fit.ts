@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatCount, plural } from "#/lib/format-number";
 import { unguardFormula } from "#/lib/formula-guard";
 import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";

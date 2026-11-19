@@ -240,6 +240,12 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class ExportNotFoundError(KeyError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(f"no export with id {export_id!r}")
+        self.export_id = export_id
+
+
 class WorkflowRunNotFoundError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"no workflow run with id {run_id!r}")
@@ -297,7 +303,7 @@ class PostgresqlDriverNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
-            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "postgresql extra: tz-ps-conductor[postgresql] from a release, DATABASE=postgresql "
             "for the image or `make serve`. To use the default instead, set "
             "storage.warehouse_kind to GIT."
         )

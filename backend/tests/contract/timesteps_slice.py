@@ -15,7 +15,7 @@ from tests.steps.api_client import (
     network_url,
     post,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 _INVESTING_COMPONENTS = (
     {"component_type": "Bus", "name": "electricity"},

@@ -1,23 +1,23 @@
-import type { NetworkCreate } from "@tz-ps-composer/sdk/generated/model/networkCreate";
-import type { ProjectCreate } from "@tz-ps-composer/sdk/generated/model/projectCreate";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { NetworkCreate } from "@tz-ps-conductor/sdk/generated/model/networkCreate";
+import type { ProjectCreate } from "@tz-ps-conductor/sdk/generated/model/projectCreate";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
@@ -96,7 +96,6 @@ function problem(status: number, slug: string, detail: string) {
 const PROJECTS = [
 	{ name: "gb", updatedMinutesAgo: 50 },
 	{ name: "vn", updatedMinutesAgo: 5 },
-	{ name: "_unassigned", updatedMinutesAgo: 1 },
 ];
 
 afterEach(() => {
@@ -650,7 +649,7 @@ test("a typed name taken in the newly chosen project is flagged", async () => {
 	);
 });
 
-test("the project list leaves out Unassigned and offers New project last", async () => {
+test("the project list offers New project last", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 
@@ -929,19 +928,7 @@ test("the Blank network menu item opens the dialog", async () => {
 
 test("on a first visit the Blank network card opens the dialog", async () => {
 	// Arrange
-	server.use(
-		getListProjectsMockHandler({
-			...empty,
-			items: [
-				getGetProjectResponseMock({
-					name: "_unassigned",
-					network_count: 0,
-					last_updated_at: minutesAgo(1),
-				}),
-			],
-			total: 1,
-		}),
-	);
+	server.use(getListProjectsMockHandler(empty));
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Act

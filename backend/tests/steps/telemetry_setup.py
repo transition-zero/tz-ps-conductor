@@ -23,9 +23,9 @@ from tz_ps_http.app import build_app
 from tests.steps.api_client import build_config
 from tests.support.otlp_receiver import OtlpReceiver
 from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import TelemetryConfig
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import TelemetryConfig
 
 _CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
 

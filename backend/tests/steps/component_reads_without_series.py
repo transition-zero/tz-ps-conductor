@@ -26,7 +26,7 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 _TIMESTEP_COUNT = 600
 

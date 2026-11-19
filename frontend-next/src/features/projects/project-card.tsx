@@ -1,16 +1,14 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	useDeleteProject,
 	useUpdateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
-import { UNASSIGNED } from "@/features/projects/constants";
-import { ProjectName } from "@/features/projects/project-name";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -38,13 +36,13 @@ export function ProjectCard({ project }: { project: Project }) {
 				className="flex min-h-29 flex-col justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 transition-colors group-hover/card:border-border-strong"
 			>
 				<span className="truncate pe-8 text-base font-medium">
-					<ProjectName name={project.name} />
+					{project.name}
 				</span>
 				<span className="text-xs text-muted-foreground">
 					{t`${plural(count, { one: "# network", other: "# networks" })} · Updated ${updated}`}
 				</span>
 			</Link>
-			{project.name !== UNASSIGNED && <ProjectMenu project={project} />}
+			<ProjectMenu project={project} />
 		</div>
 	);
 }

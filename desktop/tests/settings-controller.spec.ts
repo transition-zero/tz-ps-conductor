@@ -289,12 +289,12 @@ test("refuses to save over inline settings", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("says the folder is in use when another Composer holds it", async () => {
+test("says the folder is in use when another Conductor holds it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		trial: {
 			outcome: "refused",
-			error: new RootInUseError("Composer is already running on /x"),
+			error: new RootInUseError("Conductor is already running on /x"),
 		},
 	});
 
@@ -305,7 +305,7 @@ test("says the folder is in use when another Composer holds it", async () => {
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"Another Composer is using that folder, so Composer went back to the previous settings.",
+			"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	});
 	expect(calls.at(-1)).toBe("start");
 });
@@ -345,17 +345,17 @@ test("names the changed settings, in a sentence for how the server stopped, when
 		{
 			outcome: "rolled back",
 			message:
-				"The server refused the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server refused the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 		{
 			outcome: "rolled back",
 			message:
-				"The server stopped as it started with the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server stopped as it started with the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 	]);
 });
 
-test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", () => {
 	// Arrange
 	writeConfig({ storage: { root_path: "~/elsewhere" } });
 	const fixed = path.join(scratch, "fixed");
@@ -425,7 +425,7 @@ test("refuses a folder that cannot be written to", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+test("refuses a change of folder while TZ_PS_CONDUCTOR_DESKTOP_ROOT sets it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
@@ -527,7 +527,7 @@ test("shows a bad hand-set log level, endpoint or retry setting on its control, 
 
 test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
 	// Arrange
-	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	writeConfig({ logging: { file: { path: "/var/log/conductor.log" } } });
 	const { controller } = control();
 
 	// Act
@@ -539,7 +539,7 @@ test("log detail writes the file's level beside a hand-set path, and alone when 
 
 	// Assert
 	expect(beside).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
 });
@@ -690,7 +690,7 @@ test("a pending restart the backend refuses puts back the document from before t
 			{
 				outcome: "rolled back",
 				message:
-					"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 			},
 		]);
 	expect(readConfig()).toEqual({ other: { kept: true } });
@@ -719,7 +719,7 @@ test("Save and restart while waiting restarts at once, and drops the pending res
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+			"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 	});
 	expect(readConfig()).toEqual({ other: { kept: true } });
 	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);
