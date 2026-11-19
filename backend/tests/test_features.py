@@ -62,6 +62,5 @@ from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
-from tests.steps.workflow_runs import *  # noqa: F401, F403
 
 scenarios("features")
