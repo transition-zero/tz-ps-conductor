@@ -1,6 +1,6 @@
 # Bound to tests/steps/calliope_measures.py, with wordings from calliope_solve.py,
-# calliope_constraints.py, derived_value_results.py,
-# run_measures.py and api_lifecycle.py, and run by tests/test_features.py.
+# calliope_constraints.py, run_measures.py and api_lifecycle.py, and run by
+# tests/test_features.py.
 #
 # The notebook network, on Calliope, as calliope_constraints.feature describes it: ccgt at
 # region1 meets a demand of 1000 at region2 in each of 48 timesteps, through the

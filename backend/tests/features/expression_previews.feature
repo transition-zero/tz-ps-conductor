@@ -1,4 +1,4 @@
-# Bound to tests/steps/derived_value_results.py, with wordings from run_measures.py,
+# Bound to tests/steps/expression_previews.py, with wordings from run_measures.py,
 # series_patch.py and api_lifecycle.py, and run by tests/test_features.py.
 #
 # The two-bus network of run_measures.feature, over "t0" and "t1": wind at north runs at
