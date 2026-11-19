@@ -44,7 +44,7 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
-_LOG = "composer.log"
+_LOG = "conductor.log"
 _LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
 
 

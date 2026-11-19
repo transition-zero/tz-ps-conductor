@@ -19,7 +19,7 @@ from tz_ps_conductor.project import Project
 
 logger = logging.getLogger(__name__)
 
-SEED_ENV_VAR = "TZ_PS_COMPOSER_SEED"
+SEED_ENV_VAR = "TZ_PS_CONDUCTOR_SEED"
 DEMO_DATA_ENTRY_POINT_GROUP = "tz_ps_conductor.demo_data"
 MARKER_FILENAME = "demo-data-seeded"
 
@@ -30,7 +30,7 @@ class SeedConfig(Config):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     demo_data: bool = True
-    """False means no start writes the demo project. `TZ_PS_COMPOSER_SEED`, when set,
+    """False means no start writes the demo project. `TZ_PS_CONDUCTOR_SEED`, when set,
     replaces it, so a launcher can switch the seed without editing the document."""
 
     @model_validator(mode="before")

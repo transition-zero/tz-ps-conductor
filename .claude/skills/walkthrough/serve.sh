@@ -18,9 +18,9 @@ config=$(jq -nc --arg root "$root/warehouse" --argjson port "$port" \
 # --no-sync: a sync strips the dev group, and pre-commit with it, from the venv.
 (
 	cd "$backend"
-	# TZ_PS_COMPOSER_SEED off: a walkthrough starts from an empty app, and the server
+	# TZ_PS_CONDUCTOR_SEED off: a walkthrough starts from an empty app, and the server
 	# would otherwise write the demo project into this fresh root.
-	TZ_PS_COMPOSER_CONFIG=$config TZ_PS_COMPOSER_SEED=0 nohup uv run --no-sync tz-ps-conductor serve --no-open >"$root/server.log" 2>&1 &
+	TZ_PS_CONDUCTOR_CONFIG=$config TZ_PS_CONDUCTOR_SEED=0 nohup uv run --no-sync tz-ps-conductor serve --no-open >"$root/server.log" 2>&1 &
 	echo $! >"$root/server.pid"
 )
 url="http://127.0.0.1:$port/"

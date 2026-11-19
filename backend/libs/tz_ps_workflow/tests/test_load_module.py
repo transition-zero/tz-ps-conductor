@@ -3,13 +3,14 @@ from __future__ import annotations
 import random
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
+from tz_ps_testing.workflow_runs import build_cut_gas_workflow
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
@@ -59,6 +60,17 @@ from tz_ps_workflow.steps import (
 )
 
 _InstallStepPackage = Callable[..., None]
+
+# Python's default; jedi, which a notebook test loads, raises it to 3000 for its whole worker.
+_DEFAULT_RECURSION_LIMIT = 1000
+
+
+@pytest.fixture(autouse=True)
+def _pin_the_default_recursion_limit() -> Iterator[None]:
+    held = sys.getrecursionlimit()
+    sys.setrecursionlimit(_DEFAULT_RECURSION_LIMIT)
+    yield
+    sys.setrecursionlimit(held)
 
 
 def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
@@ -398,6 +410,7 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "model_loop.py": _build_model_loop,
     "plain_values.py": _build_plain_values,
     "retire_coal.py": _build_retire_coal,
+    "cut_gas.py": build_cut_gas_workflow,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_variable("base", NetworkRef),
 }

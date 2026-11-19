@@ -8,7 +8,7 @@
 Feature: A new storage root is given a demo project
 
   Scenario: A first start on an empty storage root writes the demo project
-    Given the environment variable "TZ_PS_COMPOSER_SEED" is "1"
+    Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the server has started on the storage root
     When the projects are listed
     Then the API answers 200
@@ -16,7 +16,7 @@ Feature: A new storage root is given a demo project
     And project "Demo" holds the networks "dispatch, short-of-supply"
 
   Scenario: A restart writes nothing more
-    Given the environment variable "TZ_PS_COMPOSER_SEED" is "1"
+    Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the server has started on the storage root
     When the server starts again
     And the projects are listed
@@ -24,14 +24,14 @@ Feature: A new storage root is given a demo project
     And project "Demo" holds the networks "dispatch, short-of-supply"
 
   Scenario: A start on a root that holds a project of the person's own writes nothing
-    Given the environment variable "TZ_PS_COMPOSER_SEED" is "1"
+    Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the storage root already holds the project "mine"
     And the server has started on the storage root
     When the projects are listed
     Then the project listing reads "mine"
 
   Scenario: A person who deletes every project keeps an empty app
-    Given the environment variable "TZ_PS_COMPOSER_SEED" is "1"
+    Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the server has started on the storage root
     And every project has been deleted
     When the server starts again
@@ -46,14 +46,14 @@ Feature: A new storage root is given a demo project
 
   Scenario: The environment variable switches the seed off over a config that leaves it on
     Given the config sets "seed.demo_data" to true
-    And the environment variable "TZ_PS_COMPOSER_SEED" is "0"
+    And the environment variable "TZ_PS_CONDUCTOR_SEED" is "0"
     And the server has started on the storage root
     When the projects are listed
     Then the project listing is empty
 
   Scenario: The environment variable switches the seed on over a config that turns it off
     Given the config sets "seed.demo_data" to false
-    And the environment variable "TZ_PS_COMPOSER_SEED" is "1"
+    And the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the server has started on the storage root
     When the projects are listed
     Then the project listing reads "Demo"

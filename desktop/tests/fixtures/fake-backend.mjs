@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
-const config = process.env.TZ_PS_COMPOSER_CONFIG;
+const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
 // A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
 const mode =
 	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??
@@ -48,7 +48,7 @@ if (config !== undefined) {
 	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
-			"tz-ps-conductor: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+			"tz-ps-conductor: error: --port cannot be used with TZ_PS_CONDUCTOR_CONFIG\n",
 		);
 		process.exit(2);
 	}
@@ -70,7 +70,7 @@ if (
 
 if (mode === "config-error") {
 	process.stderr.write(
-		"tz-ps-conductor: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+		"tz-ps-conductor: error: --port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set\n",
 	);
 	process.exit(2);
 }

@@ -33,16 +33,16 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. `make serve TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
 
 ## Configuration
 
-One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
+One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES` and `TZ_PS_COMPOSER_SEED`; the Docker image ships its own
+Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES` and `TZ_PS_CONDUCTOR_SEED`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
@@ -57,13 +57,13 @@ and ignores the rest; a key no package claims is ignored.
 
 `GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
-`TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
+`TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
 
 ### Writing the demo project
 
 A server writes the `Demo` project at its first start on a storage root that holds no
 projects, and records that it ran under the root's `state/` directory. Switch it off with
-`{"seed": {"demo_data": false}}` or `TZ_PS_COMPOSER_SEED=0`; the variable wins when both
+`{"seed": {"demo_data": false}}` or `TZ_PS_CONDUCTOR_SEED=0`; the variable wins when both
 are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
 
 ### Where a time series is stored
@@ -177,12 +177,12 @@ under `logging` control it:
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
 - `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
-  by default. With no `path`, the file is `logs/tz-ps-composer.log` under the storage
+  by default. With no `path`, the file is `logs/tz-ps-conductor.log` under the storage
   root, so `{"file": {"level": "DEBUG"}}` keeps that file and follows the storage root.
 - A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
   refuses to start with any other level or any other key under `logging`.
 
-When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+When the document has no `file` key, the log goes to `logs/tz-ps-conductor.log` under the
 storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
 midnight, and the service keeps 14 days of it.
 
@@ -240,7 +240,7 @@ sends. A record made during a request, a run or a job carries `request.id`, `run
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
-Every signal names the service `tz-ps-composer`, with the installed package version. The
+Every signal names the service `tz-ps-conductor`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
 apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section enables
 it. The service also refuses to start with telemetry on if another component, such as
@@ -292,22 +292,30 @@ solved for real. The `calliope` extra brings the Calliope framework, its solver 
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
 `--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
+`tz-highspy-extras` from the private registry after that sync. They overwrite the files of
+`highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
+without the variable finds them and reinstalls the locked pair. Any other sync does not: after
+`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
+--reinstall-package highspy-extras`. uv reads the registry
+with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
+and a `gcloud auth application-default login`.
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash
-TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+TZ_PS_CONDUCTOR_CONFIG=/path/to/config.json make serve
 ```
 
 `DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
-default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+default, or `postgresql`. With no `TZ_PS_CONDUCTOR_CONFIG`, `postgresql` needs the database
 in `WAREHOUSE_URL`; with one, the document names it:
 
 ```bash
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
 in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
@@ -315,11 +323,11 @@ the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
 `tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
+`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
 so export it first to get the same storage root `make serve` would pick:
 
 ```bash
-export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
+export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http                       # the API alone
 uv run python -m tz_ps_http             # the same
 uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
@@ -338,7 +346,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 A server writes the `Demo` project itself at its first start on an empty storage root, so
 `make serve` already has a network to solve; see
 [The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
-project on demand, into the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when
+project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-composer` when
 the variable is unset, so export the variable above first to write into the root
 `make serve` uses. It refuses while a server holds that root. A store that already has a
 `Demo` project is left as it is, even one without `dispatch`, and the POST below then
@@ -403,7 +411,7 @@ caps how much of it runs at once, re-runs a solve or an import interrupted by a 
 and counts a solve's retry attempts in a way that survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
 dependency.
 
-Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
 {"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
@@ -429,6 +437,21 @@ started with, including across a restart.
 
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
+
+DBOS records which application owns each of its rows. The service was named
+`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
+the old name gives them to the new one before DBOS launches. The rename does not resume
+their work: this release also moves the application version, and DBOS recovers only a
+workflow whose version matches, so start-up fails each solve an older release left
+unfinished and starts each unfinished import again from its staged file. A PostgreSQL
+deployment starts fresh under the new name: nothing is renamed there.
+
+Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
+held. The new release reads only the new name. With it unset, the release reads
+`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
+reads selects another root than the old variable did, it finds none of the old networks,
+rows or staged imports there, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it.
 
 ### The measures backfill
 

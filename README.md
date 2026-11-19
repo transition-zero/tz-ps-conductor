@@ -59,7 +59,7 @@ uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
 `tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
-flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
+flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
 instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
 
@@ -76,7 +76,7 @@ Everything is kept under `~/tz-ps-composer`:
 | `objects/` | What a solve reads and writes while it runs. |
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
-| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Conductor. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
@@ -151,7 +151,7 @@ records that the seed ran, so a person who deletes every project keeps an empty 
 record is a marker file under the root's `state/` directory.
 
 To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
-environment variable `TZ_PS_COMPOSER_SEED` to `0`, which replaces that field.
+environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
 
 `tz-ps-conductor seed` writes the same project on demand, whenever `Demo` is absent, even
 on a root that holds projects of your own. It refuses while a server holds the root.
@@ -283,7 +283,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | Command | Description |
 | --- | --- |
 | `make install` | Set up both subprojects, hook included. |
-| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. |
+| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. `make dev TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
 | `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
@@ -325,24 +325,25 @@ again on the same storage. Without a mount, Docker makes an anonymous volume, wh
 `--rm` deletes with the container.
 
 **Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
 the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_COMPOSER_MODE` stops the container before it serves.
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it serves.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
 that wheel alone, with git, on a slim Python image. Both modes write the demo project at
-their first start on an empty `/data`, and `TZ_PS_COMPOSER_SEED=0` switches that off; see
+their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches that off; see
 [The demo project](#the-demo-project). The image ships its own config,
 `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
 change the config, for example to the
-non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
-(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
+non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
@@ -353,10 +354,10 @@ you pass a config that names `storage.warehouse_settings.url`, and the password 
 lists what the database needs. Any other value of `DATABASE` stops the build.
 
 To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
-in a container named `composer-db`, builds the image and serves it on
+in a container named `conductor-db`, builds the image and serves it on
 http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
 (default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
-`composer`). Ctrl-C stops the app; the database keeps running.
+`conductor`). Ctrl-C stops the app; the database keeps running.
 `make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Import a network file

@@ -11,7 +11,7 @@ const STOP_TIMEOUT_MS = 10_000;
 export interface ConductorServer {
 	url: string;
 	root: string;
-	// The server's TZ_PS_COMPOSER_CONFIG, for a second process on its storage.
+	// The server's TZ_PS_CONDUCTOR_CONFIG, for a second process on its storage.
 	config: string;
 	stop: () => Promise<void>;
 }
@@ -84,12 +84,12 @@ export async function startServer(): Promise<ConductorServer> {
 		["run", "--no-sync", "tz-ps-conductor", "serve", "--no-open"],
 		{
 			cwd: BACKEND,
-			// TZ_PS_COMPOSER_SEED off: the server writes a demo project into an empty
+			// TZ_PS_CONDUCTOR_SEED off: the server writes a demo project into an empty
 			// storage root, and every test here starts from no projects.
 			env: {
 				...process.env,
-				TZ_PS_COMPOSER_CONFIG: config,
-				TZ_PS_COMPOSER_SEED: "0",
+				TZ_PS_CONDUCTOR_CONFIG: config,
+				TZ_PS_CONDUCTOR_SEED: "0",
 			},
 			stdio: ["ignore", "pipe", "pipe"],
 		},

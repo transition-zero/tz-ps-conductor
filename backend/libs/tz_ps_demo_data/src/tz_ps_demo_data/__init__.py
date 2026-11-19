@@ -4,10 +4,14 @@ conductor reads it through the `tz_ps_conductor.demo_data` entry point."""
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_models import Parameter
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 from tz_ps_conductor import DemoProject, Network
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 DEMO_PROJECT = "Demo"
 DISPATCH_NETWORK = "dispatch"
