@@ -1,0 +1,261 @@
+import "maplibre-gl/dist/maplibre-gl.css";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
+import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { useCallback, useRef, useState } from "react";
+import {
+	BASEMAP_STYLE,
+	FIT_MAX_ZOOM,
+	FIT_PADDING,
+	MAX_ZOOM,
+} from "@/features/map/constants";
+import { type MapInk, MapLayers } from "@/features/map/map-layers";
+import { drawGlyph, type drawNetwork } from "@/features/map/utils";
+import {
+	NetworkCrumb,
+	ProjectCrumb,
+	VersionBadge,
+} from "@/features/shell/crumbs";
+import tzIcon from "@/features/shell/tz-icon.svg";
+import { useDarkMode } from "@/hooks/use-dark-mode";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import {
+	LocateFixedIcon,
+	Maximize2Icon,
+	Minimize2Icon,
+	MinusIcon,
+	PlusIcon,
+} from "@/ui/icons";
+
+// MapLibre finds its worker beside its own module, which Vite's bundles move.
+const mapLib = import("maplibre-gl").then((lib) => {
+	lib.setWorkerUrl(workerUrl);
+	return lib;
+});
+
+function readInk(): MapInk {
+	const css = getComputedStyle(document.documentElement);
+	const value = (name: string) => css.getPropertyValue(`--${name}`).trim();
+	return {
+		foreground: value("foreground"),
+		halo: value("card"),
+		bus: value("color-type-node"),
+	};
+}
+
+const PILL =
+	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
+
+export function MapView({
+	drawn,
+	project,
+	name,
+}: {
+	drawn: ReturnType<typeof drawNetwork>;
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const dark = useDarkMode();
+	const [basemap, setBasemap] = useState({
+		attempt: 0,
+		loaded: false,
+		failed: false,
+	});
+	const [full, setFull] = useState(false);
+	const map = useRef<MapRef | null>(null);
+	const attach = useCallback((ref: MapRef | null) => {
+		map.current = ref;
+		if (ref === null) return;
+		const instance = ref.getMap();
+		instance.setMissingStyleImageResolver((id) => {
+			const glyph = drawGlyph(id, readInk().halo);
+			if (glyph !== null)
+				instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
+		});
+		return () => {
+			map.current = null;
+			instance.setMissingStyleImageResolver(null);
+		};
+	}, []);
+	const bounds = drawn.bounds ?? undefined;
+	const hidden = drawn.hidden;
+
+	return (
+		<section
+			aria-label={full ? t`Map, full view` : t`Network map`}
+			onKeyDown={(event) => {
+				if (full && event.key === "Escape") setFull(false);
+			}}
+			className={cn(
+				"flex flex-1 flex-col bg-background",
+				full && "fixed inset-0 z-50",
+			)}
+		>
+			{full && (
+				<MapViewBar
+					project={project}
+					name={name}
+					onExit={() => setFull(false)}
+				/>
+			)}
+			<div className={cn("relative flex-1", full && "border-t")}>
+				<MapLibre
+					key={`${basemap.attempt}:${basemap.failed}`}
+					ref={attach}
+					mapLib={mapLib}
+					mapStyle={
+						basemap.failed
+							? {
+									version: 8,
+									glyphs: BASEMAP_STYLE.glyphs,
+									sources: {},
+									layers: [],
+								}
+							: BASEMAP_STYLE[dark ? "dark" : "light"]
+					}
+					initialViewState={{
+						bounds,
+						fitBoundsOptions: { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM },
+					}}
+					maxZoom={MAX_ZOOM}
+					maxPitch={0}
+					dragRotate={false}
+					touchPitch={false}
+					attributionControl={{ compact: true }}
+					style={{ position: "absolute", inset: 0 }}
+					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
+					onError={() =>
+						setBasemap((was) =>
+							was.loaded || was.failed ? was : { ...was, failed: true },
+						)
+					}
+				>
+					<MapLayers drawn={drawn} ink={readInk()} />
+				</MapLibre>
+				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
+					<Button
+						variant="ghost"
+						size="icon-lg"
+						aria-label={full ? t`Exit full view` : t`Full view`}
+						title={full ? t`Exit full view` : t`Full view`}
+						aria-pressed={full}
+						onClick={() => setFull(!full)}
+					>
+						{full ? <Minimize2Icon /> : <Maximize2Icon />}
+					</Button>
+				</div>
+				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
+					{basemap.failed && (
+						<span className={cn(PILL, "ps-3.5 pe-1.5")}>
+							{t`Map tiles didn't load`}
+							<Button
+								variant="ghost"
+								size="sm"
+								className="rounded-full"
+								onClick={() =>
+									setBasemap((was) => ({
+										attempt: was.attempt + 1,
+										loaded: false,
+										failed: false,
+									}))
+								}
+							>
+								{t`Retry`}
+							</Button>
+						</span>
+					)}
+					{hidden > 0 && (
+						<span className={cn(PILL, "px-3.5")}>
+							{plural(hidden, {
+								one: "# bus not shown",
+								other: "# buses not shown",
+							})}
+						</span>
+					)}
+				</div>
+				<div className="absolute end-3 top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t`Zoom in`}
+						title={t`Zoom in`}
+						onClick={() => map.current?.zoomIn()}
+					>
+						<PlusIcon />
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t`Zoom out`}
+						title={t`Zoom out`}
+						onClick={() => map.current?.zoomOut()}
+					>
+						<MinusIcon />
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t`Fit to network`}
+						title={t`Fit to network`}
+						onClick={() =>
+							bounds &&
+							map.current?.fitBounds(bounds, {
+								padding: FIT_PADDING,
+								maxZoom: FIT_MAX_ZOOM,
+							})
+						}
+					>
+						<LocateFixedIcon />
+					</Button>
+				</div>
+			</div>
+		</section>
+	);
+}
+
+export function MapViewBar({
+	project,
+	name,
+	onExit,
+}: {
+	project: string;
+	name: string;
+	onExit: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+			<Link
+				to="/"
+				aria-label={t`Conductor`}
+				className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
+			>
+				<img
+					src={tzIcon}
+					alt=""
+					className="size-5.5 dark:brightness-0 dark:invert"
+				/>
+			</Link>
+			<ProjectCrumb project={project} inNetwork />
+			<NetworkCrumb project={project} name={name} />
+			<VersionBadge project={project} name={name} />
+			<span aria-hidden className="text-xl font-extralight text-border-strong">
+				/
+			</span>
+			<span className="px-2.5 text-sm font-medium">{t`Map`}</span>
+			<Button
+				variant="ghost"
+				className="ms-auto"
+				title={t`Exit full view (Esc)`}
+				onClick={onExit}
+			>
+				<Minimize2Icon />
+				{t`Exit full view`}
+			</Button>
+		</div>
+	);
+}

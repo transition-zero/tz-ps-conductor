@@ -1,0 +1,97 @@
+import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import { GLYPH_PX } from "@/features/map/constants";
+import { GLYPHS } from "@/features/networks/constants";
+
+type Position = [number, number];
+type Feature<G, P> = { type: "Feature"; geometry: G; properties: P };
+type Collection<G, P> = {
+	type: "FeatureCollection";
+	features: Feature<G, P>[];
+};
+type Point = { type: "Point"; coordinates: Position };
+
+// PyPSA defaults x and y to 0, so an unset coordinate is 0 and (0, 0) means never set.
+export function isPlausible(x: number | null, y: number | null) {
+	const lon = x ?? 0;
+	const lat = y ?? 0;
+	return (
+		lon >= -180 &&
+		lon <= 180 &&
+		lat >= -90 &&
+		lat <= 90 &&
+		!(lon === 0 && lat === 0)
+	);
+}
+
+function collection<G, P>(features: Feature<G, P>[]): Collection<G, P> {
+	return { type: "FeatureCollection", features };
+}
+
+function feature<G, P>(geometry: G, properties: P): Feature<G, P> {
+	return { type: "Feature", geometry, properties };
+}
+
+export function drawNetwork(map: NetworkMap) {
+	const at = new Map<string, Position>();
+	map.buses.name.forEach((name, i) => {
+		const x = map.buses.x[i] ?? null;
+		const y = map.buses.y[i] ?? null;
+		if (isPlausible(x, y)) at.set(name, [x ?? 0, y ?? 0]);
+	});
+	const spots = [...at.values()];
+	const bounds: [Position, Position] | null =
+		spots.length === 0
+			? null
+			: [
+					[
+						Math.min(...spots.map((p) => p[0])),
+						Math.min(...spots.map((p) => p[1])),
+					],
+					[
+						Math.max(...spots.map((p) => p[0])),
+						Math.max(...spots.map((p) => p[1])),
+					],
+				];
+
+	return {
+		bounds,
+		hidden: map.buses.name.length - at.size,
+		buses: collection(
+			[...at].map(([name, coordinates]) =>
+				feature<Point, { name: string }>(
+					{ type: "Point", coordinates },
+					{ name },
+				),
+			),
+		),
+	};
+}
+
+// Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd
+// `<glyph>|<colour>|fill`, with a halo so it reads on any basemap.
+export function drawGlyph(id: string, halo: string) {
+	const [glyph = "", color = ""] = id.split("|");
+	const d = GLYPHS.get(glyph)?.d;
+	if (d === undefined) return null;
+	const ratio = 2;
+	const box = GLYPH_PX + 4;
+	const canvas = document.createElement("canvas");
+	canvas.width = box * ratio;
+	canvas.height = box * ratio;
+	const context = canvas.getContext("2d");
+	if (context === null) return null;
+	context.scale(ratio, ratio);
+	context.translate(2, 2);
+	context.scale(GLYPH_PX / 12, GLYPH_PX / 12);
+	const path = new Path2D(d);
+	context.lineJoin = "round";
+	context.lineWidth = 1.4;
+	context.strokeStyle = halo;
+	context.stroke(path);
+	context.fillStyle = color;
+	context.fill(path);
+	return {
+		image: context.getImageData(0, 0, canvas.width, canvas.height),
+		pixelRatio: ratio,
+	};
+}

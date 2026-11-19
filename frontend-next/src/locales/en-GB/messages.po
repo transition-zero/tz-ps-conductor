@@ -156,6 +156,10 @@ msgstr "{from}–{to} of {count}"
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
+#: src/features/map/map-view.tsx
+msgid "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
+msgstr "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -532,6 +536,7 @@ msgstr "Complete"
 msgid "Components"
 msgstr "Components"
 
+#: src/features/map/map-view.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
@@ -906,6 +911,14 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#: src/features/map/map-view.tsx
+msgid "Exit full view"
+msgstr "Exit full view"
+
+#: src/features/map/map-view.tsx
+msgid "Exit full view (Esc)"
+msgstr "Exit full view (Esc)"
+
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
@@ -953,6 +966,10 @@ msgstr "First snapshot"
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
+#: src/features/map/map-view.tsx
+msgid "Fit to network"
+msgstr "Fit to network"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
@@ -969,6 +986,10 @@ msgstr "From"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
+
+#: src/features/map/map-view.tsx
+msgid "Full view"
+msgstr "Full view"
 
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -1206,10 +1227,23 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/map/map-view.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Map"
 msgstr "Map"
+
+#: src/features/map/map-view.tsx
+msgid "Map tiles didn't load"
+msgstr "Map tiles didn't load"
+
+#: src/features/map/map-view.tsx
+msgid "Map, full view"
+msgstr "Map, full view"
+
+#: src/features/map/map-page.tsx
+msgid "Maps are available for PyPSA networks"
+msgstr "Maps are available for PyPSA networks"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -1279,6 +1313,10 @@ msgstr "Network {name}, switch network"
 #: src/features/networks/network-overview.tsx
 msgid "Network at a glance"
 msgstr "Network at a glance"
+
+#: src/features/map/map-view.tsx
+msgid "Network map"
+msgstr "Network map"
 
 #: src/features/shell/network-menu.tsx
 msgid "Network menu"
@@ -1642,6 +1680,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/map/map-view.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -1910,6 +1949,14 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/features/map/map-page.tsx
+msgid "This network has no buses"
+msgstr "This network has no buses"
+
+#: src/features/map/map-page.tsx
+msgid "This network's buses have no coordinates"
+msgstr "This network's buses have no coordinates"
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
@@ -2153,3 +2200,11 @@ msgstr "You can close this. The import carries on and you will be told when it i
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/map/map-view.tsx
+msgid "Zoom in"
+msgstr "Zoom in"
+
+#: src/features/map/map-view.tsx
+msgid "Zoom out"
+msgstr "Zoom out"

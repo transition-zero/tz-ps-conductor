@@ -1,8 +1,29 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Placeholder } from "@/features/shell/placeholder";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { MapPage, mapPageQueryOptions } from "@/features/map/map-page";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/map",
 )({
-	component: () => <Placeholder page="map" />,
+	codeSplitGroupings: [["component", "pendingComponent"]],
+	loader: async ({ context: { queryClient }, params, cause }) => {
+		if (cause !== "enter") return;
+		const network = await queryClient.query({
+			...getGetNetworkQueryOptions(params.project, params.name),
+			staleTime: "static",
+		});
+		if (network.version_id)
+			await Promise.allSettled([
+				queryClient.query(
+					mapPageQueryOptions(params.project, params.name, network.version_id),
+				),
+			]);
+	},
+	component: CurrentMap,
+	pendingComponent: CurrentMap,
 });
+
+function CurrentMap() {
+	const { project, name } = Route.useParams();
+	return <MapPage project={project} name={name} />;
+}

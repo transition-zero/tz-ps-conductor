@@ -1,0 +1,14 @@
+export const BASEMAP_STYLE = {
+	light: "https://tiles.openfreemap.org/styles/positron",
+	dark: "https://tiles.openfreemap.org/styles/dark",
+	// For bus names on the plain background drawn when the style fails.
+	glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+};
+
+export const FIT_MAX_ZOOM = 8;
+export const MAX_ZOOM = 14;
+export const FIT_PADDING = { top: 90, bottom: 60, left: 120, right: 120 };
+
+export const BUS_PX = 20;
+// The size each glyph image is drawn at; a symbol's icon-size scales it from this.
+export const GLYPH_PX = 20;

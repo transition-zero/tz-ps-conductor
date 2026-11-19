@@ -1,0 +1,349 @@
+import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMapMockHandler,
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	BASEMAP_STYLE,
+	FIT_MAX_ZOOM,
+	MAX_ZOOM,
+} from "@/features/map/constants";
+import { fireMapEvent, mapDouble } from "@/test/maplibre";
+import { networkMap } from "@/test/network-map";
+import { act, renderWithRouter, screen, userEvent } from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+const AURELIA = networkMap({
+	buses: [
+		{ name: "North", x: 10, y: 54 },
+		{ name: "Capital", x: 11, y: 51 },
+		{ name: "South", x: 11.5, y: 48 },
+		{ name: "Unplaced", x: null, y: null },
+	],
+	lines: [{ name: "n-c", bus0: "North", bus1: "Capital", s_nom: 500 }],
+	transformers: [{ name: "t", bus0: "Capital", bus1: "South", s_nom: 300 }],
+	links: [
+		{
+			name: "hvdc",
+			bus0: "North",
+			bus1: "South",
+			bus2: "Capital",
+			p_nom: 200,
+		},
+	],
+	generators: [{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 }],
+	loads: [{ name: "demand", bus: "Capital", p_set: 50 }],
+	storage_units: [{ name: "battery", bus: "South", p_nom: 20 }],
+	stores: [{ name: "tank", bus: "South", e_nom: 40 }],
+});
+
+let requested: URL[] = [];
+
+function serveMap(map: NetworkMap) {
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) => {
+			requested.push(new URL(request.url));
+			return map;
+		}),
+	);
+}
+
+beforeEach(() => {
+	requested = [];
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: "v2",
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: 1,
+			}),
+		),
+	);
+});
+
+function sourceNames(id: string) {
+	const { data } = mapDouble.sources.get(id) as unknown as {
+		data: {
+			features: { properties: { name?: string; bus?: string } }[];
+		};
+	};
+	return data.features.map((f) => f.properties.name ?? f.properties.bus);
+}
+
+test("the map draws every plausible bus", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
+	expect(requested.map((url) => url.searchParams.get("version"))).toEqual([
+		"v2",
+	]);
+});
+
+test("an earlier version's map is read at that version", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+	expect(requested.map((url) => url.searchParams.get("version"))).toEqual([
+		"v1",
+	]);
+});
+
+test("the map opens on the light basemap fitted to the network, no closer than zoom 8, and zooms no closer than 14", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+	expect(mapDouble.props?.maxZoom).toBe(MAX_ZOOM);
+	expect(MAX_ZOOM).toBe(14);
+	expect(mapDouble.props?.initialViewState?.bounds).toEqual([
+		[10, 48],
+		[11.5, 54],
+	]);
+	expect(mapDouble.props?.initialViewState?.fitBoundsOptions?.maxZoom).toBe(
+		FIT_MAX_ZOOM,
+	);
+	expect(FIT_MAX_ZOOM).toBe(8);
+});
+
+test("in dark mode the map opens on the dark basemap", async () => {
+	// Arrange
+	localStorage.setItem("vite-ui-theme", "dark");
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.dark);
+});
+
+test("Zoom in, Zoom out and Fit to network move the map, Fit stopping at zoom 8", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Zoom in" }));
+	await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+	await userEvent.click(screen.getByRole("button", { name: "Fit to network" }));
+
+	// Assert
+	expect(mapDouble.ref.zoomIn).toHaveBeenCalledOnce();
+	expect(mapDouble.ref.zoomOut).toHaveBeenCalledOnce();
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledWith(
+		[
+			[10, 48],
+			[11.5, 54],
+		],
+		expect.objectContaining({ maxZoom: 8 }),
+	);
+});
+
+test("buses without coordinates are counted over the map", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByText("1 bus not shown")).toBeVisible();
+});
+
+test("several buses without coordinates are counted in the plural", async () => {
+	// Arrange
+	serveMap(
+		networkMap({
+			buses: [
+				{ name: "a", x: 1, y: 50 },
+				{ name: "b", x: 0, y: 0 },
+				{ name: "c", x: 500, y: 0 },
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByText("2 buses not shown")).toBeVisible();
+});
+
+test("a network without buses says so instead of drawing a map", async () => {
+	// Arrange
+	serveMap(networkMap({}));
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByText("This network has no buses")).toBeVisible();
+	expect(screen.queryByTestId("map")).toBeNull();
+});
+
+test("a network whose buses all lack coordinates says so instead of drawing a map", async () => {
+	// Arrange
+	serveMap(networkMap({ buses: [{ name: "a" }, { name: "b", x: 0, y: 0 }] }));
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByText("This network's buses have no coordinates"),
+	).toBeVisible();
+	expect(screen.queryByTestId("map")).toBeNull();
+});
+
+test("a framework without a map says maps are for PyPSA networks, with the server's detail", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/map", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/map-not-supported",
+					title: "Map not supported",
+					status: 422,
+					detail: "Calliope networks have no map.",
+				},
+				{ status: 422 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByText("Maps are available for PyPSA networks"),
+	).toBeVisible();
+	expect(screen.getByText("Calliope networks have no map.")).toBeVisible();
+});
+
+test("a failed read offers Try again, which reads the map again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name/map", () =>
+			failing
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json(AURELIA),
+		),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const retry = await screen.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+});
+
+test("a basemap that fails to load leaves the network on a plain background with Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+
+	// Assert
+	expect(screen.getByText("Map tiles didn't load")).toBeVisible();
+	expect(typeof mapDouble.props?.mapStyle).toBe("object");
+	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
+});
+
+test("Retry mounts the basemap again", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	const mounts = mapDouble.mounts;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+	expect(mapDouble.mounts).toBeGreaterThan(mounts);
+});
+
+test("an error after the basemap has loaded keeps the basemap", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Act
+	act(() => fireMapEvent("onError", { error: new Error("one tile failed") }));
+
+	// Assert
+	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+});
+
+test("Full view fills the window under a bar naming the map, and Esc closes it", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const mounts = mapDouble.mounts;
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("region", { name: "Map, full view" })).toBeVisible();
+	expect(
+		screen.getAllByRole("button", { name: "Exit full view" }),
+	).not.toHaveLength(0);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(mapDouble.mounts).toBe(mounts);
+});
