@@ -18,15 +18,15 @@ from tests.steps.api_client import (
     put,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tests.steps.framework_description import _StubFramework
 from tests.steps.network_versions import VersionsContext
+from tests.support.stub_frameworks import DeclaringFramework
 
 
 def _constraints_url(project: str = "acme", network: str = "baseline") -> str:
     return f"{network_url(project, network)}/constraints"
 
 
-class _PlainFramework(_StubFramework):
+class _PlainFramework(DeclaringFramework):
     def __init__(self, name: str) -> None:
         super().__init__(name, (ComponentType(name="Bus", url_token="buses", framework_name=name),))
 

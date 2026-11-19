@@ -9,10 +9,10 @@ from tz_ps_models.errors import Inconsistency
 
 from tests.steps.api_client import create_network, create_project
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tests.steps.framework_description import _StubFramework
+from tests.support.stub_frameworks import DeclaringFramework
 
 
-class _RuleFramework(_StubFramework):
+class _RuleFramework(DeclaringFramework):
     def __init__(self, name: str, refused: str) -> None:
         super().__init__(name, (ComponentType(name="Bus", url_token="buses", framework_name=name),))
         self.refused = refused

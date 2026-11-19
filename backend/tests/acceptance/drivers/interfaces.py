@@ -1652,3 +1652,181 @@ class WorkflowDriver(Protocol):
     def confirm_only_starting_version(self, project: str, network: str) -> None:
         """The network holds the version the run started from, and no other."""
         ...
+
+
+FieldKind = Literal["input", "variable", "result"]
+"""How an expression reads a field: as a value the network holds, as a variable of the
+solve, or as a value only a solve gives."""
+
+MeasureGroup = Literal["measures", "built-ins"]
+
+
+@dataclass(frozen=True)
+class NamedReference:
+    """What a field's value names: a component of one of ``component_types``, a component of
+    the type the field ``type_from_field`` holds, or, for an ``attribute`` reference, an
+    attribute of ``component_type``. ``also_catalogue`` lets the value name a standard type
+    in place of a component."""
+
+    kind: Literal["component", "attribute"]
+    component_types: tuple[str, ...] = ()
+    type_from_field: str | None = None
+    component_type: str | None = None
+    strength: Literal["required", "advisory"] | None = None
+    also_catalogue: bool = False
+
+
+@dataclass(frozen=True)
+class CurveSupport:
+    """``x`` is the quantity a curve's breakpoints measure, and ``scaled_by`` the capacity
+    that scales it, if any. ``one_sign`` keeps every value on one side of zero."""
+
+    x: str
+    scaled_by: str | None
+    one_sign: bool
+
+
+@dataclass(frozen=True)
+class MethodFacts:
+    label: str
+    preconditions: tuple[str, ...]
+    writes: str
+    has_objective: bool
+
+
+class FrameworkDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A framework is named as the modeller names it, whatever the case, and a component type
+    by its name, not its url token. Every description is read with its descriptions."""
+
+    def confirm_installed(self, framework: str, version: str) -> None:
+        """The installed frameworks include ``framework`` at ``version``."""
+        ...
+
+    def confirm_read_as(self, spelling: str, framework: str, version: str) -> None:
+        """The framework read as ``spelling`` names itself ``framework``, at ``version``."""
+        ...
+
+    def confirm_not_installed(self, framework: str) -> None: ...
+
+    def confirm_component_type_count(self, framework: str, count: int) -> None: ...
+
+    def confirm_component_type_not_declared(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_no_unit_in_descriptions(self, framework: str, component_type: str) -> None:
+        """At least one field has a unit, and no field's description repeats it."""
+        ...
+
+    def confirm_field_settings(
+        self,
+        framework: str,
+        component_type: str,
+        field: str,
+        unit: str | None,
+        default: JsonValue,
+        required: bool | None,
+    ) -> None: ...
+
+    def confirm_ranked(
+        self, framework: str, component_type: str, outputs: bool, fields: Sequence[str]
+    ) -> None:
+        """The inputs, or the outputs, that carry a default rank are ``fields``, ranked 1, 2
+        and on in this order."""
+        ...
+
+    def confirm_no_default_rank(self, framework: str, component_type: str, field: str) -> None: ...
+
+    def confirm_curve(
+        self, framework: str, component_type: str, field: str, curve: CurveSupport | None
+    ) -> None:
+        """None means the field takes no curve."""
+        ...
+
+    def confirm_field_kind(
+        self, framework: str, component_type: str, field: str, kind: FieldKind
+    ) -> None: ...
+
+    def confirm_field_reference(
+        self, framework: str, component_type: str, field: str, reference: NamedReference | None
+    ) -> None:
+        """None means the field names nothing."""
+        ...
+
+    def confirm_port_family(
+        self, framework: str, component_type: str, family: str, base: str, is_input: bool
+    ) -> None: ...
+
+    def confirm_no_port_families(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_family_pattern(
+        self, framework: str, component_type: str, family: str, member: str, non_member: str
+    ) -> None:
+        """The family's pattern matches the whole of ``member`` and does not match
+        ``non_member``."""
+        ...
+
+    def confirm_family_members(
+        self, framework: str, component_type: str, family: str, members: str
+    ) -> None: ...
+
+    def confirm_family_reference(
+        self, framework: str, component_type: str, family: str, reference: NamedReference | None
+    ) -> None: ...
+
+    def confirm_referrers(
+        self, framework: str, component_type: str, referrers: Sequence[str], *, exactly: bool
+    ) -> None:
+        """Each referrer is ``<type>.<field>``, a single field. With ``exactly``, the type's
+        single-field referrers are these and no other, in this order."""
+        ...
+
+    def confirm_not_referrer(self, framework: str, component_type: str, referrer: str) -> None: ...
+
+    def confirm_family_referrers(
+        self, framework: str, component_type: str, family: str, referrers: Sequence[str]
+    ) -> None:
+        """The port family ``family`` of each of ``referrers`` names the type, in this order,
+        each listed with the family's own pattern."""
+        ...
+
+    def confirm_referrer_order(self, framework: str, component_type: str) -> None:
+        """The referrers are in their types' url token order, then in the order each type
+        declares its fields and then its port families. At least one is a port family."""
+        ...
+
+    def confirm_shipped_standard_types(self, framework: str, component_type: str) -> None:
+        """The standard types listed are the ones the framework's shipped catalogue holds
+        for ``component_type``, in name order."""
+        ...
+
+    def confirm_standard_type(
+        self,
+        framework: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, JsonValue],
+    ) -> None:
+        """The standard type holds ``values``, among others."""
+        ...
+
+    def confirm_no_standard_types(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_measures(
+        self, framework: str, group: MeasureGroup, expected: Sequence[Mapping[str, JsonValue]]
+    ) -> None:
+        """The framework publishes these measures, or built-ins, in this order. Each row
+        holds the facts it names, among ``name``, ``unit``, ``dimensions``, ``arguments``,
+        ``description`` and ``component_types``; a ``component_types`` of None means rows of
+        every type."""
+        ...
+
+    def confirm_method_order(self, framework: str, methods: Sequence[str]) -> None: ...
+
+    def confirm_method(self, framework: str, method: str, facts: MethodFacts) -> None: ...
+
+    def confirm_method_options(self, framework: str, method: str, options: Sequence[str]) -> None:
+        """The method takes these options and no other, in this order."""
+        ...
+
+    def confirm_method_description(self, framework: str, method: str, description: str) -> None: ...

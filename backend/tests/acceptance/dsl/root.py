@@ -6,6 +6,7 @@ from tz_ps_datawarehouse import WarehouseKind
 
 from tests.acceptance.drivers.factory import Drivers
 from tests.acceptance.dsl.component import ComponentDsl
+from tests.acceptance.dsl.framework import FrameworkDsl
 from tests.acceptance.dsl.import_ import ImportDsl
 from tests.acceptance.dsl.network import NetworkDsl
 from tests.acceptance.dsl.network_object import NetworkObjectDsl
@@ -46,6 +47,7 @@ class Dsl:
         self.run = RunDsl(self)
         self.series = SeriesDsl(self)
         self.workflow = WorkflowDsl(self)
+        self.framework = FrameworkDsl(self)
 
     @property
     def drivers(self) -> Drivers:

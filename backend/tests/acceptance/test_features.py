@@ -13,6 +13,8 @@ from tests.acceptance.steps.component_renames import *  # noqa: F401, F403
 from tests.acceptance.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.acceptance.steps.derived_value_results import *  # noqa: F401, F403
 from tests.acceptance.steps.expression_previews import *  # noqa: F401, F403
+from tests.acceptance.steps.framework_descriptions import *  # noqa: F401, F403
+from tests.acceptance.steps.framework_measures import *  # noqa: F401, F403
 from tests.acceptance.steps.last_updated import *  # noqa: F401, F403
 from tests.acceptance.steps.method_preconditions import *  # noqa: F401, F403
 from tests.acceptance.steps.multi_port_components import *  # noqa: F401, F403
@@ -38,6 +40,7 @@ from tests.acceptance.steps.run_details import *  # noqa: F401, F403
 from tests.acceptance.steps.run_idempotency import *  # noqa: F401, F403
 from tests.acceptance.steps.run_logs import *  # noqa: F401, F403
 from tests.acceptance.steps.run_measures import *  # noqa: F401, F403
+from tests.acceptance.steps.run_methods import *  # noqa: F401, F403
 from tests.acceptance.steps.run_submission import *  # noqa: F401, F403
 from tests.acceptance.steps.series_changes import *  # noqa: F401, F403
 from tests.acceptance.steps.series_lists import *  # noqa: F401, F403

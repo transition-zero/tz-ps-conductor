@@ -22,11 +22,8 @@ from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
-from tests.steps.framework_description import *  # noqa: F401, F403
 from tests.steps.framework_hook import *  # noqa: F401, F403
-from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
-from tests.steps.frameworks_methods import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
@@ -46,6 +43,7 @@ from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
 from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
+from tests.steps.read_revalidation import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
