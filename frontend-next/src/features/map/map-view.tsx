@@ -114,6 +114,8 @@ export function MapView({
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
+		instance.keyboard.disableRotation();
+		instance.touchZoomRotate.disableRotation();
 		instance.setMissingStyleImageResolver((id) => {
 			const glyph = drawGlyph(id);
 			if (glyph !== null)
@@ -196,9 +198,12 @@ export function MapView({
 					</Button>
 				</div>
 				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
+					<p role="status" className="sr-only">
+						{basemap.failed && t`Map tiles didn't load`}
+					</p>
 					{basemap.failed && (
 						<span className={cn(PILL, "ps-3.5 pe-1.5")}>
-							{t`Map tiles didn't load`}
+							<span aria-hidden>{t`Map tiles didn't load`}</span>
 							<Button
 								variant="ghost"
 								size="sm"

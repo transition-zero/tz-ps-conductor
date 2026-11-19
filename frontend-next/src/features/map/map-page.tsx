@@ -28,10 +28,10 @@ export function MapPage({
 	const map = useQuery({
 		...options,
 		enabled: version !== undefined || network.data !== undefined,
-		// Only another version of the same network: another network must not open
-		// fitted to this one.
+		// Only on the current version's route, and only from the same network: an
+		// earlier version or another network must not open fitted to this one.
 		placeholderData: (previous, query) =>
-			query?.queryKey[0] === options.queryKey[0]
+			version === undefined && query?.queryKey[0] === options.queryKey[0]
 				? keepPreviousData(previous)
 				: undefined,
 	});
@@ -64,7 +64,7 @@ export function MapPage({
 		return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
 	return (
 		<MapView
-			key={`${project}/${name}`}
+			key={`${project}/${name}/${version ?? ""}`}
 			drawn={drawn}
 			project={project}
 			name={name}

@@ -27,7 +27,12 @@ function drawing() {
 const Drawing = createContext(drawing());
 
 function createDouble() {
-	const instance = { setMissingStyleImageResolver: vi.fn(), addImage: vi.fn() };
+	const instance = {
+		setMissingStyleImageResolver: vi.fn(),
+		addImage: vi.fn(),
+		keyboard: { disableRotation: vi.fn() },
+		touchZoomRotate: { disableRotation: vi.fn() },
+	};
 	return {
 		props: undefined as MapProps | undefined,
 		// The props the mounted map was built with, as MapLibre reads initialViewState.
