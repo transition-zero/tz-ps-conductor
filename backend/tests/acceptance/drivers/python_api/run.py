@@ -664,8 +664,7 @@ class PythonRunDriver:
     def _get_solved(self) -> Network:
         if self._project is None:
             raise AssertionError("expected a solved network, found none")
-        self._get_run()
-        return self._project.get_results(self._network)
+        return self._project.get_results(self._network, run_id=self._get_run().run_id)
 
     def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
         expected = _CANCEL_REFUSALS[reason]

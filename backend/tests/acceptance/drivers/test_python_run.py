@@ -38,6 +38,7 @@ class _Project:
         self._answers = answers
         self._events = events
         self._groups = groups or []
+        self.read_run_ids: list[str | None] = []
 
     def get_network_record(self, network: str) -> Any:
         return SimpleNamespace(version=SimpleNamespace(version_id="v1"))
@@ -56,8 +57,9 @@ class _Project:
             raise answer
         return answer
 
-    def get_results(self, network: str) -> Any:
+    def get_results(self, network: str, *, run_id: str | None = None) -> Any:
         self._events.append("read")
+        self.read_run_ids.append(run_id)
         return SimpleNamespace(
             version="v2",
             find_component=lambda component_type, name: SimpleNamespace(p=[7.0]),
@@ -157,6 +159,19 @@ def test_an_output_is_read_once_the_submitted_run_ends(tmp_path: Path) -> None:
 
     # Assert
     assert events == ["polled", "read"]
+
+
+def test_an_output_is_read_from_the_results_of_the_submitted_run(tmp_path: Path) -> None:
+    # Arrange
+    project = _Project([_Run([], "run-2")], [])
+    driver = _build_driver(tmp_path / "solver_harness", project)
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Act
+    driver.confirm_output("Generator", "gas", "p", [7.0])
+
+    # Assert
+    assert project.read_run_ids == ["run-2"]
 
 
 def test_a_group_missing_a_snapshot_fails_its_values_over_time(tmp_path: Path) -> None:
