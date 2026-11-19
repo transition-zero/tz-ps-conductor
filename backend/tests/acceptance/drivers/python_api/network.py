@@ -300,7 +300,12 @@ class PythonNetworkDriver:
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
         refusal = self._refusal
-        if not isinstance(refusal, ValueError) or name.casefold() not in str(refusal).casefold():
+        message = str(refusal).casefold()
+        if (
+            not isinstance(refusal, ValueError)
+            or "derived value names are not unique" not in message
+            or name.casefold() not in message
+        ):
             raise AssertionError(
                 f"expected a refusal naming the repeated name {name!r}, found {refusal!r}"
             )
