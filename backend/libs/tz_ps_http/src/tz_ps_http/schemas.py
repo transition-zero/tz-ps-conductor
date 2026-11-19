@@ -202,6 +202,10 @@ class Project(BaseModel):
 
 class ProjectSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    FEWEST_NETWORKS_FIRST = "network_count"
+    MOST_NETWORKS_FIRST = "-network_count"
+    LAST_UPDATED_LAST = "last_updated_at"
     LAST_UPDATED_FIRST = "-last_updated_at"
 
 
