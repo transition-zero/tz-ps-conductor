@@ -19,7 +19,7 @@ const CHECKS: {
 	measures: Record<string, { over_time: boolean; component_types?: string[] }>;
 } = JSON.parse(
 	readFileSync(
-		resolve(import.meta.dirname, "../../../../contracts/grammar/cases.json"),
+		resolve(import.meta.dirname, "../../../contracts/grammar/cases.json"),
 		"utf8",
 	),
 ).checks;

@@ -2,6 +2,10 @@
 
 The design of epic #1623. Owner: @jdunkerley
 
+> The frontend's expression code, and its `make grammar`, moved from
+> `frontend/src/lib/expressions/` to `frontend-sdk/src/expressions/` in #2312. The paths
+> below are as they were when this was written.
+
 This document holds the design, and epic #1623 records every decision.
 
 Line numbers are at `origin/main` `c203a49f1`.

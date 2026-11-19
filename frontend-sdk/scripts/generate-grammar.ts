@@ -12,9 +12,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const FRONTEND = resolve(fileURLToPath(import.meta.url), "../..");
-const GRAMMAR = resolve(FRONTEND, "../contracts/grammar");
-const OUTPUT = join(FRONTEND, "src/lib/expressions/generated");
+const SDK = resolve(fileURLToPath(import.meta.url), "../..");
+const GRAMMAR = resolve(SDK, "../contracts/grammar");
+const OUTPUT = join(SDK, "src/expressions/generated");
 
 const scratch = mkdtempSync(join(tmpdir(), "expression-grammar-"));
 try {
