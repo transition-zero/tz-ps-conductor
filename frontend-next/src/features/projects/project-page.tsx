@@ -72,11 +72,9 @@ export function ProjectPage() {
 	const grid = useRef<DataGridHandle>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
-	const [deletedHere, setDeletedHere] = useState(false);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
-		setDeletedHere(false);
 	}
 	const showing = (fuzzy: boolean) =>
 		Boolean(
@@ -128,7 +126,6 @@ export function ProjectPage() {
 		body = (
 			<StartCards
 				heading={false}
-				autoFocus={deletedHere}
 				onImport={() => openNewNetwork("import", name)}
 				onBlank={() => openNewNetwork("blank", name)}
 			/>
@@ -139,7 +136,6 @@ export function ProjectPage() {
 				key={name}
 				project={name}
 				grid={grid}
-				onDelete={() => setDeletedHere(true)}
 				searchBox={searchBox}
 				networks={matches}
 				showProject={false}
@@ -232,12 +228,10 @@ function ProjectNetworks({
 	grid,
 	searchBox,
 	networks,
-	onDelete,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
 	grid: RefObject<DataGridHandle | null>;
-	onDelete: () => void;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
 	const { t } = useLingui();
@@ -282,7 +276,6 @@ function ProjectNetworks({
 
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
-		onDelete();
 		setDeleting(true);
 		grid.current?.deselectAll();
 		const path = getListNetworksQueryKey(project)[0];

@@ -150,7 +150,12 @@ function ProjectDescription({ project }: { project: Project }) {
 				await queryClient.cancelQueries({ queryKey: key, exact: true });
 				queryClient.setQueryData<Project>(
 					key,
-					(now) => now && { ...now, description: updated.description },
+					(now) =>
+						now && {
+							...now,
+							description: updated.description,
+							last_updated_at: updated.last_updated_at,
+						},
 				);
 			}
 		} catch (error) {

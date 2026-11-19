@@ -438,6 +438,31 @@ test("a description saved while the project changes keeps the newer network coun
 	expect(fact(drawer, "Networks")).toHaveTextContent("2");
 });
 
+test("saving a description moves Last updated to just now", async () => {
+	// Arrange
+	const { drawer, details } = await openDetails();
+	server.use(
+		getUpdateProjectMockHandler(async ({ request }) => {
+			const body = (await request.json()) as Partial<Project>;
+			saved.push(body);
+			return { ...project, ...body, last_updated_at: new Date().toISOString() };
+		}),
+	);
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+
+	// Act
+	await userEvent.keyboard("Fresh{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(fact(drawer, "Last updated")).toHaveTextContent(
+			/^Last updatedjust now$/,
+		),
+	);
+});
+
 test("one press on the scrim saves the description draft and closes the details", async () => {
 	// Arrange
 	const { details } = await openDetails();

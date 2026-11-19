@@ -530,7 +530,6 @@ msgstr "Column filtered"
 msgid "Column of ticks"
 msgstr "Column of ticks"
 
-#: src/features/networks/overview-actions.tsx
 #: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
@@ -604,7 +603,6 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
-#: src/features/networks/overview-actions.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
@@ -787,7 +785,6 @@ msgid "Delete project…"
 msgstr "Delete project…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/network-menu.tsx
@@ -799,7 +796,6 @@ msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
@@ -1249,7 +1245,6 @@ msgid "Loads"
 msgstr "Loads"
 
 #: src/features/networks/make-copy-dialog.tsx
-#: src/features/networks/overview-actions.tsx
 msgid "Make a copy"
 msgstr "Make a copy"
 
@@ -1288,10 +1283,6 @@ msgstr "Months without day {day} use their last day."
 msgid "More"
 msgstr "More"
 
-#: src/features/networks/overview-actions.tsx
-msgid "More network actions"
-msgstr "More network actions"
-
 #: src/ui/pagination.tsx
 msgid "More pages"
 msgstr "More pages"
@@ -1300,7 +1291,6 @@ msgstr "More pages"
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
 
-#: src/features/networks/overview-actions.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
@@ -1685,7 +1675,6 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Rename…"

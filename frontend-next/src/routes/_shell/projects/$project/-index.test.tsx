@@ -1633,34 +1633,6 @@ test("a refused network comes back without dropping a network that arrived durin
 	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
 });
 
-test("deleting every network in the project leaves focus on Import a network", async () => {
-	// Arrange
-	server.use(
-		getDeleteNetworkMockHandler(({ params }) => {
-			networks = networks.filter((n) => n.name !== params.name);
-		}),
-	);
-	await openPage();
-	await userEvent.click(
-		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
-	);
-	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
-	const dialog = await screen.findByRole("dialog", {
-		name: "Delete 3 networks",
-	});
-
-	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-
-	// Assert
-	const importCard = await screen.findByRole("button", {
-		name: "Import a network",
-	});
-	await waitFor(() => expect(importCard).toHaveFocus());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
-	expect(importCard).toHaveFocus();
-});
-
 test("while the networks load, placeholder rows stand in for the table", async () => {
 	// Arrange
 	let release = () => {};

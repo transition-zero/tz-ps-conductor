@@ -7,13 +7,11 @@ function StartCard({
 	title,
 	body,
 	onSelect,
-	autoFocus,
 }: {
 	icon: ReactNode;
 	title: string;
 	body: string;
 	onSelect?: () => void;
-	autoFocus?: boolean;
 }) {
 	const id = useId();
 	return (
@@ -23,8 +21,6 @@ function StartCard({
 			aria-describedby={`${id}-body`}
 			disabled={!onSelect}
 			onClick={onSelect}
-			// biome-ignore lint/a11y/noAutofocus: set only after a delete empties the project and unmounts what had focus.
-			autoFocus={autoFocus}
 			className="flex min-h-26 w-78 flex-col items-start rounded-xl border bg-card p-4 text-start transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:opacity-45 disabled:hover:bg-card"
 		>
 			<span className="text-foreground-secondary [&>svg]:size-5">{icon}</span>
@@ -45,12 +41,10 @@ export function StartCards({
 	onImport,
 	onBlank,
 	heading = true,
-	autoFocus,
 }: {
 	onImport?: () => void;
 	onBlank?: () => void;
 	heading?: boolean;
-	autoFocus?: boolean;
 }) {
 	const { t } = useLingui();
 	return (
@@ -64,7 +58,6 @@ export function StartCards({
 					title={t`Import a network`}
 					body={t`.nc file`}
 					onSelect={onImport}
-					autoFocus={autoFocus}
 				/>
 				<StartCard
 					icon={<PlusIcon strokeWidth={1.5} />}
