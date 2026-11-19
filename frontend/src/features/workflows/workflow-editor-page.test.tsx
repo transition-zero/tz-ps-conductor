@@ -227,6 +227,45 @@ test("the node panel edits a loop's pass limit", async () => {
 	await waitFor(() => expect(readDraft().workflow.steps[0].max_passes).toBe(5));
 });
 
+test("the node panel names each loop field and explains it on an icon", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.hover(
+		within(panel).getByRole("button", { name: "What At the pass limit means" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/Stop ends the run as not converged/),
+	).toBeVisible();
+});
+
+test("the node panel edits what a loop does at its pass limit", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("combobox", { name: "At the pass limit" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "continue" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[0].on_limit).toBe("continue"),
+	);
+});
+
 const CHANGE = workflowStepDescription("workflow.change", {
 	label: "Change",
 	group: "Model",

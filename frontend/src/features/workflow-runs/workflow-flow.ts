@@ -199,8 +199,8 @@ function buildLoopUntil(
 	scope: Scope,
 ): BuiltItem<FlowGroup> {
 	const lines = [
-		line("max_passes", node.max_passes),
-		line("on_limit", node.on_limit),
+		line("Pass limit", node.max_passes),
+		line("At the pass limit", node.on_limit),
 	];
 	return buildLoop(
 		{ id: node.id, title: "Loop until", lines, body: node.body },

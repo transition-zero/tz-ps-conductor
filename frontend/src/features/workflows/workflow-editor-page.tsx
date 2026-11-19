@@ -421,6 +421,16 @@ export function WorkflowEditorPage({
 										),
 									)
 								}
+								onLimitReached={(onLimit) =>
+									selectedId !== undefined &&
+									changeForm(
+										changeNode(draft.workflow, selectedId, (node) =>
+											node.kind === "loop_until"
+												? { ...node, on_limit: onLimit }
+												: node,
+										),
+									)
+								}
 								onRemove={() => {
 									if (selectedId !== undefined) {
 										changeForm(removeNode(draft.workflow, selectedId));
