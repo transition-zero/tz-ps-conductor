@@ -45,6 +45,7 @@ import {
 	useDebounced,
 } from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
+import { ExpressionHelp } from "./expression-help";
 import { type Refused, useExpressionProblems } from "./expression-problems";
 import { ExpressionReference } from "./expression-reference";
 
@@ -373,9 +374,12 @@ function ConstraintForm({
 					);
 					return (
 						<Field data-invalid={message !== undefined}>
-							<FieldLabel htmlFor="constraint-expression">
-								Expression
-							</FieldLabel>
+							<div className="flex items-center gap-1">
+								<FieldLabel htmlFor="constraint-expression">
+									Expression
+								</FieldLabel>
+								<ExpressionHelp framework={network.framework} />
+							</div>
 							<FieldControl error={message ?? problems.error} place="top-end">
 								<ConstraintEditor
 									id="constraint-expression"
