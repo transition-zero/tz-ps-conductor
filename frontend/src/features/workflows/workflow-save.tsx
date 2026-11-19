@@ -22,7 +22,6 @@ const NO_VERSION =
 	"The editor does not know which version it opened. Reload the page, and make the edit again.";
 const REFUSED = "The workflow could not be saved.";
 const SAVED = "Saved.";
-const REFUSED_DRAFT = "Fix the errors, then save.";
 
 export function SaveWorkflowButton({
 	project,
@@ -84,7 +83,6 @@ export function SaveWorkflowButton({
 			>
 				Save workflow
 			</Button>
-			{isRefused && <p className="text-destructive text-sm">{REFUSED_DRAFT}</p>}
 			{held.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>{readRefusal(held.error)}</AlertDescription>

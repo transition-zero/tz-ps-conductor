@@ -49,6 +49,7 @@ const SOLVE = workflowStepDescription("workflow.solve", {
 		is_optional: false,
 		fields: [
 			{ name: "is_feasible", type: { kind: "boolean", is_optional: false } },
+			{ name: "network", type: { kind: "network", is_optional: false } },
 		],
 	},
 	label: "Solve",
@@ -482,11 +483,9 @@ test("the editor tells the modeller when the workflow changed since their draft"
 	);
 
 	// Act
-	renderWithQuery(
-		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" name="raise-gas" />
-		</ThemeProvider>,
-	);
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/raise-gas",
+	});
 
 	// Assert
 	expect(
@@ -515,11 +514,9 @@ test("discarding the draft from the banner empties it", async () => {
 			baseVersionId: "v1",
 		}),
 	);
-	renderWithQuery(
-		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" name="raise-gas" />
-		</ThemeProvider>,
-	);
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/raise-gas",
+	});
 
 	// Act
 	await userEvent.click(
@@ -847,6 +844,60 @@ test("a step that needs an argument names it on its node, before a check answers
 	expect(within(node).getByText("net")).toBeVisible();
 	expect(within(node).getByText("no value")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});
+
+test("the node panel picks which network a step reads", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+	await addSolve();
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Solve \(solve\), its network/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[1].input).toEqual({
+			$output: "solve",
+			attributes: ["network"],
+		}),
+	);
+});
+
+test("a step that reads the node above it holds no input of its own", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+	await addSolve();
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Solve \(solve\), its network/ }),
+	);
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[1].input).not.toBeUndefined(),
+	);
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "The node above" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect("input" in readDraft().workflow.steps[1]).toBe(false),
+	);
 });
 
 test("the node panel says which argument a step still needs", async () => {

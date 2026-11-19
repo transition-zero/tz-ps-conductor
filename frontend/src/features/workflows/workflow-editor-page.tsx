@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
@@ -62,18 +62,20 @@ import {
 	setChanges,
 	setFinishedWhen,
 	setKeyword,
+	setStepInput,
 } from "./workflow-edits";
 import { listWorkflowGaps, type WorkflowGap } from "./workflow-gaps";
 import { WorkflowNodePanel } from "./workflow-node-panel";
 import { runNodesQueryOptions } from "./workflow-run-statuses";
 import { SaveWorkflowButton } from "./workflow-save";
 import { WorkflowVariablesPanel } from "./workflow-variables-panel";
-import { WorkflowVersionsDialog } from "./workflow-versions-dialog";
 
 // The draft of a workflow the project does not store yet.
 export const NEW_WORKFLOW = "new";
 
 const UNNAMED = "Unnamed workflow";
+
+const FIX_THE_ERRORS = "Fix the errors, then save.";
 
 const STALE_CODE = "This code is the answer to an earlier draft.";
 const NO_CODE_YET = "The check has not answered yet.";
@@ -103,7 +105,6 @@ export function WorkflowEditorPage({
 	// another version only when the two are known to match.
 	const [started, setStarted] = useState<WorkflowRun | undefined>(undefined);
 	const [isRunOpen, setRunOpen] = useState(false);
-	const [isVersionsOpen, setVersionsOpen] = useState(false);
 	const [view, setView] = useState("graph");
 	const stored = useQuery({
 		...storedWorkflowQueryOptions(project, name),
@@ -149,6 +150,7 @@ export function WorkflowEditorPage({
 		() => listWorkflowGaps(draft.workflow, descriptions),
 		[draft.workflow, descriptions],
 	);
+	const isRefused = checked.check?.refusal != null || gaps.length > 0;
 	const history = useUndoHistory(
 		`${project}/${name}`,
 		draft,
@@ -203,7 +205,16 @@ export function WorkflowEditorPage({
 					{runRead.data !== undefined && <EditorRunStatus run={runRead.data} />}
 					{isStored && (
 						<>
-							<Button variant="outline" onClick={() => setVersionsOpen(true)}>
+							<Button
+								variant="outline"
+								nativeButton={false}
+								render={
+									<Link
+										to="/projects/$project/workflows/$name/versions"
+										params={{ project, name }}
+									/>
+								}
+							>
 								Versions
 							</Button>
 							<Button variant="outline" onClick={() => setRunOpen(true)}>
@@ -212,7 +223,7 @@ export function WorkflowEditorPage({
 						</>
 					)}
 					<SaveWorkflowButton
-						isRefused={checked.check?.refusal != null || gaps.length > 0}
+						isRefused={isRefused}
 						isChanged={isChanged(draft.workflow, stored.data?.workflow)}
 						project={project}
 						name={isStored ? name : undefined}
@@ -223,16 +234,6 @@ export function WorkflowEditorPage({
 				</PageHeaderActions>
 			</PageHeader>
 			<PageBody className="lg:overflow-hidden">
-				{isStored && (
-					<WorkflowVersionsDialog
-						project={project}
-						name={name}
-						currentVersionId={currentVersionId}
-						open={isVersionsOpen}
-						onOpenChange={setVersionsOpen}
-						onRestored={(restored) => keepSaved(restored)}
-					/>
-				)}
 				{isStored && (
 					<RunWorkflowDialog
 						project={project}
@@ -332,6 +333,11 @@ export function WorkflowEditorPage({
 									<TabsTrigger value="code">Code</TabsTrigger>
 								</TabsList>
 								<div className="flex items-center gap-2">
+									{isRefused && (
+										<p className="font-medium text-destructive text-sm">
+											{FIX_THE_ERRORS}
+										</p>
+									)}
 									<p className="text-muted-foreground text-sm">
 										{countChanges(draft)}
 									</p>
@@ -381,6 +387,7 @@ export function WorkflowEditorPage({
 								descriptions={descriptions}
 								refusal={check?.refusal ?? undefined}
 								gaps={gaps}
+								form={draft.workflow}
 								node={
 									selectedId === undefined
 										? undefined
@@ -402,11 +409,7 @@ export function WorkflowEditorPage({
 								}
 								onInput={(value) =>
 									selectedId !== undefined &&
-									changeForm(
-										changeNode(draft.workflow, selectedId, (node) =>
-											node.kind === "step" ? { ...node, input: value } : node,
-										),
-									)
+									changeForm(setStepInput(draft.workflow, selectedId, value))
 								}
 								onFinishedWhen={(stepId) =>
 									selectedId !== undefined &&

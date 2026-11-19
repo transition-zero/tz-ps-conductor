@@ -4,8 +4,6 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/r
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
-	getListWorkflowVersionsMockHandler,
-	getRestoreWorkflowVersionMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse, http } from "msw";
@@ -13,7 +11,6 @@ import { expect, test } from "vitest";
 import {
 	project,
 	storedWorkflow,
-	storedWorkflowVersion,
 	workflowRun,
 	workflowStepDescription,
 	workflowStepPage,
@@ -62,18 +59,33 @@ const SOLVE = workflowStepDescription("workflow.solve", {
 	],
 });
 
+const LOAD = workflowStepDescription("workflow.load", {
+	label: "Load",
+	group: "Storage",
+	output: { kind: "network", is_optional: false },
+	parameters: [
+		{
+			name: "ref",
+			type: { kind: "network_ref", is_optional: false },
+			is_required: true,
+			is_keyword_only: false,
+		},
+	],
+});
+
 const FORM = {
 	name: "raise-gas",
 	variables: [{ name: "base", type: "NetworkRef" }],
-	// The solve reads the network variable, so the draft needs no other argument and the
-	// editor marks no gap on it.
+	// The load reads the network variable and the solve reads the load, so the draft
+	// needs no other argument and the editor marks no gap.
 	steps: [
 		{
 			kind: "step" as const,
-			id: "solve",
-			step: "workflow.solve",
+			id: "load",
+			step: "workflow.load",
 			input: { $var: "base" },
 		},
+		{ kind: "step" as const, id: "solve", step: "workflow.solve" },
 	],
 };
 
@@ -84,7 +96,7 @@ async function openStored(...handlers: Parameters<typeof server.use>) {
 	server.use(
 		...handlers,
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v7", FORM)),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
@@ -352,7 +364,7 @@ test("a run starts from a step of the run the editor shows", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -419,7 +431,7 @@ test("a refusal of a start from a step names the step it refused", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
 	const dialog = await screen.findByRole("dialog");
 
@@ -512,7 +524,7 @@ test("a start the dialog no longer offers is left out of the run", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.selectOptions(
@@ -641,7 +653,7 @@ test("a new workflow's first paint holds the variables panel", async () => {
 			return HttpResponse.json({ items: [{ name: "float", label: "Number" }] });
 		}),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -683,7 +695,7 @@ test("a workflow the project does not hold shows the not-found page", async () =
 	// Arrange
 	server.use(
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		http.get("*/projects/:project/workflows/:name", () =>
 			problemResponse(404, "workflow-not-found", "no workflow 'ghost'"),
 		),
@@ -755,7 +767,8 @@ test("a save keeps the edit a modeller makes while it is in flight", async () =>
 	const held = JSON.parse(
 		localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}",
 	);
-	expect(held.workflow.steps).toHaveLength(2);
+	// The two steps of the form, and the loop the modeller added while the save ran.
+	expect(held.workflow.steps).toHaveLength(3);
 });
 
 async function nameTheWorkflow(name: string) {
@@ -770,7 +783,7 @@ async function openNew(...handlers: Parameters<typeof server.use>) {
 	server.use(
 		...handlers,
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -886,7 +899,7 @@ test("a first save keeps the draft of a workflow the modeller named new", async 
 			}),
 		),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# new.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -1012,7 +1025,7 @@ test("the stop-after list holds the saved steps and no step inside a loop", asyn
 			}),
 		),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
@@ -1046,37 +1059,7 @@ test("the stop-after list leaves out a step the draft holds and the save does no
 		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
 			.getAllByRole("option")
 			.map((option) => option.textContent),
-	).toEqual(["The whole workflow", "solve"]);
-});
-
-test("the versions of a stored workflow are listed, and one restores", async () => {
-	// Arrange
-	let restored: string | null = null;
-	await openStored(
-		getListWorkflowVersionsMockHandler({
-			items: [
-				storedWorkflowVersion("v6", 1, "first"),
-				storedWorkflowVersion("v7", 2, "second"),
-			],
-		}),
-		getRestoreWorkflowVersionMockHandler(async ({ params }) => {
-			restored = String(params.versionId);
-			return storedWorkflow("raise-gas", "v8", FORM);
-		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Versions" }),
-	);
-	const dialog = await screen.findByRole("dialog");
-
-	// Act
-	await within(dialog).findByText("2. second");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Restore" }),
-	);
-
-	// Assert
-	await waitFor(() => expect(restored).toBe("v6"));
+	).toEqual(["The whole workflow", "load", "solve"]);
 });
 
 test("a refused run names the value it refused, beside that value", async () => {
