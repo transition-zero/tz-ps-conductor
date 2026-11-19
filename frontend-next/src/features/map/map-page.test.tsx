@@ -2509,6 +2509,26 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	expect(legend.queryByRole("searchbox")).toBeNull();
 });
 
+test("the Legend paints no carrier colour that refers to a variable", async () => {
+	// Act
+	const legend = await openLegend(
+		networkMap({
+			buses: [{ name: "North", x: 10, y: 54 }],
+			generators: [{ name: "g", bus: "North", carrier: "gas", p_nom: 1 }],
+			carriers: [
+				{ name: "gas", color: "var(--x, url(https://example.test/a.png))" },
+			],
+		}),
+	);
+
+	// Assert
+	const swatch = legend
+		.getByText("gas")
+		.closest("li")
+		?.querySelector<HTMLElement>("span > span");
+	expect(swatch?.getAttribute("style")).toBeNull();
+});
+
 test("Only Bus names keeps every name on the map and draws no bus glyph or dot", async () => {
 	// Arrange
 	serveMap(AURELIA);
