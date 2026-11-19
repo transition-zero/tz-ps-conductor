@@ -264,15 +264,17 @@ test("a framework without a map says maps are for PyPSA networks, with the serve
 test("a failed read offers Try again, which reads the map again", async () => {
 	// Arrange
 	let failing = true;
+	let reads = 0;
 	server.use(
-		http.get("*/projects/:project/networks/:name/map", () =>
-			failing
+		http.get("*/projects/:project/networks/:name/map", () => {
+			reads += 1;
+			return failing
 				? HttpResponse.json(
 						{ type: "about:blank", title: "Boom", status: 500 },
 						{ status: 500 },
 					)
-				: HttpResponse.json(AURELIA),
-		),
+				: HttpResponse.json(AURELIA);
+		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const retry = await screen.findByRole("button", { name: "Try again" });
@@ -283,6 +285,7 @@ test("a failed read offers Try again, which reads the map again", async () => {
 
 	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
+	expect(reads).toBe(2);
 });
 
 test("a basemap that fails to load leaves the network on a plain background with Retry", async () => {
@@ -495,6 +498,28 @@ test("Full view takes focus, so Esc closes it when its trigger never took focus"
 	expect(trigger).toHaveFocus();
 });
 
+test.each([
+	"Project gb, switch project",
+	"Network zonal, switch network",
+	"Version 1, open versions",
+])("the %s menu opens inside Full view", async (crumb) => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const view = screen.getByRole("dialog", { name: "Map, full view" });
+
+	// Act
+	await userEvent.click(
+		await within(view).findByRole("button", { name: crumb }),
+	);
+
+	// Assert
+	expect(await within(view).findByRole("menu")).toBeVisible();
+});
+
 test("Esc closes Full view after a click on its bar's text", async () => {
 	// Arrange
 	serveMap(AURELIA);
@@ -619,6 +644,82 @@ test("in a small pane the map fits with padding that leaves it room", async () =
 		expect(padding.top + padding.bottom).toBeLessThan(120);
 		expect(padding.left + padding.right).toBeLessThan(200);
 	}
+});
+
+test("in a large pane the map fits with the design's padding", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.props?.initialViewState?.fitBoundsOptions?.padding).toEqual({
+		top: 90,
+		bottom: 60,
+		left: 120,
+		right: 120,
+	});
+});
+
+test("an earlier version's map is read once, however long the visit", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.useFakeTimers({ toFake: ["Date"] });
+	serveMap(AURELIA);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1/map`,
+	});
+	await screen.findByTestId("map");
+	vi.setSystemTime(Date.now() + 3_600_000);
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(
+		requested.filter((url) => url.searchParams.get("version") === "v1"),
+	).toHaveLength(1);
+});
+
+test("the current map of a network without a version id is read again once stale", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.useFakeTimers({ toFake: ["Date"] });
+	server.use(
+		getGetNetworkMockHandler(
+			getGetNetworkResponseMock({ name: "zonal", version_id: null }),
+		),
+	);
+	serveMap(AURELIA);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	vi.setSystemTime(Date.now() + 3_600_000);
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(() => router.navigate({ href: `${NETWORK}/map` }));
+
+	// Assert
+	await vi.waitFor(() =>
+		expect(
+			requested.filter((url) => !url.searchParams.has("version")),
+		).toHaveLength(2),
+	);
 });
 
 test("another network opens fitted to its own buses, not the last one's", async () => {
