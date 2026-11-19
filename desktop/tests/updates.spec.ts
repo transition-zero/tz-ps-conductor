@@ -311,9 +311,10 @@ test("asks the feed for the nightly channel, and allows the downgrade on switchi
 });
 
 /** Each pre-release label newest in turn, so a channel that took the first pre-release
- * would take another label's, below a nightly whose number is no date. Each release carries its metadata under its label's names,
- * and a nightly also latest*.yml copies, here naming another version, as the decoy an
- * app that read them would offer. */
+ * would take another label's. The highest version is a nightly whose number is no date,
+ * which no channel takes. Each release carries its metadata under its label's names, and
+ * a nightly also latest*.yml copies, here naming another version, as the decoy an app
+ * that read them would offer. */
 function mixedReleases(): FakeRelease[] {
 	const release = (tag: string, prerelease = true): FakeRelease => {
 		const version = tag.slice(1);
