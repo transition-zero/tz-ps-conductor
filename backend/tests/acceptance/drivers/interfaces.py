@@ -889,6 +889,45 @@ class NetworkObjectDriver(Protocol):
         self, project: str, network: str, component_type: str, name: str, *, if_present: bool
     ) -> None: ...
 
+    def remove_by_name(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None:
+        """By the type's name, keeping the answer. A refusal is kept, not raised."""
+        ...
+
+    def add_by_class_with_values_beside(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+        *,
+        replace: bool,
+    ) -> None:
+        """Gives ``values`` as keywords beside the object of the type's class. A refusal is
+        kept, not raised."""
+        ...
+
+    def add_by_keyword(self, project: str, network: str, component_type: str, name: str) -> None:
+        """Gives the type and the name as keywords. A refusal is kept, not raised."""
+        ...
+
+    def build_in_one_chain(
+        self,
+        project: str,
+        network: str,
+        snapshots: Sequence[str],
+        components: Sequence[tuple[str, str, Mapping[str, object]]],
+    ) -> None:
+        """Sets the snapshots, then adds each component by the type's name, each call on what
+        the call before answered, keeping what the last call answered."""
+        ...
+
+    def assign_snapshots(self, project: str, network: str, snapshots: Sequence[str]) -> None:
+        """Assigns the snapshots to the network object's attribute, as a notebook does."""
+        ...
+
     def confirm_handle_reaches(self, component_type: str, name: str) -> None:
         """The handle's component is the one the network object holds."""
         ...
@@ -925,6 +964,16 @@ class NetworkObjectDriver(Protocol):
         """Both the lookup and the listing were refused."""
         ...
 
+    def confirm_refused_as_call_not_taken(self) -> None:
+        """The last call was refused for the arguments it was given, before it changed the
+        network object."""
+        ...
+
+    def confirm_component_names(self, component_type: str | None, names: Sequence[str]) -> None:
+        """The network object holds exactly ``names`` of ``component_type``, or of every type
+        with None."""
+        ...
+
     def confirm_holds(self, component_type: str, name: str, attribute: str, value: object) -> None:
         """The network object's component holds ``value`` in ``attribute``."""
         ...
@@ -950,14 +999,14 @@ class NetworkObjectDriver(Protocol):
     def confirm_answered_network_object(self) -> None: ...
 
     def confirm_removed(self, component_type: str, name: str) -> None:
-        """The last removal by class answered the component the network object held before it."""
+        """The last removal answered the component the network object held before it."""
         ...
 
     def confirm_answered_nothing(self) -> None: ...
 
     def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
         """Sets the network object's snapshots from ``count`` hours from ``first``, as a
-        notebook sets them from a range of dates."""
+        notebook sets them from a range of dates, keeping the answer."""
         ...
 
     def confirm_landed(self) -> None:

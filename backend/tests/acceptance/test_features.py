@@ -19,6 +19,7 @@ from tests.acceptance.steps.framework_measures import *  # noqa: F401, F403
 from tests.acceptance.steps.last_updated import *  # noqa: F401, F403
 from tests.acceptance.steps.method_preconditions import *  # noqa: F401, F403
 from tests.acceptance.steps.multi_port_components import *  # noqa: F401, F403
+from tests.acceptance.steps.network_building import *  # noqa: F401, F403
 from tests.acceptance.steps.network_component_counts import *  # noqa: F401, F403
 from tests.acceptance.steps.network_copies import *  # noqa: F401, F403
 from tests.acceptance.steps.network_derived_values import *  # noqa: F401, F403
