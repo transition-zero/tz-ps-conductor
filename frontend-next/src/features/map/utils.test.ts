@@ -486,7 +486,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("points an arrow along a link between buses at the pole", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [
 					{ name: "pole-west", x: 1, y: -90 },
