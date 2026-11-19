@@ -238,6 +238,25 @@ export function changeNode(
 	return { ...form, steps: changeInBlock(form.steps, id, change) };
 }
 
+/** A step with no input of its own reads the node before it, so clearing the input takes
+ * the key out rather than writing null. */
+export function setStepInput(
+	form: WorkflowForm,
+	id: string,
+	value: WorkflowValue | undefined,
+): WorkflowForm {
+	return changeNode(form, id, (node) => {
+		if (node.kind !== "step") {
+			return node;
+		}
+		if (value === undefined) {
+			const { input: _dropped, ...rest } = node;
+			return rest;
+		}
+		return { ...node, input: value };
+	});
+}
+
 export function setKeyword(
 	form: WorkflowForm,
 	id: string,

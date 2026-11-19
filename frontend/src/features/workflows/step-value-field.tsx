@@ -1,7 +1,9 @@
 import { InfoIcon } from "@phosphor-icons/react";
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { formatWorkflowValue } from "#/features/workflow-runs/workflow-values";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { FieldError } from "#/ui/components/field";
@@ -19,6 +21,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
+import { type NetworkSource, readSourceKey } from "./network-sources";
 import { AttributeChangesField, ChangeField } from "./step-change-fields";
 import { ExpressionField } from "./step-expression-field";
 import { JsonField } from "./step-json-field";
@@ -49,12 +52,18 @@ export interface StepValueFieldProps {
 	refusal?: string;
 	// The framework an expression completes from, which a network variable names.
 	framework?: string;
+	// Each network a `network` field can read, which the editor reads from the steps
+	// before this one. Without them the field shows a note alone.
+	sources?: readonly NetworkSource[];
 	// What the field means, shown on an information icon beside the label.
 	hint?: string;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
 	const id = useId();
+	if (props.type.kind === "network" && (props.sources ?? []).length > 0) {
+		return <NetworkSourceField {...props} id={id} />;
+	}
 	const note = noteFor(props);
 	if (note !== undefined) {
 		return (
@@ -240,6 +249,59 @@ function FieldHint({ label, hint }: { label: string; hint?: string }) {
 			/>
 			<HoverCardContent align="start">{hint}</HoverCardContent>
 		</HoverCard>
+	);
+}
+
+const READS_THE_NODE_ABOVE =
+	"Which network this step works on. It reads the node above it, or the network an earlier step answers. A network variable names a saved network, so a Load step turns one into a network this field can read.";
+
+function NetworkSourceField({
+	id,
+	label,
+	sources = [],
+	value,
+	refusal,
+	onChange,
+}: StepValueFieldProps & { id: string }) {
+	const held = readSourceKey(value as WorkflowValue);
+	const options = sources.some((source) => source.key === held)
+		? sources
+		: [
+				{
+					key: held,
+					label: `${formatWorkflowValue(value as WorkflowValue)}, which this field cannot read`,
+					value: value as WorkflowValue,
+				},
+				...sources,
+			];
+	return (
+		<FieldRow
+			id={id}
+			label={label}
+			hint={READS_THE_NODE_ABOVE}
+			isLabelled={true}
+		>
+			<FieldControl error={refusal}>
+				<Select
+					value={held}
+					onValueChange={(next) =>
+						next !== null &&
+						onChange(options.find((source) => source.key === next)?.value)
+					}
+				>
+					<SelectTrigger aria-label={label} id={id}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{options.map((source) => (
+							<SelectItem key={source.key} value={source.key}>
+								{source.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</FieldControl>
+		</FieldRow>
 	);
 }
 

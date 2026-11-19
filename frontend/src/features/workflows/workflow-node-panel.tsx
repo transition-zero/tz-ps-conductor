@@ -1,5 +1,6 @@
 import { OnLimit } from "@tz-ps-composer/sdk/generated/model/onLimit";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
+import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
@@ -10,6 +11,7 @@ import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflow
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { Button } from "#/ui/components/button";
 import { FieldError } from "#/ui/components/field";
+import { listNetworkSources } from "./network-sources";
 import { stepLabel } from "./step-list";
 import { StepValueField } from "./step-value-field";
 import {
@@ -29,6 +31,8 @@ export interface NodePanelProps {
 	refusal?: WorkflowRefusal;
 	// Each required argument of the draft that has no value, over every node.
 	gaps: readonly WorkflowGap[];
+	// The draft itself, which says which networks a step can read.
+	form: WorkflowForm;
 	description: WorkflowStepDescription | undefined;
 	// Every step the server lists, by its name, so a loop knows which of its own steps
 	// answers whether the network is feasible.
@@ -37,7 +41,8 @@ export interface NodePanelProps {
 	onKeyword: (name: string, value: WorkflowValue) => void;
 	// The flattened entries of a `**` parameter: every keyword the step does not declare.
 	onChanges: (declared: ReadonlySet<string>, value: WorkflowValue) => void;
-	onInput: (value: WorkflowValue) => void;
+	// Nothing takes the input key out, so the step reads the node above it again.
+	onInput: (value: WorkflowValue | undefined) => void;
 	onPasses: (value: WorkflowValue) => void;
 	// What the loop does once it reaches its pass limit.
 	onLimitReached: (onLimit: OnLimit) => void;
@@ -80,6 +85,7 @@ function NodeControls({
 	onFinishedWhen,
 	refusal,
 	gaps,
+	form,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
@@ -116,6 +122,7 @@ function NodeControls({
 						(missing.has(parameter.name) ? NEEDS_A_VALUE : undefined)
 					}
 					framework={readFramework(variables)}
+					sources={listNetworkSources(form, node.id, descriptions)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
@@ -364,6 +371,10 @@ function writeArgument(
 	const { parameter, index, description, value } = written;
 	if (parameter.type.kind === "attribute_changes") {
 		panel.onChanges(listDeclaredNames(description), value);
+		return;
+	}
+	if (parameter.type.kind === "network") {
+		panel.onInput(value ?? undefined);
 		return;
 	}
 	if (index === 0 && !parameter.is_keyword_only) {

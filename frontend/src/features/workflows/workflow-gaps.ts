@@ -88,5 +88,10 @@ function isGiven(
 	if (node.keywords !== undefined && parameter.name in node.keywords) {
 		return node.keywords[parameter.name] != null;
 	}
-	return index === 0 && (node.input != null || hasInputAbove);
+	if (index !== 0) {
+		return false;
+	}
+	// An input key the modeller cleared holds null, and a step that reads the node above
+	// it holds no input key at all.
+	return "input" in node ? node.input != null : hasInputAbove;
 }
