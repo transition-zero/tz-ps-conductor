@@ -59,10 +59,10 @@ import type { NewerRelease } from './newerRelease.ts';
  * The version of the running server, read from the metadata of the installed wheel, and the newest release on its channel when that is newer.
  */
 export interface AppVersion {
-  /** A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly, and `0.0.0+dev` for a source checkout. */
+  /** A PEP 440 version: `X.Y.Z` for a release, `X.Y.ZrcN` for a release candidate, `X.Y.ZbN` for a beta, `X.Y.Z.devYYYYMMDD` for a nightly, and `0.0.0+dev` for a source checkout. */
   version: string;
-  /** Which builds this one belongs with, as a fixed slug to match on. `stable`: a release. `nightly`: a nightly pre-release. `dev`: any other build, such as a source checkout, which is never offered an update. */
+  /** Which builds this one belongs with, as a fixed slug to match on. `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with that label. `dev`: any other build, such as a source checkout, which is never offered an update. */
   channel: AppVersionChannel;
-  /** The newest release newer than the running version on its channel: a `stable` install is offered releases, a `nightly` install nightlies and releases. Null when there is none, when the build is on the `dev` channel, and when the lookup found nothing or failed, which it logs once. It is looked up through the GitHub CLI when that is installed and logged in, otherwise through the GitHub REST API, and kept for up to an hour. */
+  /** The newest release newer than the running version on its channel: a `stable` install is offered releases, and a pre-release install the pre-releases of its own channel and releases. Null when there is none, when the build is on the `dev` channel, and when the lookup found nothing or failed, which it logs once. It is looked up through the GitHub CLI when that is installed and logged in, otherwise through the GitHub REST API, and kept for up to an hour. */
   newer_release: NewerRelease | null;
 }

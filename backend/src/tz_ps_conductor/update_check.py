@@ -31,8 +31,32 @@ FOUND_CACHE_SECONDS = 60 * 60
 FAILED_CACHE_SECONDS = 5 * 60
 
 _STABLE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
-_NIGHTLY_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})")
-_RUNNING = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d{8}))?")
+_PRERELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-(?:(nightly)\.(\d{8})|(rc|beta)\.(\d+))")
+_RUNNING = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(\.dev)(\d{8})|(rc|b)(\d+))?")
+
+# PEP 440's order for one X.Y.Z: dev, then b, then rc, then the release.
+_RANK = {
+    ReleaseChannel.NIGHTLY: 0,
+    ReleaseChannel.BETA: 1,
+    ReleaseChannel.RC: 2,
+    ReleaseChannel.STABLE: 3,
+}
+_TAG_CHANNEL = {
+    "nightly": ReleaseChannel.NIGHTLY,
+    "beta": ReleaseChannel.BETA,
+    "rc": ReleaseChannel.RC,
+}
+_RUNNING_CHANNEL = {
+    ".dev": ReleaseChannel.NIGHTLY,
+    "b": ReleaseChannel.BETA,
+    "rc": ReleaseChannel.RC,
+    None: ReleaseChannel.STABLE,
+}
+_WHEEL_SPELLING = {
+    ReleaseChannel.NIGHTLY: ".dev",
+    ReleaseChannel.BETA: "b",
+    ReleaseChannel.RC: "rc",
+}
 
 _clock = time.monotonic
 
@@ -69,8 +93,8 @@ class NewerRelease:
     order: tuple[int, int, int, int, int]
 
     @property
-    def is_stable(self) -> bool:
-        return self.order[3] == 1
+    def channel(self) -> ReleaseChannel:
+        return next(channel for channel, rank in _RANK.items() if rank == self.order[3])
 
 
 def find_newer_release(running: Release, *, enabled: bool = True) -> NewerRelease | None:
@@ -200,29 +224,35 @@ def _build_release(entry: dict[str, object]) -> NewerRelease | None:
         return None
     if not entry.get("prerelease") and (stable := _STABLE_TAG.fullmatch(tag)):
         return _build_stable(stable, tag, url)
-    if nightly := _NIGHTLY_TAG.fullmatch(tag):
-        return _build_nightly(nightly, tag, url)
+    if prerelease := _PRERELEASE_TAG.fullmatch(tag):
+        return _build_prerelease(prerelease, tag, url)
     return None
 
 
 def _build_stable(matched: re.Match[str], tag: str, url: str) -> NewerRelease:
     major, minor, patch = (int(part) for part in matched.groups())
-    return NewerRelease(f"{major}.{minor}.{patch}", tag, url, (major, minor, patch, 1, 0))
+    rank = _RANK[ReleaseChannel.STABLE]
+    return NewerRelease(f"{major}.{minor}.{patch}", tag, url, (major, minor, patch, rank, 0))
 
 
-def _build_nightly(matched: re.Match[str], tag: str, url: str) -> NewerRelease:
-    major, minor, patch, date = matched.groups()
-    order = (int(major), int(minor), int(patch), 0, int(date))
-    return NewerRelease(f"{major}.{minor}.{patch}.dev{date}", tag, url, order)
+def _build_prerelease(matched: re.Match[str], tag: str, url: str) -> NewerRelease:
+    major, minor, patch, nightly, date, label, number = matched.groups()
+    label, number = (nightly, date) if nightly else (label, number)
+    channel = _TAG_CHANNEL[label]
+    order = (int(major), int(minor), int(patch), _RANK[channel], int(number))
+    version = f"{major}.{minor}.{patch}{_WHEEL_SPELLING[channel]}{number}"
+    return NewerRelease(version, tag, url, order)
 
 
 def _read_running_order(version: str) -> tuple[int, int, int, int, int] | None:
     matched = _RUNNING.fullmatch(version)
     if matched is None:
         return None
-    major, minor, patch, date = matched.groups()
-    return (int(major), int(minor), int(patch), 0 if date else 1, int(date or 0))
+    major, minor, patch, dev, date, spelling, number = matched.groups()
+    spelling, number = (dev, date) if dev else (spelling, number)
+    rank = _RANK[_RUNNING_CHANNEL[spelling]]
+    return (int(major), int(minor), int(patch), rank, int(number or 0))
 
 
 def _is_on_channel(release: NewerRelease, channel: ReleaseChannel) -> bool:
-    return channel is ReleaseChannel.NIGHTLY or release.is_stable
+    return release.channel in (channel, ReleaseChannel.STABLE)

@@ -126,13 +126,13 @@ uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
 A running server says which build it is at `GET /api/version`: `{"version", "channel",
-"newer_release"}`, where the channel is `stable` for a release, `nightly` for a nightly
-and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
+"newer_release"}`, where the channel is `stable` for a release, `rc`, `beta` or `nightly`
+for a pre-release with that label, and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
 distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 
 `newer_release` is the newest release on that channel when it is newer than the running
-build, otherwise `null`: a stable install is offered releases, a nightly install nightlies
-and releases, and a `dev` build nothing. The web app shows it as a banner with the
+build, otherwise `null`: a stable install is offered releases, a pre-release install the
+pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it as a banner with the
 commands above. The server looks it up through `gh api` when the GitHub CLI is installed
 and logged in, otherwise through GitHub's REST API, which finds nothing while the
 repository is private. The lookup runs in the background, so the first answer after a start
@@ -203,10 +203,12 @@ private, so the check uses your own GitHub CLI login (`gh auth login`); the app 
 token when it checks and never stores it. Without `gh`, or when logged out, the app does not
 fail: **Help → Releases Page** opens the releases for a manual download.
 
-**Channels.** The app follows stable releases. To follow nightly pre-releases too, choose
-**Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
-newest stable release, even when it is older than the nightly you run. A nightly build
-starts on the Nightly channel. The choice is kept by the app, not in the Conductor config.
+**Channels.** The app follows stable releases. To follow a stream of pre-releases too,
+choose **Help → Update Channel → Release Candidate**, **Beta** or **Nightly**. Each channel
+takes its own pre-releases and the stable releases, never another label's. On choosing a
+channel the app offers that channel's newest build, even when it is older than the one you
+run. A pre-release build starts on its own channel. The choice is kept by the app, not in
+the Conductor config.
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
@@ -406,10 +408,22 @@ backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Call
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
 hand with the part of the version to bump (the first release is `0.1.0`). It computes the
-next version from the newest `v*` tag, builds the wheel, and calls `desktop.yml` to build
-the desktop app on Windows, Linux and macOS (Apple silicon). Only when every build has
-passed, it creates the release `vX.Y.Z` with all the files at once, so a failed build
-leaves no tag. The release then calls the Pages deploy.
+next version from the newest release tag `vX.Y.Z`, builds the wheel, and calls
+`desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon). Only
+when every build has passed, it creates the release `vX.Y.Z` with all the files at once,
+so a failed build leaves no tag. The release then calls the Pages deploy, and deletes the
+version's release candidates and betas, with their tags.
+
+**Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
+GitHub pre-release on its own update channel, from any branch. The bump is still from the
+newest release, and the number counts on from the last of that label on that version:
+after `v1.2.3`, `bump=minor prerelease=rc` gives `v1.3.0-rc.1`, then `v1.3.0-rc.2`, and a
+later `bump=minor` with no pre-release gives `v1.3.0`. The wheel is `1.3.0rc1` (or
+`1.3.0b1`). A pre-release deploys no Pages.
+
+```bash
+gh workflow run release.yml --ref <branch> -f bump=minor -f prerelease=rc
+```
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
@@ -432,11 +446,12 @@ keeps as the artifact `desktop-app-<OS>`:
 | Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
 | macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
 
-The updater in the app reads these files, so the release is the update feed. A nightly
-carries `nightly.yml`, `nightly-linux.yml` and `nightly-mac.yml` instead, and also copies
-of them named `latest*.yml`: the updater's private-repository provider reads only those
-names, and a stable user never sees them, since GitHub's "latest release" skips
-pre-releases. `desktop.yml` fails a build whose metadata is missing or names another
+The updater in the app reads these files, so the release is the update feed. A
+pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
+`nightly-mac.yml` and so on), and the app reads those from the release it picks for its
+channel. A nightly also carries copies named `latest*.yml` for apps from before the release
+candidate and beta channels, which read only those names from the newest pre-release of any
+label. A release candidate or a beta never carries them, so such an app never installs one. `desktop.yml` fails a build whose metadata is missing or names another
 version.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
