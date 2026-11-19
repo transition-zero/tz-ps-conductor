@@ -200,8 +200,10 @@ jobs:
 
       # A nightly also carries its metadata as latest*.yml for apps that predate the
       # release candidate and beta channels: their private-feed updater reads only those
-      # names, from the newest pre-release of any label. A release candidate or a beta
-      # must never carry them, or such an app would install it.
+      # names, from the newest pre-release of any label. Either choice fails such an app
+      # while a release candidate or a beta is that newest pre-release: with the copies it
+      # installs the rc or beta, without them it finds nothing and waits for the next
+      # nightly. The wait is the failure accepted, so an rc or beta never carries them.
       - name: Copy a nightly's update metadata to the latest names
         if: env.CHANNEL == 'nightly'
         run: bash scripts/latest-metadata.sh release "$CHANNEL"
