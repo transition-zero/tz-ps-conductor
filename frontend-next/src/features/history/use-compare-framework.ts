@@ -13,15 +13,22 @@ import { isApiNotFound } from "@/lib/errors";
 // The changed types' order, glyphs, field order and labels. Each version is compared
 // through its own framework, and a save may change it, so a type is described by the
 // picked version's framework that declares it; one that none declares, or whose
-// description is gone, reads by its token and field names. Nothing is read when no
-// component type changed.
+// description is gone, reads by its token and field names. A series' type is named
+// from the framework too. Nothing is read when no component type or series changed.
 export function useCompareFramework(
 	project: string,
 	name: string,
 	comparison: NetworkVersionComparison | undefined,
 ) {
 	const tokens = Object.keys(comparison?.components ?? {});
-	const enabled = tokens.length > 0;
+	const { added = [], removed = [], changed = [] } = comparison?.series ?? {};
+	const listed = [
+		...new Set([
+			...tokens,
+			...[...added, ...removed, ...changed].map(({ type }) => type),
+		]),
+	];
+	const enabled = listed.length > 0;
 	const ids =
 		comparison === undefined
 			? []
@@ -45,7 +52,7 @@ export function useCompareFramework(
 		string,
 		{ framework: string; summary: ComponentTypeSummary }
 	>();
-	for (const token of tokens) {
+	for (const token of listed) {
 		for (const [index, framework] of frameworks.entries()) {
 			const summary = lists[index]?.data?.items.find(
 				(type) => type.url_token === token,
@@ -56,7 +63,9 @@ export function useCompareFramework(
 			}
 		}
 	}
-	const described = [...declared.entries()];
+	const described = [...declared.entries()].filter(([token]) =>
+		tokens.includes(token),
+	);
 	const descriptions = useQueries({
 		queries: described.map(([token, { framework }]) => ({
 			...getGetFrameworkComponentTypeQueryOptions(framework, token),
@@ -70,7 +79,7 @@ export function useCompareFramework(
 			read.isError && read.data === undefined && !isApiNotFound(read.error),
 	);
 	return {
-		declared: described.map(([, { summary }]) => summary),
+		declared: [...declared.values()].map(({ summary }) => summary),
 		fieldsOf: (token: string) =>
 			descriptions[described.findIndex(([each]) => each === token)]?.data
 				?.fields,

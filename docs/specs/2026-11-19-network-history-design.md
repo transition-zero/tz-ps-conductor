@@ -96,10 +96,10 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 ### What counts as a change
 
 - **Equality is the API's,** never a comparison of display strings: each section's `changed` flag and its `added`/`removed`/`changed` collections. "No differences" shows only when every section is unchanged, **from rung 3 on**; until rung 4 draws them, rung 3 lists the other changed sections by name ("Also changed: time axis, series").
-- **Time axis with the same count, start and end but `changed`:** one row, "Labels differ", as `frontend/` says (`compare-sections.tsx:283-315`). No snapshots reads "None".
+- **Time axis:** when it changed and some summary differs, Snapshots, Start and End are all drawn (decision 10A), the equal ones muted as context and not counted. With the same count, start and end but `changed`: one row, "Labels differ", as `frontend/` says (`compare-sections.tsx:283-315`). No snapshots reads "None".
 - **Weightings with the same summary but `changed`:** "Values differ".
 - **Derived values** show name, expression and unit rows; a unit-only change is a change (decision 10's "no units" is about values, not this field).
-- **"N changes" in the header** = one per changed component per attribute, plus one per added and one per removed component, plus one per changed row in the other sections. This differs from the prototype, which counts per attribute (`CompareThree.tsx:115`), and from the API's `summary`, which counts components. Mockups 1 and 6 use it.
+- **"N changes" in the header** = one per changed component per attribute, plus one per added and one per removed component, plus one per changed row in the other sections (the header count equals the changed rows drawn). This differs from the prototype, which counts per attribute (`CompareThree.tsx:115`), and from the API's `summary`, which counts components. Mockups 1 and 6 use it.
 
 ### Errors and states
 

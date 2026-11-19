@@ -25,7 +25,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
 	renderWithRouter,
@@ -45,7 +45,12 @@ let comparison:
 	| (() => NetworkVersionComparison | Promise<NetworkVersionComparison>);
 let compared: { from: string | null; to: string | null }[];
 let listReads: number;
-type Declared = { token: string; glyph: TypeGlyph; rank: number }[];
+type Declared = {
+	token: string;
+	glyph: TypeGlyph;
+	rank: number;
+	singular?: string;
+}[];
 let frameworks: Record<string, Declared>;
 let frameworkAt: Record<string, string>;
 let labels: Record<string, Record<string, string>>;
@@ -85,7 +90,8 @@ const CALLIOPE = [
 const PYPSA = [
 	{ token: "buses", glyph: "node", rank: 10 },
 	{ token: "links", glyph: "link", rank: 30 },
-	{ token: "generators", glyph: "generator", rank: 50 },
+	{ token: "generators", glyph: "generator", rank: 50, singular: "Generator" },
+	{ token: "loads", glyph: "load", rank: 60, singular: "Load" },
 	{ token: "global_constraints", glyph: "constraint", rank: 100 },
 ] satisfies Declared;
 
@@ -93,9 +99,10 @@ function typeSummary({
 	token,
 	glyph,
 	rank,
+	singular,
 }: Declared[number]): ComponentTypeSummary {
 	return {
-		component_type: token,
+		component_type: singular ?? token,
 		url_token: token,
 		field_count: 1,
 		display: { glyph, rank, visibility: "always" },
@@ -552,12 +559,12 @@ function mockupSix(): NetworkVersionComparison {
 			changed: true,
 			weightings: [
 				{
-					name: "Objective",
+					name: "objective",
 					changed: true,
 					from: ONE_DAY,
 					to: { values: [{ value: 3, snapshots: 24 }], other_snapshots: 0 },
 				},
-				{ name: "Stores", changed: false, from: ONE_DAY, to: ONE_DAY },
+				{ name: "stores", changed: false, from: ONE_DAY, to: ONE_DAY },
 			],
 		},
 		description: {
@@ -628,7 +635,11 @@ test("the sections the design does not draw each show their changed rows, and th
 	const heading = await table().findByText(/^\d+ changes$/);
 	const drawn = table()
 		.getAllByRole("row")
-		.filter((each) => each.parentElement?.tagName === "TBODY");
+		.filter(
+			(each) =>
+				each.parentElement?.tagName === "TBODY" &&
+				!each.hasAttribute("data-unchanged"),
+		);
 	expect(heading).toHaveTextContent(`${drawn.length} changes`);
 	expect(drawn).toHaveLength(15);
 	expect(table().queryByText(/Also changed/)).toBeNull();
@@ -647,11 +658,11 @@ test("a response shaped as mockup 6 draws the time axis, weightings, description
 	const axis = within(
 		(await group("Time axis")).getByRole("table", { name: "Time axis" }),
 	);
-	expect(axis.getAllByRole("row")).toHaveLength(2 + 1);
+	expect(axis.getAllByRole("row")).toHaveLength(3 + 1);
 	expect(row(axis, "Snapshots").getByText("24")).toBeVisible();
 	expect(row(axis, "Snapshots").getByText("168")).toBeVisible();
 	expect(row(axis, "End").getByText("2019-01-07 23:00")).toBeVisible();
-	expect(axis.queryByText("Start")).toBeNull();
+	expect(row(axis, "Start").getAllByText("2019-01-01 00:00")).toHaveLength(2);
 
 	const weightings = await group("Snapshot weightings");
 	expect(
@@ -697,7 +708,7 @@ test("a response shaped as mockup 6 draws the time axis, weightings, description
 	).toBeVisible();
 	const lengths = row(
 		within(series.getByRole("table", { name: "Series · Changed length" })),
-		"Loads Z1 p_set",
+		"Load.p_set Z1",
 	);
 	expect(lengths.getByText("24 values")).toBeVisible();
 	expect(lengths.getByText("168 values")).toBeVisible();
@@ -751,7 +762,7 @@ test("a weighting that changed with the same summary reads Values differ and cou
 		snapshot_weightings: {
 			changed: true,
 			weightings: [
-				{ name: "Objective", changed: true, from: ONE_DAY, to: ONE_DAY },
+				{ name: "objective", changed: true, from: ONE_DAY, to: ONE_DAY },
 			],
 		},
 	};
@@ -828,14 +839,358 @@ test("an added or removed constraint, derived value and series is one row each",
 	expect(row(added, "Wind share").getByText("Added")).toBeVisible();
 	const seriesAdded = await open("1 series added 1 added");
 	expect(
-		row(seriesAdded, "Loads Z1 p_set").getByText("24 values"),
+		row(seriesAdded, "Load.p_set Z1").getByText("24 values"),
 	).toBeVisible();
 	const seriesRemoved = await open("1 series removed 1 removed");
 	expect(
-		row(seriesRemoved, "Loads Z2 p_set").getByText("24 values"),
+		row(seriesRemoved, "Load.p_set Z2").getByText("24 values"),
 	).toBeVisible();
 	expect(table().getByText("4 changes")).toBeVisible();
 });
+
+function cells(rows: ReturnType<typeof within>, name: string) {
+	return row(rows, name)
+		.getAllByRole("cell")
+		.map((cell) => cell.textContent);
+}
+
+function weighting(
+	from: { value: number; snapshots: number }[],
+	to: { value: number; snapshots: number }[],
+	others: [number, number] = [0, 0],
+) {
+	return {
+		...unchanged("v4", "v6"),
+		snapshot_weightings: {
+			changed: true,
+			weightings: [
+				{
+					name: "objective",
+					changed: true,
+					from: { values: from, other_snapshots: others[0] },
+					to: { values: to, other_snapshots: others[1] },
+				},
+			],
+		},
+	};
+}
+
+async function weightings() {
+	return within((await group("Snapshot weightings")).getByRole("table"));
+}
+
+test("each section's presence and length rows read their Base and Compare cells in order", async () => {
+	// Arrange
+	comparison = {
+		...unchanged("v4", "v6"),
+		constraints: {
+			added: [{ name: "New cap", expression: "x <= 1" }],
+			removed: [{ name: "Old cap", expression: "x <= 1" }],
+			changed: [],
+		},
+		series: {
+			added: [
+				{ type: "loads", component: "Z1", attribute: "p_set", length: 24 },
+			],
+			removed: [
+				{ type: "loads", component: "Z2", attribute: "p_set", length: 1 },
+			],
+			changed: [],
+		},
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const added = await open("1 constraint added 1 added");
+	expect(cells(added, "New cap")).toEqual(["—", "Added"]);
+	const removed = await open("1 constraint removed 1 removed");
+	expect(cells(removed, "Old cap")).toEqual(["Present", "Removed"]);
+	const seriesAdded = await open("1 series added 1 added");
+	expect(cells(seriesAdded, "Load.p_set Z1")).toEqual(["—", "24 values"]);
+	const seriesRemoved = await open("1 series removed 1 removed");
+	expect(cells(seriesRemoved, "Load.p_set Z2")).toEqual(["1 value", "—"]);
+});
+
+test("a section table names its rows Field and has no Delta column, while a component table keeps its Delta", async () => {
+	// Arrange
+	comparison = { ...mockupSix(), components: mockupOne().components };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	await expandAll();
+
+	// Assert
+	const derived = within(
+		(await group("Derived values")).getByRole("table", {
+			name: "Derived values · Unit",
+		}),
+	);
+	expect(
+		derived.getAllByRole("columnheader").map((each) => each.textContent),
+	).toEqual(["Field", "Base", "Compare"]);
+	const links = within(
+		(await group("Links")).getByRole("table", { name: "Links · P Nom" }),
+	);
+	expect(
+		links.getAllByRole("columnheader").map((each) => each.textContent),
+	).toEqual(["Component", "Base", "Compare", "Delta"]);
+});
+
+test("a constraint changed in two fields is two rows in two lists, counted twice", async () => {
+	// Arrange
+	comparison = {
+		...unchanged("v4", "v6"),
+		constraints: {
+			added: [],
+			removed: [],
+			changed: [
+				{
+					name: "Cap",
+					fields: [
+						{ field: "expression", from: "a <= 1", to: "a <= 2" },
+						{ field: "description", from: "", to: "Raised" },
+					],
+				},
+			],
+		},
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const expression = await open("1 change to Expression 1 changed");
+	expect(cells(expression, "Cap")).toEqual(["a <= 1", "a <= 2"]);
+	const described = await open("1 change to Description 1 changed");
+	expect(cells(described, "Cap")).toEqual(["(empty)", "Raised"]);
+	expect(table().getByText("2 changes")).toBeVisible();
+});
+
+test("weightings are labelled as the endpoint names them, lower case", async () => {
+	// Arrange
+	comparison = weighting(
+		[{ value: 1, snapshots: 24 }],
+		[{ value: 3, snapshots: 24 }],
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(
+		row(await weightings(), "Objective").getByText("3 at every snapshot"),
+	).toBeVisible();
+});
+
+test("a weighting whose tied values the API listed in another order reads Values differ", async () => {
+	// Arrange
+	comparison = weighting(
+		[
+			{ value: 1, snapshots: 12 },
+			{ value: 2, snapshots: 12 },
+		],
+		[
+			{ value: 2, snapshots: 12 },
+			{ value: 1, snapshots: 12 },
+		],
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(
+		row(await weightings(), "Objective").getByText("Values differ"),
+	).toBeVisible();
+});
+
+test("weights that differ in the fourth decimal place both show", async () => {
+	// Arrange
+	comparison = weighting(
+		[{ value: 1.0001, snapshots: 24 }],
+		[{ value: 1.0002, snapshots: 24 }],
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const objective = row(await weightings(), "Objective");
+	expect(objective.getByText("1.0001 at every snapshot")).toBeVisible();
+	expect(objective.getByText("1.0002 at every snapshot")).toBeVisible();
+});
+
+test("a weighting with several values lists each with its snapshots, and the others it did not list", async () => {
+	// Arrange
+	comparison = weighting(
+		[
+			{ value: 1, snapshots: 20 },
+			{ value: 3, snapshots: 4 },
+		],
+		[{ value: 1, snapshots: 20 }],
+		[0, 1],
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const objective = row(await weightings(), "Objective");
+	expect(objective.getByText("1 × 20, 3 × 4")).toBeVisible();
+	expect(objective.getByText("1 × 20, +1 other snapshot")).toBeVisible();
+});
+
+test("other snapshots alone make a weighting differ, and several read in the plural", async () => {
+	// Arrange
+	comparison = weighting(
+		[{ value: 1, snapshots: 20 }],
+		[{ value: 1, snapshots: 20 }],
+		[2, 5],
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const objective = row(await weightings(), "Objective");
+	expect(objective.getByText("1 × 20, +2 other snapshots")).toBeVisible();
+	expect(objective.getByText("1 × 20, +5 other snapshots")).toBeVisible();
+});
+
+test("a section's open rows do not open a component type named for the section", async () => {
+	// Arrange
+	frameworks = {
+		pypsa: [...PYPSA, { token: "constraints", glyph: "constraint", rank: 200 }],
+	};
+	labels.constraints = { expression: "Expression" };
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			constraints: {
+				added: [],
+				removed: [],
+				changed: [
+					{
+						name: "C1",
+						fields: [{ field: "expression", from: "a", to: "b" }],
+					},
+				],
+			},
+		},
+		constraints: {
+			added: [],
+			removed: [],
+			changed: [
+				{
+					name: "Cap",
+					fields: [{ field: "expression", from: "a <= 1", to: "a <= 2" }],
+				},
+			],
+		},
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	const buttons = await table().findAllByRole("button", {
+		name: "1 change to Expression 1 changed",
+	});
+	await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
+
+	// Assert
+	expect(
+		table()
+			.getAllByRole("button", { name: "1 change to Expression 1 changed" })
+			.map((each) => each.getAttribute("aria-expanded")),
+	).toEqual(["false", "true"]);
+});
+
+test("two series of one component name and different types or attributes are two rows", async () => {
+	// Arrange
+	const entry = { component: "Z1", from_length: 24, to_length: 48 };
+	comparison = {
+		...unchanged("v4", "v6"),
+		series: {
+			added: [],
+			removed: [],
+			changed: [
+				{ ...entry, type: "loads", attribute: "p_set" },
+				{ ...entry, type: "loads", attribute: "q_set" },
+				{ ...entry, type: "generators", attribute: "p_max_pu" },
+			],
+		},
+	};
+
+	const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const rows = await open("3 series changed length 3 changed");
+	expect(errors).not.toHaveBeenCalled();
+	errors.mockRestore();
+	expect(
+		rows.getAllByRole("rowheader").map((each) => each.textContent),
+	).toEqual(["Load.p_set Z1", "Load.q_set Z1", "Generator.p_max_pu Z1"]);
+});
+
+test.each([
+	[
+		"description",
+		{ description: { changed: true, from: "a", to: "b" } },
+		"Description",
+	],
+	[
+		"constraints",
+		{
+			constraints: {
+				added: [{ name: "Cap", expression: "x" }],
+				removed: [],
+				changed: [],
+			},
+		},
+		"Custom constraints",
+	],
+	[
+		"derived values",
+		{
+			derived_values: {
+				added: [{ name: "Share", expression: "x" }],
+				removed: [],
+				changed: [],
+			},
+		},
+		"Derived values",
+	],
+	[
+		"series",
+		{
+			series: {
+				added: [
+					{ type: "loads", component: "Z1", attribute: "p_set", length: 2 },
+				],
+				removed: [],
+				changed: [],
+			},
+		},
+		"Series",
+	],
+])(
+	"a change to %s alone is never No differences",
+	async (_section, change, heading) => {
+		// Arrange
+		comparison = { ...unchanged("v4", "v6"), ...change };
+
+		// Act
+		await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+		// Assert
+		expect(await group(heading)).toBeTruthy();
+		expect(table().queryByText("No differences")).toBeNull();
+	},
+);
 
 test("No differences only when every section is unchanged", async () => {
 	// Arrange

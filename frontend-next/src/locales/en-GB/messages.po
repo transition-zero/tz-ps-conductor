@@ -16,6 +16,7 @@ msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. C
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
 #: src/features/history/compare-table.tsx
+#: src/features/history/use-section-text.ts
 msgid "(empty)"
 msgstr "(empty)"
 
@@ -62,7 +63,7 @@ msgid "{0} added"
 msgstr "{0} added"
 
 #. placeholder {0}: number(only.value)
-#: src/features/history/compare-table.tsx
+#: src/features/history/use-section-text.ts
 msgid "{0} at every snapshot"
 msgstr "{0} at every snapshot"
 
@@ -120,11 +121,6 @@ msgstr "{0} removed"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
-
-#. placeholder {0}: i18n.number(length)
-#: src/features/history/compare-table.tsx
-msgid "{0} values"
-msgstr "{0} values"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
@@ -224,8 +220,16 @@ msgid "{label} · {amount}"
 msgstr "{label} · {amount}"
 
 #: src/features/history/compare-table.tsx
+msgid "{label} · {tableLabel}"
+msgstr "{label} · {tableLabel}"
+
+#: src/features/history/compare-table.tsx
 msgid "{label} · {words}"
 msgstr "{label} · {words}"
+
+#: src/features/history/use-section-text.ts
+msgid "{length, plural, one {# value} other {# values}}"
+msgstr "{length, plural, one {# value} other {# values}}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "{lines, plural, one {# line} other {# lines}}"
@@ -240,8 +244,8 @@ msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
 #: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# change to {fieldWords}} other {# changes to {fieldWords}}}"
-msgstr "{n, plural, one {# change to {fieldWords}} other {# changes to {fieldWords}}}"
+msgid "{n, plural, one {# change to {words}} other {# changes to {words}}}"
+msgstr "{n, plural, one {# change to {words}} other {# changes to {words}}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
@@ -258,18 +262,6 @@ msgstr "{n, plural, one {# derived value added} other {# derived values added}}"
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# derived value removed} other {# derived values removed}}"
 msgstr "{n, plural, one {# derived value removed} other {# derived values removed}}"
-
-#: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# series added} other {# series added}}"
-msgstr "{n, plural, one {# series added} other {# series added}}"
-
-#: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# series changed length} other {# series changed length}}"
-msgstr "{n, plural, one {# series changed length} other {# series changed length}}"
-
-#: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# series removed} other {# series removed}}"
-msgstr "{n, plural, one {# series removed} other {# series removed}}"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # day} other {every # days}}"
@@ -290,6 +282,18 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
+
+#: src/features/history/compare-table.tsx
+msgid "{n} series added"
+msgstr "{n} series added"
+
+#: src/features/history/compare-table.tsx
+msgid "{n} series changed length"
+msgstr "{n} series changed length"
+
+#: src/features/history/compare-table.tsx
+msgid "{n} series removed"
+msgstr "{n} series removed"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
@@ -321,7 +325,7 @@ msgstr "{number}, {0}"
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
 
-#: src/features/history/compare-table.tsx
+#: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
@@ -1137,6 +1141,10 @@ msgstr "false"
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
 
+#: src/features/history/compare-table.tsx
+msgid "Field"
+msgstr "Field"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
 msgstr "Filter input"
@@ -1626,7 +1634,7 @@ msgstr "No versions match “{0}”"
 msgid "Nodes"
 msgstr "Nodes"
 
-#: src/features/history/compare-table.tsx
+#: src/features/history/use-section-text.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "None"
 msgstr "None"

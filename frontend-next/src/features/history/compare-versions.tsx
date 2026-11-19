@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
@@ -12,7 +12,11 @@ import {
 	COMPARE_VALUE,
 } from "@/features/history/constants";
 import { useCompareFramework } from "@/features/history/use-compare-framework";
-import { countChanges, type Pair } from "@/features/history/utils";
+import {
+	countChanges,
+	type Pair,
+	sectionGroups,
+} from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { isRetired } from "@/features/networks/utils";
@@ -163,6 +167,10 @@ export function CompareVersions({
 	});
 	const shown = picked ? comparison.data : undefined;
 	const registry = useCompareFramework(project, name, shown);
+	const sections = useMemo(
+		() => (shown === undefined ? [] : sectionGroups(shown)),
+		[shown],
+	);
 	// Kept across pairs, so an open attribute stays open while the next pair reads.
 	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 	const toggle = (key: string) =>
@@ -172,7 +180,9 @@ export function CompareVersions({
 			return next;
 		});
 	const changes =
-		picked && comparison.data !== undefined ? countChanges(comparison.data) : 0;
+		picked && comparison.data !== undefined
+			? countChanges(comparison.data, sections)
+			: 0;
 	return (
 		<Card
 			aria-labelledby={title}
@@ -261,6 +271,7 @@ export function CompareVersions({
 						project={project}
 						name={name}
 						comparison={shown}
+						sections={sections}
 						current={current}
 						declared={registry.declared}
 						fieldsOf={registry.fieldsOf}
