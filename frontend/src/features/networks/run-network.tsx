@@ -19,7 +19,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	useCreateRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	capabilitiesQueryOptions,
@@ -73,6 +73,11 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
 import { latestRunQueryOptions } from "./latest-run";
 import { RunTrigger } from "./run-trigger";
 
@@ -80,13 +85,34 @@ import { RunTrigger } from "./run-trigger";
 const METHOD = "method";
 
 // A network's name can be one unbroken word wider than the dialog. `after` stays
-// beside it, so a full stop never wraps onto a line of its own.
+// beside it, so a full stop never wraps onto a line of its own. A clipped name is a
+// Tab stop, so the keyboard can reach the tooltip that shows it whole.
 function ClippedName({ name, after }: { name: string; after?: string }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	const [clipped, setClipped] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new name needs measuring again
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (element === null) {
+			return;
+		}
+		const measure = () => setClipped(element.scrollWidth > element.clientWidth);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [name]);
 	return (
 		<span className="inline-flex min-w-0 max-w-full align-bottom">
-			<span title={name} className="truncate">
-				{name}
-			</span>
+			<Tooltip disabled={!clipped}>
+				<TooltipTrigger
+					render={<span ref={ref} tabIndex={clipped ? 0 : undefined} />}
+					className="truncate rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+				>
+					{name}
+				</TooltipTrigger>
+				<TooltipContent>{name}</TooltipContent>
+			</Tooltip>
 			{after}
 		</span>
 	);
