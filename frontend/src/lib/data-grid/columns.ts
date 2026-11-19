@@ -188,7 +188,7 @@ export function toColDef<TRow>(
 						if (at === controls.length) {
 							return false;
 						}
-						// Shift+Tab from the first control goes back to its header cell.
+						// The browser's own Shift+Tab from the first control would leave the grid.
 						if (at < 0) {
 							headerCell?.focus();
 							event.preventDefault();
