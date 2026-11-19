@@ -401,6 +401,47 @@ for (const feed of ["public", "private"] as const) {
 	});
 }
 
+for (const feed of ["public", "private"] as const) {
+	test(`through the ${feed} feed the stable channel finds a release past the first page of releases`, async () => {
+		// Arrange
+		const candidates = Array.from(
+			{ length: 100 },
+			(_, index): FakeRelease => ({
+				tag: `v1.4.0-rc.${100 - index}`,
+				prerelease: true,
+			}),
+		);
+		github = await startFakeGitHub({
+			releases: [
+				...candidates,
+				{
+					tag: "v1.3.0",
+					assets: {
+						...asset("tz-ps-composer-1.3.0-win-x64.exe"),
+						...metadataFiles("1.3.0", "tz-ps-composer-1.3.0-win-x64.exe"),
+					},
+				},
+			],
+			...(feed === "private" ? { token: TOKEN } : {}),
+		});
+		const updater = realUpdater();
+		const { updates, states } = controller({
+			updater,
+			github: github.url,
+			readToken: () => (feed === "private" ? TOKEN : undefined),
+		});
+		updater.autoDownload = false;
+
+		// Act
+		await updates.check();
+
+		// Assert
+		expect(states.find((state) => state.status === "available")?.version).toBe(
+			"1.3.0",
+		);
+	});
+}
+
 test("through the feed a release candidate is offered the release it was building towards", async () => {
 	// Arrange
 	github = await startFakeGitHub({

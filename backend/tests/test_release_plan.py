@@ -6,6 +6,8 @@ import sys
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SCRIPT = BACKEND / "ci_scripts" / "release_plan.py"
 
 
@@ -16,6 +18,7 @@ def _plan(bump: str, prerelease: str, tags: list[str]) -> dict[str, str]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=TIMEOUT_SECONDS,
     )
     return dict(line.split("=", 1) for line in completed.stdout.splitlines())
 

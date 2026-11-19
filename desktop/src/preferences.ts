@@ -29,7 +29,10 @@ export class Preferences {
 			this.#stored.updateChannel === undefined &&
 			this.#defaultChannel === "nightly"
 		) {
-			this.#write({ updateChannel: "nightly" });
+			// The app starts without it: #write keeps the change in memory first.
+			try {
+				this.#write({ updateChannel: "nightly" });
+			} catch {}
 		}
 	}
 

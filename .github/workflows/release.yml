@@ -130,6 +130,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The release and its tag are deleted apart, each "already gone" counting as done,
+      # so a re-run of this job, which keeps the plan's list, finishes a partial prune.
       - name: Delete the release's own pre-releases, with their tags
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +143,15 @@ jobs:
               echo "::error::$tag is not a pre-release tag; refusing to delete it."
               exit 1
             fi
-            gh release delete "$tag" --cleanup-tag --yes
+            if ! out=$(gh release delete "$tag" --yes 2>&1) && [[ $out != *"release not found"* ]]; then
+              echo "$out" >&2
+              exit 1
+            fi
+            if ! out=$(gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" 2>&1) \
+              && [[ $out != *"Reference does not exist"* ]]; then
+              echo "$out" >&2
+              exit 1
+            fi
           done
 
   deploy-pages:

@@ -165,36 +165,104 @@ def test_a_release_prunes_its_own_pre_releases_only_once_it_is_published() -> No
 
     assert publish in _ancestors(jobs, prune)
     assert "inputs.prerelease=='none'" in _compact(jobs[prune]["if"])
-    assert "--cleanup-tag" in _run_line(jobs[prune], "gh release delete")
 
 
-@_POSIX_ONLY
-@pytest.mark.parametrize(
-    ("prune", "deleted"),
-    [
-        ("v1.3.0-rc.1 v1.3.0-beta.2", ["v1.3.0-rc.1", "v1.3.0-beta.2"]),
-        ("v1.3.0-rc.1 v1.3.0", ["v1.3.0-rc.1"]),
-        ("v1.2.4-nightly.20261101", []),
-    ],
-)
-def test_the_prune_deletes_only_pre_release_tags(
-    tmp_path: Path, prune: str, deleted: list[str]
-) -> None:
+# Answers as gh does: a release in GONE_RELEASES or a tag in GONE_TAGS is already deleted,
+# and DENIED fails every tag deletion as GitHub refusing the token would.
+_FAKE_GH = """#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+if [[ $1 == release ]]; then
+  [[ " $GONE_RELEASES " == *" $3 "* ]] && { echo "release not found" >&2; exit 1; }
+else
+  [[ -n $DENIED ]] && { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
+  if [[ " $GONE_TAGS " == *" ${4##*/} "* ]]; then
+    echo "gh: Reference does not exist (HTTP 422)" >&2
+    exit 1
+  fi
+fi
+exit 0
+"""
+
+
+def _prune(tmp_path: Path, prune: str, **env: str) -> tuple[int, list[str]]:
     jobs = _load("release.yml")["jobs"]
     step = jobs[_job_running(jobs, "gh release delete")]["steps"][0]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "gh.log"
     gh = bin_dir / "gh"
-    gh.write_text(f'#!/usr/bin/env bash\necho "$3" >> {log}\n', encoding="utf-8")
+    gh.write_text(_FAKE_GH, encoding="utf-8")
     gh.chmod(0o755)
 
     completed = _run_in(
-        step["run"], tmp_path, {"PRUNE": prune, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        step["run"],
+        tmp_path,
+        {
+            "PRUNE": prune,
+            "GH_REPO": "owner/repo",
+            "LOG": str(log),
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            **env,
+        },
     )
 
-    assert (completed.returncode == 0) == (len(deleted) == len(prune.split()))
-    assert (log.read_text(encoding="utf-8").split() if log.exists() else []) == deleted
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return completed.returncode, calls
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("prune", "touched"),
+    [
+        ("v1.3.0-rc.1 v1.3.0-beta.2", ["v1.3.0-rc.1", "v1.3.0-beta.2"]),
+        ("v1.3.0-rc.1 v1.3.0", ["v1.3.0-rc.1"]),
+        ("v1.2.4-nightly.20261101", []),
+    ],
+)
+def test_the_prune_deletes_each_release_and_tag_of_pre_release_tags_only(
+    tmp_path: Path, prune: str, touched: list[str]
+) -> None:
+    # Act
+    code, calls = _prune(tmp_path, prune)
+
+    # Assert
+    assert (code == 0) == (len(touched) == len(prune.split()))
+    assert calls == [
+        call
+        for tag in touched
+        for call in (
+            f"release delete {tag} --yes",
+            f"api -X DELETE repos/owner/repo/git/refs/tags/{tag}",
+        )
+    ]
+
+
+@_POSIX_ONLY
+def test_a_rerun_prune_finishes_past_a_release_or_tag_already_deleted(tmp_path: Path) -> None:
+    # Act
+    code, calls = _prune(
+        tmp_path,
+        "v1.3.0-rc.1 v1.3.0-rc.2 v1.3.0-beta.1",
+        GONE_RELEASES="v1.3.0-rc.1 v1.3.0-rc.2",
+        GONE_TAGS="v1.3.0-rc.1",
+    )
+
+    # Assert
+    assert code == 0
+    assert calls[-1] == "api -X DELETE repos/owner/repo/git/refs/tags/v1.3.0-beta.1"
+
+
+@_POSIX_ONLY
+def test_a_prune_github_refuses_fails(tmp_path: Path) -> None:
+    # Act
+    code, calls = _prune(tmp_path, "v1.3.0-rc.1 v1.3.0-rc.2", DENIED="1")
+
+    # Assert
+    assert code != 0
+    assert calls == [
+        "release delete v1.3.0-rc.1 --yes",
+        "api -X DELETE repos/owner/repo/git/refs/tags/v1.3.0-rc.1",
+    ]
 
 
 def test_the_built_wheel_and_sdist_are_kept_as_a_workflow_artifact() -> None:

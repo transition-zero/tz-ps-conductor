@@ -60,11 +60,22 @@ async function pickRelease(
 	headers: OutgoingHttpHeaders | null | undefined,
 	cancellationToken: Cancellation,
 ): Promise<{ release: GitHubRelease; label: UpdateChannel }> {
-	const listed = await request(listUrl, headers, cancellationToken);
-	const newest = newestOnChannel(
-		JSON.parse(listed ?? "[]"),
-		options.updateChannel,
-	);
+	const releases: unknown[] = [];
+	for (let page = 1; page <= MAX_PAGES; page += 1) {
+		const url = new URL(listUrl);
+		url.searchParams.set("page", String(page));
+		const listed: unknown = JSON.parse(
+			(await request(url, headers, cancellationToken)) ?? "[]",
+		);
+		if (!Array.isArray(listed)) {
+			break;
+		}
+		releases.push(...listed);
+		if (listed.length < PAGE_SIZE) {
+			break;
+		}
+	}
+	const newest = newestOnChannel(releases, options.updateChannel);
 	if (newest === undefined) {
 		throw new Error(
 			noReleaseOnChannel(options.owner, options.repo, options.updateChannel),
@@ -75,6 +86,11 @@ async function pickRelease(
 		label: channelOf(newest.tag) ?? "stable",
 	};
 }
+
+// GitHub's largest page of releases.
+const PAGE_SIZE = 100;
+// A bound on a feed that answers every page in full.
+const MAX_PAGES = 10;
 
 const LATEST_METADATA = /^latest((?:-[^/]*)?\.yml)$/;
 
@@ -195,6 +211,6 @@ function releasesUrl(
 		basePath(`/repos/${feed.owner}/${feed.repo}/releases`),
 		apiUrl,
 	);
-	url.searchParams.set("per_page", "100");
+	url.searchParams.set("per_page", String(PAGE_SIZE));
 	return url;
 }

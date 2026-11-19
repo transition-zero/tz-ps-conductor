@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -48,6 +55,28 @@ test("keeps a nightly install on Nightly once it updates to a stable release", (
 
 	// Assert
 	expect(updated.updateChannel).toBe("nightly");
+});
+
+test("keeps a nightly install on Nightly when its preferences file cannot be written", () => {
+	// Arrange
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, JSON.stringify({ productTips: false }));
+	chmodSync(file, 0o444);
+
+	// Act
+	const preferences = new Preferences(file, "1.2.4-nightly.20261118");
+	chmodSync(file, 0o644);
+
+	// Assert
+	expect({
+		channel: preferences.updateChannel,
+		productTips: preferences.productTips,
+		stored: JSON.parse(readFileSync(file, "utf8")),
+	}).toEqual({
+		channel: "nightly",
+		productTips: false,
+		stored: { productTips: false },
+	});
 });
 
 test("moves a release candidate or beta install to Stable once it updates to the stable release", () => {
