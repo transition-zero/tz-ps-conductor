@@ -35,13 +35,18 @@ class _Project:
         self._answers = answers
         self._events = events
 
+    def get_network_record(self, network: str) -> Any:
+        return SimpleNamespace(version=SimpleNamespace(version_id="v1"))
+
     def get_network(self, network: str) -> Any:
         return SimpleNamespace(solve=self._solve)
 
     def list_versions(self, network: str) -> list[Any]:
         return []
 
-    def _solve(self, params: dict[str, Any]) -> _Run:
+    def _solve(
+        self, *, method: str | None, params: dict[str, Any], idempotency_key: str | None
+    ) -> _Run:
         answer = self._answers.pop(0)
         if isinstance(answer, InvalidSnapshotWeightingsError):
             raise answer
@@ -71,18 +76,20 @@ def _claim_on_second_probe(events: list[str]) -> Any:
     return is_run_claimed
 
 
-def test_a_refused_submission_fails_and_leaves_no_instruction(tmp_path: Path) -> None:
+def test_a_refused_submission_leaves_no_instruction_and_fails_a_check_naming_the_refusal(
+    tmp_path: Path,
+) -> None:
     # Arrange
     driver = _build_driver(tmp_path / "solver_harness", _Project([_REFUSAL], []))
     driver.has_solver_solving_until_cancelled()
 
     # Act
-    with pytest.raises(AssertionError) as failed:
-        driver.submit("acme", "baseline", "PyPSA", {})
+    driver.submit("acme", "baseline", "PyPSA", {})
 
     # Assert
-    assert "snapshot weightings refused" in str(failed.value)
     assert list((tmp_path / "solver_harness").iterdir()) == []
+    with pytest.raises(AssertionError, match="snapshot weightings refused"):
+        driver.confirm_succeeded()
 
 
 def test_a_refused_solve_is_kept_as_the_refusal(tmp_path: Path) -> None:
@@ -104,13 +111,13 @@ def test_a_second_submission_refused_forgets_the_first_run(tmp_path: Path) -> No
     driver.submit("acme", "baseline", "PyPSA", {})
 
     # Act
-    with pytest.raises(AssertionError):
-        driver.submit("acme", "baseline", "PyPSA", {})
+    driver.submit("acme", "baseline", "PyPSA", {})
 
     # Assert
     assert list((tmp_path / "solver_harness").iterdir()) == []
-    with pytest.raises(AssertionError, match="found none"):
+    with pytest.raises(AssertionError, match="snapshot weightings refused"):
         driver.cancel()
+    assert "cancelled" not in events
 
 
 def test_a_second_submission_does_not_replay_the_first_runs_instruction(tmp_path: Path) -> None:
