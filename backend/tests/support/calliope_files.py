@@ -20,13 +20,13 @@ def write_calliope_file(directory: Path, file_name: str) -> Path:
     installed Calliope, because it names the files beside it. Every other file is a copy
     of national_scale.nc with one change, written into ``directory``."""
     if file_name == SHIPPED_NATIONAL_SCALE:
-        return find_shipped_example("national_scale")
+        return get_shipped_example("national_scale")
     if (CALLIOPE_FIXTURES / file_name).is_file():
         return CALLIOPE_FIXTURES / file_name
     return _CHANGED_FILES[file_name](directory / file_name)
 
 
-def find_shipped_example(name: str) -> Path:
+def get_shipped_example(name: str) -> Path:
     """Found without importing calliope, whose import installs rich.pretty for the whole
     process."""
     spec = importlib.util.find_spec("calliope")

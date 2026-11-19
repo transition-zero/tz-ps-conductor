@@ -10,7 +10,6 @@ from tests.steps.api_problem_documents import *  # noqa: F401, F403
 from tests.steps.app_version import *  # noqa: F401, F403
 from tests.steps.calliope_components import *  # noqa: F401, F403
 from tests.steps.calliope_constraints import *  # noqa: F401, F403
-from tests.steps.calliope_file_import import *  # noqa: F401, F403
 from tests.steps.calliope_measures import *  # noqa: F401, F403
 from tests.steps.calliope_solve import *  # noqa: F401, F403
 from tests.steps.calliope_validation import *  # noqa: F401, F403
