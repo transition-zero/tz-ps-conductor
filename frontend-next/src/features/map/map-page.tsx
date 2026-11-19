@@ -14,10 +14,14 @@ export function MapPage({
 	project,
 	name,
 	version,
+	selected,
+	onSelect,
 }: {
 	project: string;
 	name: string;
 	version?: string;
+	selected?: string;
+	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const network = useQuery({
@@ -76,6 +80,9 @@ export function MapPage({
 			network={drawn}
 			project={project}
 			name={name}
+			version={map.data.version_id}
+			selected={selected}
+			onSelect={onSelect}
 		/>
 	);
 }

@@ -464,7 +464,7 @@ test("a network read that fails offers Try again instead of a blank page", async
 		),
 	);
 	serveMap(AURELIA);
-	renderWithQuery(<MapPage project="gb" name="zonal" />);
+	renderWithQuery(<MapPage project="gb" name="zonal" onSelect={() => {}} />);
 	const retry = await screen.findByRole("button", { name: "Try again" });
 	failing = false;
 
@@ -1076,6 +1076,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		buses: 2,
 		label: "2 buses",
 		shown: true,
+		selected: false,
 	});
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
@@ -1642,15 +1643,11 @@ test("the tooltip goes when the pointer moves off, presses to drag, or the map m
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
-test("only a bubble takes the pointer: buses and lines are not clickable yet", async () => {
-	// Arrange
+test("every hoverable layer is interactive", async () => {
+	// Act
 	await openTips();
 
-	// Act
-	hover("buses", named("buses", "North"));
-
 	// Assert
-	expect(mapDouble.props?.cursor).toBeUndefined();
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
 		expect.arrayContaining([
 			"bubbles",

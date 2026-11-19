@@ -916,7 +916,14 @@ describe("clustering", () => {
 
 		// Assert
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
-			{ name: "North", label: "North", buses: 1, full: true, shown: false },
+			{
+				name: "North",
+				label: "North",
+				buses: 1,
+				full: true,
+				shown: false,
+				selected: false,
+			},
 		]);
 	});
 

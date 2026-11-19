@@ -1,0 +1,21 @@
+import { create } from "zustand";
+
+export type InspectorTarget = {
+	project: string;
+	name: string;
+	version: string;
+	type: string;
+	component: string;
+	container: HTMLElement;
+	onClose: () => void;
+};
+
+export const useInspector = create<{
+	target: InspectorTarget | null;
+	open: (target: InspectorTarget) => void;
+	close: () => void;
+}>((set) => ({
+	target: null,
+	open: (target) => set({ target }),
+	close: () => set({ target: null }),
+}));

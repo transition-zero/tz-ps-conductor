@@ -1,4 +1,5 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
+import type { ExpressionSpecification } from "maplibre-gl";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -23,7 +24,11 @@ export type MapInk = {
 	load: string;
 	storageUnit: string;
 	store: string;
+	selected: string;
 };
+
+const SELECTED: ExpressionSpecification = ["get", "selected"];
+const RING_PX = 3;
 
 const FONT = ["Noto Sans Bold"];
 
@@ -57,12 +62,23 @@ export function MapLayers({
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
+					id="branch-selection"
+					type="line"
+					filter={SELECTED}
+					paint={{
+						"line-color": ink.selected,
+						"line-opacity": 0.2,
+						"line-width": ["+", ["get", "width"], 2 * RING_PX],
+						"line-offset": ["get", "offset"],
+					}}
+				/>
+				<Layer
 					id="branch-lines"
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
-						"line-color": ink.foreground,
-						"line-opacity": 0.32,
+						"line-color": ["case", SELECTED, ink.selected, ink.foreground],
+						"line-opacity": ["case", SELECTED, 1, 0.32],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 					}}
@@ -79,11 +95,22 @@ export function MapLayers({
 			</Source>
 			<Source id="links" type="geojson" data={drawn.links} promoteId="name">
 				<Layer
+					id="link-selection"
+					type="line"
+					filter={SELECTED}
+					paint={{
+						"line-color": ink.selected,
+						"line-opacity": 0.2,
+						"line-width": ["+", ["get", "width"], 2 * RING_PX],
+						"line-offset": ["get", "offset"],
+					}}
+				/>
+				<Layer
 					id="link-lines"
 					type="line"
 					paint={{
-						"line-color": ink.link,
-						"line-opacity": 0.65,
+						"line-color": ["case", SELECTED, ink.selected, ink.link],
+						"line-opacity": ["case", SELECTED, 1, 0.65],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 						"line-dasharray": [3, 2.5],
@@ -130,6 +157,22 @@ export function MapLayers({
 				/>
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
+				<Layer
+					id="bus-selection"
+					type="circle"
+					filter={["all", ["get", "shown"], SELECTED]}
+					paint={{
+						"circle-radius": [
+							"case",
+							["get", "full"],
+							BUS_PX / 2 + RING_PX,
+							DOT_PX / 2 + RING_PX,
+						],
+						"circle-opacity": 0,
+						"circle-stroke-color": ink.selected,
+						"circle-stroke-width": 2,
+					}}
+				/>
 				<Layer
 					id="bus-dots"
 					type="circle"
@@ -206,7 +249,8 @@ export function MapLayers({
 							],
 							"|",
 							["case", ["get", "outline"], "outline", "fill"],
-							`|${ink.halo}`,
+							"|",
+							["case", SELECTED, ink.selected, ink.halo],
 						],
 						"icon-size": ["/", ["get", "size"], GLYPH_PX],
 						"icon-offset": ["get", "offset"],

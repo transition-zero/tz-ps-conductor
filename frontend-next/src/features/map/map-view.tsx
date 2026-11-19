@@ -17,6 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
@@ -36,6 +37,9 @@ import {
 	drawZoom,
 	fitPadding,
 	holds,
+	parseSelected,
+	selectedBuses,
+	selectionOf,
 } from "@/features/map/utils";
 import {
 	NetworkCrumb,
@@ -75,6 +79,7 @@ function readInk(): MapInk {
 		load: value("color-type-load"),
 		storageUnit: value("color-type-storage-unit"),
 		store: value("color-type-store"),
+		selected: value("ring"),
 	};
 }
 
@@ -97,8 +102,6 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 	}
 }
 
-const KEEP_NONE = new Set<string>();
-
 const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
 const HOVER_AS = new Map([
 	["link-lines", "link-hits"],
@@ -117,7 +120,32 @@ const INTERACTIVE = [
 	...HOVER_AS.keys(),
 	...BANDS,
 ];
-const CLICKABLE = new Set(["bubbles"]);
+const CLICKABLE = new Set([
+	"bubbles",
+	"buses",
+	"bus-dots",
+	"markers",
+	"branch-hits",
+	"link-hits",
+]);
+const SELECTABLE = INTERACTIVE.filter(
+	(id) => CLICKABLE.has(HOVER_AS.get(id) ?? id) && id !== "bubbles",
+);
+
+function readHits(
+	network: ReturnType<typeof drawNetwork>,
+	drawn: ReturnType<typeof drawZoom>,
+	features: MapGeoJSONFeature[],
+) {
+	const hits = features
+		.map(({ layer, properties }) => ({
+			band: BANDS.has(layer.id),
+			layer: HOVER_AS.get(layer.id) ?? layer.id,
+			properties,
+		}))
+		.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
+	return hits.find(({ band }) => !band) ?? hits[0];
+}
 
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
@@ -126,10 +154,16 @@ export function MapView({
 	network,
 	project,
 	name,
+	version,
+	selected,
+	onSelect,
 }: {
 	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
+	version: string;
+	selected?: string;
+	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
@@ -156,22 +190,21 @@ export function MapView({
 	>(null);
 	const pointer = useRef<Point | null>(null);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
-	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
-	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff),
-		[network, zoom, index, kindsOff],
+	const selection = useMemo(() => parseSelected(selected), [selected]);
+	const index = useMemo(
+		() => clusterIndex(network, selectedBuses(network, selection)),
+		[network, selection],
 	);
+	const drawn = useMemo(
+		() => drawZoom(network, zoom, index, kindsOff, selection),
+		[network, zoom, index, kindsOff, selection],
+	);
+	const openInspector = useInspector((state) => state.open);
+	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
-		const hits = features
-			.map(({ layer, properties }) => ({
-				band: BANDS.has(layer.id),
-				layer: HOVER_AS.get(layer.id) ?? layer.id,
-				properties,
-			}))
-			.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
-		const hit = hits.find(({ band }) => !band) ?? hits[0];
+		const hit = readHits(network, drawn, features);
 		setHover(
 			hit === undefined
 				? null
@@ -298,14 +331,44 @@ export function MapView({
 					onClick={(event) => {
 						// Not event.features, which can hold the last feature hovered.
 						const ref = map.current;
-						if (!ref?.getLayer("bubbles")) return;
-						const [bubble] = ref.queryRenderedFeatures(event.point, {
-							layers: ["bubbles"],
-						});
-						const expansion = bubble?.properties.expansion;
+						if (ref === null) return;
+						const [bubble] = ref.getLayer("bubbles")
+							? ref.queryRenderedFeatures(event.point, { layers: ["bubbles"] })
+							: [];
+						if (bubble === undefined) {
+							const hit = readHits(
+								network,
+								drawn,
+								ref.queryRenderedFeatures(event.point, {
+									layers: SELECTABLE.filter((id) => ref.getLayer(id)),
+								}),
+							);
+							const next = hit
+								? selectionOf(network, hit.layer, hit.properties)
+								: undefined;
+							if (next === null) return;
+							const encoded = next && `${next.type}/${next.name}`;
+							if (next === undefined || encoded === selected) {
+								if (selected !== undefined) onSelect(undefined);
+								return;
+							}
+							if (pane.current)
+								openInspector({
+									project,
+									name,
+									version,
+									type: next.type,
+									component: next.name,
+									container: pane.current,
+									onClose: () => onSelect(undefined),
+								});
+							onSelect(encoded);
+							return;
+						}
+						const expansion = bubble.properties.expansion;
 						const now = ref.getZoom();
 						if (
-							bubble?.geometry.type !== "Point" ||
+							bubble.geometry.type !== "Point" ||
 							typeof expansion !== "number" ||
 							expansion <= now
 						)
@@ -378,7 +441,12 @@ export function MapView({
 						</span>
 					)}
 				</div>
-				<div className="absolute end-3 top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+				<div
+					className={cn(
+						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
+						inspecting ? "end-99" : "end-3",
+					)}
+				>
 					<Button
 						variant="ghost"
 						size="icon"

@@ -1,6 +1,7 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import Supercluster from "supercluster";
+import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -65,6 +66,45 @@ export function networkMapQueryOptions(
 			},
 		},
 	);
+}
+
+export type Selection = { type: string; name: string };
+
+export function validateMapSearch(search: Record<string, unknown>): {
+	selected?: string;
+} {
+	return typeof search.selected === "string"
+		? { selected: search.selected }
+		: {};
+}
+
+export function parseSelected(selected: string | undefined): Selection | null {
+	const at = selected?.indexOf("/") ?? -1;
+	if (selected === undefined || at < 1) return null;
+	return { type: selected.slice(0, at), name: selected.slice(at + 1) };
+}
+
+// Back and Forward move the selection in the URL; an open inspector follows it there.
+export function followSelection(
+	{
+		project,
+		name,
+		version,
+	}: { project: string; name: string; version?: string },
+	selected: string | undefined,
+) {
+	const { target, open, close } = useInspector.getState();
+	if (target === null) return;
+	const next = parseSelected(selected);
+	if (
+		next === null ||
+		target.project !== project ||
+		target.name !== name ||
+		(version !== undefined && target.version !== version)
+	)
+		close();
+	else if (next.type !== target.type || next.name !== target.component)
+		open({ ...target, type: next.type, component: next.name });
 }
 
 // The design's padding, shrunk in a pane too small to hold it.
@@ -505,6 +545,46 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 }
 
 type Network = ReturnType<typeof drawNetwork>;
+
+export function selectionOf(
+	network: Network,
+	layer: string,
+	properties: Record<string, unknown>,
+): Selection | null {
+	const name = String(properties.name ?? "");
+	if (layer === "buses" || layer === "bus-dots")
+		return network.spotById.get(name)?.names.length === 1
+			? { type: "buses", name }
+			: null;
+	if (layer === "markers") {
+		const group = network.members.get(String(properties.id));
+		const lead = group?.members.reduce((most, member) =>
+			member.value > most.value ? member : most,
+		);
+		return group && lead ? { type: `${group.type}s`, name: lead.name } : null;
+	}
+	if (layer === "branch-hits") return { type: `${properties.type}s`, name };
+	if (layer === "link-hits") return { type: "links", name };
+	return null;
+}
+
+export function selectedBuses(network: Network, selected: Selection | null) {
+	if (selected === null) return new Set<string>();
+	if (selected.type === "buses") return new Set([selected.name]);
+	const branch = network.branchOf.get(
+		`${selected.type.slice(0, -1)} ${selected.name}`,
+	);
+	if (branch)
+		return new Set(
+			branch.legs.flatMap(({ from, to }) => [...from.names, ...to.names]),
+		);
+	for (const group of network.members.values())
+		if (`${group.type}s` === selected.type)
+			for (const member of group.members)
+				if (member.name === selected.name) return new Set([member.bus]);
+	return new Set<string>();
+}
+
 type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
@@ -550,8 +630,11 @@ export function drawZoom(
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
 	hidden: ReadonlySet<MapKind> = new Set(),
+	selected: Selection | null = null,
 ) {
 	const level = Math.floor(zoom);
+	const picked = (type: string, name: string) =>
+		selected?.type === type && selected.name === name;
 	drawings += 1;
 	const drawing = drawings;
 
@@ -644,11 +727,12 @@ export function drawZoom(
 			type: "line" | "transformer";
 			width: number;
 			offset: number;
+			selected: boolean;
 		}
 	>[] = [];
 	const links: Feature<
 		LineString | MultiLineString,
-		{ name: string; width: number; offset: number }
+		{ name: string; width: number; offset: number; selected: boolean }
 	>[] = [];
 	const symbols: Feature<Point, BranchSymbol>[] = [];
 	type Tally = Record<
@@ -701,6 +785,7 @@ export function drawZoom(
 			name: branch.name,
 			width: branch.width,
 			offset: branch.offset,
+			selected: picked(`${branch.type}s`, branch.name),
 		};
 		if (branch.type === "link") {
 			links.push(
@@ -789,6 +874,8 @@ export function drawZoom(
 						buses: spot.names.length,
 						full: full.has(spot.id),
 						shown: !hidden.has("buses"),
+						selected:
+							selected?.type === "buses" && spot.names.includes(selected.name),
 					},
 				),
 			),
@@ -798,10 +885,23 @@ export function drawZoom(
 		symbols: collection(symbols),
 		merged: collection(mergedLines),
 		markers: collection(
-			network.markers.filter(
-				({ properties }) =>
-					full.has(properties.bus) && !hidden.has(`${properties.type}s`),
-			),
+			network.markers
+				.filter(
+					({ properties }) =>
+						full.has(properties.bus) && !hidden.has(`${properties.type}s`),
+				)
+				.map((marker) => ({
+					...marker,
+					properties: {
+						...marker.properties,
+						selected:
+							network.members
+								.get(marker.properties.id)
+								?.members.some(({ name }) =>
+									picked(`${marker.properties.type}s`, name),
+								) ?? false,
+					},
+				})),
 		),
 	};
 }

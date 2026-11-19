@@ -319,6 +319,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "{rest, plural, one {Show all # field} other {Show all # fields}}"
+msgstr "{rest, plural, one {Show all # field} other {Show all # fields}}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
 msgstr "{s}s"
@@ -343,6 +347,11 @@ msgstr "{total, plural, one {# input series uses this axis, so it cannot be repl
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
+
+#. placeholder {0}: target.component
+#: src/features/inspector/component-inspector.tsx
+msgid "{typeName} \"{0}\" no longer exists."
+msgstr "{typeName} \"{0}\" no longer exists."
 
 #: src/features/map/map-view.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
@@ -501,6 +510,10 @@ msgstr "Avg load"
 msgid "Back"
 msgstr "Back"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Basics"
+msgstr "Basics"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
 msgstr "Before"
@@ -534,6 +547,7 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Bus"
@@ -579,6 +593,7 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
@@ -628,6 +643,7 @@ msgstr "Clear search"
 msgid "Clear selection"
 msgstr "Clear selection"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -667,6 +683,10 @@ msgstr "Coming soon"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Component not found"
+msgstr "Component not found"
+
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
@@ -677,6 +697,10 @@ msgstr "Components"
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Constraint"
+msgstr "Constraint"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Constraints"
@@ -714,6 +738,10 @@ msgstr "Copy a network…"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Costs"
+msgstr "Costs"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Could not cancel the import. Try again."
@@ -847,6 +875,11 @@ msgstr "Create project"
 msgid "Current version"
 msgstr "Current version"
 
+#. placeholder {0}: Object.keys(value as object).length
+#: src/features/inspector/component-inspector.tsx
+msgid "Curve · {0, plural, one {# point} other {# points}}"
+msgstr "Curve · {0, plural, one {# point} other {# points}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -971,6 +1004,14 @@ msgstr "Edit snapshot weightings"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Edit time axis"
 msgstr "Edit time axis"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Electrical"
+msgstr "Electrical"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Emissions"
+msgstr "Emissions"
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -1140,6 +1181,7 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Generator"
@@ -1356,6 +1398,7 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Line"
 msgstr "Line"
@@ -1366,6 +1409,7 @@ msgstr "Line"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Link"
 msgstr "Link"
@@ -1375,6 +1419,7 @@ msgstr "Link"
 msgid "Links"
 msgstr "Links"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -1401,6 +1446,10 @@ msgstr "Loads"
 #: src/features/map/map-legend.tsx
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Maintenance"
+msgstr "Maintenance"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Make a copy"
@@ -1440,6 +1489,10 @@ msgstr "Mention the page you're on"
 #: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Model settings"
+msgstr "Model settings"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "monthly"
@@ -1630,6 +1683,10 @@ msgstr "No versions match “{0}”"
 msgid "Nodes"
 msgstr "Nodes"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "none"
+msgstr "none"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "None"
 msgstr "None"
@@ -1735,6 +1792,10 @@ msgstr "Open on GitHub"
 msgid "Open table"
 msgstr "Open table"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Operation"
+msgstr "Operation"
+
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
@@ -1746,6 +1807,10 @@ msgstr "Option value {number}"
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
 msgstr "OR"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Other"
+msgstr "Other"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
@@ -1900,6 +1965,10 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Results"
+msgstr "Results"
+
 #: src/features/map/map-view.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2004,6 +2073,10 @@ msgstr "Show all types"
 msgid "Show fewer"
 msgstr "Show fewer"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Show fewer fields"
+msgstr "Show fewer fields"
+
 #: src/features/map/show-on-map.tsx
 msgid "Show on map"
 msgstr "Show on map"
@@ -2051,6 +2124,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/inspector/component-inspector.tsx
+msgid "SPORES"
+msgstr "SPORES"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
@@ -2063,6 +2140,11 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Storage"
+msgstr "Storage"
+
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Storage unit"
@@ -2077,6 +2159,7 @@ msgstr "Storage units"
 msgid "Storage units at their bus"
 msgstr "Storage units at their bus"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -2233,6 +2316,10 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "ticked"
 msgstr "ticked"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Time"
+msgstr "Time"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Time axis"
 msgstr "Time axis"
@@ -2265,6 +2352,7 @@ msgstr "To (inclusive)"
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Transformer"
 msgstr "Transformer"
@@ -2293,6 +2381,10 @@ msgstr "Try again."
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Unit commitment"
+msgstr "Unit commitment"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
