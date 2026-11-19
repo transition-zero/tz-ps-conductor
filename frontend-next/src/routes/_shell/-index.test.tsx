@@ -523,7 +523,12 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	served.latest = run("first", "succeeded", 1);
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
-	served.networks = [network("solving", { unfinished_run_status: "running" })];
+	served.networks = [
+		network("solving", {
+			status: "succeeded",
+			unfinished_run_status: "running",
+		}),
+	];
 	served.latest = run("second", "running", 0);
 
 	// Act
