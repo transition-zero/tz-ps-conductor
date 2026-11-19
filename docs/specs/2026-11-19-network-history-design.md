@@ -116,12 +116,14 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 
 | Trigger | Opens | Shown | Back |
 | --- | --- | --- | --- |
-| Overview card row: Changes | its parent → that version | on hover and on focus within the row; not on Current, not on the first version | ← and × return to Overview; Esc closes a dialog first, then goes back |
-| ⋯ Compare versions | Current's parent → Current | with two or more versions | ← and × return to the page it was opened from |
-| Version switcher row: Changes | its parent → that version (decision 17) | as the Overview card | as the Overview card |
+| Overview card row: Changes | its parent → that version | on hover and on focus within the row; not on Current, not on a version whose parent is not listed | ← × and Esc go back to the page it was opened from |
+| ⋯ Compare versions | Current's parent → Current | when Current's parent is listed | as the Overview card |
+| Version switcher row: Changes | its parent → that version (decision 17) | as the Overview card, and while the row's menu item is highlighted | as the Overview card |
 | Open history (card, switcher) | as now, with `?version=` on an earlier version | as now | the History tab, no ← or × |
 
-Changes is a real button, so Tab reaches it.
+- **Changes is a link styled as a button,** because it navigates. On the Overview card Tab reaches it; in the switcher, a menu, the arrow keys do. Its accessible name holds the version's number and title.
+- **← × and Esc go back through history** to the page the way in was opened from, for every way in. Esc closes a dialog first, and does nothing when a control has already handled it.
+- **A way in starts the pair afresh:** the pick order (which pick is replaced next) belongs to one History entry and does not carry into a pair a way in opens.
 
 ### Links out
 

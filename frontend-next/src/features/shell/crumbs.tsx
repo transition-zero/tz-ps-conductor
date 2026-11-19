@@ -12,6 +12,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -320,20 +322,39 @@ function VersionItem({
 	version,
 	link,
 	mark,
+	changes,
 }: {
 	version: NetworkVersion;
 	link: ReactElement;
 	mark?: ReactNode;
+	changes?: ReactElement;
 }) {
 	const { t, i18n } = useLingui();
+	const number = i18n.number(version.version_number);
+	const { title } = version;
 	return (
-		<DropdownMenuItem render={link}>
-			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
-				{t`v${i18n.number(version.version_number)}`}
-			</span>
-			<span className="min-w-0 flex-1 truncate">{version.title}</span>
-			{mark}
-		</DropdownMenuItem>
+		<div className="group/row relative w-0 min-w-full">
+			<DropdownMenuItem render={link}>
+				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+					{t`v${number}`}
+				</span>
+				<span className="min-w-0 flex-1 truncate">{version.title}</span>
+				{mark}
+				{changes !== undefined && <span aria-hidden className={CHANGES_SLOT} />}
+			</DropdownMenuItem>
+			{changes !== undefined && (
+				<DropdownMenuItem
+					aria-label={t`Changes in v${number}, ${title}`}
+					render={changes}
+					className={cn(
+						"absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs",
+						CHANGES_REVEAL,
+					)}
+				>
+					{t`Changes`}
+				</DropdownMenuItem>
+			)}
+		</div>
 	);
 }
 
@@ -362,6 +383,12 @@ function VersionList({
 		)
 		.slice(-8)
 		.reverse();
+	const changesOf = (version: NetworkVersion) => {
+		const pair = changesPair(data.items, version.version_id);
+		return pair === null ? undefined : (
+			<Link {...changesLink(project, name, pair)} />
+		);
+	};
 	return (
 		<>
 			{latest && (
@@ -384,6 +411,7 @@ function VersionList({
 									{...placeLink(project, name, version.version_id, place)}
 								/>
 							}
+							changes={changesOf(version)}
 							mark={
 								version.version_id === readOnly?.version_id && (
 									<span className="text-xs text-muted-foreground">{t`viewing`}</span>

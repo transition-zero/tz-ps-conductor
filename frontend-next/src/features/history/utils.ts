@@ -1,3 +1,4 @@
+import { linkOptions } from "@tanstack/react-router";
 import type {
 	ComponentTypeSummary,
 	FieldChange,
@@ -56,6 +57,33 @@ function pairEnding(
 	return parent === undefined
 		? { from: null, to: shown.version_id }
 		: { from: parent.version_id, to: shown.version_id };
+}
+
+export function changesLink(
+	project: string,
+	name: string,
+	pair: { from: string; to: string },
+) {
+	return linkOptions({
+		to: "/projects/$project/networks/$name/versions",
+		params: { project, name },
+		search: pair,
+		state: { canGoBack: true },
+	});
+}
+
+export function changesPair(
+	items: readonly NetworkVersion[],
+	id: string | null | undefined,
+): { from: string; to: string } | null {
+	const parent = items.find(
+		(item) => item.version_id === id,
+	)?.parent_version_id;
+	return id == null ||
+		parent == null ||
+		!items.some((item) => item.version_id === parent)
+		? null
+		: { from: parent, to: id };
 }
 
 // `from`/`to` win over `version`, and `version` over Current; an empty `from` or `to`

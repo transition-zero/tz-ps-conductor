@@ -18,7 +18,9 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -26,6 +28,7 @@ import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
 import {
 	Card,
 	CardAction,
@@ -243,7 +246,7 @@ function isToday(date: Date) {
 }
 
 const ROW =
-	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
+	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors group-hover/row:bg-foreground/6";
 
 export function VersionHistoryRow({
 	version,
@@ -257,7 +260,7 @@ export function VersionHistoryRow({
 	lanes: RailLanes;
 	note?: string;
 } & (
-	| { link: LinkOptions }
+	| { link: LinkOptions; action?: ReactNode }
 	| {
 			pick?: VersionHistoryPick;
 			accentTop: boolean;
@@ -319,17 +322,32 @@ export function VersionHistoryRow({
 					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
 			</span>
+			{"link" in mode && mode.action !== undefined && (
+				<span aria-hidden className={CHANGES_SLOT} />
+			)}
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
 				{date}
 			</span>
 		</>
 	);
 	return (
-		<li>
+		<li className="group/row relative">
 			{"link" in mode ? (
-				<Link {...mode.link} className={cn(ROW, rowHeight)}>
-					{content}
-				</Link>
+				<>
+					<Link {...mode.link} className={cn(ROW, rowHeight)}>
+						{content}
+					</Link>
+					{mode.action !== undefined && (
+						<div
+							className={cn(
+								"absolute end-18 top-1/2 -translate-y-1/2",
+								CHANGES_REVEAL,
+							)}
+						>
+							{mode.action}
+						</div>
+					)}
+				</>
 			) : (
 				<>
 					<button
@@ -397,7 +415,7 @@ export function VersionHistory({
 	network: Network;
 	version?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name } = network;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
@@ -458,6 +476,11 @@ export function VersionHistory({
 					>
 						{rows.map((row, index) => {
 							const current = row.version_id === latest.data?.version_id;
+							const changes = current
+								? null
+								: changesPair(items, row.version_id);
+							const number = i18n.number(row.version_number);
+							const title = row.title;
 							return (
 								<VersionHistoryRow
 									key={row.version_id}
@@ -475,6 +498,20 @@ export function VersionHistory({
 										index > 0 || newerHidden,
 										index < rows.length - 1 || olderHidden,
 									)}
+									action={
+										changes === null ? undefined : (
+											<Link
+												{...changesLink(project, name, changes)}
+												aria-label={t`Changes in v${number}, ${title}`}
+												className={buttonVariants({
+													variant: "outline",
+													size: "xs",
+												})}
+											>
+												{t`Changes`}
+											</Link>
+										)
+									}
 									link={
 										current
 											? linkOptions({

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
@@ -34,7 +34,15 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "@/ui/empty";
+import {
+	ArrowLeft,
+	ArrowLeftRight,
+	ChevronDown,
+	ChevronUp,
+	X,
+} from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 function Readout({
 	project,
@@ -58,7 +66,9 @@ function Readout({
 	const described = useId();
 	const words = useNetworkStatusLabels();
 	return (
-		<div className={cn(COMPARE_VALUE, pick === "A" && COMPARE_BASE)}>
+		<div
+			className={cn(COMPARE_VALUE, pick === "A" && cn(COMPARE_BASE, "pe-6"))}
+		>
 			<dt className="mb-0.5 text-xs font-medium text-muted-foreground">
 				{side}
 			</dt>
@@ -131,6 +141,37 @@ function CompareVersionsFailed({
 	);
 }
 
+function HeaderButton({
+	label,
+	disabled,
+	onClick,
+	children,
+}: {
+	label: string;
+	disabled?: boolean;
+	onClick: (() => void) | null | undefined;
+	children: ReactNode;
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={label}
+						disabled={disabled || !onClick}
+						onClick={() => onClick?.()}
+					/>
+				}
+			>
+				{children}
+			</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
+	);
+}
+
 export function CompareVersions({
 	project,
 	name,
@@ -141,6 +182,10 @@ export function CompareVersions({
 	onRetry,
 	onPickAgain,
 	listFailed,
+	onSwap,
+	newer,
+	older,
+	onClose,
 }: {
 	project: string;
 	name: string;
@@ -151,12 +196,17 @@ export function CompareVersions({
 	onRetry: () => void;
 	onPickAgain: () => void;
 	listFailed: boolean;
+	onSwap: () => void;
+	newer: (() => void) | null;
+	older: (() => void) | null;
+	onClose?: () => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const title = useId();
 	const find = (id: string | null) =>
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
+	const compared = find(pair.to);
 	const loading = items === undefined && !listFailed;
 	const comparison = useQuery({
 		...compareVersionsQueryOptions(
@@ -196,32 +246,83 @@ export function CompareVersions({
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
-			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
+			<CardHeader
+				className={cn(
+					"h-14 justify-start gap-2 pe-5",
+					onClose ? "ps-3" : "ps-4",
+				)}
+			>
+				{onClose && (
+					<HeaderButton label={t`Back`} onClick={onClose}>
+						<ArrowLeft />
+					</HeaderButton>
+				)}
 				<CardTitle id={title} className="text-base">
 					{t`Compare versions`}
 				</CardTitle>
 				{changes > 0 && (
-					<span className="text-sm text-muted-foreground tabular-nums">
+					<span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
 						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
 					</span>
 				)}
+				{compared !== undefined && (
+					<div className="ms-auto flex items-center">
+						<span className="me-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
+							{t`Compare · v${i18n.number(compared.version_number)}`}
+						</span>
+						<HeaderButton label={t`Newer version`} onClick={newer}>
+							<ChevronUp />
+						</HeaderButton>
+						<HeaderButton label={t`Older version`} onClick={older}>
+							<ChevronDown />
+						</HeaderButton>
+					</div>
+				)}
+				{onClose && (
+					<div
+						className={cn(
+							"flex items-center",
+							compared === undefined && "ms-auto",
+						)}
+					>
+						{compared !== undefined && (
+							<span aria-hidden className="mx-2 h-5 w-px bg-border" />
+						)}
+						<HeaderButton label={t`Close`} onClick={onClose}>
+							<X />
+						</HeaderButton>
+					</div>
+				)}
 			</CardHeader>
-			<dl className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
-				{(["A", "B"] as const).map((pick) => {
-					const id = pick === "A" ? pair.from : pair.to;
-					return (
-						<Readout
-							key={pick}
-							project={project}
-							name={name}
-							pick={pick}
-							version={find(id)}
-							current={id === current}
-							loading={loading}
-						/>
-					);
-				})}
-			</dl>
+			<div className="border-b px-5 py-2">
+				<div className="relative">
+					<dl className={cn(COMPARE_GRID, "items-end")}>
+						{(["A", "B"] as const).map((pick) => {
+							const id = pick === "A" ? pair.from : pair.to;
+							return (
+								<Readout
+									key={pick}
+									project={project}
+									name={name}
+									pick={pick}
+									version={find(id)}
+									current={id === current}
+									loading={loading}
+								/>
+							);
+						})}
+					</dl>
+					<div className="absolute start-1/2 bottom-0 -ms-2 -translate-x-1/2 lg:start-3/5">
+						<HeaderButton
+							label={t`Swap Base and Compare`}
+							disabled={pair.from === null && pair.to === null}
+							onClick={onSwap}
+						>
+							<ArrowLeftRight />
+						</HeaderButton>
+					</div>
+				</div>
+			</div>
 			{error ? (
 				<ReadFailed error={error} onRetry={onRetry} className="px-5 py-4" />
 			) : !picked ? (
