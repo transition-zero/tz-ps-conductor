@@ -178,7 +178,8 @@ def test_a_types_referrers_are_in_url_token_order_whatever_order_the_framework_d
         ComponentType(
             name=name, url_token=url_token, framework_name=_STUB, parameter_types=(naming,)
         )
-        for name, url_token in (("Load", "loads"), ("Generator", "generators"))
+        # Declared, and named, in the opposite order to their url tokens.
+        for name, url_token in (("Tech", "techs"), ("TechNode", "tech_nodes"))
     )
     bus = ComponentType(name="Bus", url_token="buses", framework_name=_STUB)
     install_framework(monkeypatch, DeclaringFramework(_STUB, (*declared, bus)))
@@ -192,7 +193,7 @@ def test_a_types_referrers_are_in_url_token_order_whatever_order_the_framework_d
     # Assert
     assert [
         f"{referrer['component_type']}.{referrer['field']}" for referrer in body["referenced_by"]
-    ] == ["Generator.bus", "Load.bus"]
+    ] == ["TechNode.bus", "Tech.bus"]
 
 
 _TYPE_READS = (

@@ -1792,7 +1792,7 @@ class FrameworkDriver(Protocol):
 
     def confirm_referrer_order(self, framework: str, component_type: str) -> None:
         """The referrers are in their types' url token order, then in the order each type
-        declares its fields and then its port families. At least one is a port family."""
+        declares its fields and then its port families."""
         ...
 
     def confirm_shipped_standard_types(self, framework: str, component_type: str) -> None:

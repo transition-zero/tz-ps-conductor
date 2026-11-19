@@ -223,8 +223,12 @@ Feature: A modeller reads what an installed framework describes
       | Bus            |
       | Line           |
 
-  Scenario: A type's referrers are listed by url token, then in declared order
+  Scenario: A type's referrers list each type's fields before its port families
     Then the PyPSA "Bus" lists its referrers by url token, then in declared order
+
+  @calliope
+  Scenario: A type's referrers are listed by url token, not by the name of their type
+    Then the Calliope "Node" lists its referrers by url token, then in declared order
 
   Scenario: A field naming an attribute is not a referrer
     Then the PyPSA "Carrier" is not named by GlobalConstraint.carrier_attribute

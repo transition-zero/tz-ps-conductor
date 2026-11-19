@@ -256,12 +256,10 @@ class FrameworkChecks(ABC):
                 return declared["url_token"], len(names) + families.index(referrer["field"])
             return declared["url_token"], names.index(referrer["field"])
 
-        if not any(held["pattern"] is not None for held in listed) or listed != sorted(
-            listed, key=rank
-        ):
+        if listed != sorted(listed, key=rank):
             raise AssertionError(
                 f"expected the referrers of {component_type} by url token, then in declared "
-                f"order, with a port family among them, found {listed}"
+                f"order, found {listed}"
             )
 
     def confirm_shipped_standard_types(self, framework: str, component_type: str) -> None:
