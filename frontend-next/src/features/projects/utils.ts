@@ -6,6 +6,7 @@ import {
 	listProjects,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
 
 export const allProjectsQueryOptions = () =>
 	queryOptions({
@@ -30,12 +31,20 @@ export type ProjectsSearch = {
 	page?: number;
 };
 
-const searchText = (text: unknown) =>
+export const searchText = (text: unknown) =>
 	typeof text === "string" ||
 	typeof text === "number" ||
 	typeof text === "boolean" ||
 	text === null
 		? String(text).trim() || undefined
+		: undefined;
+
+export const pageNumber = (page: unknown, pageSize: number) =>
+	typeof page === "number" &&
+	Number.isInteger(page) &&
+	page > 1 &&
+	Number.isSafeInteger((page - 1) * pageSize)
+		? page
 		: undefined;
 
 export function validateProjectsSearch(
@@ -45,10 +54,7 @@ export function validateProjectsSearch(
 	return {
 		search: searchText(text),
 		sort: Object.values(ListProjectsSort).find((value) => value === sort),
-		page:
-			typeof page === "number" && Number.isInteger(page) && page > 1
-				? page
-				: undefined,
+		page: pageNumber(page, PROJECTS_PAGE_SIZE),
 	};
 }
 

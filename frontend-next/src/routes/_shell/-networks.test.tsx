@@ -414,7 +414,7 @@ test("ticking three and deleting them removes all three at once, and the pager's
 	expect(screen.getByText("1–50 of 117")).toBeVisible();
 });
 
-test("when one of three answers 409, it comes back with a toast naming it and the problem's detail", async () => {
+test("when one of three answers 409, it comes back with a toast naming it and the problem's detail, and the two deleted are counted", async () => {
 	// Arrange
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
@@ -431,15 +431,16 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 	await confirmDelete(3);
 
 	// Assert
-	expect(await screen.findByText("Could not delete n003")).toBeVisible();
 	expect(
-		screen.getByText("A run of this network is still solving."),
+		await screen.findByText(
+			"Could not delete n003: A run of this network is still solving.",
+		),
 	).toBeVisible();
+	expect(screen.getByText("Deleted 2 networks")).toBeVisible();
 	await waitFor(() =>
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
-	expect(screen.queryByText(/^Deleted/)).toBeNull();
 });
 
 test("ticking two and moving to page 2 leaves none ticked", async () => {
@@ -621,7 +622,11 @@ test("leaving during a refused delete of the last page's only network and coming
 	release();
 
 	// Assert
-	expect(await screen.findByText("Could not delete n051")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"Could not delete n051: A run of this network is still solving.",
+		),
+	).toBeVisible();
 	await waitFor(() => expect(refetching).toBe(true));
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	expect(router.state.location.search).toEqual({ page: 2 });
@@ -657,7 +662,11 @@ test("deleting the last match shows placeholder rows, not No networks found, and
 	).toBeGreaterThan(0);
 	expect(screen.getByRole("searchbox")).toBeVisible();
 	release();
-	expect(await screen.findByText("Could not delete n120")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"Could not delete n120: A run of this network is still solving.",
+		),
+	).toBeVisible();
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n120"]));
 });
 
@@ -716,7 +725,11 @@ test("a refused delete of the only network on the last page stays on that page",
 	await confirmDelete(1);
 
 	// Assert
-	expect(await screen.findByText("Could not delete n051")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"Could not delete n051: A run of this network is still solving.",
+		),
+	).toBeVisible();
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n051"]));
 	expect(router.state.location.search).toEqual({ page: 2 });
 });

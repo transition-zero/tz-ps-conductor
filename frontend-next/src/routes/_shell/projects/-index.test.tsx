@@ -114,16 +114,19 @@ test("a page past the end opens the last page", async () => {
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
 
-test("a page that is not a positive whole number opens the first page", async () => {
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: "/projects?page=-2",
-	});
+test.each(["-2", "200000000000000000"])(
+	"a page of %s, not a whole number that makes an offset, opens the first page",
+	async (page) => {
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `/projects?page=${page}`,
+		});
 
-	// Assert
-	expect(await screen.findByText("1–48 of 50")).toBeVisible();
-	expect(router.state.location.search).toEqual({});
-});
+		// Assert
+		expect(await screen.findByText("1–48 of 50")).toBeVisible();
+		expect(router.state.location.search).toEqual({});
+	},
+);
 
 test("a failed read shows the server's detail, and Retry shows the cards once it answers", async () => {
 	// Arrange
@@ -664,12 +667,19 @@ test("ticking two rows shows the bar with Delete…, and Esc clears them", async
 	const bar = screen.getByRole("toolbar", { name: "Selected" });
 	expect(bar).toHaveTextContent("2 selected");
 	expect(within(bar).getByRole("button", { name: "Delete…" })).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("p2")),
+		).toHaveFocus(),
+	);
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("p1")),
 	).not.toBeChecked();

@@ -37,6 +37,22 @@ export interface DataGridSort {
 	direction: "asc" | "desc";
 }
 
+export const toGridSort = (sort: string | undefined): DataGridSort | null =>
+	sort
+		? sort.startsWith("-")
+			? { colId: sort.slice(1), direction: "desc" }
+			: { colId: sort, direction: "asc" }
+		: null;
+
+export const fromGridSort = <T extends string>(
+	sort: DataGridSort | null,
+	allowed: readonly T[],
+): T | undefined =>
+	allowed.find(
+		(value) =>
+			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
+	);
+
 interface DataGridProps<TRow> {
 	"aria-label": string;
 	columns: DataGridColumn<TRow>[];

@@ -1,0 +1,159 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import {
+	getGetNetworkQueryKey,
+	useDeleteNetwork,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { type RefObject, useState } from "react";
+import type { DataGridHandle } from "@/components/data-grid";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { problemOf } from "@/lib/errors";
+import { removeListItems, removePath } from "@/lib/query-client";
+import { Trash2Icon } from "@/ui/icons";
+import { toast } from "@/ui/toast";
+
+type Named = Pick<NetworkSummary, "project" | "name">;
+type Page = { items: Named[]; total?: number };
+
+const sameNetwork = (a: Named) => (b: Named) =>
+	a.project === b.project && a.name === b.name;
+
+export function DeleteNetworksBar({
+	ticked,
+	shown,
+	listPath,
+	grid,
+	searchBox,
+	onRemovingChange,
+}: {
+	ticked: NetworkSummary[];
+	shown: Named[];
+	listPath: string;
+	grid: RefObject<DataGridHandle | null>;
+	searchBox: RefObject<HTMLInputElement | null>;
+	onRemovingChange?: (removing: boolean) => void;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const refresh = useRefreshLists();
+	const [removing, setRemoving] = useState(false);
+	const [confirming, setConfirming] = useState<{
+		open: boolean;
+		networks: NetworkSummary[];
+		deleted?: boolean;
+	}>({ open: false, networks: [] });
+	if (confirming.open && ticked.length === 0)
+		setConfirming((prev) => ({ ...prev, open: false }));
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, { project, name }) =>
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
+			onError: (error, { name }) => {
+				const detail = problemOf(error)?.detail;
+				toast.add({
+					title: detail
+						? t`Could not delete ${name}: ${detail}`
+						: t`Could not delete ${name}. Try again.`,
+					type: "error",
+				});
+			},
+		},
+	});
+
+	const markRemoving = (next: boolean) => {
+		setRemoving(next);
+		onRemovingChange?.(next);
+	};
+	const remove = async (chosen: NetworkSummary[]) => {
+		setConfirming({ open: false, networks: chosen, deleted: true });
+		markRemoving(true);
+		grid.current?.deselectAll();
+		try {
+			await queryClient.cancelQueries({ queryKey: [listPath] });
+			const before = queryClient.getQueriesData<Page>({
+				queryKey: [listPath],
+			});
+			removeListItems<Named>(queryClient, listPath, (item) =>
+				chosen.some(sameNetwork(item)),
+			);
+			const settled = await Promise.allSettled(
+				chosen.map(({ project, name }) =>
+					deleteNetwork.mutateAsync({ project, name }),
+				),
+			);
+			const gone = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
+			const refused = chosen.filter(
+				(_, i) => settled[i]?.status === "rejected",
+			);
+			removeListItems<Named>(queryClient, listPath, (item) =>
+				gone.some(sameNetwork(item)),
+			);
+			for (const [key, page] of before) {
+				const back =
+					page?.items?.filter((item) => refused.some(sameNetwork(item))) ?? [];
+				queryClient.setQueryData<Page>(key, (now) => {
+					if (!now?.items) return now;
+					const missing = back.filter(
+						(item) => !now.items.some(sameNetwork(item)),
+					);
+					if (missing.length === 0) return now;
+					return {
+						...now,
+						items: [...now.items, ...missing],
+						...(now.total !== undefined && {
+							total: now.total + missing.length,
+						}),
+					};
+				});
+			}
+			const deleted = gone.length;
+			if (deleted > 0)
+				toast.add({
+					title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
+					type: "success",
+				});
+			await refresh();
+		} finally {
+			markRemoving(false);
+		}
+	};
+
+	return (
+		<>
+			<SelectionBar
+				count={ticked.length}
+				onClear={() => grid.current?.deselectAll()}
+			>
+				<SelectionBarAction
+					variant="destructive"
+					disabled={removing}
+					onClick={() => setConfirming({ open: true, networks: ticked })}
+				>
+					<Trash2Icon />
+					{t`Delete…`}
+				</SelectionBarAction>
+			</SelectionBar>
+			<DeleteNetworksDialog
+				open={confirming.open}
+				networks={confirming.networks}
+				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
+				onDelete={(chosen) => void remove(chosen)}
+				finalFocus={() => {
+					if (!confirming.deleted && ticked.length > 0) return true;
+					const emptied =
+						shown.length === 0 ||
+						(confirming.deleted &&
+							shown.every((network) =>
+								confirming.networks.some(sameNetwork(network)),
+							));
+					(emptied ? searchBox.current : grid.current)?.focus();
+					return false;
+				}}
+			/>
+		</>
+	);
+}

@@ -603,16 +603,15 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
-#: src/features/networks/networks-page.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Could not delete {name}: {detail}"
 msgstr "Could not delete {name}: {detail}"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Could not delete {name}. Try again."
 msgstr "Could not delete {name}. Try again."
 
@@ -789,15 +788,14 @@ msgstr "Delete {name}?"
 msgid "Delete project…"
 msgstr "Delete project…"
 
+#: src/features/networks/delete-networks-bar.tsx
 #: src/features/networks/network-menu.tsx
-#: src/features/networks/networks-page.tsx
-#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
