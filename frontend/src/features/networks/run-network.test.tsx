@@ -16,7 +16,7 @@ import {
 	getListNetworkMethodsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	writeDraft,
 	writeSeriesDraft,
@@ -217,6 +217,72 @@ test("Run… names the network and its version, posts a run of that version with
 	const settled = reads.length;
 	await tick(20_000);
 	expect(reads).toHaveLength(settled);
+});
+
+// jsdom measures every element as zero wide, so a name fits its line unless this
+// makes it wider.
+function stubNameWiderThanItsLine(name: string) {
+	const spy = vi
+		.spyOn(HTMLElement.prototype, "scrollWidth", "get")
+		.mockImplementation(function (this: HTMLElement) {
+			return this.textContent === name ? 400 : 0;
+		});
+	onTestFinished(() => spy.mockRestore());
+}
+
+// Tabs once round the dialog's focus trap, stopping early on the network's name.
+async function tabToName(name: string) {
+	const stops: Element[] = [];
+	for (;;) {
+		await userEvent.tab();
+		const focused = document.activeElement;
+		if (focused?.textContent === name) {
+			return focused;
+		}
+		if (focused === null || stops.includes(focused)) {
+			return undefined;
+		}
+		stops.push(focused);
+	}
+}
+
+test("a name too long for the run dialog's line shows in full in a tooltip when the keyboard reaches it", async () => {
+	// Arrange
+	stubNameWiderThanItsLine("iberia-base");
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const dialog = await screen.findByRole("alertdialog", {
+		name: "Run iberia-base?",
+	});
+
+	// Act
+	const focused = await tabToName("iberia-base");
+
+	// Assert
+	expect(focused).toBeDefined();
+	expect(
+		await screen.findByText("iberia-base", {
+			selector: "[data-slot=tooltip-content]",
+		}),
+	).toBeVisible();
+	expect(dialog).toHaveAccessibleName("Run iberia-base?");
+});
+
+test("a name that fits the run dialog's line is not a Tab stop", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await screen.findByRole("alertdialog", { name: "Run iberia-base?" });
+
+	// Act
+	const focused = await tabToName("iberia-base");
+
+	// Assert
+	expect(focused).toBeUndefined();
 });
 
 test("a double click on Run posts one run", async () => {
@@ -531,11 +597,9 @@ test("a run whose version was overtaken says the network changed since the dialo
 	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
 
 	// Assert
-	expect(
-		await confirm.findByText(
-			"iberia-base changed since this dialog was opened, so nothing was run.",
-		),
-	).toBeInTheDocument();
+	expect(await confirm.findByRole("alert")).toHaveTextContent(
+		"iberia-base changed since this dialog was opened, so nothing was run.",
+	);
 	expect(screen.getByText("Not run yet")).toBeInTheDocument();
 	await userEvent.click(
 		confirm.getByRole("button", { name: "Run the current version" }),
@@ -576,11 +640,9 @@ test("Save and run… whose save was overtaken before the run says so, and runs 
 	const confirm = within(
 		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
 	);
-	expect(
-		confirm.getByText(
-			"iberia-base changed after your save, so nothing was run.",
-		),
-	).toBeInTheDocument();
+	expect(confirm.getByRole("alert")).toHaveTextContent(
+		"iberia-base changed after your save, so nothing was run.",
+	);
 	expect(storedDraft()).toBeNull();
 	await userEvent.click(
 		confirm.getByRole("button", { name: "Run the current version" }),
