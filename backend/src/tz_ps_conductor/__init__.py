@@ -70,6 +70,7 @@ from tz_ps_conductor.release import get_release
 from tz_ps_conductor.seed import (
     DemoProject,
     SeedConfig,
+    SeedResult,
     write_demo_project,
     write_demo_project_at_first_start,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "NetworkExports",
     "DemoProject",
     "SeedConfig",
+    "SeedResult",
     "write_demo_project",
     "write_demo_project_at_first_start",
     "NetworkImports",

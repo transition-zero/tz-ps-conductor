@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_app.__main__ import main
+from tz_ps_app.__main__ import SEED_FOUND_NO_DEMO_DATA_EXIT_CODE, main
 from tz_ps_app.seed import DEMO_PROJECT, DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK
 from tz_ps_models import OBJECTIVE, FailureReason
 from tz_ps_ports import SolverDependencies
@@ -12,6 +12,7 @@ from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor import seed as conductor_seed
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_conductor.seed import MARKER_FILENAME
 
@@ -117,6 +118,40 @@ def test_a_failed_network_save_leaves_an_existing_empty_demo_project_as_it_was(
     project = Project.get(DEMO_PROJECT)
     assert project.record == before
     assert project.list_network_records() == []
+
+
+def test_a_marker_that_cannot_be_written_keeps_the_demo_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange: a marker under a regular file, so the directory it needs cannot be made.
+    blocked = tmp_path / "a-file"
+    blocked.write_text("")
+    monkeypatch.setattr(conductor_seed, "_build_marker_path", lambda: blocked / MARKER_FILENAME)
+
+    # Act
+    _seed_afresh(monkeypatch, tmp_path / "root")
+
+    # Assert
+    records = Project.get(DEMO_PROJECT).list_network_records()
+    assert [record.key.name for record in records] == [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK]
+
+
+def test_the_seed_fails_and_says_so_when_no_package_announces_demo_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        conductor_seed, "DEMO_DATA_ENTRY_POINT_GROUP", "tz_ps_conductor.no_such_demo_data"
+    )
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        _seed_afresh(monkeypatch, tmp_path / "root")
+
+    # Assert
+    assert exit_info.value.code == SEED_FOUND_NO_DEMO_DATA_EXIT_CODE
+    assert "No demo networks were built" in capsys.readouterr().err
+    assert DEMO_PROJECT not in [project.name for project in Project.list_projects()]
 
 
 @pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])

@@ -9,10 +9,14 @@ from tests.steps.api_client import build_client, build_config, get, networks_url
 from tests.steps.api_lifecycle import LifecycleContext, _client, _start
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_conductor.project import Project
+from tz_ps_conductor.seed import SEED_ENV_VAR
 
 
 @given(parsers.parse('the config sets "seed.demo_data" to {value}'))
 def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value: str) -> None:
+    """Removes the variable the suite's autouse fixture sets, so the field alone decides.
+    A scenario that wants the variable too sets it in a later step."""
+    monkeypatch.delenv(SEED_ENV_VAR, raising=False)
     config = build_config(default_storage, {"seed": {"demo_data": json.loads(value)}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()

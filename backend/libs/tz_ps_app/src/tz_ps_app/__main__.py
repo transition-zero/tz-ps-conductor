@@ -22,6 +22,7 @@ from tz_ps_app.app import build_app
 from tz_ps_app.seed import DEMO_PROJECT
 from tz_ps_conductor import (
     InvalidConfigError,
+    SeedResult,
     StorageRootInUseError,
     get_config,
     run_measures_backfill,
@@ -43,6 +44,7 @@ if sys.platform == "win32":
 
 ROOT_IN_USE_EXIT_CODE = 4
 BACKFILL_FAILED_EXIT_CODE = 1
+SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -261,11 +263,14 @@ def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root)
     start_root_lock()
     try:
-        written = write_demo_project()
+        result = write_demo_project()
     finally:
         stop_persistence()
         stop_root_lock()
-    if written:
+    if result is SeedResult.FOUND_NO_DEMO_DATA:
+        print("No demo networks were built, so nothing was written", file=sys.stderr)
+        sys.exit(SEED_FOUND_NO_DEMO_DATA_EXIT_CODE)
+    if result is SeedResult.WROTE_THE_DEMO_PROJECT:
         print(f"Created the {DEMO_PROJECT!r} project")
     else:
         print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")

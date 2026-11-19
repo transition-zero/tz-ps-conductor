@@ -5,6 +5,7 @@ import logging
 import os
 from contextlib import suppress
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -41,6 +42,16 @@ class SeedConfig(Config):
         return {**data, "demo_data": raw}
 
 
+class SeedResult(StrEnum):
+    """What a write of the demo project did. `FOUND_NO_DEMO_DATA` is normal at a start-up,
+    where no package need announce demo data, and an error for `tz-ps-conductor seed`,
+    which a person asked for."""
+
+    WROTE_THE_DEMO_PROJECT = "wrote-the-demo-project"
+    FOUND_THE_DEMO_PROJECT = "found-the-demo-project"
+    FOUND_NO_DEMO_DATA = "found-no-demo-data"
+
+
 @dataclass(frozen=True)
 class DemoProject:
     """What a package announcing `tz_ps_conductor.demo_data` answers. Its networks must
@@ -51,16 +62,17 @@ class DemoProject:
     networks: tuple[Network, ...]
 
 
-def write_demo_project() -> bool:
+def write_demo_project() -> SeedResult:
     """The rule of `tz-ps-conductor seed`: it writes whenever the demo project is absent,
-    even on a root that holds projects of the person's own. Answers False, having written
-    nothing, when the project is there already, even one that has lost its networks, and
-    when no package announces demo data."""
+    even on a root that holds projects of the person's own. It writes nothing when the
+    project is there already, even one that has lost its networks."""
     demo = _find_demo_project()
-    if demo is None or _has_project(demo.name):
-        return False
+    if demo is None:
+        return SeedResult.FOUND_NO_DEMO_DATA
+    if _has_project(demo.name):
+        return SeedResult.FOUND_THE_DEMO_PROJECT
     _create_demo_project(demo)
-    return True
+    return SeedResult.WROTE_THE_DEMO_PROJECT
 
 
 def write_demo_project_at_first_start() -> bool:
@@ -80,7 +92,8 @@ def write_demo_project_at_first_start() -> bool:
 def _create_demo_project(demo: DemoProject) -> None:
     """Deletes a project it created but could not fill, so a retry writes every network
     rather than adding to a part-written project. The marker is written last, so a root
-    that refused the networks is offered them again at the next start."""
+    that refused the networks is offered them again at the next start, and a marker that
+    cannot be written keeps the project the networks went into."""
     project = Project.create(demo.name, demo.description)
     try:
         for network in demo.networks:
@@ -137,6 +150,11 @@ def _build_marker_path() -> Path:
 
 
 def _write_marker() -> None:
+    """A root that takes the networks but refuses the marker keeps the project; it is
+    offered the demo project again only once every project on it is deleted."""
     path = _build_marker_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    except OSError:
+        logger.warning("the demo project is written but %s is not", path, exc_info=True)
