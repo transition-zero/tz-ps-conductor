@@ -79,6 +79,19 @@ import { RunTrigger } from "./run-trigger";
 // The refusal of the run's method, beside the refusals of its options.
 const METHOD = "method";
 
+// A network's name can be one unbroken word wider than the dialog. `after` stays
+// beside it, so a full stop never wraps onto a line of its own.
+function ClippedName({ name, after }: { name: string; after?: string }) {
+	return (
+		<span className="inline-flex min-w-0 max-w-full align-bottom">
+			<span title={name} className="truncate">
+				{name}
+			</span>
+			{after}
+		</span>
+	);
+}
+
 export function RunNetworkButton({
 	project,
 	network,
@@ -499,20 +512,24 @@ export function RunNetworkButton({
 							}
 						}}
 					>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Run {network.name}?</AlertDialogTitle>
-							<AlertDialogDescription>
+						<AlertDialogHeader className="min-w-0">
+							<AlertDialogTitle className="flex w-full min-w-0 gap-1 sm:group-data-[size=default]/alert-dialog-content:justify-start justify-center">
+								Run <ClippedName name={network.name} after="?" />
+							</AlertDialogTitle>
+							<AlertDialogDescription className="w-full min-w-0">
 								{current === undefined
-									? `This runs the current version of ${network.name}.`
-									: `This runs ${versionLabel(current, isHistoryKept)}, the current version of ${network.name}.`}
+									? "This runs the current version of "
+									: `This runs ${versionLabel(current, isHistoryKept)}, the current version of `}
+								<ClippedName name={network.name} after="." />
 							</AlertDialogDescription>
 						</AlertDialogHeader>
 						{changed !== undefined && (
-							<Alert>
+							<Alert className="min-w-0">
 								<p>
+									<ClippedName name={network.name} />
 									{changed === "opened"
-										? `${network.name} changed since this dialog was opened, so nothing was run.`
-										: `${network.name} changed after your save, so nothing was run.`}
+										? " changed since this dialog was opened, so nothing was run."
+										: " changed after your save, so nothing was run."}
 								</p>
 							</Alert>
 						)}

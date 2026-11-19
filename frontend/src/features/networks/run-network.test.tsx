@@ -531,11 +531,9 @@ test("a run whose version was overtaken says the network changed since the dialo
 	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
 
 	// Assert
-	expect(
-		await confirm.findByText(
-			"iberia-base changed since this dialog was opened, so nothing was run.",
-		),
-	).toBeInTheDocument();
+	expect(await confirm.findByRole("alert")).toHaveTextContent(
+		"iberia-base changed since this dialog was opened, so nothing was run.",
+	);
 	expect(screen.getByText("Not run yet")).toBeInTheDocument();
 	await userEvent.click(
 		confirm.getByRole("button", { name: "Run the current version" }),
@@ -576,11 +574,9 @@ test("Save and run… whose save was overtaken before the run says so, and runs 
 	const confirm = within(
 		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
 	);
-	expect(
-		confirm.getByText(
-			"iberia-base changed after your save, so nothing was run.",
-		),
-	).toBeInTheDocument();
+	expect(confirm.getByRole("alert")).toHaveTextContent(
+		"iberia-base changed after your save, so nothing was run.",
+	);
 	expect(storedDraft()).toBeNull();
 	await userEvent.click(
 		confirm.getByRole("button", { name: "Run the current version" }),
