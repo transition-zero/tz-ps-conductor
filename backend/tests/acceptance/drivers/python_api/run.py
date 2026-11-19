@@ -294,7 +294,7 @@ class PythonRunDriver:
     def cancel(self) -> None:
         run = self._run
         if run is None:
-            raise AssertionError("expected a run of the network, found none")
+            raise AssertionError(f"expected a run of the network, found {self._refusal!r}")
         if isinstance(self._run_instruction, SolveUntilCancelled):
             wait_until(
                 lambda: self._is_run_claimed(run.run_id),
@@ -435,7 +435,7 @@ class PythonRunDriver:
         """Waits until the run ends, whatever its outcome."""
         run = self._run
         if run is None:
-            raise AssertionError("expected a run of the network, found none")
+            raise AssertionError(f"expected a run of the network, found {self._refusal!r}")
         wait_until(lambda: run.find_outcome() is not None, f"the run of {self._network!r}")
         return run
 
@@ -509,7 +509,7 @@ class PythonRunDriver:
     def wait_until_solving(self) -> None:
         run = self._run
         if run is None:
-            raise AssertionError("expected a run of the network, found none")
+            raise AssertionError(f"expected a run of the network, found {self._refusal!r}")
 
         def is_solving() -> bool:
             if run.find_outcome() is not None:
