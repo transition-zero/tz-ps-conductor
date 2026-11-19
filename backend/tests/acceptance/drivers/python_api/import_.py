@@ -27,7 +27,13 @@ if TYPE_CHECKING:
 
     import pypsa
 
-    from tests.acceptance.drivers.interfaces import Curve, Weighting, WriteWarning
+    from tests.acceptance.drivers.interfaces import (
+        Curve,
+        FileWarning,
+        ImportRefusal,
+        Weighting,
+        WriteWarning,
+    )
 
 _TITLE = "acceptance"
 
@@ -113,6 +119,32 @@ class PythonImportDriver:
         changed = [entry for entry in compared if entry.changed]
         if changed:
             raise AssertionError(f"expected no snapshot weighting changed, found {changed}")
+
+    def has_file(self, file_name: str) -> None:
+        raise NotImplementedError
+
+    def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
+        raise NotImplementedError
+
+    def confirm_imported(self) -> None:
+        raise NotImplementedError
+
+    def confirm_import_refused(self, refusal: ImportRefusal) -> None:
+        raise NotImplementedError
+
+    def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
+        raise NotImplementedError
+
+    def confirm_constraints(self, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_constraint(self, name: str, expression: str, description: str) -> None:
+        raise NotImplementedError
+
+    def confirm_undeclared_kept(
+        self, component_type: str, name: str, column: str, value: str
+    ) -> None:
+        raise NotImplementedError
 
     @contextmanager
     def _record_warnings(self) -> Iterator[None]:

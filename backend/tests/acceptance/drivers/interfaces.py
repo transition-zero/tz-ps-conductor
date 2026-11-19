@@ -121,6 +121,19 @@ class WriteWarning:
     value: float | None = None
 
 
+ImportRefusal = Literal["not a network file", "snapshots not one list"]
+
+
+@dataclass(frozen=True)
+class FileWarning:
+    """``location`` is as ``Generator.g0.p_nom``. The warning's message holds each of
+    ``texts``. ``value_left_out`` marks a value the framework refused."""
+
+    location: str
+    texts: tuple[str, ...]
+    value_left_out: bool = False
+
+
 @dataclass(frozen=True)
 class DerivedValueEntry:
     name: str
@@ -1011,6 +1024,39 @@ class ImportDriver(Protocol):
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         """Compares the imported version with a later version of the same network that
         holds no snapshot weightings."""
+        ...
+
+    def has_file(self, file_name: str) -> None:
+        """Writes the file of that name, outside the system under test, for ``imports``."""
+        ...
+
+    def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
+        """Imports the file ``has_file`` wrote and waits for the import to end. Unless
+        ``refusal_expected``, a refused import raises AssertionError."""
+        ...
+
+    def confirm_imported(self) -> None:
+        """The network holds as many components of each type, and the same snapshots, as
+        PyPSA reads from the file."""
+        ...
+
+    def confirm_import_refused(self, refusal: ImportRefusal) -> None: ...
+
+    def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
+        """The import warned of each of ``warnings`` and of nothing else."""
+        ...
+
+    def confirm_constraints(self, names: Sequence[str]) -> None:
+        """The imported network holds exactly these constraints, in this order."""
+        ...
+
+    def confirm_constraint(self, name: str, expression: str, description: str) -> None: ...
+
+    def confirm_undeclared_kept(
+        self, component_type: str, name: str, column: str, value: str
+    ) -> None:
+        """The component keeps ``value`` under ``column``, which the framework does not
+        declare."""
         ...
 
 

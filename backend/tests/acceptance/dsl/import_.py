@@ -1,10 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from tests.acceptance.drivers.interfaces import Curve, ImportDriver, Weighting, WriteWarning
-from tests.acceptance.dsl.component import parse_curve
+from tests.acceptance.drivers.interfaces import (
+    Curve,
+    FileWarning,
+    ImportDriver,
+    ImportRefusal,
+    Weighting,
+    WriteWarning,
+)
+from tests.acceptance.dsl.component import COMPONENT_TYPES, parse_curve
 from tests.acceptance.dsl.templates import (
     LEGACY_PYPSA_FILES,
     TEMPLATES,
@@ -23,6 +30,39 @@ _FRAMEWORK = "PyPSA"
 _NETWORK = "imported"
 _SNAPSHOTS = 4
 _SPACING_HOURS = 3
+_FILE_NAMES = {
+    "holding 2 buses and 1 generator": "small-net.nc",
+    "whose network has no name": "unnamed-network.nc",
+    'whose network is named "elsewhere"': "named-network.nc",
+    "holding no components": "empty.nc",
+    "whose snapshots are 2 hourly datetimes from 2013-01-01": "dated.nc",
+    "whose snapshots are the text 2013-01-01T00:00 and 2013-01-01T01:00": "labelled.nc",
+    "whose buses carry a column PyPSA does not declare": "undeclared-column.nc",
+    "whose snapshots each name a period and a time": "multi-period.nc",
+    "that is not a network": "garbage.nc",
+    "holding only valid values": "valid-values.nc",
+    'holding text where generator "g0" takes a number': "text-in-a-number.nc",
+    'holding text in the p_max_pu series of generator "g0"': "text-in-a-series.nc",
+    "holding a carrier with no name": "unnamed-row.nc",
+    "holding a generator whose name ends with whitespace": "whitespace-in-a-name.nc",
+    "holding a generator whose name is another's once stripped": (
+        "names-the-same-once-stripped.nc"
+    ),
+    'carrying the constraints "cap" and "share" in its meta': "constraints-in-meta.nc",
+    'carrying the constraint "cap" and one naming a component type PyPSA lacks': (
+        "one-bad-constraint.nc"
+    ),
+    "whose constraints are not a list": "malformed-constraints.nc",
+    "whose constraints are null": "null-constraints.nc",
+    "whose composer value is not an object": "composer-not-an-object.nc",
+    'carrying the constraints "cap" and "CAP" in its meta': "constraints-repeated-in-case.nc",
+    "whose meta is not JSON": "meta-not-json.nc",
+    "whose meta is a JSON list": "meta-not-an-object.nc",
+}
+_REFUSALS: dict[str, ImportRefusal] = {
+    "the file is not a network file": "not a network file",
+    "the snapshots are not one list": "snapshots not one list",
+}
 
 
 class ImportDsl:
@@ -69,6 +109,51 @@ class ImportDsl:
         self._imported = name
         self._driver.import_network(project, name)
         self._root.drivers.network.has_imported_network(project, name)
+
+    def has_file(self, description: str) -> None:
+        self._driver.has_file(_FILE_NAMES[description])
+
+    def has_example_file(self, file_name: str) -> None:
+        self._driver.has_file(file_name)
+
+    def imports(self, network: str | None = None) -> None:
+        name = optional(network, default=_NETWORK)
+        project = self._root.project.name
+        self._driver.imports(project, name, refusal_expected=False)
+        self._imported = name
+        self._root.project.hold_network_name(name)
+        self._root.drivers.network.has_imported_network(project, name)
+
+    def tries_to_import(self, network: str | None = None) -> None:
+        self._driver.imports(
+            self._root.project.name, optional(network, default=_NETWORK), refusal_expected=True
+        )
+
+    def confirm_imported(self) -> None:
+        self._driver.confirm_imported()
+
+    def confirm_import_refused(self, reason: str) -> None:
+        self._driver.confirm_import_refused(_REFUSALS[reason])
+
+    def confirm_warnings(self, warnings: Sequence[tuple[str, Sequence[str]]]) -> None:
+        """Each warning is its location and the texts its message holds."""
+        self._driver.confirm_warnings(
+            [FileWarning(location, tuple(texts)) for location, texts in warnings]
+        )
+
+    def confirm_warned_value_left_out(self, location: str, texts: Sequence[str]) -> None:
+        self._driver.confirm_warnings([FileWarning(location, tuple(texts), value_left_out=True)])
+
+    def confirm_constraints(self, names: Sequence[str]) -> None:
+        self._driver.confirm_constraints(names)
+
+    def confirm_constraint(self, name: str, expression: str, description: str) -> None:
+        self._driver.confirm_constraint(name, expression, description)
+
+    def confirm_undeclared_kept(
+        self, component_type: str, name: str, column: str, value: str
+    ) -> None:
+        self._driver.confirm_undeclared_kept(COMPONENT_TYPES[component_type], name, column, value)
 
     def confirm_no_warning_about(self, topic: str) -> None:
         self._driver.confirm_no_warning_about(topic)
