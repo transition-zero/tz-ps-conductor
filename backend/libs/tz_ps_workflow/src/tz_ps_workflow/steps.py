@@ -204,7 +204,10 @@ def _free_solve_input(keys: HandoverKeys) -> None:
     version=1,
     label="Save",
     group="Storage",
-    description="Saves the network as a new version of a network, or as a new network.",
+    description=(
+        "Writes the network to a project. Name exactly one of as_new_version_of, a network "
+        "the project holds, and as_new_network, a network it does not."
+    ),
 )
 def save(
     net: Network,
