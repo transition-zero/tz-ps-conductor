@@ -36,6 +36,9 @@ export default defineConfig({
 					http_server: { host: "127.0.0.1", port: 8765 },
 					logging: { file: null },
 				}),
+				// Off: the server writes a demo project into an empty storage root, and
+				// every test here starts from no projects.
+				TZ_PS_CONDUCTOR_SEED: "0",
 			},
 			url: `${api}/api/capabilities`,
 			timeout: 120_000,

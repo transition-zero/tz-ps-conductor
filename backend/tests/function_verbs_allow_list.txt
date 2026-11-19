@@ -5,7 +5,6 @@
 tz_ps_app.__main__:_detach_stdin
 tz_ps_app.__main__:main
 tz_ps_app.__main__:serve
-tz_ps_app.seed:seed
 tz_ps_calliope.attribute_names:AttributeName.spell
 tz_ps_calliope.attribute_names:sort_dimensions
 tz_ps_calliope.component_classes:CalliopeComponent._coerce_member

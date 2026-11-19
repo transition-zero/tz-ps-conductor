@@ -62,8 +62,9 @@ OS pick a free one), and `--root PATH` keeps the data somewhere else for that ru
 flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
 instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
-`tz-ps-conductor seed` adds a `sample` project holding one small network to solve, and
-leaves an existing one alone.
+
+The first start on an empty storage root writes a demo project; see
+[The demo project](#the-demo-project) below.
 
 Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
 `~/tz-ps-composer`; the first start of a newer version moves that folder, with its
@@ -79,7 +80,7 @@ lock on the folder, as a notebook does not, is not seen, and the move goes ahead
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run, job and import records, each run's solver log, and the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version. |
+| `state/` | The run, job and import records, each run's solver log, the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version, and the marker that records that the demo project was written. |
 | `objects/` | What a solve reads and writes while it runs. |
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
@@ -140,6 +141,28 @@ has no `newer_release` and later ones carry it. The server keeps the answer for 
 five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
 failed. To switch the check off, see
 [Checking for a newer release](backend/README.md#checking-for-a-newer-release).
+
+### The demo project
+
+The first start on an empty storage root writes a project named `Demo`, holding two
+networks to solve:
+
+- `dispatch`, three timesteps, one bus, a load of 95 MW and two generators of 100 MW that
+  differ in cost. It solves at the first try.
+- `short-of-supply`, the 24 hours of 2030-01-01, one bus, a load of 60 MW in each hour and
+  100 MW at 18:00, and one gas generator of 30 MW. The solve is infeasible until a person
+  raises the gas; at 110 MW the objective is 74,000 EUR. It is the network of
+  `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
+
+A start writes nothing when the root already holds a project, and nothing when the root
+records that the seed ran, so a person who deletes every project keeps an empty app. The
+record is a marker file under the root's `state/` directory.
+
+To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
+environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
+
+`tz-ps-conductor seed` writes the same project on demand, whenever `Demo` is absent, even
+on a root that holds projects of your own. It refuses while a server holds the root.
 
 ## Desktop app
 
@@ -305,7 +328,7 @@ The root `Dockerfile` builds the whole app:
 
 ```bash
 docker build -t tz-ps-conductor .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_CONDUCTOR_SEED=1 tz-ps-conductor
+docker run --rm -p 8080:8080 -v tz-ps-data:/data tz-ps-conductor
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
@@ -326,13 +349,14 @@ the API alone (`tz-ps-http`), under the same `/api` paths and on the same storag
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
 origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
 `TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
-stops the container before it seeds or serves.
+stops the container before it serves.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
-that wheel alone, with git, on a slim Python image. `TZ_PS_CONDUCTOR_SEED` set to
-anything non-empty runs `tz-ps-conductor seed` before `serve`; seeding is safe to repeat
-on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
+that wheel alone, with git, on a slim Python image. Both modes write the demo project at
+their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches that off; see
+[The demo project](#the-demo-project). The image ships its own config,
+`deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
@@ -378,11 +402,11 @@ the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The
 not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
-The same import through the API, with the container above and its `sample` project:
+The same import through the API, with the container above and its `Demo` project:
 
 ```bash
 curl -s -F file=@backend/tests/fixtures/example_3.nc \
-  'localhost:8080/api/projects/sample/networks:import?name=example_3&format=pypsa-netcdf'
+  'localhost:8080/api/projects/Demo/networks:import?name=example_3&format=pypsa-netcdf'
 curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
 ```
 

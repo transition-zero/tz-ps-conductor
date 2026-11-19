@@ -16,6 +16,7 @@ members = [
     "tz-ps-calliope",
     "tz-ps-conductor-backend",
     "tz-ps-datawarehouse",
+    "tz-ps-demo-data",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
     "tz-ps-expressions",
@@ -3493,6 +3494,7 @@ source = { editable = "libs/tz_ps_app" }
 dependencies = [
     { name = "fastapi" },
     { name = "tz-ps-conductor-backend", extra = ["git", "pypsa"] },
+    { name = "tz-ps-demo-data" },
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
@@ -3510,6 +3512,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
+    { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -3623,6 +3626,7 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
     { name = "tz-ps-app" },
+    { name = "tz-ps-demo-data" },
     { name = "tz-ps-http" },
     { name = "tz-ps-testing" },
 ]
@@ -3685,6 +3689,7 @@ dev = [
     { name = "ruff", specifier = ">=0.16.2" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
     { name = "tz-ps-app", editable = "libs/tz_ps_app" },
+    { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
@@ -3743,6 +3748,37 @@ provides-extras = ["sqlite", "postgresql"]
 [package.metadata.requires-dev]
 dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
+
+[[package]]
+name = "tz-ps-demo-data"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_demo_data" }
+dependencies = [
+    { name = "tz-ps-conductor-backend" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-pypsa" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-runner" },
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tz-ps-conductor-backend", editable = "." },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 
@@ -3897,6 +3933,7 @@ postgresql = [
 ]
 pypsa = [
     { name = "tz-ps-conductor-backend", extra = ["pypsa"] },
+    { name = "tz-ps-demo-data" },
 ]
 
 [package.dev-dependencies]
@@ -3916,6 +3953,7 @@ requires-dist = [
     { name = "tz-ps-conductor-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
     { name = "tz-ps-conductor-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-demo-data", marker = "extra == 'pypsa'", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
