@@ -5,7 +5,7 @@ import hashlib
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import NetworkRef, ObjectKey, StepStatus
+from tz_ps_models import ObjectKey, StepStatus
 from tz_ps_ports import ObjectStore
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import (
@@ -34,7 +34,7 @@ RUN_PROJECT: Final = "Demo"
 RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
     "name": "raise-gas",
     "variables": [
-        {"name": "base", "type": "NetworkRef"},
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
         {"name": "step_mw", "type": "float", "default": 20.0},
         {"name": "max_passes", "type": "int", "default": 10},
     ],
@@ -115,7 +115,7 @@ def build_raise_gas_workflow() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -139,7 +139,7 @@ def build_cut_gas_workflow() -> Workflow:
     )
     return (
         Workflow("cut-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("cut", float, default=0.5)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))

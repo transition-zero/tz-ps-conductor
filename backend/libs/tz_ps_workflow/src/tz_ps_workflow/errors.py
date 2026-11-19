@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tz_ps_models import UnknownFrameworkError as ModelsUnknownFrameworkError
+
 
 class WorkflowError(ValueError): ...
 
@@ -86,6 +88,15 @@ class UnknownStepError(WorkflowError): ...
 
 
 class UnsavedNetworkError(WorkflowError): ...
+
+
+class UndeclaredFrameworkError(WorkflowError): ...
+
+
+class UnknownFrameworkError(WorkflowError, ModelsUnknownFrameworkError): ...
+
+
+class FrameworkMismatchError(WorkflowError): ...
 
 
 class StepOutsideRunError(WorkflowError): ...
