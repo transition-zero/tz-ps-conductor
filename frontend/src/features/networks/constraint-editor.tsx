@@ -182,7 +182,7 @@ export function ConstraintEditor({
 		onCursorChange?.(cursor);
 	}, [cursor, onCursorChange]);
 
-	// The list is absolutely placed, so a dialog that scrolls clips it below its edge.
+	// The list is absolutely placed, so any scrolling container clips it below its edge.
 	useEffect(() => {
 		if (showing) {
 			document

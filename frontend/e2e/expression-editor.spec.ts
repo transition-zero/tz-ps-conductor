@@ -327,7 +327,7 @@ test.describe("the expression editor", () => {
 		await expect(box).toHaveValue("sum(Li)");
 	});
 
-	test("in a short window, the chosen completion scrolls into view", async ({
+	test("in a short window, the chosen completion scrolls into view, and closing the list brings the box back", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -337,7 +337,7 @@ test.describe("the expression editor", () => {
 			network: "Iberia 2035",
 		});
 		await page.goto(networkUrl(names.project, names.network));
-		await page.setViewportSize({ width: 1280, height: 400 });
+		await page.setViewportSize({ width: 1280, height: 250 });
 		const { box } = await openAddConstraint(page);
 		await box.click();
 		await page.keyboard.type("s");
@@ -352,6 +352,13 @@ test.describe("the expression editor", () => {
 		await expect(page.getByRole("option", { selected: true })).toBeInViewport({
 			ratio: 1,
 		});
+
+		// Act
+		await page.keyboard.press("Escape");
+
+		// Assert
+		await expect(box).toBeFocused();
+		await expect(box).toBeInViewport({ ratio: 1 });
 	});
 
 	test("accepting a function puts the caret between its brackets and shows its signature", async ({
