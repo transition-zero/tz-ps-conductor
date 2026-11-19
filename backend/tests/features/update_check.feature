@@ -62,6 +62,7 @@ Feature: The app says when a newer version exists on its channel
       | 1.2.3             | v1.3.0-rc.1, v1.3.0-beta.1                   |
       | 1.2.4.dev20261001 | v1.3.0-rc.1, v1.3.0-beta.1                   |
       | 1.3.0rc1          | v1.3.1-nightly.20261101, v1.4.0-beta.1       |
+      | 1.3.0.dev1        | v1.3.0, v1.3.0-nightly.20261101              |
 
   Scenario: An install on the newest version is offered nothing
     Given the tz-ps-conductor distribution is installed at version "1.2.3"

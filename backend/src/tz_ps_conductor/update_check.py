@@ -31,8 +31,8 @@ FOUND_CACHE_SECONDS = 60 * 60
 FAILED_CACHE_SECONDS = 5 * 60
 
 _STABLE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
-_PRERELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-(nightly|rc|beta)\.(\d+)")
-_RUNNING = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(\.dev|rc|b)(\d+))?")
+_PRERELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-(?:(nightly)\.(\d{8})|(rc|beta)\.(\d+))")
+_RUNNING = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(\.dev)(\d{8})|(rc|b)(\d+))?")
 
 # PEP 440's order for one X.Y.Z: dev, then b, then rc, then the release.
 _RANK = {
@@ -236,7 +236,8 @@ def _build_stable(matched: re.Match[str], tag: str, url: str) -> NewerRelease:
 
 
 def _build_prerelease(matched: re.Match[str], tag: str, url: str) -> NewerRelease:
-    major, minor, patch, label, number = matched.groups()
+    major, minor, patch, nightly, date, label, number = matched.groups()
+    label, number = (nightly, date) if nightly else (label, number)
     channel = _TAG_CHANNEL[label]
     order = (int(major), int(minor), int(patch), _RANK[channel], int(number))
     version = f"{major}.{minor}.{patch}{_WHEEL_SPELLING[channel]}{number}"
@@ -247,7 +248,8 @@ def _read_running_order(version: str) -> tuple[int, int, int, int, int] | None:
     matched = _RUNNING.fullmatch(version)
     if matched is None:
         return None
-    major, minor, patch, spelling, number = matched.groups()
+    major, minor, patch, dev, date, spelling, number = matched.groups()
+    spelling, number = (dev, date) if dev else (spelling, number)
     rank = _RANK[_RUNNING_CHANNEL[spelling]]
     return (int(major), int(minor), int(patch), rank, int(number or 0))
 

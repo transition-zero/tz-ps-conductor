@@ -9,7 +9,7 @@ import {
 } from "./release-channels.ts";
 import {
 	type ChannelFeedOptions,
-	NO_RELEASE_ON_CHANNEL,
+	noReleaseOnChannel,
 	PrivateChannelProvider,
 	PublicChannelProvider,
 } from "./update-providers.ts";
@@ -382,9 +382,13 @@ export class UpdateController {
 		const message = error instanceof Error ? error.message : String(error);
 		const checking = this.#state.status === "checking";
 		// GitHub answered, so a missing token is not the cause. Either GitHub provider wraps
-		// the error in a code of its own, so it is matched by its message.
-		if (checking && message.includes(NO_RELEASE_ON_CHANNEL)) {
-			this.#nothingOnChannel(message);
+		// the error in a code of its own, so it is matched by its message, which the public
+		// one pads with the whole releases feed, so it is not logged.
+		if (
+			checking &&
+			message.includes(noReleaseOnChannel(OWNER, REPO, this.#channel))
+		) {
+			this.#nothingOnChannel();
 			return;
 		}
 		if (checking && this.#token === undefined) {
@@ -406,8 +410,10 @@ export class UpdateController {
 		this.#setState({ status: "error" });
 	}
 
-	#nothingOnChannel(message: string): void {
-		this.#log(`No ${this.#channel} release to update to: ${message}`);
+	#nothingOnChannel(message?: string): void {
+		this.#log(
+			`No ${this.#channel} release to update to${message === undefined ? "" : `: ${message}`}`,
+		);
 		this.#setState({ status: "idle" });
 	}
 

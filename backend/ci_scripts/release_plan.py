@@ -28,7 +28,6 @@ from next_version import next_version
 # The tag's label, then the wheel's PEP 440 spelling of it.
 LABELS = {"rc": "rc", "beta": "b"}
 
-_RELEASE_TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 _PRERELEASE_TAG = re.compile(r"v(\d+\.\d+\.\d+)-(rc|beta)\.(\d+)")
 
 

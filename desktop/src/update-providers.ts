@@ -8,8 +8,15 @@ import {
 	type UpdateChannel,
 } from "./release-channels.ts";
 
-/** In the message of the error a check ends in when the channel holds no release. */
-export const NO_RELEASE_ON_CHANNEL = "holds no release";
+/** The sentence in the message of the error a check ends in when the channel holds no
+ * release. */
+export function noReleaseOnChannel(
+	owner: string,
+	repo: string,
+	channel: UpdateChannel,
+): string {
+	return `${owner}/${repo} holds no release on the ${channel} channel`;
+}
 
 /** The options the app passes to `setFeedURL`, which electron-updater hands to the
  * provider's constructor. */
@@ -60,7 +67,7 @@ async function pickRelease(
 	);
 	if (newest === undefined) {
 		throw new Error(
-			`${options.owner}/${options.repo} ${NO_RELEASE_ON_CHANNEL} on the ${options.updateChannel} channel`,
+			noReleaseOnChannel(options.owner, options.repo, options.updateChannel),
 		);
 	}
 	return {
