@@ -78,7 +78,7 @@ export function MapLegend({
 		],
 		[
 			"loads",
-			t`Load`,
+			t({ message: "Load", context: "component type" }),
 			t`Loads at their bus`,
 			<ComponentGlyph key="load" glyph="load" />,
 		],
@@ -90,7 +90,7 @@ export function MapLegend({
 		],
 		[
 			"stores",
-			t`Store`,
+			t({ message: "Store", context: "component type" }),
 			t`Stores at their bus`,
 			<svg key="store" aria-hidden viewBox="0 0 12 12" className="size-3.5">
 				<path

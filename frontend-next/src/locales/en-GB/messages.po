@@ -1372,9 +1372,6 @@ msgid "Links"
 msgstr "Links"
 
 #: src/features/map/map-legend.tsx
-msgid "Load"
-msgstr "Load"
-
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
 msgid "Load"
@@ -2082,9 +2079,6 @@ msgid "Storage units at their bus"
 msgstr "Storage units at their bus"
 
 #: src/features/map/map-legend.tsx
-msgid "Store"
-msgstr "Store"
-
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
 msgid "Store"
