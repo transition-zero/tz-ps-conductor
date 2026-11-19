@@ -1,5 +1,5 @@
-# Bound to tests/steps/derived_value_results.py, with wordings from network_derived_values.py
-# and api_lifecycle.py, and run by tests/test_features.py.
+# Bound to tests/steps/derived_value_results.py, with wordings from api_lifecycle.py, and
+# run by tests/test_features.py.
 #
 # The three-node network of the PyPSA solver tests (tz_ps_testing.three_node), over "t0",
 # "t1" and "t2". Its solve prices SA at 32.2, 19.3 and 24.3, VIC at 32.2, 21.3 and 24.3,
