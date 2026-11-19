@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MapPage, mapPageQueryOptions } from "@/features/map/map-page";
+import { MapPage } from "@/features/map/map-page";
+import { networkMapQueryOptions } from "@/features/map/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/map",
@@ -9,7 +10,7 @@ export const Route = createFileRoute(
 		cause === "enter"
 			? Promise.allSettled([
 					queryClient.query(
-						mapPageQueryOptions(params.project, params.name, params.version),
+						networkMapQueryOptions(params.project, params.name, params.version),
 					),
 				])
 			: undefined,

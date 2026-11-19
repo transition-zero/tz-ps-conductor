@@ -1,4 +1,5 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	BADGE_TEXT_PX,
 	BRANCH_PX,
@@ -32,6 +33,20 @@ type Marker = {
 	// In ems of the count badge's text.
 	badge: Position;
 };
+
+// Without a version it reads the current map, for a network that has no version id.
+export function networkMapQueryOptions(
+	project: string,
+	name: string,
+	version: string | undefined,
+) {
+	return getGetNetworkMapQueryOptions(
+		project,
+		name,
+		version === undefined ? undefined : { version },
+		{ query: { staleTime: "static" } },
+	);
+}
 
 // PyPSA defaults x and y to 0, so an unset coordinate is 0 and (0, 0) means never set.
 export function isPlausible(x: number | null, y: number | null) {
@@ -302,9 +317,10 @@ export function drawNetwork(map: NetworkMap) {
 }
 
 // Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd
-// `<glyph>|<colour>|<fill or outline>`, with a halo so it reads on any basemap.
-export function drawGlyph(id: string, halo: string) {
-	const [glyph = "", color = "", mode] = id.split("|");
+// `<glyph>|<colour>|<fill or outline>|<halo>`. The halo is in the id because a change
+// of style keeps the images already drawn.
+export function drawGlyph(id: string) {
+	const [glyph = "", color = "", mode, halo = ""] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;

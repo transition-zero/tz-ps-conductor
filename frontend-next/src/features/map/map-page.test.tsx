@@ -13,9 +13,18 @@ import {
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
 } from "@/features/map/constants";
+import { MapPage } from "@/features/map/map-page";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
-import { act, renderWithRouter, screen, userEvent } from "@/test/render";
+import {
+	act,
+	fireEvent,
+	renderWithQuery,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -354,4 +363,179 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
 	expect(mapDouble.mounts).toBe(mounts);
+});
+
+test("the map names its own controls through the app's translations", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.props?.locale).toEqual({
+		"Map.Title": "Map",
+		"AttributionControl.ToggleAttribution": "Toggle attribution",
+		"AttributionControl.MapFeedback": "Map feedback",
+	});
+});
+
+test("the plain background drawn after a basemap failure stays the same style across renders", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	const fallback = mapDouble.props?.mapStyle;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+
+	// Assert
+	expect(mapDouble.props?.mapStyle).toBe(fallback);
+});
+
+test("a bus's image is named for its halo, so a change of theme draws it again", async () => {
+	// Arrange
+	const root = document.documentElement;
+	root.style.setProperty("--card", "#ffffff");
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const busImage = () =>
+		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
+			.layout["icon-image"];
+	const light = busImage();
+
+	// Act
+	await act(async () => {
+		root.style.setProperty("--card", "#1e1e1e");
+		root.classList.add("dark");
+	});
+
+	// Assert
+	expect(light).toContain("#ffffff");
+	expect(busImage()).toContain("#1e1e1e");
+	root.style.removeProperty("--card");
+});
+
+test("moving to another network opens a fresh map fitted to it", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+	await screen.findByTestId("map");
+	const mounts = mapDouble.mounts;
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/map` }));
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+	expect(mapDouble.mounts).toBe(mounts + 1);
+});
+
+test("a network read that fails offers Try again instead of a blank page", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			failing
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json(
+						getGetNetworkResponseMock({ name: "zonal", version_id: "v2" }),
+					),
+		),
+	);
+	serveMap(AURELIA);
+	renderWithQuery(<MapPage project="gb" name="zonal" />);
+	const retry = await screen.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+});
+
+test("a network without a version id has its current map read", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			getGetNetworkResponseMock({ name: "zonal", version_id: null }),
+		),
+	);
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByTestId("map")).toBeVisible();
+	expect(requested.map((url) => url.searchParams.has("version"))).toContain(
+		false,
+	);
+});
+
+test("Full view takes focus, so Esc closes it when its trigger never took focus", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const trigger = await screen.findByRole("button", { name: "Full view" });
+
+	// Act
+	fireEvent.click(trigger);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(trigger).toHaveFocus();
+});
+
+test("Esc closes Full view after a click on its bar's text", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const view = screen.getByRole("region", { name: "Map, full view" });
+
+	// Act
+	await userEvent.click(within(view).getByText("Map"));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+});
+
+test("Tab stays inside Full view, and Esc then returns focus to its trigger", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const trigger = await screen.findByRole("button", { name: "Full view" });
+	await userEvent.click(trigger);
+	const view = screen.getByRole("region", { name: "Map, full view" });
+	const outside: (Element | null)[] = [];
+
+	// Act
+	for (let press = 0; press < 20; press += 1) {
+		await userEvent.tab({ shift: press >= 10 });
+		if (!view.contains(document.activeElement))
+			outside.push(document.activeElement);
+	}
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(outside).toEqual([]);
+	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });

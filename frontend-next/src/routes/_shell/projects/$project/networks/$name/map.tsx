@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { MapPage, mapPageQueryOptions } from "@/features/map/map-page";
+import { MapPage } from "@/features/map/map-page";
+import { networkMapQueryOptions } from "@/features/map/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/map",
@@ -12,12 +13,15 @@ export const Route = createFileRoute(
 			...getGetNetworkQueryOptions(params.project, params.name),
 			staleTime: "static",
 		});
-		if (network.version_id)
-			await Promise.allSettled([
-				queryClient.query(
-					mapPageQueryOptions(params.project, params.name, network.version_id),
+		await Promise.allSettled([
+			queryClient.query(
+				networkMapQueryOptions(
+					params.project,
+					params.name,
+					network.version_id ?? undefined,
 				),
-			]);
+			),
+		]);
 	},
 	component: CurrentMap,
 	pendingComponent: CurrentMap,
