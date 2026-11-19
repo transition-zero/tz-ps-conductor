@@ -311,11 +311,11 @@ run, lowest stack rung first.
      out of a fix, and the PR's own diff does not already change it.
 4. **Prove it before pushing:** `make lint`, the full suite of each subproject the PR or
    the resolution touches, and `make -C frontend-sdk drift` when the
-   contract is involved. Check that every hunk of the PR's own diff survived with
-   `tz-skills:stack`'s diff check, comparing `git diff --binary <fork> <old head>` with
-   `git diff --binary origin/<base> HEAD`, where `<fork>` is
-   `git merge-base <old head> origin/<base>` taken before step 2. A difference outside the resolved hunks is a stop,
-   handled like a same-logic conflict.
+   contract is involved. Check that every hunk of the PR's own diff survived: load
+   `tz-skills:stack` and run its diff check (its `same-diff.sh`) on
+   `git diff --binary <fork> <old head>` and `git diff --binary origin/<base> HEAD`,
+   where `<fork>` is `git merge-base <old head> origin/<base>` taken before step 2. A
+   difference outside the resolved hunks is a stop, handled like a same-logic conflict.
 5. Push with a lease on the head you read: a rebased draft needs it, and a merged PR's
    push is a fast-forward the lease still guards. Comment once naming the base commit
    brought in, each resolved file and how, and the checks run. Cascade the rungs above
