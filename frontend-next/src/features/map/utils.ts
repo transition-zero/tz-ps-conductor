@@ -97,11 +97,15 @@ function feature<G, P>(geometry: G, properties: P): Feature<G, P> {
 
 type BranchSymbol = { glyph: string; rotate: number; offset: Position };
 
+// MapLibre draws a latitude past this at this; at ±90 the projection is infinite.
+const MAX_LATITUDE = 85.051129;
+
 // Web Mercator, y growing down the screen as MapLibre's pixels do.
 function project([lon, lat]: Position): Position {
+	const bounded = Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat));
 	return [
 		(lon * Math.PI) / 180,
-		-Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
+		-Math.log(Math.tan(Math.PI / 4 + (bounded * Math.PI) / 360)),
 	];
 }
 

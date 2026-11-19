@@ -484,6 +484,24 @@ describe("drawNetwork branch symbols", () => {
 		expect(west?.offset[1]).toBeCloseTo(east?.offset[1] ?? 0);
 	});
 
+	test("points an arrow along a link between buses at the pole", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: [
+					{ name: "pole-west", x: 1, y: -90 },
+					{ name: "pole-east", x: 2, y: -90 },
+				],
+				links: [{ name: "polar", bus0: "pole-west", bus1: "pole-east" }],
+			}),
+		);
+
+		// Assert
+		const [arrow] = symbols(drawn);
+		expect(arrow?.rotate).toBeCloseTo(0);
+		expect(arrow?.at.every(Number.isFinite)).toBe(true);
+	});
+
 	test("gives each leg of a fan its own arrow at the leg's midpoint", () => {
 		// Act
 		const drawn = draw(
