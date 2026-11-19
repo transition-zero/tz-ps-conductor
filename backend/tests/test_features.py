@@ -19,7 +19,6 @@ from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
-from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403

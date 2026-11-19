@@ -28,6 +28,7 @@ from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expan
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        ConstraintEntry,
         DerivedValueCells,
         DerivedValueChange,
         DerivedValueEntry,
@@ -84,6 +85,7 @@ class HttpNetworkDriver(HttpDriver):
         self._preview: ReadPreview | None = None
         self._check: dict[str, list[dict[str, Any]]] | None = None
         self._sent_derived_values: list[str] = []
+        self._sent_constraints: list[str] = []
 
     def has_network(
         self,
@@ -368,6 +370,108 @@ class HttpNetworkDriver(HttpDriver):
                 f"{self._sent_derived_values}"
             )
         return self._sent_derived_values.index(name)
+
+    def has_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        expect(self._write_constraints(constraints, None), httpx.codes.OK)
+
+    def set_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None = None
+    ) -> None:
+        self._start_action()
+        response = self._write_constraints(constraints, title)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+
+    def make_with_constraints(
+        self, project: str, network: str, framework: str, constraints: Sequence[ConstraintEntry]
+    ) -> None:
+        self._project, self._name, self._framework = project, network, framework
+        self._refusal = None
+        self._sent_constraints = [entry.name for entry in constraints]
+        body = {
+            "name": network,
+            "framework": framework,
+            "timesteps": [],
+            "constraints": [asdict(entry) for entry in constraints],
+        }
+        response = self._send("POST", f"/projects/{project}/networks", json=body)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.CREATED)
+
+    def confirm_constraints(
+        self, constraints: Sequence[ConstraintEntry], version: VersionChoice | None
+    ) -> None:
+        params = {} if version is None else {"version": self._choose_version(version)}
+        response = self._send("GET", self._network_path(), params=params)
+        expect(response, httpx.codes.OK)
+        found = response.json()["constraints"]
+        expected = [asdict(entry) for entry in constraints]
+        if found != expected:
+            raise AssertionError(f"expected the constraints {expected}, found {found}")
+
+    def confirm_constraint_refused(self, name: str, problem: ExpressionProblem) -> None:
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("invalid-constraints",),
+            f"constraint {name!r} is refused",
+        )
+        if name not in self._sent_constraints:
+            raise AssertionError(
+                f"expected {name!r} among the constraints sent, found {self._sent_constraints}"
+            )
+        location = f"body.constraints.{self._sent_constraints.index(name)}.expression"
+        found = [
+            (error.get("message", ""), error.get("position"), error.get("end"))
+            for error in refusal.get("errors", [])
+            if error.get("location") == location
+        ]
+        expected = (problem.message, problem.position, problem.end)
+        if [_match_problem(held, expected) for held in found] != [True]:
+            raise AssertionError(
+                f"expected constraint {name!r} refused with {expected}, found {found}"
+            )
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("validation-failed",),
+            f"two constraints share the name {name!r}",
+        )
+        messages = [error["message"] for error in refusal.get("errors", [])]
+        if not any(
+            "constraint names are not unique" in message.casefold()
+            and name.casefold() in message.casefold()
+            for message in messages
+        ):
+            raise AssertionError(
+                f"expected a refusal naming the repeated name {name!r}, found {messages}"
+            )
+
+    def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None:
+        self._get_compared().confirm_constraint(name, change)
+
+    def confirm_constraint_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        self._get_compared().confirm_constraint_changed(name, fields)
+
+    def _write_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None
+    ) -> httpx.Response:
+        self._sent_constraints = [entry.name for entry in constraints]
+        body: dict[str, object] = {"constraints": [asdict(entry) for entry in constraints]}
+        if title is not None:
+            body["title"] = title
+        return self._send(
+            "PUT",
+            f"{self._network_path()}/constraints",
+            json=body,
+            headers=self._expect_version_read(),
+        )
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
@@ -697,7 +801,16 @@ class HttpNetworkDriver(HttpDriver):
             timesteps=(_summarise(timesteps["from"]), _summarise(timesteps["to"])),
             description_changed=compared["description"]["changed"],
             description=(compared["description"]["from"], compared["description"]["to"]),
-            constraints_changed=any(compared["constraints"].values()),
+            constraints_added=frozenset(held["name"] for held in compared["constraints"]["added"]),
+            constraints_removed=frozenset(
+                held["name"] for held in compared["constraints"]["removed"]
+            ),
+            constraints_changed={
+                held["name"]: tuple(
+                    (field["field"], field["from"], field["to"]) for field in held["fields"]
+                )
+                for held in compared["constraints"]["changed"]
+            },
             derived_values_added=frozenset(
                 held["name"] for held in compared["derived_values"]["added"]
             ),

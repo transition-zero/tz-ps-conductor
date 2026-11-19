@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from tests.acceptance.drivers.interfaces import (
     CellDimension,
     ComparedChange,
+    ConstraintEntry,
     DerivedValueCells,
     DerivedValueChange,
     DerivedValueEntry,
@@ -136,6 +137,56 @@ class NetworkDsl:
 
     def list_constraint_names(self) -> list[str]:
         return list(self._constraint_names)
+
+    def has_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        constraints = parse_constraints(table)
+        self._driver.has_constraints(constraints)
+        self._constraint_names = [held.name for held in constraints]
+
+    def set_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.set_constraints(parse_constraints(table))
+
+    def set_constraint(self, name: str, expression: str, title: str) -> None:
+        self._driver.set_constraints([ConstraintEntry(name, expression)], title)
+
+    def remove_constraints(self) -> None:
+        self._driver.set_constraints([])
+
+    def make_with_constraints(self, framework: str, table: Sequence[Sequence[str]]) -> None:
+        self._driver.make_with_constraints(
+            self._root.project.name,
+            self._root.project.network_name,
+            framework,
+            parse_constraints(table),
+        )
+
+    def confirm_constraints(
+        self, table: Sequence[Sequence[str]], version: str | None = None
+    ) -> None:
+        self._driver.confirm_constraints(
+            parse_constraints(table), None if version is None else _VERSIONS[version]
+        )
+
+    def confirm_no_constraints(self) -> None:
+        self._driver.confirm_constraints([], None)
+
+    def confirm_not_made(self) -> None:
+        self._driver.confirm_not_listed(self._root.project.name, self._root.project.network_name)
+
+    def confirm_constraint_refused(self, name: str, position: int, end: int, message: str) -> None:
+        self._driver.confirm_constraint_refused(
+            name, ExpressionProblem("error", message, position, end)
+        )
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        self._driver.confirm_constraints_refused_as_repeated(name)
+
+    def confirm_constraint_compared(self, name: str, change: str) -> None:
+        self._driver.confirm_constraint_compared(name, _DERIVED_VALUE_CHANGES[change])
+
+    def confirm_constraint_changed(self, name: str, fields: str) -> None:
+        """``fields`` is as ``description from "old" to "new" and expression from ...``."""
+        self._driver.confirm_constraint_changed(name, parse_changed_fields(fields))
 
     def set_alternating_timestep_weights(self, first: float, second: float) -> None:
         self._driver.set_series(
@@ -652,11 +703,36 @@ def parse_cell_rows(listed: str) -> dict[str | None, list[float]]:
     return rows
 
 
+def parse_constraints(table: Sequence[Sequence[str]]) -> list[ConstraintEntry]:
+    """``table`` names its columns in its first row: ``name`` and ``expression``, and
+    ``description`` where the scenario sets it."""
+    header, *rows = table
+    return [ConstraintEntry(**dict(zip(header, row, strict=True))) for row in rows]
+
+
 def parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:
     """``table`` names its columns in its first row: ``name`` and ``expression``, and
     ``unit`` and ``description`` where the scenario sets them."""
     header, *rows = table
     return [DerivedValueEntry(**dict(zip(header, row, strict=True))) for row in rows]
+
+
+_CHANGED_FIELD = re.compile(r'(?P<field>\w+) from "(?P<before>.*?)" to "(?P<after>.*?)"(?=$| and )')
+
+
+def parse_changed_fields(text: str) -> list[tuple[str, str, str]]:
+    parsed = []
+    position = 0
+    while True:
+        match = _CHANGED_FIELD.match(text, position)
+        if match is None:
+            raise ValueError(
+                f"{text[position:]!r} is not a field changed from one value to another"
+            )
+        parsed.append((match["field"], match["before"], match["after"]))
+        if match.end() == len(text):
+            return parsed
+        position = match.end() + len(" and ")
 
 
 def _parse_value(text: str) -> float | None:

@@ -11,11 +11,7 @@ from tz_ps_models import ComponentModel, ComponentType, Framework
 from tests.steps.api_client import (
     create_network,
     create_project,
-    get,
     network_url,
-    networks_url,
-    post,
-    put,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
@@ -60,23 +56,6 @@ def _(
 
 @when(
     parsers.re(
-        r'network "(?P<network>[^"]+)" is created in "(?P<project>[^"]+)" on the '
-        r'"(?P<framework>[^"]+)" framework with the constraints (?P<constraints>\[.*\])$'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    network: str,
-    project: str,
-    framework: str,
-    constraints: str,
-) -> None:
-    body = {"name": network, "framework": framework, "constraints": json.loads(constraints)}
-    lifecycle_context.response = post(_client(lifecycle_context), networks_url(project), body)
-
-
-@when(
-    parsers.re(
         r"the constraints of the network are replaced with (?P<constraints>\[.*\])"
         r'(?: titled "(?P<title>[^"]+)")?'
         r'(?: if it is still at version "(?P<label>[^"]+)")?$'
@@ -95,41 +74,6 @@ def _(
         _constraints_url(), json=body, headers=headers
     )
     lifecycle_context.response = response
-
-
-@when(
-    parsers.re(
-        r'the constraints of network "(?P<network>[^"]+)" of "(?P<project>[^"]+)" are replaced '
-        r"with (?P<constraints>\[.*\])$"
-    )
-)
-def _(lifecycle_context: LifecycleContext, network: str, project: str, constraints: str) -> None:
-    lifecycle_context.response = put(
-        _client(lifecycle_context),
-        _constraints_url(project, network),
-        {"constraints": json.loads(constraints)},
-    )
-
-
-@when(parsers.parse("the constraints of the network are sent the body {body}"))
-def _(lifecycle_context: LifecycleContext, body: str) -> None:
-    lifecycle_context.response = put(
-        _client(lifecycle_context), _constraints_url(), json.loads(body)
-    )
-
-
-@when(parsers.parse('network "{network}" of "{project}" is fetched at version "{label}"'))
-def _(
-    lifecycle_context: LifecycleContext,
-    versions_context: VersionsContext,
-    network: str,
-    project: str,
-    label: str,
-) -> None:
-    version = versions_context.by_label[label]
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
-    )
 
 
 @then(parsers.re(r"the network reports the constraints (?P<constraints>\[.*\])$"))

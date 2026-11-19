@@ -142,6 +142,13 @@ class DerivedValueEntry:
     description: str = ""
 
 
+@dataclass(frozen=True)
+class ConstraintEntry:
+    name: str
+    expression: str
+    description: str = ""
+
+
 ProblemSeverity = Literal["error", "warning"]
 
 
@@ -579,6 +586,49 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_derived_value_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        """``fields`` holds every field that changed, as its name and the values before and
+        after."""
+        ...
+
+    def has_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        """Replaces the constraints the network holds with ``constraints``."""
+        ...
+
+    def set_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None = None
+    ) -> None:
+        """Replaces the network's constraints, while it is still at the version read, if the
+        modeller read one. A refusal is kept, not raised."""
+        ...
+
+    def make_with_constraints(
+        self, project: str, network: str, framework: str, constraints: Sequence[ConstraintEntry]
+    ) -> None:
+        """Makes a network with no components or snapshots, holding ``constraints``. A
+        refusal is kept, not raised."""
+        ...
+
+    def confirm_constraints(
+        self, constraints: Sequence[ConstraintEntry], version: VersionChoice | None
+    ) -> None:
+        """The network holds exactly ``constraints``, in this order, at ``version``, or at its
+        current version with None."""
+        ...
+
+    def confirm_constraint_refused(self, name: str, problem: ExpressionProblem) -> None:
+        """The last write was refused at constraint ``name`` with ``problem`` alone, its
+        message starting with ``problem``'s."""
+        ...
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        """The last write was refused because two constraints share ``name``, in any case."""
+        ...
+
+    def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None: ...
+
+    def confirm_constraint_changed(
         self, name: str, fields: Sequence[tuple[str, object, object]]
     ) -> None:
         """``fields`` holds every field that changed, as its name and the values before and
@@ -1743,6 +1793,19 @@ class MethodFacts:
     has_objective: bool
 
 
+QuantityKind = Literal["variable", "input"]
+
+
+@dataclass(frozen=True)
+class VocabularyQuantity:
+    """A quantity a custom constraint may name, as ``Type.attribute``, with the keys that
+    filter its components."""
+
+    name: str
+    kind: QuantityKind
+    filter_keys: tuple[str, ...]
+
+
 class FrameworkDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
@@ -1879,6 +1942,39 @@ class FrameworkDriver(Protocol):
         ...
 
     def confirm_method_description(self, framework: str, method: str, description: str) -> None: ...
+
+    def confirm_takes_constraints(self, framework: str) -> None:
+        """A network of the framework may hold custom constraints."""
+        ...
+
+    def confirm_vocabulary_includes(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        """The constraint vocabulary holds each of ``quantities``, among others."""
+        ...
+
+    def confirm_vocabulary_lists(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        """The constraint vocabulary holds exactly ``quantities``, in this order."""
+        ...
+
+    def confirm_vocabulary_names_none(self, framework: str, names: Sequence[str]) -> None: ...
+
+    def confirm_vocabulary_order(self, framework: str, component_types: Sequence[str]) -> None:
+        """The vocabulary names the quantities of exactly ``component_types``, one type after
+        another in this order, and each type's variables before its inputs."""
+        ...
+
+    def confirm_vocabulary_filter_keys(self, framework: str, keys: Sequence[str]) -> None:
+        """Every key any quantity takes, in the order first taken."""
+        ...
+
+    def confirm_measure_keys(self, framework: str, keys: Sequence[str]) -> None:
+        """The keys a run's measures may be grouped and filtered by, in this order."""
+        ...
+
+    def confirm_vocabulary_not_installed(self, framework: str) -> None: ...
 
 
 class CapabilityDriver(Protocol):
