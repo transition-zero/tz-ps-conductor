@@ -59,7 +59,7 @@ All in `frontend-next`; no backend or contract change.
 - `src/routes/_shell/projects/$project/index.tsx`: `beforeLoad` awaits `getGetProjectQueryOptions(project)` (`isApiNotFound` → `notFound()`, as `networks/$name.tsx:9-20`); `loader` prefetches `getListNetworksQueryOptions(project)` with a `pendingComponent`; `validateSearch` for `search` and `sort`.
 - `src/features/projects/project-page.tsx`: `PageHeader` with the title, ⓘ, `ProjectMenu`, Search networks, `NewNetworkButton`; the table; the selection bar.
 - `src/features/projects/use-rename-project.ts`: Decision 5, the one rename path for the menu's dialog, the title and the drawer.
-- `src/features/projects/project-menu.tsx` (#2205): `onRenamed` and `onDeleted` props, so this page follows a rename and goes to `/projects` after a delete; Home's cards keep today's behaviour.
+- `src/features/projects/project-menu.tsx` (#2205): `onRename` and `onDeleted` props, so this page's Rename… opens the title's inline editor and a delete goes to `/projects`; Home's cards keep today's Rename dialog.
 - `src/features/networks/networks-table.tsx`: hide the Project column, sortable columns sorted on the client, and pass-through for selection.
 - `src/features/networks/utils.ts`: `networkRow(network: Network): NetworkSummary`.
 - `src/components/data-grid/`: client sort (AG Grid's own comparators when the caller sorts nothing on the server) and a no-rows overlay that keeps the header.
@@ -80,7 +80,7 @@ Tests go through what the user sees (`renderWithRouter`, MSW with the SDK's hand
 | A network whose current version a solve wrote as infeasible reads "Infeasible"; one saved since reads "Not run"; no `list_runs` request | route test |
 | An empty project shows Import a network and Blank network with no heading and no search; `/projects/nope` shows Not found; a failed read shows the problem's `detail` | route test |
 | New network's Blank and Import open with this project chosen | route test |
-| Renaming from the ⋯ lands on `/projects/<new>` with the new title, and no request goes to the old name after the rename answers; a 409 keeps the dialog open with its `detail` | route test |
+| Rename… in the ⋯ opens the title's inline editor; saving lands on `/projects/<new>` with the new title, and no request goes to the old name after the rename answers; a 409 keeps the editor open with its `detail` | route test |
 | Renaming from the title: Enter saves and follows; Escape restores and sends nothing; a 409 leaves the editor open with the draft | route test |
 | Delete project… goes to `/projects` and toasts | route test |
 | Ticking two shows "2 selected"; × clears; a search clears ticks | route test |

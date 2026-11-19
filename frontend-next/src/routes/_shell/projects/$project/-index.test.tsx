@@ -694,6 +694,49 @@ test("a delete that lands after the person has left leaves them where they went"
 	expect(router.state.location.pathname).toBe("/");
 });
 
+test("a delete that lands while another project opens leaves the person going there", async () => {
+	// Arrange
+	let releaseDelete = () => {};
+	let releaseTaken = () => {};
+	const takenHeld = new Promise<void>((resolve) => {
+		releaseTaken = resolve;
+	});
+	server.use(
+		getDeleteProjectMockHandler(
+			() =>
+				new Promise<void>((resolve) => {
+					releaseDelete = resolve;
+				}),
+		),
+		getGetProjectMockHandler(async ({ params }) => {
+			if (params.project === "Taken") await takenHeld;
+			const found = projects.find((p) => p.name === params.project);
+			if (!found) throw problem(404, "No such project.");
+			return found;
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.click(await confirmDelete());
+	const going = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+
+	// Act
+	releaseDelete();
+	await screen.findByText("Deleted Aurelia");
+	releaseTaken();
+	await act(() => going);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Taken"),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(router.state.location.pathname).toBe("/projects/Taken");
+});
+
 test("a project whose own read answers 404 shows Not found", async () => {
 	// Arrange
 	const { queryClient } = await openPage();
@@ -1029,6 +1072,43 @@ test("a search still being typed stays with its project when another opens", asy
 	).toHaveValue("");
 });
 
+test("a search whose wait ends while another project opens stays with its own project", async () => {
+	// Arrange
+	let releaseTaken = () => {};
+	const takenHeld = new Promise<void>((resolve) => {
+		releaseTaken = resolve;
+	});
+	server.use(
+		getGetProjectMockHandler(async ({ params }) => {
+			if (params.project === "Taken") await takenHeld;
+			const found = projects.find((p) => p.name === params.project);
+			if (!found) throw problem(404, "No such project.");
+			return found;
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"wind",
+	);
+	const going = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Taken" },
+	});
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+
+	// Act
+	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+	releaseTaken();
+	await act(() => going);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Taken"),
+	);
+	expect(router.state.location.search).toEqual({});
+});
+
 async function tickRow(name: string) {
 	const id = gridTestId.selectionColumnCheckbox(`Aurelia/${name}`);
 	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
@@ -1068,6 +1148,28 @@ test("ticking two shows 2 selected, Clear selection clears both, and a search cl
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["A"]));
 	expect(bar()).toBeNull();
+});
+
+test("a search that leaves the same rows showing still clears the ticks", async () => {
+	// Arrange
+	networks = [network("Wind A", 0), network("Wind B", 1)];
+	const { router } = await openPage();
+	await tickRow("Wind A");
+	await tickRow("Wind B");
+	expect(bar()).toHaveTextContent("2 selected");
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"wind",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ search: "wind" }),
+	);
+	expect(rowNames()).toEqual(["Wind A", "Wind B"]);
+	await waitFor(() => expect(bar()).toBeNull());
 });
 
 test("a header click clears the ticks", async () => {
@@ -1416,6 +1518,38 @@ test("deleting every network where one is refused shows the toast and brings tha
 		await screen.findByRole("grid", { name: "Networks" }),
 	).toBeInTheDocument();
 	await waitFor(() => expect(rowNames()).toEqual(["B"]));
+});
+
+test("a refused network comes back even when the read after the delete fails", async () => {
+	// Arrange
+	let listFails = false;
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			listFails = true;
+			if (params.name === "B") throw problem(500, "B is busy.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+		getListNetworksMockHandler(() => {
+			if (listFails) throw problem(503, "Down.");
+			return { ...empty, items: networks, total: networks.length };
+		}),
+	);
+	await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 2 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not delete B: B is busy."),
+	).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {
