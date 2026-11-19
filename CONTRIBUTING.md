@@ -182,20 +182,23 @@ Three routes make a commit that the git hook never sees:
 
 No later commit can add a trailer to an earlier one, so the only repair rewrites the
 branch. **This is the one exception to the rule above against rebasing a pull request
-under review.** Sign the branch off without moving it onto newer `main`, check that the
-rebase changed no file, then push:
+under review.** The rebase replays your own commits and drops the merge commits, so a
+conflict you resolved inside a merge of `main` is not replayed with them. Keep a branch
+at the old tip, sign the branch off without moving it onto newer `main`, and push only
+when nothing differs from that tip:
 
 ```bash
+git branch before-signoff
 git rebase --signoff "$(git merge-base HEAD origin/main)"
-git diff --stat ORIG_HEAD
-git push --force-with-lease
+git diff --stat --exit-code before-signoff && git push --force-with-lease
 ```
 
-The rebase replays your own commits and drops the merge commits, so a conflict you
-resolved inside a merge of `main` is not replayed with them. `git diff --stat ORIG_HEAD`
-prints nothing when the rebase kept every change. Where it names a file, that file holds a
-change that lived only in a merge commit: apply that change again as a new commit, and
-sign that one off too.
+`git diff --stat --exit-code` exits non-zero and stops the push when the trees differ, and
+names the files that differ. Each one holds a change that lived only in a merge commit:
+apply that change again as a new commit, sign that one off too, and run the comparison
+again. Compare against a branch and not against `ORIG_HEAD`, which a `git reset` while
+you resolve a conflict moves. Delete the branch with `git branch -D before-signoff` once
+the push succeeds.
 
 `scripts/check_dco.sh` prints the rebase command when it fails. Where the branch is a rung
 of a stack, cascade the branches above it afterwards.
