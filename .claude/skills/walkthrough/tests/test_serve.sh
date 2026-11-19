@@ -6,7 +6,7 @@ port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 # A fake uv that records how it was called and serves a static /api/projects.
 cat >"$d/bin/uv" <<FAKE
 #!/usr/bin/env bash
-printf '%s\n' "\$PWD" "\$*" "\$TZ_PS_COMPOSER_CONFIG" >"$d/called"
+printf '%s\n' "\$PWD" "\$*" "\$TZ_PS_CONDUCTOR_CONFIG" >"$d/called"
 exec python3 -m http.server $port --bind 127.0.0.1 --directory "$d/site"
 FAKE
 chmod +x "$d/bin/uv"

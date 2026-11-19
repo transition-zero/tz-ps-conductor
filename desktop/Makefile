@@ -18,7 +18,7 @@ payload:
 package: payload
 	pnpm package
 
-# Runs the app against the tz-ps-conductor that TZ_PS_COMPOSER_DESKTOP_BACKEND names,
+# Runs the app against the tz-ps-conductor that TZ_PS_CONDUCTOR_DESKTOP_BACKEND names,
 # or the one on PATH.
 start:
 	pnpm start

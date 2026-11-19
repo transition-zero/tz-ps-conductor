@@ -5,6 +5,9 @@ Issue: 2221
 
 The decisions (1–20) are recorded on epic #2221.
 
+The owner dropped the PostgreSQL migration on 2026-11-18, because no deployment uses
+PostgreSQL yet (decisions 4 and 19, as amended).
+
 ## Goal and scope
 
 Rename the app from Composer ("TZ Power System Composer") to **Conductor**, in all three
@@ -40,7 +43,8 @@ little. Where a break would lose a user's data, the design migrates it.
   We register our queues at every start (`tz_ps_durable_runner/runtime.py:221-228,274-286`),
   so changing `APP_NAME` (`runtime.py:60`) alone stops every existing root from starting.
   DBOS provides `rename_application` (`dbos/_client.py:2011`), which has to run before
-  `DBOS.launch()`, with nothing else using the database.
+  `DBOS.launch()`, with nothing else using the database. Only SQLite renames: a PostgreSQL
+  deployment starts fresh under the new name.
 - **Stored workflow runs hold the package name.** The generator writes
   `from tz_ps_composer import Network` (`tz_ps_workflow/_imports.py:53,69`) into code kept in
   the object store. A read back requires byte-for-byte equality with today's output
@@ -81,9 +85,11 @@ little. Where a break would lose a user's data, the design migrates it.
 - `backend/libs/*`: imports; entry-point groups in every `pyproject.toml`; `APP_NAME`,
   `APPLICATION_VERSION` and the DBOS rename in `tz_ps_durable_runner`; the default root in
   `tz_ps_datawarehouse`; the git commit author (`_git.py:491`); `LogSource`; the `.nc` key;
-  the workflow import rewrite; solver-internal constraint names
-  (`solver_pypsa/_custom_constraints.py:69`, `solver_calliope/_custom_constraints.py:121`,
-  `calliope/rules.py:33`); `tz_ps_app`'s CLI name.
+  the workflow import rewrite; the PyPSA solve's constraint names
+  (`solver_pypsa/_custom_constraints.py:69`); `tz_ps_app`'s CLI name. The Calliope file's
+  `composer` attribute and its `composer_constraints` (`calliope/rules.py:33`) and
+  `composer_{index}` (`tz_ps_files_calliope/custom_constraints.py:108`) maths names stay in
+  this rung; decision 22 on epic #2221 places them.
 - `backend/` config: `pyproject.toml` (the distribution, import-linter), `mutation.toml`,
   `release/pyproject.toml` and its generator, `ci_scripts/*`, `uv.lock`,
   `tests/function_verbs_allow_list.txt`.
@@ -102,17 +108,23 @@ little. Where a break would lose a user's data, the design migrates it.
 | --- | --- |
 | The app shows "Conductor" in the shell, the title and the update banner | Frontend component tests for the shell and banner; `top-bar.test.tsx` |
 | `tz-ps-conductor serve` starts and serves the frontend and the API | `make release-smoke` on the renamed wheel; `test_release_manifest.py` |
-| A root whose DBOS rows belong to `tz-ps-composer` starts under the new name, and recovers a pending import | A BDD scenario that launches the durable runtime on a system database seeded under the old name, on SQLite and PostgreSQL |
-| Two new processes starting at once on PostgreSQL rename once and both launch | A PostgreSQL test with two starters, and one restarted after a rename stopped part way |
+| A root whose DBOS rows belong to `tz-ps-composer` starts under the new name, and recovers a pending import | A test that launches the durable runtime on a SQLite system database seeded under the old name, and one restarted after a rename stopped part way |
 | A workflow run stored before the rename still shows its graph and code, and recovers | A `tz_ps_workflow` test that stores a module generated with the old import line, reads its graph, and recovers and runs it to its end |
 | Only `~/tz-ps-composer` exists → it moves, and `config.json` keeps its settings | A BDD scenario with `HOME` redirected; one case each for both folders existing, the old root locked, a `root_path` naming the old default, `--root` given, two migrators at once, and a crash between the config rewrite and the rename |
 | The desktop copies old userData, skipping `Singleton*`, and keeps its port | `desktop/tests` against a fake appData folder, including an interrupted copy |
 | The desktop refuses to copy while the old app runs | A `desktop/tests` case with a live old single-instance lock |
 | A packaged app keeps the old app's drafts and remembered columns | The packaged desktop check in `desktop.yml`, seeded with an old profile |
-| A Windows install upgrades the old app in place | A packaged upgrade check in `desktop.yml` |
+| A Windows install upgrades the old app in place | A `desktop/tests` check that `nsis.guid` is the GUID electron-builder derived from the old appId (owner, 2026-11-18: no packaged test) |
 | Stored run log lines with source `composer` read back as `conductor` | A run store contract test on SQLite and PostgreSQL |
 | An `.nc` file exported before the rename keeps its constraints and timestep flag on import | An import test with a fixture file carrying the `composer` meta key, and one carrying both keys |
 | A new backend and an old one cannot both hold one root, whichever starts first | Child-process tests: an old-style holder of `composer.lock` refuses a new start; a new holder refuses an old-style start; a failed second lock releases the first |
 | Drafts saved in the `composer` database are offered after the rename, and the old database is emptied and closed to old builds | Frontend tests: a seeded old database at versions 1–3 with both stores; an old tab open during the migration; two new tabs migrating at once; a copy that aborts part way; the e2e draft journey |
 | Remembered columns and costs survive the first load after the rename | A frontend test that seeds `composer.*` keys and reads them through the column chooser and the cost calculator |
 | No `composer` remains outside the allowed places | A grep check in CI, added by the last rung, listing what may keep the old name: `docs/specs/`; the `composer.draft.*` read; the read-old aliases and their test fixtures; the old lock file (decision 10); the old drafts database (decision 14); the old userData and root folder names the migrations read; and the repository URLs and Pages path, until the repository is renamed |
+
+## Left for later
+
+- **A packaged Windows upgrade test.** The in-place upgrade is pinned by the GUID only:
+  sub-issue 6 (#2227) tests that `nsis.guid` is the one electron-builder derived from the
+  old appId, and no packaged test installs the renamed app over the old one, by hand or
+  through electron-updater (owner, 2026-11-18).

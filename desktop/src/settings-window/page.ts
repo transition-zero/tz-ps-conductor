@@ -395,8 +395,8 @@ function showReadOnly(): void {
 			? `${access.path} cannot be read, so these settings cannot be changed here: ${access.error}`
 			: access.kind === "inline"
 				? access.error === undefined
-					? "TZ_PS_COMPOSER_CONFIG holds these settings, so they cannot be changed here."
-					: `TZ_PS_COMPOSER_CONFIG cannot be read: ${access.error}`
+					? "TZ_PS_CONDUCTOR_CONFIG holds these settings, so they cannot be changed here."
+					: `TZ_PS_CONDUCTOR_CONFIG cannot be read: ${access.error}`
 				: "";
 }
 

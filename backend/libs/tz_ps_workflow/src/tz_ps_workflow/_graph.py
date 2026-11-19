@@ -18,9 +18,13 @@ from tz_ps_workflow.errors import VariableNotFoundError
 
 @dataclass(frozen=True)
 class Variable:
+    """``framework`` names the framework of a network variable, and is None for every other
+    variable."""
+
     name: str
     value_type: type
     default: object = Parameter.empty
+    framework: str | None = None
 
     @property
     def has_default(self) -> bool:

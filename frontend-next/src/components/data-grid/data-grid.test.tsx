@@ -434,13 +434,17 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 				: gridTestId.autoGroupCell("row-group-technology-wind"),
 		),
 	).toHaveTextContent("wind");
-	expect(
-		await screen.findByTestId(
-			community
-				? gridTestId.textFilterInstanceInput(technologyFilter)
-				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-		),
-	).toBeInTheDocument();
+	// The filter popup can re-render after it opens, so the input is queried again until
+	// the one in the page is found, not held from a first render.
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(
+				community
+					? gridTestId.textFilterInstanceInput(technologyFilter)
+					: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+			),
+		).toBeInTheDocument(),
+	);
 });
 
 test("a numeric column with a class of its own stays right-aligned", async () => {

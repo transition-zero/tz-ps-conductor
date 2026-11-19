@@ -311,7 +311,7 @@ export function workflowRunGraph(
 		workflow: {
 			name: "raise-gas",
 			variables: [
-				{ name: "base", type: "NetworkRef" },
+				{ name: "base", type: "NetworkRef", framework: "pypsa" },
 				{ name: "step_mw", type: "float", default: 20.0 },
 				{ name: "max_passes", type: "int", default: 10 },
 			],
