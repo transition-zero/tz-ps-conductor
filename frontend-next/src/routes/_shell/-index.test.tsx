@@ -765,6 +765,7 @@ function serveQuickLook(
 				url_token: token,
 				component_type: token,
 				field_count: 1,
+				display: { glyph: "generic", rank: 0, visibility: "always" },
 			})),
 		}),
 		getGetNetworkSnapshotWeightingsMockHandler({
