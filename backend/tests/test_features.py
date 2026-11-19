@@ -56,7 +56,6 @@ from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
 from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
-from tests.steps.run_cancellations import *  # noqa: F401, F403
 from tests.steps.run_comparisons import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
@@ -66,7 +65,6 @@ from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
-from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403

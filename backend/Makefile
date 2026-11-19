@@ -49,9 +49,8 @@ test-bdd-repeat:
 test-contract:
 	uv run pytest tests/contract -n auto
 
-# pytest fails on a path that does not exist, and tests/component/ has no tests yet.
 test-component:
-	$(if $(wildcard tests/component),uv run pytest tests/component -n auto,@echo "tests/component/ does not exist yet: no component tests to run.")
+	uv run pytest tests/component -n auto
 
 coverage:
 	uv run pytest --cov -n auto
