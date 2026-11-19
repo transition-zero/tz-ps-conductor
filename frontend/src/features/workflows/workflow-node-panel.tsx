@@ -1,4 +1,6 @@
+import { OnLimit } from "@tz-ps-composer/sdk/generated/model/onLimit";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
+import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
 import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
@@ -9,8 +11,15 @@ import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflow
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import { Button } from "#/ui/components/button";
 import { FieldError } from "#/ui/components/field";
+import { listNetworkSources } from "./network-sources";
 import { stepLabel } from "./step-list";
 import { StepValueField } from "./step-value-field";
+import {
+	listGapsOfStep,
+	NEEDS_A_VALUE,
+	type WorkflowGap,
+} from "./workflow-gaps";
+import { LOOP_FIELDS } from "./workflow-node-fields";
 import { listNetworkVariables } from "./workflow-variables-panel";
 
 const NO_SELECTION = "Pick a node to edit it.";
@@ -20,13 +29,23 @@ export interface NodePanelProps {
 	node: WorkflowNode | undefined;
 	// The refusal the check answered, which belongs to one node and one of its parameters.
 	refusal?: WorkflowRefusal;
+	// Each required argument of the draft that has no value, over every node.
+	gaps: readonly WorkflowGap[];
+	// The draft itself, which says which networks a step can read.
+	form: WorkflowForm;
 	description: WorkflowStepDescription | undefined;
+	// Every step the server lists, by its name, so a loop knows which of its own steps
+	// answers whether the network is feasible.
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>;
 	variables: readonly WorkflowVariable[];
 	onKeyword: (name: string, value: WorkflowValue) => void;
 	// The flattened entries of a `**` parameter: every keyword the step does not declare.
 	onChanges: (declared: ReadonlySet<string>, value: WorkflowValue) => void;
-	onInput: (value: WorkflowValue) => void;
+	// Nothing takes the input key out, so the step reads the node above it again.
+	onInput: (value: WorkflowValue | undefined) => void;
 	onPasses: (value: WorkflowValue) => void;
+	// What the loop does once it reaches its pass limit.
+	onLimitReached: (onLimit: OnLimit) => void;
 	// The loop's stop test: the output it reads, and the value it then gives.
 	onFinishedWhen: (stepId: string) => void;
 	onRemove: () => void;
@@ -56,19 +75,25 @@ export function WorkflowNodePanel(props: NodePanelProps) {
 function NodeControls({
 	node,
 	description,
+	descriptions,
 	variables,
 	onKeyword,
 	onChanges,
 	onInput,
 	onPasses,
+	onLimitReached,
 	onFinishedWhen,
 	refusal,
+	gaps,
+	form,
 }: NodePanelProps & { node: WorkflowNode }) {
 	if (node.kind === "loop_until") {
 		return (
 			<LoopControls
 				node={node}
+				descriptions={descriptions}
 				onPasses={onPasses}
+				onLimitReached={onLimitReached}
 				onFinishedWhen={onFinishedWhen}
 				refusal={readRefusal(refusal, node.id, "max_passes")}
 			/>
@@ -80,6 +105,7 @@ function NodeControls({
 	if (description === undefined) {
 		return <p className="text-muted-foreground text-sm">{READ_ONLY}</p>;
 	}
+	const missing = listGapsOfStep(gaps, node.id);
 	return (
 		<>
 			{description.parameters.map((parameter, index) => (
@@ -91,8 +117,12 @@ function NodeControls({
 					references={listNetworkVariables(variables).map(
 						(variable) => variable.name,
 					)}
-					refusal={readRefusal(refusal, node.id, parameter.name)}
+					refusal={
+						readRefusal(refusal, node.id, parameter.name) ??
+						(missing.has(parameter.name) ? NEEDS_A_VALUE : undefined)
+					}
 					framework={readFramework(variables)}
+					sources={listNetworkSources(form, node.id, descriptions)}
 					value={readArgument(node, parameter, index, description)}
 					onChange={(value) =>
 						writeArgument(
@@ -106,32 +136,60 @@ function NodeControls({
 	);
 }
 
+const NO_STOPPING_STEP =
+	"No step of this loop answers whether the network is feasible, so the loop has no test to stop on. Add a Solve step to the loop.";
+
+const EMPTY_LOOP =
+	"This loop holds no step, so it cannot stop. Add a step to the loop, then choose the step that stops it.";
+
 function LoopControls({
 	node,
+	descriptions,
 	onPasses,
+	onLimitReached,
 	onFinishedWhen,
 	refusal,
 }: {
 	node: WorkflowLoopUntilNode;
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>;
 	onPasses: (value: WorkflowValue) => void;
+	onLimitReached: (onLimit: OnLimit) => void;
 	onFinishedWhen: (stepId: string) => void;
 	refusal: string | undefined;
 }) {
 	const held = findFinishedWhen(node);
-	const steps = listBodyStepIds(node);
+	const steps = listStoppingStepIds(node, descriptions);
+	const hasStep = node.body.some((part) => part.kind === "step");
 	return (
 		<>
 			<StepValueField
 				name="max_passes"
-				label="Pass limit"
+				label={LOOP_FIELDS.max_passes.label}
+				hint={LOOP_FIELDS.max_passes.hint}
 				type={{ kind: "integer", is_optional: false }}
 				refusal={refusal}
 				value={node.max_passes}
 				onChange={(value) => onPasses(value as WorkflowValue)}
 			/>
+			<StepValueField
+				name="on_limit"
+				label={LOOP_FIELDS.on_limit.label}
+				hint={LOOP_FIELDS.on_limit.hint}
+				type={{
+					kind: "enum",
+					is_optional: false,
+					allowed_values: [OnLimit.stop, OnLimit.continue],
+				}}
+				value={node.on_limit}
+				onChange={(value) => onLimitReached(value as OnLimit)}
+			/>
 			<div className="flex flex-col gap-1">
 				<p className="font-medium text-sm">Finished when</p>
-				{held === undefined ? (
+				{steps.length === 0 ? (
+					<p className="text-muted-foreground text-sm">
+						{hasStep ? NO_STOPPING_STEP : EMPTY_LOOP}
+					</p>
+				) : held === undefined ? (
 					<p className="text-muted-foreground text-sm">
 						The loop runs to its pass limit.
 					</p>
@@ -162,10 +220,27 @@ function findFinishedWhen(
 	return node.body.find((held) => held.kind === "finished_when");
 }
 
-function listBodyStepIds(node: WorkflowLoopUntilNode): string[] {
+/** The steps a loop can stop on: those whose output answers whether the network is
+ * feasible, which is the test `set_finished_when` reads. A step such as `save` answers a
+ * network reference and could never stop the loop. */
+function listStoppingStepIds(
+	node: WorkflowLoopUntilNode,
+	descriptions: Readonly<Record<string, WorkflowStepDescription>>,
+): string[] {
 	return node.body
 		.filter((held) => held.kind === "step")
+		.filter((held) => answersFeasible(descriptions[held.step]))
 		.map((held) => held.id);
+}
+
+function answersFeasible(
+	description: WorkflowStepDescription | undefined,
+): boolean {
+	const output = description?.output;
+	return (
+		output?.kind === "model" &&
+		(output.fields ?? []).some((field) => field.name === "is_feasible")
+	);
 }
 
 function describeFinishedWhen(held: WorkflowFinishedWhenNode): string {
@@ -296,6 +371,10 @@ function writeArgument(
 	const { parameter, index, description, value } = written;
 	if (parameter.type.kind === "attribute_changes") {
 		panel.onChanges(listDeclaredNames(description), value);
+		return;
+	}
+	if (parameter.type.kind === "network") {
+		panel.onInput(value ?? undefined);
 		return;
 	}
 	if (index === 0 && !parameter.is_keyword_only) {

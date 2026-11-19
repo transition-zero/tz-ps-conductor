@@ -2,6 +2,7 @@ import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
@@ -34,6 +35,7 @@ import {
 import { WorkflowGraph } from "./workflow-graph";
 import { WorkflowRunCode } from "./workflow-run-code";
 import {
+	describeNodeStatus,
 	isWorkflowRunInFlight,
 	NodeStatusPill,
 	secondsTaken,
@@ -127,6 +129,44 @@ export function WorkflowRunPage({
 	);
 }
 
+// A node whose status carries a reason, which is the node that ended the run. A run that
+// is still going shows none of them: an infeasible pass is what a loop is for.
+const STOPPING_STATUSES: ReadonlySet<string> = new Set([
+	"failed",
+	"infeasible",
+	"not_converged",
+]);
+
+const ENDED_BADLY: ReadonlySet<string> = new Set(["failed", "not_converged"]);
+
+/** The reason the run ended, in full, above the graph that marks the node. The graph cuts
+ * a long reason to the width of its node, so a reader would otherwise open the node to
+ * read it. */
+function RunFailure({
+	run,
+	nodes,
+}: {
+	run: WorkflowRun;
+	nodes: WorkflowRunNodes;
+}) {
+	const failed = nodes.nodes.filter(
+		(node) => node.detail !== null && STOPPING_STATUSES.has(node.status),
+	);
+	const last = ENDED_BADLY.has(run.status) ? failed.at(-1) : undefined;
+	if (last === undefined) {
+		return null;
+	}
+	return (
+		<Alert variant="destructive">
+			<WarningIcon />
+			<AlertTitle>
+				{last.step_id} {describeNodeStatus(last.status).text.toLowerCase()}
+			</AlertTitle>
+			<AlertDescription>{last.detail}</AlertDescription>
+		</Alert>
+	);
+}
+
 // The visual journeys mask each `time` element, because its text changes on each run.
 function RunTime({ run }: { run: WorkflowRun }) {
 	const time = describeRunTime(run);
@@ -157,6 +197,7 @@ function RunGraph({ id }: { id: string }) {
 			<RefreshFailed reads={[runRead, nodesRead]}>
 				The statuses could not be refreshed. They show the last answer.
 			</RefreshFailed>
+			<RunFailure run={runRead.data} nodes={nodesRead.data} />
 			<RunVariables
 				variables={graph.workflow.variables}
 				values={graph.values}

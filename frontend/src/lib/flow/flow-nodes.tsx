@@ -22,14 +22,28 @@ import {
 
 // Each class here draws at the sizes `flow-layout.ts` places by: h-10 is HEADER_HEIGHT,
 // leading-5 is LINE_HEIGHT, pb-2 is LINES_PADDING, px-3 is LINES_INSET and h-8 is STRIP_HEIGHT.
-export const NODE_TYPES = { box: BoxNode, note: NoteNode, frame: FrameNode };
+export const NODE_TYPES = {
+	box: BoxNode,
+	note: NoteNode,
+	frame: FrameNode,
+	mark: DropMarkNode,
+};
 
 // React Flow turns pointer events off on a node that cannot be selected or moved.
 const HOVERABLE = { pointerEvents: "auto" } as const;
 
 function BoxNode({ data }: NodeProps<FlowBoxNode>) {
+	// A fixed box is a part of the node that holds it, not a step of the column.
 	return (
-		<div className="flex h-full flex-col rounded-md border bg-card text-card-foreground shadow-xs">
+		<div
+			className={cn(
+				"flex h-full flex-col rounded-md border",
+				data.isFixed === true
+					? "border-dashed bg-muted/40 text-muted-foreground"
+					: "bg-card text-card-foreground shadow-xs",
+				data.isRefused === true && "border-destructive ring-2 ring-destructive",
+			)}
+		>
 			<Header
 				title={<Title title={data.title} description={data.description} />}
 				aside={data.aside}
@@ -39,6 +53,7 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 			<Lines
 				lines={data.lines}
 				reason={data.reason}
+				refusedName={data.refusedName}
 				charsPerLine={
 					data.expansion?.isExpanded ? data.charsPerLine : undefined
 				}
@@ -46,6 +61,11 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 			<Handles />
 		</div>
 	);
+}
+
+/** Where the node a modeller holds would land. */
+function DropMarkNode() {
+	return <div className="h-full w-full rounded-full bg-primary" />;
 }
 
 function NoteNode({ data }: NodeProps<FlowNoteNode>) {
@@ -59,7 +79,12 @@ function NoteNode({ data }: NodeProps<FlowNoteNode>) {
 
 function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 	return (
-		<div className="h-full rounded-lg border bg-muted/50">
+		<div
+			className={cn(
+				"h-full rounded-lg border bg-muted/50",
+				data.isRefused === true && "border-destructive",
+			)}
+		>
 			<Header
 				title={<CutText text={data.title} />}
 				aside={data.aside}
@@ -69,6 +94,7 @@ function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 			<Lines
 				lines={data.lines}
 				reason={data.reason}
+				refusedName={data.refusedName}
 				charsPerLine={
 					data.expansion?.isExpanded ? data.charsPerLine : undefined
 				}
@@ -176,10 +202,12 @@ function CutText({ text, className }: { text: string; className?: string }) {
 function Lines({
 	lines = [],
 	reason,
+	refusedName,
 	charsPerLine,
 }: {
 	lines: readonly FlowLine[] | undefined;
 	reason: string | undefined;
+	refusedName?: string;
 	charsPerLine: number | undefined;
 }) {
 	if (lines.length === 0 && reason === undefined) {
@@ -187,34 +215,65 @@ function Lines({
 	}
 	if (charsPerLine !== undefined) {
 		return (
-			<WrappedLines lines={lines} reason={reason} charsPerLine={charsPerLine} />
+			<WrappedLines
+				lines={lines}
+				reason={reason}
+				refusedName={refusedName}
+				charsPerLine={charsPerLine}
+			/>
 		);
 	}
 	return (
 		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 pb-2 text-xs leading-5">
-			{lines.map(({ name, value }) => (
-				<Line key={name} name={name} value={value} />
+			{lines.map((line) => (
+				<Line
+					key={line.name}
+					line={line}
+					isRefused={isRefusedLine(line, refusedName)}
+				/>
 			))}
-			{reason !== undefined && <Line name="reason" value={reason} />}
+			{reason !== undefined && (
+				<Line line={{ name: "reason", value: reason }} />
+			)}
 		</dl>
 	);
 }
 
-function Line({ name, value }: FlowLine) {
+function Line({ line, isRefused }: { line: FlowLine; isRefused?: boolean }) {
 	return (
 		<div className="contents">
 			<dt
-				className="truncate text-muted-foreground"
-				title={name}
+				className={cn(
+					"truncate",
+					isRefused === true
+						? "font-medium text-destructive"
+						: "text-muted-foreground",
+				)}
+				title={line.name}
 				style={HOVERABLE}
 			>
-				{name}
+				{line.name}
 			</dt>
-			<dd className="truncate font-mono" title={value} style={HOVERABLE}>
-				{value}
+			<dd
+				className={cn(
+					"truncate font-mono",
+					isRefused === true && "text-destructive",
+				)}
+				title={line.value}
+				style={HOVERABLE}
+			>
+				{line.value}
 			</dd>
 		</div>
 	);
+}
+
+/** A line the check named, or one the editor marks because the field has no value. */
+function isRefusedLine(
+	line: FlowLine,
+	refusedName: string | undefined,
+): boolean {
+	return line.isRefused === true || line.name === refusedName;
 }
 
 // `nopan` keeps a press on a dot from starting a pan of the graph.
@@ -273,16 +332,24 @@ function DotButton({
 function WrappedLines({
 	lines,
 	reason,
+	refusedName,
 	charsPerLine,
 }: {
 	lines: readonly FlowLine[];
 	reason: string | undefined;
+	// The line the check named, drawn apart from the rest.
+	refusedName?: string;
 	charsPerLine: number;
 }) {
 	return (
 		<dl className="px-3 pb-2 text-xs leading-5">
 			{lines.map((line) => (
-				<WrappedLine key={line.name} line={line} charsPerLine={charsPerLine} />
+				<WrappedLine
+					key={line.name}
+					line={line}
+					isRefused={isRefusedLine(line, refusedName)}
+					charsPerLine={charsPerLine}
+				/>
 			))}
 			{reason !== undefined && (
 				<WrappedLine
@@ -297,15 +364,22 @@ function WrappedLines({
 // Each value takes rows of exactly `charsPerLine` characters, as `flow-layout.ts` counts them.
 function WrappedLine({
 	line,
+	isRefused,
 	charsPerLine,
 }: {
 	line: FlowLine;
+	isRefused?: boolean;
 	charsPerLine: number;
 }) {
 	return (
 		<div>
 			<dt
-				className="truncate text-muted-foreground"
+				className={cn(
+					"truncate",
+					isRefused === true
+						? "font-medium text-destructive"
+						: "text-muted-foreground",
+				)}
 				title={line.name}
 				style={HOVERABLE}
 			>

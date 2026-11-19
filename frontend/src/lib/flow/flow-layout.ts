@@ -11,6 +11,8 @@ import type { Tone } from "#/ui/components/status";
 export interface FlowLine {
 	name: string;
 	value: string;
+	// The field is one the node cannot run without, so it is drawn as refused.
+	isRefused?: boolean;
 }
 
 // A pill at the end of a header.
@@ -45,6 +47,12 @@ export interface FlowExpansion {
 export interface FlowBox {
 	kind: "box";
 	id: string;
+	// A part of the node that holds it, such as a loop's stop test, which the modeller
+	// cannot drag and which is drawn apart from the steps.
+	isFixed?: boolean;
+	// The check refuses this node, so it is marked and its named line with it.
+	isRefused?: boolean;
+	refusedName?: string;
 	// The accessible name of the node.
 	label: string;
 	title: string;
@@ -70,6 +78,8 @@ export interface FlowGroup {
 	id: string;
 	label: string;
 	title: string;
+	isRefused?: boolean;
+	refusedName?: string;
 	aside?: string;
 	status?: FlowStatus;
 	lines?: readonly FlowLine[];
@@ -86,13 +96,16 @@ export interface FlowPlace {
 	y: number;
 }
 
-// The graph a modeller edits: where each moved node sits, which node is selected, and a
-// report of each move and each selection.
+// The graph a modeller edits: which node is selected, and a report of each selection and
+// of each order a drop makes. The graph places every node itself, so a drag changes the
+// order of the steps and never where a node sits.
 export interface FlowEditing {
-	places: Readonly<Record<string, FlowPlace>>;
 	selectedId?: string;
-	onMove: (id: string, place: FlowPlace) => void;
 	onSelect: (id: string | undefined) => void;
+	// The nodes of one column, top to bottom, after a move changed their order. The column
+	// is the graph's own, so `parentId` names the group that holds it, or nothing for the
+	// outermost column.
+	onOrder?: (parentId: string | undefined, orderedIds: string[]) => void;
 }
 
 // An edge beside the column, for a node that reads one other than the node above it.
@@ -110,7 +123,12 @@ export type FlowGroupNode = Node<
 	Omit<FlowGroup, "kind" | "id" | "columns"> & Wrap,
 	"frame"
 >;
-export type FlowNode = FlowBoxNode | FlowNoteNode | FlowGroupNode;
+export type FlowMarkNode = Node<Record<string, never>, "mark">;
+export type FlowNode =
+	| FlowBoxNode
+	| FlowNoteNode
+	| FlowGroupNode
+	| FlowMarkNode;
 
 export interface FlowLayout {
 	nodes: FlowNode[];
@@ -170,20 +188,10 @@ export function withEditing(
 	return nodes.map(
 		(node): FlowNode => ({
 			...node,
-			position: readPlace(editing.places, node.id) ?? node.position,
 			selected: node.id === editing.selectedId,
 			domAttributes: withEditingHelp(node),
 		}),
 	);
-}
-
-// Own property only: a node id such as `constructor` would otherwise read a property of
-// Object, and the node would take a function as its place.
-function readPlace(
-	places: Readonly<Record<string, FlowPlace>>,
-	id: string,
-): FlowPlace | undefined {
-	return Object.hasOwn(places, id) ? places[id] : undefined;
 }
 
 /** The node carries one accessible description, because `aria-describedby` wins over
@@ -197,8 +205,158 @@ function withEditingHelp(node: FlowNode): Record<string, string | undefined> {
 	};
 }
 
+/** Where the modeller dropped the node: the column it now belongs to, and that column
+ * top to bottom. Dropping a node inside a group's box puts it in that group, and
+ * dropping it outside every group puts it in the outermost column. */
+export function readDroppedColumn(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+): { parentId: string | undefined; orderedIds: string[] } {
+	const boxes = buildBoxes(nodes);
+	const point = centreOf(dropped, boxes);
+	const parentId = findContainer(nodes, boxes, point, dropped.id);
+	const column = nodes
+		.filter((node) => node.parentId === parentId && node.id !== dropped.id)
+		.map((node) => ({
+			id: node.id,
+			y: (boxes.get(node.id)?.y ?? 0) + (node.height ?? 0) / 2,
+		}));
+	column.push({ id: dropped.id, y: point.y });
+	column.sort((left, right) => left.y - right.y);
+	return { parentId, orderedIds: column.map((node) => node.id) };
+}
+
+interface Box {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+// A child's position is its parent's own, so a box of the pane needs every parent added.
+function buildBoxes(nodes: readonly FlowNode[]): Map<string, Box> {
+	const byId = new Map(nodes.map((node) => [node.id, node]));
+	const boxes = new Map<string, Box>();
+	const read = (node: FlowNode): Box => {
+		const held = boxes.get(node.id);
+		if (held !== undefined) {
+			return held;
+		}
+		const parent =
+			node.parentId === undefined ? undefined : byId.get(node.parentId);
+		const origin = parent === undefined ? { x: 0, y: 0 } : read(parent);
+		const box = {
+			x: origin.x + node.position.x,
+			y: origin.y + node.position.y,
+			width: node.width ?? 0,
+			height: node.height ?? 0,
+		};
+		boxes.set(node.id, box);
+		return box;
+	};
+	for (const node of nodes) {
+		read(node);
+	}
+	return boxes;
+}
+
+function centreOf(
+	dropped: FlowNode,
+	boxes: ReadonlyMap<string, Box>,
+): { x: number; y: number } {
+	const held = boxes.get(dropped.id);
+	const origin =
+		held === undefined
+			? dropped.position
+			: {
+					x: held.x - dropped.position.x,
+					y: held.y - dropped.position.y,
+				};
+	return {
+		x: origin.x + dropped.position.x + (dropped.width ?? 0) / 2,
+		y: origin.y + dropped.position.y + (dropped.height ?? 0) / 2,
+	};
+}
+
+/** The innermost group whose box holds the point. A group the dropped node holds is no
+ * target, because a loop cannot run inside itself. */
+function findContainer(
+	nodes: readonly FlowNode[],
+	boxes: ReadonlyMap<string, Box>,
+	point: { x: number; y: number },
+	droppedId: string,
+): string | undefined {
+	const held = nodes
+		.filter((node) => node.type === "frame" && node.id !== droppedId)
+		.filter((node) => !isInside(nodes, node.id, droppedId))
+		.filter((node) => holds(boxes.get(node.id), point));
+	held.sort(
+		(left, right) => areaOf(boxes.get(left.id)) - areaOf(boxes.get(right.id)),
+	);
+	return held[0]?.id;
+}
+
+function isInside(
+	nodes: readonly FlowNode[],
+	id: string,
+	ancestorId: string,
+): boolean {
+	const byId = new Map(nodes.map((node) => [node.id, node]));
+	let held = byId.get(id)?.parentId;
+	while (held !== undefined) {
+		if (held === ancestorId) {
+			return true;
+		}
+		held = byId.get(held)?.parentId;
+	}
+	return false;
+}
+
+function holds(box: Box | undefined, point: { x: number; y: number }): boolean {
+	if (box === undefined) {
+		return false;
+	}
+	return (
+		point.x >= box.x &&
+		point.x <= box.x + box.width &&
+		point.y >= box.y &&
+		point.y <= box.y + box.height
+	);
+}
+
+function areaOf(box: Box | undefined): number {
+	return box === undefined ? Number.POSITIVE_INFINITY : box.width * box.height;
+}
+
+/** The line that shows where a dropped node would land: the gap it would take in the
+ * column the drop names. Nothing while the node would not move. */
+export function buildDropMark(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+): { x: number; y: number; width: number } | undefined {
+	const { parentId, orderedIds } = readDroppedColumn(nodes, dropped);
+	const boxes = buildBoxes(nodes);
+	const others = orderedIds.filter((id) => id !== dropped.id);
+	const at = orderedIds.indexOf(dropped.id);
+	const column = nodes.filter(
+		(node) => node.parentId === parentId && node.id !== dropped.id,
+	);
+	const first = boxes.get(others[0] ?? "");
+	if (first === undefined) {
+		return undefined;
+	}
+	const width = Math.max(...column.map((node) => node.width ?? 0), 0);
+	const above = at === 0 ? undefined : boxes.get(others[at - 1] ?? "");
+	const y =
+		above === undefined
+			? first.y - ITEM_GAP / 2
+			: above.y + above.height + ITEM_GAP / 2;
+	return { x: first.x, y, width };
+}
+
 /** How far a modeller may pan: the nodes, and one viewport past them on each side, so
  * part of a node is always on screen. */
+
 export function buildPanExtent(
 	nodes: readonly FlowNode[],
 	viewport: FlowSize,
@@ -372,6 +530,10 @@ function buildNode(
 		className: FOCUS_RING,
 		handles: buildHandles(size),
 		...(parentId !== undefined && { parentId }),
+		...(kind === "box" &&
+			(item as FlowBox).isFixed === true && {
+				draggable: false,
+			}),
 	};
 	if (kind === "group") {
 		const { columns: _columns, ...groupData } = data as Omit<

@@ -44,6 +44,14 @@ import { runNodesQueryOptions } from "./workflow-run-statuses";
 const EDITOR = "/projects/Demo/workflows/new";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
+	output: {
+		kind: "model",
+		is_optional: false,
+		fields: [
+			{ name: "is_feasible", type: { kind: "boolean", is_optional: false } },
+			{ name: "network", type: { kind: "network", is_optional: false } },
+		],
+	},
 	label: "Solve",
 	group: "Model",
 	parameters: [
@@ -220,6 +228,45 @@ test("the node panel edits a loop's pass limit", async () => {
 	await waitFor(() => expect(readDraft().workflow.steps[0].max_passes).toBe(5));
 });
 
+test("the node panel names each loop field and explains it on an icon", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.hover(
+		within(panel).getByRole("button", { name: "What At the pass limit means" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/Stop ends the run as not converged/),
+	).toBeVisible();
+});
+
+test("the node panel edits what a loop does at its pass limit", async () => {
+	// Arrange
+	await openEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Add a loop" }));
+	fireEvent.click(screen.getByRole("group", { name: /Loop until/ }));
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("combobox", { name: "At the pass limit" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "continue" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[0].on_limit).toBe("continue"),
+	);
+});
+
 const CHANGE = workflowStepDescription("workflow.change", {
 	label: "Change",
 	group: "Model",
@@ -241,7 +288,7 @@ const CHANGE = workflowStepDescription("workflow.change", {
 
 const SAVE = workflowStepDescription("workflow.save", {
 	label: "Save",
-	group: "Storage",
+	group: "Persistence",
 	parameters: [
 		{
 			name: "net",
@@ -417,33 +464,6 @@ test("a parameter the step leaves out shows the default of the step", async () =
 	).toBeChecked();
 });
 
-test("a moved node keeps its place, and removing it drops the place", async () => {
-	// Arrange
-	await openEditor();
-	await addSolve();
-	const solve = await screen.findByRole("group", { name: /Solve \(solve\)/ });
-	fireEvent.click(solve);
-	solve.focus();
-
-	// Act
-	await userEvent.keyboard("{ArrowRight}");
-
-	// Assert
-	await waitFor(() =>
-		expect(readDraft().layout).toEqual({ solve: { x: 8, y: 0 } }),
-	);
-
-	// Act
-	await userEvent.click(
-		within(screen.getByRole("region", { name: "Node" })).getByRole("button", {
-			name: "Remove",
-		}),
-	);
-
-	// Assert
-	await waitFor(() => expect(readDraft().layout).toEqual({}));
-});
-
 test("the editor tells the modeller when the workflow changed since their draft", async () => {
 	// Arrange
 	server.use(
@@ -463,11 +483,9 @@ test("the editor tells the modeller when the workflow changed since their draft"
 	);
 
 	// Act
-	renderWithQuery(
-		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" name="raise-gas" />
-		</ThemeProvider>,
-	);
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/raise-gas",
+	});
 
 	// Assert
 	expect(
@@ -496,11 +514,9 @@ test("discarding the draft from the banner empties it", async () => {
 			baseVersionId: "v1",
 		}),
 	);
-	renderWithQuery(
-		<ThemeProvider>
-			<WorkflowEditorPage project="Demo" name="raise-gas" />
-		</ThemeProvider>,
-	);
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/raise-gas",
+	});
 
 	// Act
 	await userEvent.click(
@@ -748,6 +764,8 @@ test("the Code panel says the check could not run", async () => {
 	// No handler answers the check, so the request fails.
 	await openEditor();
 
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
+
 	// Assert
 	expect(
 		await screen.findByText(
@@ -776,6 +794,7 @@ test("the Code panel keeps the code of the last answer the check gave", async ()
 		}),
 	);
 	await openEditor();
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
 	expect(await screen.findByText(/# raise_gas.py/)).toBeVisible();
 
 	// Act
@@ -786,4 +805,200 @@ test("the Code panel keeps the code of the last answer the check gave", async ()
 		await screen.findByText("This code is the answer to an earlier draft."),
 	).toBeVisible();
 	expect(screen.getByText(/# raise_gas.py/)).toBeVisible();
+});
+
+test("a workflow the check refuses cannot be saved", async () => {
+	// Arrange
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "step 'solve': missing a required argument: 'net'",
+				location: "steps.0",
+				step_id: "solve",
+				parameter: "net",
+			},
+		}),
+	);
+	await openEditor();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a loop" }),
+	);
+
+	// Act
+	await screen.findByText("Fix the errors, then save.");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});
+
+test("a step that needs an argument names it on its node, before a check answers", async () => {
+	// Arrange
+	await openEditor();
+
+	// Act
+	await addSolve();
+
+	// Assert
+	const node = await screen.findByRole("group", { name: /Solve/ });
+	expect(within(node).getByText("net")).toBeVisible();
+	expect(within(node).getByText("no value")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
+});
+
+test("the node panel picks which network a step reads", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+	await addSolve();
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Solve \(solve\), its network/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[1].input).toEqual({
+			$output: "solve",
+			attributes: ["network"],
+		}),
+	);
+});
+
+test("a step that reads the node above it holds no input of its own", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+	await addSolve();
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Solve \(solve\), its network/ }),
+	);
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[1].input).not.toBeUndefined(),
+	);
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "The node above" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect("input" in readDraft().workflow.steps[1]).toBe(false),
+	);
+});
+
+test("an argument a draft cleared shows once, with no value beside it", async () => {
+	// Arrange
+	await openStoredEditor({
+		workflow: {
+			name: "raise-gas",
+			variables: [],
+			steps: [
+				{ kind: "step", id: "solve", step: "workflow.solve", input: null },
+			],
+		},
+		layout: null,
+	});
+
+	// Act
+	const node = await screen.findByRole("group", { name: /Solve \(solve\)/ });
+
+	// Assert
+	expect(within(node).getAllByText("net")).toHaveLength(1);
+	expect(within(node).getByText("no value")).toBeVisible();
+});
+
+test("a step inside a loop can read the input of the pass", async () => {
+	// Arrange
+	await openStoredEditor({
+		workflow: {
+			name: "raise-gas",
+			variables: [],
+			steps: [
+				{
+					kind: "loop_until",
+					id: "loop",
+					max_passes: 10,
+					on_limit: "stop",
+					body: [
+						{ kind: "step", id: "solve", step: "workflow.solve" },
+						{ kind: "step", id: "solve-2", step: "workflow.solve" },
+					],
+				},
+			],
+		},
+		layout: null,
+	});
+	fireEvent.click(
+		await screen.findByRole("group", { name: /Solve \(solve-2\)/ }),
+	);
+	const panel = screen.getByRole("region", { name: "Node" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("combobox", { name: "net" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /The loop input/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft().workflow.steps[0].body[1].input).toEqual({
+			$loop_input: {},
+		}),
+	);
+});
+
+test("the node panel says which argument a step still needs", async () => {
+	// Arrange
+	await openEditor();
+	await addSolve();
+
+	// Act
+	fireEvent.click(await screen.findByRole("group", { name: /Solve/ }));
+
+	// Assert
+	const panel = screen.getByRole("region", { name: "Node" });
+	expect(
+		within(panel).getByText(/needs a value here before it can run/),
+	).toBeVisible();
+});
+
+test("the node the check refuses is marked", async () => {
+	// Arrange
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "step 'solve': missing a required argument: 'net'",
+				location: "steps.0",
+				step_id: "solve",
+				parameter: "net",
+			},
+		}),
+	);
+	await openEditor();
+
+	// Act
+	await addSolve();
+
+	// Assert
+	// The check runs after a pause, so the mark waits for its answer.
+	await screen.findByText("Fix the errors, then save.", undefined, {
+		timeout: 3000,
+	});
+	const node = await screen.findByRole("group", { name: /Solve/ });
+	expect(node.querySelector(".ring-destructive")).not.toBeNull();
 });

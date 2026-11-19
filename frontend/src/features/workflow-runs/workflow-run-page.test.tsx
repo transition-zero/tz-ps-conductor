@@ -254,7 +254,7 @@ test("a step with no label shows its name", async () => {
 	const graph = workflowRunGraph(ID);
 	graph.step_descriptions["workflow.save"] = workflowStepDescription(
 		"workflow.save",
-		{ group: "Storage" },
+		{ group: "Persistence" },
 	);
 	answerRun(graph);
 
@@ -308,7 +308,7 @@ test("each argument of a step shows on its node, a reference as a modeller write
 	// Assert
 	const change = within(node("Change (raise)"));
 	expect(change.getAllByRole("term").map((term) => term.textContent)).toEqual([
-		"input",
+		"net",
 		"component_type",
 		"name",
 		"p_nom",
@@ -417,7 +417,7 @@ test("the calculate step shows the network that it reads and its expression as t
 	const calculate = within(node("Calculate (wind-mw)"));
 	expect(
 		calculate.getAllByRole("term").map((term) => term.textContent),
-	).toEqual(["input", "expression"]);
+	).toEqual(["net", "expression"]);
 	expect(
 		calculate.getAllByRole("definition").map((value) => value.textContent),
 	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
@@ -876,6 +876,36 @@ test("a failed step shows its reason after its arguments, apart from an argument
 			.map((value) => value.textContent),
 	).toEqual(['"by hand"', "the network has no Generator 'gas'"]);
 	expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+});
+
+test("a run that failed says why, above the graph", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID, { status: "failed" })),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+	);
+	answerNodes(
+		workflowRunNodes({
+			status: "failed",
+			nodes: [
+				workflowRunNode("load"),
+				workflowRunNode("raise", {
+					step_key: "raise-loop/1/raise",
+					passes: [1],
+					status: "failed",
+					detail: "no component 'gas' of type 'generator'",
+				}),
+			],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const failure = await screen.findByRole("alert");
+	expect(failure).toHaveTextContent("raise failed");
+	expect(failure).toHaveTextContent("no component 'gas' of type 'generator'");
 });
 
 test("while a run is in progress, the running pass is selected, and the body's nodes show its statuses", async () => {

@@ -16,13 +16,16 @@ import {
 import { useTheme } from "#/ui/components/theme-provider";
 import { toggleId, withExpansion } from "./flow-expansion";
 import {
+	buildDropMark,
 	buildPanExtent,
 	type FlowEditing,
 	type FlowItem,
 	type FlowLink,
 	type FlowNode,
+	type FlowPlace,
 	type FlowSize,
 	layoutFlow,
+	readDroppedColumn,
 	withEditing,
 } from "./flow-layout";
 import { NODE_TYPES } from "./flow-nodes";
@@ -75,6 +78,12 @@ export function FlowGraph({
 	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
+	// Where the node being dragged sits right now. A drag changes the order of the steps
+	// and never a stored place, so the node follows the pointer while it is held and the
+	// layout places it again on the drop.
+	const [dragged, setDragged] = useState<
+		{ id: string; position: FlowPlace } | undefined
+	>(undefined);
 	const { nodes, edges } = useMemo(() => {
 		const onToggle = (id: string) =>
 			setExpandedIds((current) => toggleId(current, id));
@@ -83,8 +92,18 @@ export function FlowGraph({
 		if (editing === undefined) {
 			return laid;
 		}
-		return { ...laid, nodes: withEditing(laid.nodes, editing) };
-	}, [items, links, expandedIds, editing]);
+		const held = withDragged(withEditing(laid.nodes, editing), dragged);
+		return {
+			nodes: [...held, ...buildMarkNodes(held, dragged)],
+			// A line that follows the node a modeller holds says nothing, so the lines of
+			// the held node are left out until it lands.
+			edges: laid.edges.filter(
+				(edge) =>
+					dragged === undefined ||
+					(edge.source !== dragged.id && edge.target !== dragged.id),
+			),
+		};
+	}, [items, links, expandedIds, editing, dragged]);
 	const isEditable = editing !== undefined;
 	const panExtent = useMemo(
 		() => buildPanExtent(nodes, viewport),
@@ -115,7 +134,18 @@ export function FlowGraph({
 			onNodesChange={
 				editing === undefined
 					? undefined
-					: (changes) => reportChanges(changes, editing)
+					: (changes) => {
+							holdDrag(changes, nodes, editing, setDragged);
+							reportChanges(changes, editing);
+						}
+			}
+			onNodeDragStop={
+				editing === undefined
+					? undefined
+					: (_event, dropped) => {
+							reportOrder(nodes, dropped, editing);
+							setDragged(undefined);
+						}
 			}
 			onPaneClick={
 				editing === undefined ? undefined : () => editing.onSelect(undefined)
@@ -145,20 +175,94 @@ function usePaneSize(pane: RefObject<HTMLDivElement | null>): FlowSize {
 	return size;
 }
 
+const MARK_HEIGHT = 4;
+
+function buildMarkNodes(
+	nodes: readonly FlowNode[],
+	dragged: { id: string; position: FlowPlace } | undefined,
+): FlowNode[] {
+	const held = nodes.find((node) => node.id === dragged?.id);
+	if (held === undefined) {
+		return [];
+	}
+	const mark = buildDropMark(nodes, held);
+	if (mark === undefined) {
+		return [];
+	}
+	return [
+		{
+			id: "drop-mark",
+			type: "mark",
+			position: { x: mark.x, y: mark.y },
+			width: mark.width,
+			height: MARK_HEIGHT,
+			draggable: false,
+			selectable: false,
+			focusable: false,
+			data: {},
+		},
+	];
+}
+
+function withDragged(
+	nodes: readonly FlowNode[],
+	dragged: { id: string; position: FlowPlace } | undefined,
+): FlowNode[] {
+	if (dragged === undefined) {
+		return [...nodes];
+	}
+	return nodes.map((node) =>
+		node.id === dragged.id ? { ...node, position: dragged.position } : node,
+	);
+}
+
+/** React Flow draws the nodes this component gives it, so a drag moves nothing until the
+ * position it reports is drawn. A move that is over, which an arrow key gives at once,
+ * reorders the column and gives the node back to the layout. */
+function holdDrag(
+	changes: NodeChange<FlowNode>[],
+	nodes: readonly FlowNode[],
+	editing: FlowEditing,
+	hold: (held: { id: string; position: FlowPlace } | undefined) => void,
+): void {
+	for (const change of changes) {
+		if (change.type !== "position" || change.position === undefined) {
+			continue;
+		}
+		if (change.dragging === true) {
+			hold({ id: change.id, position: change.position });
+			continue;
+		}
+		const held = nodes.find((node) => node.id === change.id);
+		if (held !== undefined) {
+			reportOrder(nodes, { ...held, position: change.position }, editing);
+		}
+		hold(undefined);
+	}
+}
+
 function reportChanges(
 	changes: NodeChange<FlowNode>[],
 	editing: FlowEditing,
 ): void {
-	for (const change of changes) {
-		if (change.type === "position" && change.position !== undefined) {
-			editing.onMove(change.id, change.position);
-		}
-	}
 	reportSelection(changes, editing);
 }
 
-/** One batch holds the node that was picked and the one that was dropped, in an order of
- * React Flow's own, so a selection wins over a deselection in the same batch. */
+function reportOrder(
+	nodes: readonly FlowNode[],
+	dropped: FlowNode,
+	editing: FlowEditing,
+): void {
+	if (editing.onOrder === undefined) {
+		return;
+	}
+	const { parentId, orderedIds } = readDroppedColumn(nodes, dropped);
+	editing.onOrder(parentId, orderedIds);
+}
+
+/** React Flow draws the nodes this component gives it, so a drag moves nothing until the
+ * position it reports is drawn. A move that is over, which an arrow key gives at once,
+ * reorders the column and gives the node back to the layout. */
 function reportSelection(
 	changes: NodeChange<FlowNode>[],
 	editing: FlowEditing,

@@ -115,7 +115,7 @@ class SolveResult(FeasibilityReport):
     name="workflow.load",
     version=1,
     label="Load",
-    group="Storage",
+    group="Persistence",
     description="Reads one saved version of a network from its project.",
 )
 def load(version: NetworkRef) -> Network:
@@ -346,7 +346,7 @@ async def _run_solve(
     name="workflow.save",
     version=1,
     label="Save",
-    group="Storage",
+    group="Persistence",
     description="Saves the network as a new version of a network, or as a new network.",
 )
 def save(

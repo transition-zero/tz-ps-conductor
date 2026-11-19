@@ -33,7 +33,7 @@ test("the palette shows the steps the server lists, by group", async () => {
 		}),
 		workflowStepDescription("workflow.save", {
 			label: "Save",
-			group: "Storage",
+			group: "Persistence",
 		}),
 	);
 
@@ -48,7 +48,7 @@ test("the palette shows the steps the server lists, by group", async () => {
 		),
 	).toBeVisible();
 	expect(
-		within(groupNamed("Storage")).getByRole("button", { name: "Save" }),
+		within(groupNamed("Persistence")).getByRole("button", { name: "Save" }),
 	).toBeVisible();
 });
 
@@ -114,7 +114,10 @@ test("a step's description shows while the pointer is on it", async () => {
 test("a step the editor cannot build is left out of the steps a modeller can add", async () => {
 	// Arrange
 	answerSteps(
-		workflowStepDescription("workflow.solve", { label: "Solve", group: "Model" }),
+		workflowStepDescription("workflow.solve", {
+			label: "Solve",
+			group: "Model",
+		}),
 		workflowStepDescription("odd.shift", {
 			label: "Shift",
 			group: "Other",

@@ -99,6 +99,133 @@ export function addNode(
 	return { ...form, steps: addToBlock(form.steps, node, afterId) };
 }
 
+/** The nodes of one block, in the order the graph now draws them. The dropped node joins
+ * that block, leaving whichever block held it, so a drag out of a loop takes the step out
+ * of the loop. A node the order does not name keeps its place, and a loop's finished-when
+ * test stays last. */
+export function orderNodes(
+	form: WorkflowForm,
+	parentId: string | undefined,
+	orderedIds: readonly string[],
+): WorkflowForm {
+	const moved = orderedIds
+		.filter((id) => !holdsBlock(form, parentId, id))
+		.map((id) => findNode(form.steps, id))
+		.filter((node) => node !== undefined && node.kind !== "finished_when");
+	const kept =
+		moved.length === 0 ? form.steps : rebuild(form.steps, moved, parentId);
+	return {
+		...form,
+		steps:
+			parentId === undefined
+				? orderBlock(kept, orderedIds)
+				: orderInside(kept, parentId, orderedIds),
+	};
+}
+
+/** The block that holds the node already, so a node that only moved inside its own block
+ * is not taken out and put back. */
+function holdsBlock(
+	form: WorkflowForm,
+	parentId: string | undefined,
+	id: string,
+): boolean {
+	const block =
+		parentId === undefined ? form.steps : findBody(form.steps, parentId);
+	return block.some((node) => node.kind !== "finished_when" && node.id === id);
+}
+
+function findBody(
+	nodes: readonly WorkflowNode[],
+	parentId: string,
+): readonly WorkflowNode[] {
+	for (const node of nodes) {
+		if (node.kind !== "loop_until") {
+			continue;
+		}
+		if (node.id === parentId) {
+			return node.body;
+		}
+		const held = findBody(node.body, parentId);
+		if (held.length > 0) {
+			return held;
+		}
+	}
+	return [];
+}
+
+/** Every moved node out of the block that held it, then back into the one the drop
+ * names. The order that follows puts each where the graph drew it. */
+function rebuild(
+	nodes: readonly WorkflowNode[],
+	moved: readonly WorkflowNode[],
+	parentId: string | undefined,
+): WorkflowNode[] {
+	let held = nodes;
+	for (const node of moved) {
+		if (node.kind !== "finished_when") {
+			held = removeFromBlock(held, node.id);
+		}
+	}
+	return parentId === undefined
+		? [...held, ...moved]
+		: addToBody(held, parentId, moved);
+}
+
+function addToBody(
+	nodes: readonly WorkflowNode[],
+	parentId: string,
+	moved: readonly WorkflowNode[],
+): WorkflowNode[] {
+	return nodes.map((node) => {
+		if (node.kind !== "loop_until") {
+			return node;
+		}
+		return node.id === parentId
+			? { ...node, body: [...node.body, ...moved] }
+			: { ...node, body: addToBody(node.body, parentId, moved) };
+	});
+}
+
+function orderBlock(
+	nodes: readonly WorkflowNode[],
+	orderedIds: readonly string[],
+): WorkflowNode[] {
+	const rank = new Map(orderedIds.map((id, at) => [id, at]));
+	const held = nodes.map((node, at) => ({ node, at }));
+	held.sort((left, right) => rankOf(rank, left) - rankOf(rank, right));
+	const moved = held
+		.map(({ node }) => node)
+		.filter((node) => node.kind !== "finished_when");
+	const last = nodes.filter((node) => node.kind === "finished_when");
+	return [...moved, ...last];
+}
+
+function rankOf(
+	rank: ReadonlyMap<string, number>,
+	held: { node: WorkflowNode; at: number },
+): number {
+	if (held.node.kind === "finished_when") {
+		return held.at;
+	}
+	return rank.get(held.node.id) ?? held.at;
+}
+
+function orderInside(
+	nodes: readonly WorkflowNode[],
+	parentId: string,
+	orderedIds: readonly string[],
+): WorkflowNode[] {
+	return nodes.map((node) => {
+		if (node.kind !== "loop_until") {
+			return node;
+		}
+		return node.id === parentId
+			? { ...node, body: orderBlock(node.body, orderedIds) }
+			: { ...node, body: orderInside(node.body, parentId, orderedIds) };
+	});
+}
+
 export function removeNode(form: WorkflowForm, id: string): WorkflowForm {
 	return { ...form, steps: removeFromBlock(form.steps, id) };
 }
@@ -109,6 +236,25 @@ export function changeNode(
 	change: (node: WorkflowNode) => WorkflowNode,
 ): WorkflowForm {
 	return { ...form, steps: changeInBlock(form.steps, id, change) };
+}
+
+/** A step with no input of its own reads the node before it, so clearing the input takes
+ * the key out rather than writing null. */
+export function setStepInput(
+	form: WorkflowForm,
+	id: string,
+	value: WorkflowValue | undefined,
+): WorkflowForm {
+	return changeNode(form, id, (node) => {
+		if (node.kind !== "step") {
+			return node;
+		}
+		if (value === undefined) {
+			const { input: _dropped, ...rest } = node;
+			return rest;
+		}
+		return { ...node, input: value };
+	});
 }
 
 export function setKeyword(

@@ -28,6 +28,7 @@ import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
 import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
+import type { StoredWorkflowVersion } from "@tz-ps-composer/sdk/generated/model/storedWorkflowVersion";
 import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
@@ -303,6 +304,25 @@ export function workflowRunPage(
 	return { items, total, limit: 10, offset };
 }
 
+export function storedWorkflowVersion(
+	versionId: string,
+	versionNumber: number,
+	title: string,
+): StoredWorkflowVersion {
+	return {
+		version_id: versionId,
+		version_number: versionNumber,
+		parent_version_id: null,
+		title,
+		description: "",
+		author: null,
+		created_at: "2026-11-16T00:00:00Z",
+		code_hash: versionId,
+		restored_from: null,
+		copied_from: null,
+	};
+}
+
 export function storedWorkflow(
 	name: string,
 	versionId: string,
@@ -447,7 +467,7 @@ export function workflowRunGraph(
 		step_descriptions: {
 			"workflow.load": workflowStepDescription("workflow.load", {
 				label: "Load",
-				group: "Storage",
+				group: "Persistence",
 				description: "Reads a network at a version.",
 				parameters: [networkRefParameter("version")],
 			}),
@@ -468,7 +488,7 @@ export function workflowRunGraph(
 			}),
 			"workflow.save": workflowStepDescription("workflow.save", {
 				label: "Save",
-				group: "Storage",
+				group: "Persistence",
 				description: "Saves the network as a new version.",
 			}),
 		},

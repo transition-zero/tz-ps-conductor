@@ -5,6 +5,7 @@ import {
 	useCreateWorkflow,
 	useSaveWorkflow,
 } from "@tz-ps-composer/sdk/generated/workflows/workflows";
+import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
@@ -20,12 +21,15 @@ const NAME_IN_USE =
 const NO_VERSION =
 	"The editor does not know which version it opened. Reload the page, and make the edit again.";
 const REFUSED = "The workflow could not be saved.";
+const SAVED = "Saved.";
 
 export function SaveWorkflowButton({
 	project,
 	name,
 	form,
 	baseVersionId,
+	isChanged,
+	isRefused,
 	onSaved,
 }: {
 	project: string;
@@ -33,6 +37,11 @@ export function SaveWorkflowButton({
 	name: string | undefined;
 	form: WorkflowForm;
 	baseVersionId: string | undefined;
+	// False while the draft is what the project already stores, so a save would write the
+	// same version again.
+	isChanged: boolean;
+	// True while the check refuses the draft, so the server would refuse the save too.
+	isRefused: boolean;
 	onSaved: (stored: StoredWorkflow) => void;
 }) {
 	const queryClient = useQueryClient();
@@ -52,13 +61,16 @@ export function SaveWorkflowButton({
 		await queryClient.invalidateQueries({
 			queryKey: storedWorkflowListQueryOptions(project).queryKey,
 		});
+		toast(SAVED);
 		onSaved(stored);
 	};
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<Button
 				size="sm"
-				disabled={held.isPending || form.name.trim() === ""}
+				disabled={
+					held.isPending || form.name.trim() === "" || !isChanged || isRefused
+				}
 				onClick={() => {
 					const body = { title: form.name, workflow: form };
 					const write =

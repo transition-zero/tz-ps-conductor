@@ -1,5 +1,6 @@
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import { useListNetworks } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useRef, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
@@ -17,8 +18,21 @@ import {
 } from "#/ui/components/dialog";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 
 const NO_VARIABLE = "This workflow takes no value.";
+const UNSAVED =
+	"A run takes the saved workflow, not the draft on screen. Save the workflow to run the changes you made.";
+// The class the server names for a variable that holds a network.
+const NETWORK_TYPE = "NetworkRef";
+const NO_NETWORK = "This project stores no network of that framework.";
+const READING = "Reading the project's networks.";
 
 interface StartFrom {
 	runId: string;
@@ -27,6 +41,8 @@ interface StartFrom {
 
 interface Refusal {
 	text: string;
+	// The sentence the server gave for each value it refused, by the variable's name.
+	byVariable?: Readonly<Record<string, string>>;
 	// The step the refused run was to start from, not the one the dialog now holds.
 	stepKey?: string;
 }
@@ -35,6 +51,7 @@ export function RunWorkflowDialog({
 	project,
 	name,
 	variables,
+	isDraftChanged,
 	stepKeys,
 	earlierRun,
 	open,
@@ -43,7 +60,10 @@ export function RunWorkflowDialog({
 }: {
 	project: string;
 	name: string;
+	// The variables of the saved workflow, which is the one a run runs.
 	variables: readonly WorkflowVariable[];
+	// True while the editor holds changes the project does not store.
+	isDraftChanged: boolean;
 	// The keys a run may stop after or start from, newest graph first; empty while the
 	// workflow holds no step the editor can name.
 	stepKeys: readonly string[];
@@ -89,12 +109,17 @@ export function RunWorkflowDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<div className="flex flex-col gap-3">
+					{isDraftChanged && (
+						<p className="text-muted-foreground text-sm">{UNSAVED}</p>
+					)}
 					{variables.length === 0 ? (
 						<p className="text-muted-foreground text-sm">{NO_VARIABLE}</p>
 					) : (
 						variables.map((variable) => (
 							<VariableField
 								key={variable.name}
+								refusal={refusal?.byVariable?.[variable.name]}
+								project={project}
 								variable={variable}
 								value={values[variable.name] ?? ""}
 								onChange={(next) => {
@@ -159,6 +184,7 @@ export function RunWorkflowDialog({
 									}
 									setRefusal({
 										text: readRefusal(refused),
+										byVariable: readValueRefusals(refused),
 										stepKey: startFrom?.stepKey,
 									});
 								});
@@ -173,24 +199,108 @@ export function RunWorkflowDialog({
 }
 
 function VariableField({
+	project,
 	variable,
 	value,
+	refusal,
 	onChange,
 }: {
+	project: string;
 	variable: WorkflowVariable;
 	value: string;
+	// The sentence the server gave for this value, shown under its control.
+	refusal: string | undefined;
 	onChange: (value: string) => void;
 }) {
 	return (
 		<div className="flex flex-col gap-1">
 			<Label htmlFor={`run-${variable.name}`}>{variable.name}</Label>
-			<Input
-				id={`run-${variable.name}`}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-			/>
+			{variable.type === NETWORK_TYPE ? (
+				<NetworkControl
+					project={project}
+					variable={variable}
+					value={value}
+					onChange={onChange}
+				/>
+			) : (
+				<Input
+					id={`run-${variable.name}`}
+					value={value}
+					aria-invalid={refusal !== undefined}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+			)}
+			{refusal !== undefined && (
+				<p className="text-destructive text-sm">{refusal}</p>
+			)}
 		</div>
 	);
+}
+
+/** The run pins the network's current version when it starts, so the modeller picks the
+ * network alone. The value is the reference as JSON, which the dialog reads back. */
+function NetworkControl({
+	project,
+	variable,
+	value,
+	onChange,
+}: {
+	project: string;
+	variable: WorkflowVariable;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const { data, isPending } = useListNetworks(project);
+	// A framework names itself for a person, as `PyPSA`, and a network keeps the name
+	// normalised, so the two match only without their case.
+	const held = (data?.items ?? []).filter(
+		(network) =>
+			variable.framework == null ||
+			isSameFramework(network.framework, variable.framework),
+	);
+	if (isPending) {
+		return <p className="text-muted-foreground text-sm">{READING}</p>;
+	}
+	if (held.length === 0) {
+		return <p className="text-muted-foreground text-sm">{NO_NETWORK}</p>;
+	}
+	return (
+		<Select
+			value={readNetworkName(value)}
+			onValueChange={(next) =>
+				next !== null &&
+				onChange(JSON.stringify({ project, name: next, version_id: null }))
+			}
+		>
+			<SelectTrigger
+				id={`run-${variable.name}`}
+				aria-label={`${variable.name}, network`}
+				size="sm"
+				className="w-full"
+			>
+				<SelectValue>{() => readNetworkName(value)}</SelectValue>
+			</SelectTrigger>
+			<SelectContent>
+				{held.map((network) => (
+					<SelectItem key={network.name} value={network.name}>
+						{network.name}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+function isSameFramework(held: string, named: string): boolean {
+	return held.toLowerCase() === named.toLowerCase();
+}
+
+function readNetworkName(value: string): string {
+	try {
+		return (JSON.parse(value) as { name?: string }).name ?? "";
+	} catch {
+		return "";
+	}
 }
 
 function StopAfterField({
@@ -282,4 +392,18 @@ function readValue(text: string): unknown {
 
 function readRefusal(error: unknown): string {
 	return readProblem(error)?.detail ?? "The run could not start.";
+}
+
+const VALUE_LOCATION = "body.values.";
+
+/** The sentence the server gave for each value it refused. The detail counts them, and
+ * the modeller needs the one that belongs to the field in front of them. */
+function readValueRefusals(error: unknown): Record<string, string> {
+	const found: Record<string, string> = {};
+	for (const held of readProblem(error)?.errors ?? []) {
+		if (held.location.startsWith(VALUE_LOCATION)) {
+			found[held.location.slice(VALUE_LOCATION.length)] = held.message;
+		}
+	}
+	return found;
 }

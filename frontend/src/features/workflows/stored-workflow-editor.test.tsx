@@ -29,6 +29,13 @@ import { storedWorkflowListQueryOptions } from "./stored-workflow";
 import { draftKey } from "./workflow-draft-store";
 
 const SOLVE = workflowStepDescription("workflow.solve", {
+	output: {
+		kind: "model",
+		is_optional: false,
+		fields: [
+			{ name: "is_feasible", type: { kind: "boolean", is_optional: false } },
+		],
+	},
 	label: "Solve",
 	group: "Model",
 	parameters: [
@@ -52,10 +59,34 @@ const SOLVE = workflowStepDescription("workflow.solve", {
 	],
 });
 
+const LOAD = workflowStepDescription("workflow.load", {
+	label: "Load",
+	group: "Storage",
+	output: { kind: "network", is_optional: false },
+	parameters: [
+		{
+			name: "ref",
+			type: { kind: "network_ref", is_optional: false },
+			is_required: true,
+			is_keyword_only: false,
+		},
+	],
+});
+
 const FORM = {
 	name: "raise-gas",
-	variables: [],
-	steps: [{ kind: "step" as const, id: "solve", step: "workflow.solve" }],
+	variables: [{ name: "base", type: "NetworkRef" }],
+	// The load reads the network variable and the solve reads the load, so the draft
+	// needs no other argument and the editor marks no gap.
+	steps: [
+		{
+			kind: "step" as const,
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step" as const, id: "solve", step: "workflow.solve" },
+	],
 };
 
 const EDITOR = "/projects/Demo/workflows/raise-gas";
@@ -65,12 +96,32 @@ async function openStored(...handlers: Parameters<typeof server.use>) {
 	server.use(
 		...handlers,
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getGetWorkflowMockHandler(storedWorkflow("raise-gas", "v7", FORM)),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
 	return await renderWithRouter({ initialLocation: EDITOR });
+}
+
+// A save writes only a draft that differs from the stored workflow, so a test of a save
+// opens the editor on a draft that already holds a change.
+const EDITED_FORM = {
+	...FORM,
+	variables: [...FORM.variables, { name: "head_room", type: "float" }],
+};
+
+async function openStoredEdited(...handlers: Parameters<typeof server.use>) {
+	const opened = await openStored(...handlers);
+	localStorage.setItem(
+		draftKey("Demo", "raise-gas"),
+		JSON.stringify({
+			workflow: EDITED_FORM,
+			layout: {},
+			baseVersionId: "v7",
+		}),
+	);
+	return opened;
 }
 
 test("a stored workflow opens as its graph", async () => {
@@ -137,6 +188,28 @@ test("a refusal shows on the field the check names", async () => {
 	).toBeVisible();
 });
 
+test("a refusal that names no step shows beside Save, with the place it names", async () => {
+	// Arrange and act
+	await openStored(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message:
+					"the variable 'input_network' names a network; add it with add_network_variable",
+				location: "variables.0",
+				step_id: null,
+				parameter: null,
+			},
+		}),
+	);
+
+	// Assert
+	// No node holds this refusal, so the editor shows it where a save is made.
+	const refusal = await screen.findByRole("alert");
+	expect(refusal).toHaveTextContent(/add it with add_network_variable/);
+	expect(refusal).toHaveTextContent(/Variables/);
+});
+
 test("the code view shows the code the check answered", async () => {
 	// Arrange and act
 	await openStored(
@@ -146,6 +219,9 @@ test("the code view shows the code the check answered", async () => {
 		}),
 	);
 
+	// Act
+	await userEvent.click(await screen.findByRole("tab", { name: "Code" }));
+
 	// Assert
 	expect(await screen.findByText(/def raise_gas/)).toBeVisible();
 });
@@ -153,7 +229,7 @@ test("the code view shows the code the check answered", async () => {
 test("a save sends the version the editor opened", async () => {
 	// Arrange
 	let sent: string | null = null;
-	await openStored(
+	await openStoredEdited(
 		getSaveWorkflowMockHandler(async ({ request }) => {
 			sent = request.headers.get("If-Match");
 			return storedWorkflow("raise-gas", "v8", FORM);
@@ -171,7 +247,7 @@ test("a save sends the version the editor opened", async () => {
 
 test("a save from an out-of-date copy tells the modeller to reload", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(412, "precondition-failed", "someone else saved it"),
 		),
@@ -288,7 +364,7 @@ test("a run starts from a step of the run the editor shows", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -355,7 +431,7 @@ test("a refusal of a start from a step names the step it refused", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
 	const dialog = await screen.findByRole("dialog");
 
@@ -448,7 +524,7 @@ test("a start the dialog no longer offers is left out of the run", async () => {
 		),
 	);
 	await startTheWholeWorkflow();
-	await screen.findByText("Succeeded");
+	await screen.findAllByText("Succeeded");
 	await userEvent.click(screen.getByRole("button", { name: "Run" }));
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.selectOptions(
@@ -477,7 +553,7 @@ test("a stop-after pick the save removed is left out of the run", async () => {
 		...FORM,
 		steps: [{ kind: "step" as const, id: "run-it", step: "workflow.solve" }],
 	};
-	await openStored(
+	await openStoredEdited(
 		http.post(
 			"*/projects/:project/workflows/:name/runs",
 			async ({ request }) => {
@@ -577,7 +653,7 @@ test("a new workflow's first paint holds the variables panel", async () => {
 			return HttpResponse.json({ items: [{ name: "float", label: "Number" }] });
 		}),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -619,7 +695,7 @@ test("a workflow the project does not hold shows the not-found page", async () =
 	// Arrange
 	server.use(
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		http.get("*/projects/:project/workflows/:name", () =>
 			problemResponse(404, "workflow-not-found", "no workflow 'ghost'"),
 		),
@@ -666,7 +742,7 @@ test("the first Undo restores the workflow that was opened", async () => {
 test("a save keeps the edit a modeller makes while it is in flight", async () => {
 	// Arrange
 	let answer: (() => void) | undefined;
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", async () => {
 			await new Promise<void>((settle) => {
 				answer = settle;
@@ -691,7 +767,8 @@ test("a save keeps the edit a modeller makes while it is in flight", async () =>
 	const held = JSON.parse(
 		localStorage.getItem(draftKey("Demo", "raise-gas")) ?? "{}",
 	);
-	expect(held.workflow.steps).toHaveLength(2);
+	// The two steps of the form, and the loop the modeller added while the save ran.
+	expect(held.workflow.steps).toHaveLength(3);
 });
 
 async function nameTheWorkflow(name: string) {
@@ -706,7 +783,7 @@ async function openNew(...handlers: Parameters<typeof server.use>) {
 	server.use(
 		...handlers,
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -743,7 +820,7 @@ test("a first save of a name the project holds tells the modeller to pick anothe
 
 test("a save the builder refuses shows the sentence the server gives", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(
 				422,
@@ -764,7 +841,7 @@ test("a save the builder refuses shows the sentence the server gives", async () 
 
 test("a save of a workflow the project no longer holds shows the sentence the server gives", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(404, "workflow-not-found", "no workflow 'raise-gas'"),
 		),
@@ -781,7 +858,7 @@ test("a save of a workflow the project no longer holds shows the sentence the se
 
 test("a save that names no version tells the modeller to reload the page", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			problemResponse(428, "precondition-required", "If-Match is required"),
 		),
@@ -798,7 +875,7 @@ test("a save that names no version tells the modeller to reload the page", async
 
 test("a save refused for a reason the editor does not know says the save failed", async () => {
 	// Arrange
-	await openStored(
+	await openStoredEdited(
 		http.put("*/projects/:project/workflows/:name", () =>
 			HttpResponse.json({}, { status: 503 }),
 		),
@@ -822,7 +899,7 @@ test("a first save keeps the draft of a workflow the modeller named new", async 
 			}),
 		),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# new.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "new"));
@@ -948,7 +1025,7 @@ test("the stop-after list holds the saved steps and no step inside a loop", asyn
 			}),
 		),
 		getGetProjectMockHandler(project("Demo")),
-		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE])),
+		getListWorkflowStepsMockHandler(workflowStepPage([SOLVE, LOAD])),
 		getCheckWorkflowMockHandler({ code: "# raise_gas.py\n", refusal: null }),
 	);
 	localStorage.removeItem(draftKey("Demo", "raise-gas"));
@@ -982,5 +1059,45 @@ test("the stop-after list leaves out a step the draft holds and the save does no
 		within(within(dialog).getByRole("combobox", { name: "Stop after" }))
 			.getAllByRole("option")
 			.map((option) => option.textContent),
-	).toEqual(["The whole workflow", "solve"]);
+	).toEqual(["The whole workflow", "load", "solve"]);
+});
+
+test("a refused run names the value it refused, beside that value", async () => {
+	// Arrange
+	await openStored(
+		http.post("*/projects/:project/workflows/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-run-values",
+					title: "Invalid run values",
+					status: 422,
+					detail: "the run values hold 1 problem",
+					errors: [
+						{
+							location: "body.values.head_room",
+							message: "head_room takes a number, not 'lots'",
+						},
+					],
+				},
+				{ status: 422 },
+			),
+		),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", "v7", {
+				...FORM,
+				variables: [{ name: "head_room", type: "float" }],
+			}),
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.type(within(dialog).getByLabelText("head_room"), "lots");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("head_room takes a number, not 'lots'"),
+	).toBeVisible();
 });

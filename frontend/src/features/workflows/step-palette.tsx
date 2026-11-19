@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import type { ReactNode } from "react";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -20,8 +21,11 @@ const CANNOT_BUILD =
 
 export function StepPalette({
 	onAdd,
+	children,
 }: {
 	onAdd: (step: WorkflowStepDescription) => void;
+	// The groups the editor adds after the server's steps, so the panel is one list.
+	children?: ReactNode;
 }) {
 	const { data } = useQuery(stepListQueryOptions());
 	const steps = data?.items ?? [];
@@ -35,6 +39,7 @@ export function StepPalette({
 					onAdd={onAdd}
 				/>
 			))}
+			{children}
 			<UnbuildableSteps steps={steps.filter((step) => !step.is_editable)} />
 		</section>
 	);

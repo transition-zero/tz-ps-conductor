@@ -4,9 +4,19 @@ import type { WorkflowForEachNode } from "@tz-ps-composer/sdk/generated/model/wo
 import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
 import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
 import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import {
+	listGapsOfStep,
+	NO_VALUE,
+	type WorkflowGap,
+} from "#/features/workflows/workflow-gaps";
+import {
+	LOOP_FIELDS,
+	readFieldLabel,
+} from "#/features/workflows/workflow-node-fields";
 import type {
 	FlowBox,
 	FlowGroup,
@@ -44,6 +54,11 @@ interface Scope {
 	// The id of the loop whose body holds the node.
 	loop: string | undefined;
 	run: RunPlace | undefined;
+	// The one refusal the check answered, which names one node and may name one of its
+	// parameters.
+	refusal?: WorkflowRefusal;
+	// Each required argument the draft gives no value, which the editor finds itself.
+	gaps?: readonly WorkflowGap[];
 }
 
 interface BuiltItem<Item extends FlowItem> {
@@ -62,12 +77,33 @@ export function buildWorkflowFlow(
 	form: WorkflowForm,
 	descriptions: WorkflowRunGraphStepDescriptions,
 	statuses?: WorkflowStatuses,
+	marks?: { refusal?: WorkflowRefusal; gaps?: readonly WorkflowGap[] },
 ): WorkflowFlow {
 	return buildColumn(form.steps, undefined, {
 		descriptions,
 		loop: undefined,
 		run: statuses && { statuses, passes: [] },
+		refusal: marks?.refusal,
+		gaps: marks?.gaps,
 	});
+}
+
+/** The marks the check's refusal puts on the node it names. */
+function markRefusal(
+	id: string,
+	scope: Scope,
+): { isRefused: true; refusedName?: string; reason: string } | undefined {
+	const refusal = scope.refusal;
+	if (refusal === undefined || refusal.step_id !== id) {
+		return undefined;
+	}
+	return {
+		isRefused: true,
+		...(refusal.parameter != null && {
+			refusedName: readFieldLabel(refusal.parameter),
+		}),
+		reason: refusal.message,
+	};
 }
 
 function buildColumn(
@@ -104,17 +140,22 @@ function buildItem(node: WorkflowNode, scope: Scope): BuiltItem<FlowItem> {
 function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	const description = scope.descriptions[node.step];
 	const title = description?.label ?? node.step;
+	const gaps = listGapsOfStep(scope.gaps ?? [], node.id);
 	const box: FlowBox = {
 		kind: "box",
+		...markRefusal(node.id, scope),
+		...(gaps.size > 0 && { isRefused: true }),
 		id: node.id,
 		label: `${title} (${node.id})`,
 		title,
 		aside: node.id,
 		lines: [
-			...("input" in node ? [line("input", node.input)] : []),
-			...Object.entries(node.keywords ?? {}).map(([name, value]) =>
-				line(name, value),
-			),
+			...buildGivenLines(node, scope).filter((held) => !gaps.has(held.name)),
+			...[...gaps].map((parameter) => ({
+				name: parameter,
+				value: NO_VALUE,
+				isRefused: true,
+			})),
 		],
 		...(description?.description != null && {
 			description: description.description,
@@ -128,8 +169,8 @@ function buildLoopUntil(
 	scope: Scope,
 ): BuiltItem<FlowGroup> {
 	const lines = [
-		line("max_passes", node.max_passes),
-		line("on_limit", node.on_limit),
+		line(LOOP_FIELDS.max_passes.label, node.max_passes),
+		line(LOOP_FIELDS.on_limit.label, node.on_limit),
 	];
 	return buildLoop(
 		{ id: node.id, title: "Loop until", lines, body: node.body },
@@ -185,6 +226,7 @@ function buildFinishedWhen(
 ): FlowBox {
 	return {
 		kind: "box",
+		isFixed: true,
 		id: `${scope.loop}${FINISHED_WHEN}`,
 		label: "Finished when",
 		title: "Finished when",
@@ -239,6 +281,22 @@ function buildBranch(
 
 function line(name: string, value: WorkflowValue | null | undefined): FlowLine {
 	return { name, value: formatWorkflowValue(value ?? null) };
+}
+
+/** Each argument the node holds, under the name the step gives it. */
+function buildGivenLines(node: WorkflowStepNode, scope: Scope): FlowLine[] {
+	return [
+		...("input" in node ? [line(readInputName(scope, node), node.input)] : []),
+		...Object.entries(node.keywords ?? {}).map(([name, value]) =>
+			line(name, value),
+		),
+	];
+}
+
+/** The step's own name for its first positional parameter, so a node names the argument
+ * the server names in a refusal. */
+function readInputName(scope: Scope, node: WorkflowStepNode): string {
+	return scope.descriptions[node.step]?.parameters?.[0]?.name ?? "input";
 }
 
 function listReadLinks(

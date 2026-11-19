@@ -1,11 +1,13 @@
 import { expect, test } from "vitest";
 import {
+	buildDropMark,
 	buildPanExtent,
 	type FlowBox,
 	type FlowGroup,
 	type FlowItem,
+	type FlowNode,
 	layoutFlow,
-	withEditing,
+	readDroppedColumn,
 } from "./flow-layout";
 
 function box(id: string, lines = 0): FlowItem {
@@ -325,14 +327,12 @@ test("a modeller may pan one viewport past the nodes", () => {
 	]);
 });
 
-test("the place a modeller moved a node to moves the limit of the pan", () => {
+test("a node far from the others moves the limit of the pan", () => {
 	// Arrange
 	const { nodes } = layoutFlow([box("load")]);
-	const moved = withEditing(nodes, {
-		places: { load: { x: 1000, y: 600 } },
-		onMove: () => {},
-		onSelect: () => {},
-	});
+	const moved = nodes.map((node) =>
+		node.id === "load" ? { ...node, position: { x: 1000, y: 600 } } : node,
+	);
 
 	// Act
 	const extent = buildPanExtent(moved, { width: 500, height: 400 });
@@ -354,11 +354,9 @@ test("a node inside a group counts for nothing: the group already holds it", () 
 		columns: [[box("solve")]],
 	};
 	const { nodes } = layoutFlow([loop]);
-	const moved = withEditing(nodes, {
-		places: { loop: { x: 1000, y: 0 } },
-		onMove: () => {},
-		onSelect: () => {},
-	});
+	const moved = nodes.map((node) =>
+		node.id === "loop" ? { ...node, position: { x: 1000, y: 0 } } : node,
+	);
 
 	// Act
 	const [[left]] = buildPanExtent(moved, { width: 0, height: 0 });
@@ -376,4 +374,75 @@ test("a graph with no node may pan one viewport from the origin", () => {
 		[-500, -400],
 		[500, 400],
 	]);
+});
+
+test("a node dropped below another takes its place in the column", () => {
+	// Arrange
+	const { nodes } = layoutFlow([box("load"), box("save")]);
+	const [load, save] = nodes as [FlowNode, FlowNode];
+	const dropped: FlowNode = {
+		...load,
+		position: { x: load.position.x, y: save.position.y + 40 },
+	};
+
+	// Act
+	const { parentId, orderedIds } = readDroppedColumn([dropped, save], dropped);
+
+	// Assert
+	expect(parentId).toBeUndefined();
+	expect(orderedIds).toEqual(["save", "load"]);
+});
+
+test("a node dropped inside a group's box joins that group", () => {
+	// Arrange
+	const loop: FlowGroup = {
+		kind: "group",
+		id: "loop",
+		label: "loop",
+		title: "loop",
+		columns: [[box("solve")]],
+	};
+	const { nodes } = layoutFlow([loop, box("save")]);
+	const group = nodes.find((node) => node.id === "loop") as FlowNode;
+	const save = nodes.find((node) => node.id === "save") as FlowNode;
+	const dropped: FlowNode = {
+		...save,
+		position: { x: group.position.x + 8, y: group.position.y + 8 },
+	};
+
+	// Act
+	const { parentId } = readDroppedColumn(
+		nodes.map((node) => (node.id === "save" ? dropped : node)),
+		dropped,
+	);
+
+	// Assert
+	expect(parentId).toBe("loop");
+});
+
+test("the drop mark sits in the gap the dropped node would take", () => {
+	// Arrange
+	const { nodes } = layoutFlow([box("load"), box("save")]);
+	const [load, save] = nodes as [FlowNode, FlowNode];
+	const dropped: FlowNode = {
+		...load,
+		position: { x: load.position.x, y: save.position.y + 40 },
+	};
+
+	// Act
+	const mark = buildDropMark([dropped, save], dropped);
+
+	// Assert
+	// The node would land after save, so the mark sits below save's box.
+	expect(mark?.y).toBeGreaterThan(save.position.y);
+	expect(mark?.width).toBe(save.width);
+});
+
+test("a fixed box cannot be dragged", () => {
+	// Arrange and act
+	const stop: FlowBox = { ...(box("stop") as FlowBox), isFixed: true };
+	const { nodes } = layoutFlow([stop]);
+
+	// Assert
+	expect(nodes[0]?.draggable).toBe(false);
 });
