@@ -1135,9 +1135,11 @@ test("two series of one component name and different types or attributes are two
 	const rows = await open("3 series changed length 3 changed");
 	expect(errors).not.toHaveBeenCalled();
 	errors.mockRestore();
-	expect(
-		rows.getAllByRole("rowheader").map((each) => each.textContent),
-	).toEqual(["Load.p_set Z1", "Load.q_set Z1", "Generator.p_max_pu Z1"]);
+	await waitFor(() =>
+		expect(
+			rows.getAllByRole("rowheader").map((each) => each.textContent),
+		).toEqual(["Load.p_set Z1", "Load.q_set Z1", "Generator.p_max_pu Z1"]),
+	);
 });
 
 test("a series-only diff still draws every section while the framework's type list fails", async () => {
