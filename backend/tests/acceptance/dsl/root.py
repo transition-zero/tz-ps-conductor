@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from tz_ps_datawarehouse import WarehouseKind
 
 from tests.acceptance.drivers.factory import Drivers
+from tests.acceptance.dsl.capability import CapabilityDsl
 from tests.acceptance.dsl.component import ComponentDsl
 from tests.acceptance.dsl.framework import FrameworkDsl
 from tests.acceptance.dsl.import_ import ImportDsl
@@ -48,6 +49,7 @@ class Dsl:
         self.series = SeriesDsl(self)
         self.workflow = WorkflowDsl(self)
         self.framework = FrameworkDsl(self)
+        self.capability = CapabilityDsl(self)
 
     @property
     def drivers(self) -> Drivers:

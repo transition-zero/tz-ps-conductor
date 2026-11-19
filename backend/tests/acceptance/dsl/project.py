@@ -28,7 +28,7 @@ _BUILT_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
 )
 _RENAMED_PROJECT = "renamed"
 _UNASSIGNED = "the unassigned project"
-_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED}
+_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED, "git": WarehouseKind.GIT}
 LISTING_ORDERS: Mapping[str, ListingOrder] = {
     "by name": "name",
     "with the last updated first": "last updated first",

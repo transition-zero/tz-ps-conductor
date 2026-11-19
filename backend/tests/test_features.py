@@ -13,7 +13,6 @@ from tests.steps.calliope_constraints import *  # noqa: F401, F403
 from tests.steps.calliope_measures import *  # noqa: F401, F403
 from tests.steps.calliope_solve import *  # noqa: F401, F403
 from tests.steps.calliope_validation import *  # noqa: F401, F403
-from tests.steps.capabilities import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
