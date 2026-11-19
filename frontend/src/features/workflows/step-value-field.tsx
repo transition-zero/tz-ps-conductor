@@ -1,8 +1,14 @@
+import { InfoIcon } from "@phosphor-icons/react";
 import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
+import {
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+} from "#/ui/components/hover-card";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import {
@@ -42,6 +48,8 @@ export interface StepValueFieldProps {
 	refusal?: string;
 	// The framework an expression completes from, which a network variable names.
 	framework?: string;
+	// What the field means, shown on an information icon beside the label.
+	hint?: string;
 }
 
 export function StepValueField(props: StepValueFieldProps) {
@@ -49,14 +57,24 @@ export function StepValueField(props: StepValueFieldProps) {
 	const note = noteFor(props);
 	if (note !== undefined) {
 		return (
-			<FieldRow id={id} label={props.label} isLabelled={false}>
+			<FieldRow
+				id={id}
+				label={props.label}
+				hint={props.hint}
+				isLabelled={false}
+			>
 				<p className="text-muted-foreground text-sm">{note}</p>
 				<StuckReference {...props} />
 			</FieldRow>
 		);
 	}
 	return (
-		<FieldRow id={id} label={props.label} isLabelled={isLabelled(props.type)}>
+		<FieldRow
+			id={id}
+			label={props.label}
+			hint={props.hint}
+			isLabelled={isLabelled(props.type)}
+		>
 			<FieldControl error={props.refusal}>
 				<StepValueControl {...props} id={id} />
 			</FieldControl>
@@ -173,24 +191,51 @@ function StepValueControl({
 function FieldRow({
 	id,
 	label,
+	hint,
 	isLabelled,
 	children,
 }: {
 	id: string;
 	label: string;
+	hint?: string;
 	// A group of controls is named by its own `aria-label`, so a `for` would name the wrong one.
 	isLabelled: boolean;
 	children: React.ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-1">
-			{isLabelled ? (
-				<Label htmlFor={id}>{label}</Label>
-			) : (
-				<p className="font-medium text-sm">{label}</p>
-			)}
+			<div className="flex items-center gap-1">
+				{isLabelled ? (
+					<Label htmlFor={id}>{label}</Label>
+				) : (
+					<p className="font-medium text-sm">{label}</p>
+				)}
+				<FieldHint label={label} hint={hint} />
+			</div>
 			{children}
 		</div>
+	);
+}
+
+function FieldHint({ label, hint }: { label: string; hint?: string }) {
+	if (hint === undefined) {
+		return null;
+	}
+	return (
+		<HoverCard>
+			<HoverCardTrigger
+				render={
+					<button
+						type="button"
+						aria-label={`What ${label} means`}
+						className="text-muted-foreground hover:text-foreground"
+					>
+						<InfoIcon aria-hidden="true" className="size-4" />
+					</button>
+				}
+			/>
+			<HoverCardContent align="start">{hint}</HoverCardContent>
+		</HoverCard>
 	);
 }
 

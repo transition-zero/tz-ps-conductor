@@ -1,3 +1,4 @@
+import { OnLimit } from "@tz-ps-composer/sdk/generated/model/onLimit";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
@@ -30,6 +31,8 @@ export interface NodePanelProps {
 	onChanges: (declared: ReadonlySet<string>, value: WorkflowValue) => void;
 	onInput: (value: WorkflowValue) => void;
 	onPasses: (value: WorkflowValue) => void;
+	// What the loop does once it reaches its pass limit.
+	onLimitReached: (onLimit: OnLimit) => void;
 	// The loop's stop test: the output it reads, and the value it then gives.
 	onFinishedWhen: (stepId: string) => void;
 	onRemove: () => void;
@@ -65,6 +68,7 @@ function NodeControls({
 	onChanges,
 	onInput,
 	onPasses,
+	onLimitReached,
 	onFinishedWhen,
 	refusal,
 }: NodePanelProps & { node: WorkflowNode }) {
@@ -74,6 +78,7 @@ function NodeControls({
 				node={node}
 				descriptions={descriptions}
 				onPasses={onPasses}
+				onLimitReached={onLimitReached}
 				onFinishedWhen={onFinishedWhen}
 				refusal={readRefusal(refusal, node.id, "max_passes")}
 			/>
@@ -111,6 +116,18 @@ function NodeControls({
 	);
 }
 
+// The editor names each field of a loop itself: the server describes a step's parameters,
+// but it describes no node kind.
+const PASS_LIMIT = {
+	label: "Pass limit",
+	hint: "The most passes the loop runs. It stops earlier when its finished-when test holds.",
+} as const;
+
+const AT_THE_LIMIT = {
+	label: "At the pass limit",
+	hint: "What the loop does once it reaches the pass limit. Stop ends the run as not converged. Continue gives the last pass's output to the steps after the loop.",
+} as const;
+
 const NO_STOPPING_STEP =
 	"No step of this loop answers whether the network is feasible, so the loop has no test to stop on. Add a Solve step to the loop.";
 
@@ -121,12 +138,14 @@ function LoopControls({
 	node,
 	descriptions,
 	onPasses,
+	onLimitReached,
 	onFinishedWhen,
 	refusal,
 }: {
 	node: WorkflowLoopUntilNode;
 	descriptions: Readonly<Record<string, WorkflowStepDescription>>;
 	onPasses: (value: WorkflowValue) => void;
+	onLimitReached: (onLimit: OnLimit) => void;
 	onFinishedWhen: (stepId: string) => void;
 	refusal: string | undefined;
 }) {
@@ -137,11 +156,24 @@ function LoopControls({
 		<>
 			<StepValueField
 				name="max_passes"
-				label="Pass limit"
+				label={PASS_LIMIT.label}
+				hint={PASS_LIMIT.hint}
 				type={{ kind: "integer", is_optional: false }}
 				refusal={refusal}
 				value={node.max_passes}
 				onChange={(value) => onPasses(value as WorkflowValue)}
+			/>
+			<StepValueField
+				name="on_limit"
+				label={AT_THE_LIMIT.label}
+				hint={AT_THE_LIMIT.hint}
+				type={{
+					kind: "enum",
+					is_optional: false,
+					allowed_values: [OnLimit.stop, OnLimit.continue],
+				}}
+				value={node.on_limit}
+				onChange={(value) => onLimitReached(value as OnLimit)}
 			/>
 			<div className="flex flex-col gap-1">
 				<p className="font-medium text-sm">Finished when</p>
