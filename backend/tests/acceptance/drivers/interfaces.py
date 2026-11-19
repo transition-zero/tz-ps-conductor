@@ -145,6 +145,19 @@ class ExpressionProblem:
 
 DerivedValueChange = Literal["added", "removed", "unchanged"]
 
+CellDimension = Literal["components", "time"]
+
+
+@dataclass(frozen=True)
+class DerivedValueCells:
+    """What a derived value works out to. ``rows`` holds each row's value at each snapshot
+    where ``dimensions`` holds time, or its total where it does not, keyed by the row's
+    component, or by None where there is no component dimension. A row ``rows`` leaves out
+    holds no value. A NaN matches a NaN."""
+
+    dimensions: tuple[CellDimension, ...]
+    rows: Mapping[str | None, Sequence[float]]
+
 
 ComponentReference = tuple[str, str, str]
 """A component type, a component name and the attribute that holds the reference."""
@@ -1367,6 +1380,36 @@ class RunDriver(Protocol):
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         """The derived value of ``expression`` has a problem whose message holds ``reason``."""
         ...
+
+    def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        """Works out from the run's results the network's current derived values, or
+        ``drafts`` without saving them. The ``confirm_calculated_`` checks read the answer."""
+        ...
+
+    def calculate_results_derived_values(self) -> None:
+        """Works out the derived values of the version that holds the network's results.
+        Keeps the refusal of a network that holds none."""
+        ...
+
+    def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None: ...
+
+    def confirm_calculated_unit(self, name: str, unit: str) -> None: ...
+
+    def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
+        """``name`` works out to no value, and ``problem`` is its problem."""
+        ...
+
+    def confirm_calculated_names(self, names: Sequence[str]) -> None:
+        """The answer holds exactly ``names``, in this order."""
+        ...
+
+    def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None: ...
+
+    def confirm_calculated_at_current_version(self) -> None:
+        """The answer was worked out from the network's current version."""
+        ...
+
+    def confirm_calculation_refused_as_unsolved(self) -> None: ...
 
     def confirm_share(
         self,

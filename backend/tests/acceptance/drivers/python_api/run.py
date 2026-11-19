@@ -76,7 +76,13 @@ if TYPE_CHECKING:
     from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
     from tz_ps_runner import SolveRun
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        DerivedValueCells,
+        DerivedValueEntry,
+        ExpressionProblem,
+        SeriesKey,
+        VersionFinding,
+    )
     from tz_ps_composer import Network
 
 
@@ -544,6 +550,33 @@ class PythonRunDriver:
         if found is None:
             raise AssertionError(f"expected {expression!r} to have a total, found none")
         confirm_values(f"the total of {expression!r}", [found], [total])
+
+    def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        raise NotImplementedError
+
+    def calculate_results_derived_values(self) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_unit(self, name: str, unit: str) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_names(self, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_at_current_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_calculation_refused_as_unsolved(self) -> None:
+        raise NotImplementedError
 
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         result = self._calculate_derived_result(expression)

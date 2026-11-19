@@ -38,7 +38,13 @@ from tests.support.waits import wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        DerivedValueCells,
+        DerivedValueEntry,
+        ExpressionProblem,
+        SeriesKey,
+        VersionFinding,
+    )
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
@@ -468,6 +474,33 @@ class HttpRunDriver(HttpDriver):
         total = self._query_measure(measure, component_type, component)["total"]
         (row,) = self._get_rows(expression)
         confirm_values(f"the total of {expression!r}", [row["total"]], [total])
+
+    def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        raise NotImplementedError
+
+    def calculate_results_derived_values(self) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_unit(self, name: str, unit: str) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_names(self, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def confirm_calculated_at_current_version(self) -> None:
+        raise NotImplementedError
+
+    def confirm_calculation_refused_as_unsolved(self) -> None:
+        raise NotImplementedError
 
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         """The network refuses to hold the derived value, as it checks it on the write."""

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 from tz_ps_testing.paths import BACKEND
+from tz_ps_testing.three_node import build_three_node_components
 
 from tests.acceptance.drivers.interfaces import Weighting
 
@@ -495,6 +496,25 @@ _COMMITTABLE_LINK = BuiltTemplate(
     ),
 )
 
+
+def _build_three_node(gas_built: float | None = None) -> BuiltTemplate:
+    components = []
+    for body in build_three_node_components():
+        attributes = {
+            key: value for key, value in body.items() if key not in {"component_type", "name"}
+        }
+        if gas_built is not None and body["name"] == "vic_gas":
+            attributes["p_nom"] = gas_built
+        components.append(TemplateComponent(body["component_type"], body["name"], attributes))
+    return BuiltTemplate(
+        framework="PyPSA",
+        snapshots=3,
+        spacing_hours=1,
+        components=tuple(components),
+        solve_params={} if gas_built is None else {"include_objective_constant": True},
+    )
+
+
 TEMPLATES: Mapping[str, NetworkTemplate] = {
     "model energy": FileTemplate(
         "PyPSA",
@@ -507,6 +527,8 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
     "two-bus": _TWO_BUS,
+    "three-node": _build_three_node(),
+    "three-node with gas built": _build_three_node(gas_built=10.0),
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,

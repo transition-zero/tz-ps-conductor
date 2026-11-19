@@ -214,22 +214,22 @@ class NetworkDsl:
         self._driver.has_derived_values([DerivedValueEntry(name, expression)])
 
     def has_derived_values(self, table: Sequence[Sequence[str]]) -> None:
-        self._driver.has_derived_values(_parse_derived_values(table))
+        self._driver.has_derived_values(parse_derived_values(table))
 
     def set_derived_value(self, name: str, expression: str, title: str | None = None) -> None:
         self._driver.set_derived_values([DerivedValueEntry(name, expression)], title)
 
     def set_derived_values(self, table: Sequence[Sequence[str]]) -> None:
-        self._driver.set_derived_values(_parse_derived_values(table))
+        self._driver.set_derived_values(parse_derived_values(table))
 
     def remove_derived_values(self) -> None:
         self._driver.set_derived_values([])
 
     def check_derived_values(self, table: Sequence[Sequence[str]]) -> None:
-        self._driver.check_derived_values(_parse_derived_values(table))
+        self._driver.check_derived_values(parse_derived_values(table))
 
     def confirm_derived_values(self, table: Sequence[Sequence[str]]) -> None:
-        self._driver.confirm_derived_values(_parse_derived_values(table))
+        self._driver.confirm_derived_values(parse_derived_values(table))
 
     def confirm_no_derived_values(self) -> None:
         self._driver.confirm_derived_values([])
@@ -599,7 +599,7 @@ class NetworkDsl:
         )
 
 
-def _parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:
+def parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:
     """``table`` names its columns in its first row: ``name`` and ``expression``, and
     ``unit`` and ``description`` where the scenario sets them."""
     header, *rows = table
