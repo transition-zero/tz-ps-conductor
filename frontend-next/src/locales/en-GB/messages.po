@@ -1556,6 +1556,10 @@ msgstr "OR"
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
 
+#: src/features/history/version-panel.tsx
+msgid "overtaken"
+msgstr "overtaken"
+
 #: src/features/shell/network-tabs.tsx
 msgid "Overview"
 msgstr "Overview"
@@ -1704,6 +1708,11 @@ msgstr "Restore this version…"
 #: src/features/shell/restore-version.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
+
+#. placeholder {0}: row.restoredFrom
+#: src/features/history/version-panel.tsx
+msgid "restored from {0}"
+msgstr "restored from {0}"
 
 #: src/features/projects/projects-page.tsx
 msgid "Retry"

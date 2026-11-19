@@ -1,4 +1,5 @@
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import { shortId } from "@/features/runs/utils";
 
 export interface HistorySearch {
 	from?: string;
@@ -92,4 +93,115 @@ export function pickVersion(
 	if (pair.from === null) return { ...pair, from: id };
 	if (pair.to === null) return { ...pair, to: id };
 	return oldest === pair.to ? { ...pair, to: id } : { ...pair, from: id };
+}
+
+export interface HistoryRow {
+	version: NetworkVersion;
+	lane: number;
+	above: number[];
+	below: number[];
+	joining: number[];
+	restoredFrom: string | undefined;
+	overtaken: boolean;
+}
+
+export interface History {
+	rows: HistoryRow[];
+	laneCount: number;
+}
+
+function newestFirst(a: NetworkVersion, b: NetworkVersion) {
+	return (
+		Date.parse(b.created_at) - Date.parse(a.created_at) ||
+		b.version_number - a.version_number
+	);
+}
+
+function activeLanes(lanes: (string | null)[]) {
+	return lanes.flatMap((id, lane) => (id === null ? [] : [lane]));
+}
+
+// Each lane waits for the version its line leads to, as `git log --graph` does.
+export function buildHistory(
+	versions: readonly NetworkVersion[],
+	currentId: string | null | undefined,
+): History {
+	const byId = new Map(versions.map((item) => [item.version_id, item]));
+	const currentLine = new Set<string>();
+	for (
+		let at = byId.get(currentId ?? "");
+		at !== undefined && !currentLine.has(at.version_id);
+		at = byId.get(at.parent_version_id ?? "")
+	) {
+		currentLine.add(at.version_id);
+	}
+
+	const lanes: (string | null)[] = [];
+	let laneCount = 1;
+	const rows = [...versions]
+		.reverse()
+		.sort(newestFirst)
+		.map((version): HistoryRow => {
+			const waiting = activeLanes(lanes).filter(
+				(lane) => lanes[lane] === version.version_id,
+			);
+			let lane = waiting[0] ?? lanes.indexOf(null);
+			if (lane === -1) {
+				lane = lanes.length;
+			}
+			const above = activeLanes(lanes).filter(
+				(other) => !waiting.includes(other) || other === lane,
+			);
+			for (const other of waiting) {
+				lanes[other] = null;
+			}
+			const parent = version.parent_version_id ?? null;
+			lanes[lane] = parent !== null && byId.has(parent) ? parent : null;
+			while (lanes.length > 0 && lanes[lanes.length - 1] === null) {
+				lanes.pop();
+			}
+			laneCount = Math.max(laneCount, lane + 1, lanes.length);
+			const restored = version.restored_from;
+			const listed = restored == null ? undefined : byId.get(restored);
+			return {
+				version,
+				lane,
+				above,
+				below: activeLanes(lanes),
+				joining: waiting.filter((other) => other !== lane),
+				restoredFrom:
+					restored == null
+						? undefined
+						: listed === undefined
+							? shortId(restored)
+							: `v${listed.version_number}`,
+				overtaken:
+					currentLine.size > 0 &&
+					version.authoring_run_id != null &&
+					!currentLine.has(version.version_id),
+			};
+		});
+	return { rows, laneCount };
+}
+
+// The accent line joins A and B only along one lane: both on it, and every row
+// between them on it too.
+export function accentSpan(
+	rows: readonly HistoryRow[],
+	pair: Pair,
+): [number, number] | null {
+	if (pair.from === null || pair.to === null || pair.from === pair.to) {
+		return null;
+	}
+	const ends = [pair.from, pair.to].map((id) =>
+		rows.findIndex((row) => row.version.version_id === id),
+	);
+	if (ends.includes(-1)) return null;
+	const first = Math.min(...ends);
+	const last = Math.max(...ends);
+	const lane = rows[first]?.lane;
+	const sameLane = rows
+		.slice(first, last + 1)
+		.every((row) => row.lane === lane);
+	return sameLane ? [first, last] : null;
 }

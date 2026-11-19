@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
-import type { Pair } from "@/features/history/utils";
+import { accentSpan, buildHistory, type Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { Card, CardContent, CardHeader, CardTitle } from "@/ui/card";
@@ -40,14 +40,8 @@ export function VersionPanel({
 }) {
 	const { t } = useLingui();
 	const title = useId();
-	const rows = [...(items ?? [])].reverse();
-	const at = (id: string | null) =>
-		rows.findIndex((row) => row.version_id === id);
-	const ends = [at(pair.from), at(pair.to)];
-	const span: [number, number] | null =
-		ends.every((end) => end !== -1) && pair.from !== pair.to
-			? [Math.min(...ends), Math.max(...ends)]
-			: null;
+	const { rows, laneCount } = buildHistory(items ?? [], current);
+	const span = accentSpan(rows, pair);
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
@@ -81,27 +75,48 @@ export function VersionPanel({
 				<ScrollArea className="min-h-0 flex-1">
 					<ol aria-label={t`Versions`} className="flex flex-col py-1">
 						{draft}
-						{rows.map((row, index) => (
-							<VersionHistoryRow
-								key={row.version_id}
-								version={row}
-								ring={row.version_id === current ? "current" : undefined}
-								top={index > 0 || draft !== undefined}
-								bottom={index < rows.length - 1}
-								pick={
-									row.version_id === pair.from
-										? "A"
-										: row.version_id === pair.to
-											? "B"
-											: undefined
-								}
-								accentTop={span !== null && index > span[0] && index <= span[1]}
-								accentBottom={
-									span !== null && index >= span[0] && index < span[1]
-								}
-								onPick={() => onPick(row.version_id)}
-							/>
-						))}
+						{rows.map((row, index) => {
+							const { version } = row;
+							const notes = [
+								...(row.overtaken ? [t`overtaken`] : []),
+								...(row.restoredFrom === undefined
+									? []
+									: [t`restored from ${row.restoredFrom}`]),
+							];
+							const first = index === 0 && draft !== undefined;
+							return (
+								<VersionHistoryRow
+									key={version.version_id}
+									version={version}
+									ring={version.version_id === current ? "current" : undefined}
+									lanes={{
+										lane: row.lane,
+										count: laneCount,
+										above:
+											first && !row.above.includes(row.lane)
+												? [row.lane, ...row.above]
+												: row.above,
+										below: row.below,
+										joining: row.joining,
+									}}
+									note={notes.length === 0 ? undefined : notes.join(" · ")}
+									pick={
+										version.version_id === pair.from
+											? "A"
+											: version.version_id === pair.to
+												? "B"
+												: undefined
+									}
+									accentTop={
+										span !== null && index > span[0] && index <= span[1]
+									}
+									accentBottom={
+										span !== null && index >= span[0] && index < span[1]
+									}
+									onPick={() => onPick(version.version_id)}
+								/>
+							);
+						})}
 					</ol>
 				</ScrollArea>
 			)}

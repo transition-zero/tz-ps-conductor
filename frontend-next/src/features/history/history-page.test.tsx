@@ -931,3 +931,220 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 	release();
 	await expectPair("v6", "v7");
 });
+
+// Lanes
+
+const RUN_ID = "1e0f38df-6c1e-4a3b-9a55-0a1b2c3d4e5f";
+
+function recorded(): NetworkVersion[] {
+	const at = (day: string) => `2026-${day}T10:00:00Z`;
+	const save = (
+		id: string,
+		number: number,
+		title: string,
+		parent: string | null,
+		day: string,
+		extra: Partial<NetworkVersion> = {},
+	): NetworkVersion => ({
+		version_id: id,
+		version_number: number,
+		title,
+		created_at: at(day),
+		copied_from: null,
+		parent_version_id: parent,
+		status: "not_run",
+		...extra,
+	});
+	return [
+		save("v3", 3, "Solve results", null, "10-28", { status: "failed" }),
+		save("v4", 4, "Add carriers", "v3", "10-29"),
+		save("v5", 5, "Solve results", "v4", "10-30", { status: "succeeded" }),
+		save("run-v6", 6, "Solve results", "v5", "11-12", {
+			status: "succeeded",
+			authoring_run_id: RUN_ID,
+		}),
+		save("person-v6", 6, "Tighten Z1_4", "v5", "11-12", {
+			created_at: "2026-11-12T12:00:00Z",
+		}),
+		save("v7", 7, "Solve results", "person-v6", "11-17", {
+			status: "succeeded",
+			authoring_run_id: "0badc0de-0000-4000-8000-000000000000",
+		}),
+		save("v8", 8, "Restore v5", "v7", "11-18", { restored_from: "v5" }),
+	];
+}
+
+function lanesList() {
+	return screen.getByRole("list", { name: "Versions" });
+}
+
+function accentLines() {
+	return lanesList().querySelectorAll("line.stroke-brand");
+}
+
+function dotAt(button: HTMLElement) {
+	return within(button)
+		.getByRole("img")
+		.querySelector("circle")
+		?.getAttribute("cx");
+}
+
+async function recordedRow(name: string) {
+	return within(
+		await screen.findByRole("list", { name: "Versions" }),
+	).getByRole("button", { name });
+}
+
+test("two versions with one number sit on their own lanes and are picked by id", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=&to=`,
+	});
+
+	// Act
+	const run = await recordedRow("v6, Solve results");
+	const person = await recordedRow("v6, Tighten Z1_4");
+	await userEvent.click(run);
+	await userEvent.click(person);
+
+	// Assert
+	expect(dotAt(await recordedRow("v7, Solve results"))).toBe("15");
+	expect(searchOf(router)).toEqual({ from: "run-v6", to: "person-v6" });
+});
+
+test("a version off the line the rest follow sits on a second lane", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(dotAt(await recordedRow("v6, Solve results"))).toBe("29");
+	expect(dotAt(await recordedRow("v6, Tighten Z1_4"))).toBe("15");
+});
+
+test("a run off the current line reads overtaken, and a run on it does not", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const run = await recordedRow("v6, Solve results");
+	expect(within(run).getByText("overtaken")).toBeVisible();
+	expect(screen.getAllByText("overtaken")).toHaveLength(1);
+});
+
+test("a run's version shows no run id", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	await recordedRow("v6, Solve results");
+	expect(screen.queryByText(/1e0f38df|run 1e/)).not.toBeInTheDocument();
+});
+
+test("a restore reads restored from the vN it copied, or from a short id when that version is not listed", async () => {
+	// Arrange
+	versions = recorded();
+	versions[versions.length - 1] = {
+		...(versions[versions.length - 1] as NetworkVersion),
+		restored_from: "v5",
+	};
+	versions.push({
+		...version(9),
+		version_id: "v9",
+		parent_version_id: "v8",
+		restored_from: "deadbeef-0000-4000-8000-000000000000",
+	});
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(
+		within(await recordedRow("v8, Restore v5")).getByText("restored from v5"),
+	).toBeVisible();
+	expect(
+		within(await recordedRow("v9, Edit 9")).getByText("restored from deadbeef"),
+	).toBeVisible();
+});
+
+test("the accent line joins two picks on one lane with nothing between them on another", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=v8` });
+
+	// Assert
+	await recordedRow("v7, Solve results");
+	expect(accentLines().length).toBeGreaterThan(0);
+});
+
+test("the accent line is left out when the picks sit on different lanes", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
+	});
+
+	// Assert
+	await recordedRow("v7, Solve results");
+	expect(accentLines()).toHaveLength(0);
+});
+
+test("the accent line is left out when a row on another lane sits between the picks", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
+
+	// Assert
+	await recordedRow("v7, Solve results");
+	expect(accentLines()).toHaveLength(0);
+});
+
+test("the recorded list draws the lanes, joins and notes of the design", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
+	});
+
+	// Assert
+	const shown = await rows();
+	expect(shown.map((each) => each.getAttribute("aria-label"))).toEqual([
+		"v8, Restore v5",
+		"v7, Solve results",
+		"v6, Tighten Z1_4",
+		"v6, Solve results",
+		"v5, Solve results",
+		"v4, Add carriers",
+		"v3, Solve results",
+	]);
+	expect(shown[3]).toHaveAccessibleDescription(
+		"Succeeded, Base, 12 Nov, overtaken",
+	);
+	expect(shown[2]).toHaveAccessibleDescription("Not run, Compare, 12 Nov");
+});

@@ -25,6 +25,7 @@ import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import {
 	Card,
 	CardAction,
@@ -106,13 +107,35 @@ export function VersionHistoryToken({
 	);
 }
 
+export interface RailLanes {
+	lane: number;
+	count: number;
+	above: number[];
+	below: number[];
+	joining: number[];
+}
+
+export function singleLane(top: boolean, bottom: boolean): RailLanes {
+	return {
+		lane: 0,
+		count: 1,
+		above: top ? [0] : [],
+		below: bottom ? [0] : [],
+		joining: [],
+	};
+}
+
+const LANE_WIDTH = 14;
+
+const laneX = (lane: number) => 15 + lane * LANE_WIDTH;
+
 function Rail({
 	status,
 	label,
 	ring,
 	pick,
-	top,
-	bottom,
+	lanes,
+	height,
 	accentTop = false,
 	accentBottom = false,
 }: {
@@ -120,12 +143,14 @@ function Rail({
 	label: string;
 	ring?: VersionHistoryRing;
 	pick?: VersionHistoryPick;
-	top: boolean;
-	bottom: boolean;
+	lanes: RailLanes;
+	height: number;
 	accentTop?: boolean;
 	accentBottom?: boolean;
 }) {
 	const cut = pick !== undefined ? 9 : ring !== undefined ? 8 : 0;
+	const middle = height / 2;
+	const own = laneX(lanes.lane);
 	const line = (accent: boolean) =>
 		accent
 			? { className: "stroke-brand", strokeWidth: 2 }
@@ -134,30 +159,54 @@ function Rail({
 		<svg
 			role="img"
 			aria-label={label}
-			width={30}
-			height={36}
-			viewBox="0 0 30 36"
+			width={30 + (lanes.count - 1) * LANE_WIDTH}
+			height={height}
+			viewBox={`0 0 ${30 + (lanes.count - 1) * LANE_WIDTH} ${height}`}
 			className="block shrink-0 overflow-visible"
 		>
-			{top && (
-				<line x1={15} y1={0} x2={15} y2={18 - cut} {...line(accentTop)} />
-			)}
-			{bottom && (
-				<line x1={15} y1={18 + cut} x2={15} y2={36} {...line(accentBottom)} />
-			)}
+			{lanes.above.map((lane) => (
+				<line
+					key={`a${lane}`}
+					x1={laneX(lane)}
+					y1={0}
+					x2={laneX(lane)}
+					y2={lane === lanes.lane ? middle - cut : middle}
+					{...line(lane === lanes.lane && accentTop)}
+				/>
+			))}
+			{lanes.below.map((lane) => (
+				<line
+					key={`b${lane}`}
+					x1={laneX(lane)}
+					y1={lane === lanes.lane ? middle + cut : middle}
+					x2={laneX(lane)}
+					y2={height}
+					{...line(lane === lanes.lane && accentBottom)}
+				/>
+			))}
+			{lanes.joining.map((lane) => (
+				<line
+					key={`j${lane}`}
+					x1={laneX(lane)}
+					y1={0}
+					x2={own}
+					y2={middle}
+					{...line(false)}
+				/>
+			))}
 			{pick === undefined ? (
 				<>
 					<circle
-						cx={15}
-						cy={18}
+						cx={own}
+						cy={middle}
 						r={status === "not_run" ? 3 : 3.5}
 						strokeWidth={1.25}
 						className={MARK[status]}
 					/>
 					{ring !== undefined && (
 						<circle
-							cx={15}
-							cy={18}
+							cx={own}
+							cy={middle}
 							r={6.5}
 							fill="none"
 							strokeWidth={1.5}
@@ -166,9 +215,12 @@ function Rail({
 					)}
 				</>
 			) : (
-				<>
-					<VersionHistoryToken pick={pick} status={status} x={6} y={9} />
-				</>
+				<VersionHistoryToken
+					pick={pick}
+					status={status}
+					x={own - 9}
+					y={middle - 9}
+				/>
 			)}
 		</svg>
 	);
@@ -179,19 +231,19 @@ function isToday(date: Date) {
 }
 
 const ROW =
-	"flex h-9 w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
+	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
 
 export function VersionHistoryRow({
 	version,
 	ring,
-	top,
-	bottom,
+	lanes,
+	note,
 	...mode
 }: {
 	version: NetworkVersion;
 	ring?: VersionHistoryRing;
-	top: boolean;
-	bottom: boolean;
+	lanes: RailLanes;
+	note?: string;
 } & (
 	| { link: LinkOptions }
 	| {
@@ -221,15 +273,17 @@ export function VersionHistoryRow({
 			: current
 				? t`${word}, ${side}, current version, ${date}`
 				: t`${word}, ${side}, ${date}`;
+	const rowHeight = note === undefined ? "h-9" : "h-12";
 	const described = useId();
+	const noted = note === undefined ? description : `${description}, ${note}`;
 	const content = (
 		<>
 			<Rail
 				status={status}
 				label={state}
 				ring={ring}
-				top={top}
-				bottom={bottom}
+				lanes={lanes}
+				height={note === undefined ? 36 : 48}
 				{...("link" in mode
 					? {}
 					: {
@@ -241,8 +295,13 @@ export function VersionHistoryRow({
 			<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
 				{number}
 			</span>
-			<span className="min-w-0 flex-1 truncate text-sm text-foreground">
-				{version.title}
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate text-sm text-foreground">
+					{version.title}
+				</span>
+				{note !== undefined && (
+					<span className="truncate text-xs text-muted-foreground">{note}</span>
+				)}
 			</span>
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
 				{date}
@@ -252,7 +311,7 @@ export function VersionHistoryRow({
 	return (
 		<li>
 			{"link" in mode ? (
-				<Link {...mode.link} className={ROW}>
+				<Link {...mode.link} className={cn(ROW, rowHeight)}>
 					{content}
 				</Link>
 			) : (
@@ -263,12 +322,12 @@ export function VersionHistoryRow({
 						aria-describedby={described}
 						aria-pressed={pick !== undefined}
 						onClick={mode.onPick}
-						className={ROW}
+						className={cn(ROW, rowHeight)}
 					>
 						{content}
 					</button>
 					<span id={described} hidden>
-						{description}
+						{noted}
 					</span>
 				</>
 			)}
@@ -396,8 +455,10 @@ export function VersionHistory({
 											? "shown"
 											: undefined
 									}
-									top={index > 0 || newerHidden}
-									bottom={index < rows.length - 1 || olderHidden}
+									lanes={singleLane(
+										index > 0 || newerHidden,
+										index < rows.length - 1 || olderHidden,
+									)}
 									link={
 										current
 											? linkOptions({
