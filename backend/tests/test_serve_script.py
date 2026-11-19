@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -10,8 +12,11 @@ from typing import NamedTuple
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+from tz_ps_conductor.seed import DEMO_DATA_ENTRY_POINT_GROUP
+
 _SERVE = BACKEND / "scripts" / "serve.sh"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
+_EXTRA_MARKER = re.compile(r"""extra\s*==\s*["']([^"']+)["']""")
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="serve.sh is a bash script, run on Linux and macOS"
@@ -116,3 +121,38 @@ def test_serve_refuses_a_database_it_does_not_know(tmp_path: Path) -> None:
     assert run.returncode == 64
     assert "not 'sqlite'" in run.stderr
     assert run.calls == []
+
+
+def _normalise_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _read_extra_requirements(distribution: str, extra: str) -> set[str]:
+    found = set()
+    for requirement in importlib.metadata.requires(distribution) or ():
+        name, _, marker = requirement.partition(";")
+        if extra in _EXTRA_MARKER.findall(marker):
+            found.add(_normalise_name(name.split("[")[0].strip()))
+    return found
+
+
+def _read_demo_data_distributions() -> set[str]:
+    return {
+        _normalise_name(entry_point.dist.name)
+        for entry_point in importlib.metadata.entry_points(group=DEMO_DATA_ENTRY_POINT_GROUP)
+        if entry_point.dist is not None
+    }
+
+
+def test_the_serve_install_carries_a_demo_data_package(tmp_path: Path) -> None:
+    """The start-up writes the demo project only when an installed package announces it, and
+    `make serve` installs tz-ps-http with its pypsa extra and nothing else."""
+    # Act
+    run = _run_serve(tmp_path, {})
+
+    # Assert
+    assert "--package tz-ps-http" in run.calls[0]
+    assert "--extra pypsa" in run.calls[0]
+    announced = _read_demo_data_distributions()
+    assert announced, f"no installed package announces {DEMO_DATA_ENTRY_POINT_GROUP}"
+    assert announced & _read_extra_requirements("tz-ps-http", "pypsa")

@@ -53,6 +53,9 @@ GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBack
 NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
 POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
+[project.entry-points."tz_ps_conductor.demo_data"]
+conductor = "tz_ps_demo_data:build_demo_project"
+
 [project.entry-points."tz_ps_conductor.network_file_formats"]
 pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
 
@@ -85,6 +88,7 @@ packages = [
     "src/tz_ps_conductor",
     "libs/tz_ps_app/src/tz_ps_app",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
+    "libs/tz_ps_demo_data/src/tz_ps_demo_data",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
     "libs/tz_ps_expressions/src/tz_ps_expressions",

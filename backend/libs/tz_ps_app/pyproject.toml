@@ -5,6 +5,7 @@ requires-python = ">=3.13,<3.15"
 dependencies = [
     # git, so the published wheel installs the default database with no extra.
     "tz-ps-conductor-backend[pypsa,git]",
+    "tz-ps-demo-data",
     "tz-ps-http",
     "tz-ps-models",
     "tz-ps-pypsa",
@@ -14,11 +15,6 @@ dependencies = [
 
 [project.scripts]
 tz-ps-conductor = "tz_ps_app.__main__:main"
-
-# The demo project the server writes at its first start. The conductor may not import
-# a framework package, so it reads this group instead.
-[project.entry-points."tz_ps_conductor.demo_data"]
-conductor = "tz_ps_app.seed:build_demo_project"
 
 [dependency-groups]
 dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
@@ -37,6 +33,7 @@ packages = ["src/tz_ps_app"]
 
 [tool.uv.sources]
 tz-ps-conductor-backend = { workspace = true }
+tz-ps-demo-data = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }

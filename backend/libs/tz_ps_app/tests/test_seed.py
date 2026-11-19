@@ -4,25 +4,12 @@ from pathlib import Path
 
 import pytest
 from tz_ps_app.__main__ import SEED_FOUND_NO_DEMO_DATA_EXIT_CODE, main
-from tz_ps_app.seed import DEMO_PROJECT, DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK
-from tz_ps_models import OBJECTIVE, FailureReason
-from tz_ps_ports import SolverDependencies
-from tz_ps_runner import JobStatus, SolverRegistry, SolveRun
-from tz_ps_testing.fixtures import BuildDurableRunner
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_demo_data import DEMO_PROJECT, DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK
 
-from tz_ps_conductor import Network, Project
+from tz_ps_conductor import Project
 from tz_ps_conductor import seed as conductor_seed
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_conductor.seed import MARKER_FILENAME
-
-_TIMEOUT_SECONDS = 120.0
-# 90x10 + 5x100, 50x10 + 45x100, 20x10 + 75x100: the cheap unit capped by its p_max_pu.
-_DISPATCH_OBJECTIVE = 14100.0
-# 23 hours of 60 MW and one of 100 MW, all of it from gas at 50 EUR/MWh.
-_SHORT_OF_SUPPLY_OBJECTIVE = 74000.0
-_FEASIBLE_GAS_MW = 110.0
-_GAS_PRICE = 50.0
 
 
 def _seed_afresh(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
@@ -152,59 +139,3 @@ def test_the_seed_fails_and_says_so_when_no_package_announces_demo_data(
     assert exit_info.value.code == SEED_FOUND_NO_DEMO_DATA_EXIT_CODE
     assert "No demo networks were built" in capsys.readouterr().err
     assert DEMO_PROJECT not in [project.name for project in Project.list_projects()]
-
-
-@pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
-@pytest.mark.usefixtures("seeded_root")
-def test_each_demo_network_validates(network: str) -> None:
-    Project.get(DEMO_PROJECT).get_network(network).model.validate_values()
-
-
-def _solve(network: Network, build_durable_runner: BuildDurableRunner) -> SolveRun:
-    solvers = SolverRegistry(SolverDependencies(InMemoryObjectStore()))
-    solvers.discover()
-    run = network.solve(runner=build_durable_runner(solvers))
-    run.runner.build_attempt_completion(run.run_id).future.result(timeout=_TIMEOUT_SECONDS)
-    return run
-
-
-@pytest.mark.usefixtures("seeded_root")
-def test_the_dispatch_network_solves_to_its_known_objective(
-    build_durable_runner: BuildDurableRunner,
-) -> None:
-    network = Project.get(DEMO_PROJECT).get_network(DISPATCH_NETWORK)
-
-    run = _solve(network, build_durable_runner)
-
-    assert run.get_status() is JobStatus.SUCCEEDED
-    assert run.get_result().attribute(OBJECTIVE) == pytest.approx(_DISPATCH_OBJECTIVE)
-
-
-@pytest.mark.usefixtures("seeded_root")
-def test_the_short_of_supply_network_is_infeasible_as_it_is_seeded(
-    build_durable_runner: BuildDurableRunner,
-) -> None:
-    network = Project.get(DEMO_PROJECT).get_network(SHORT_OF_SUPPLY_NETWORK)
-
-    run = _solve(network, build_durable_runner)
-
-    assert run.get_status() is JobStatus.FAILED
-    outcome = run.find_outcome()
-    assert outcome is not None
-    assert outcome.failure_reason is FailureReason.INFEASIBLE
-
-
-@pytest.mark.usefixtures("seeded_root")
-def test_the_short_of_supply_network_solves_once_the_gas_is_raised(
-    build_durable_runner: BuildDurableRunner,
-) -> None:
-    network = Project.get(DEMO_PROJECT).get_network(SHORT_OF_SUPPLY_NETWORK)
-    network.add_or_replace_component(
-        "Generator", "gas", bus="bus", p_nom=_FEASIBLE_GAS_MW, marginal_cost=_GAS_PRICE
-    )
-    network.save(title="raise the gas")
-
-    run = _solve(network, build_durable_runner)
-
-    assert run.get_status() is JobStatus.SUCCEEDED
-    assert run.get_result().attribute(OBJECTIVE) == pytest.approx(_SHORT_OF_SUPPLY_OBJECTIVE)

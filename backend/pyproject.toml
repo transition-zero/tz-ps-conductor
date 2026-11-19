@@ -150,6 +150,7 @@ explicit_package_bases = true
 namespace_packages = true
 mypy_path = [
     "src",
+    "libs/tz_ps_demo_data/src",
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_datawarehouse/src",
     "libs/tz_ps_models/src",
@@ -223,6 +224,7 @@ follow_imports = "skip"
 include_external_packages = true
 root_packages = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_datawarehouse",
     "tz_ps_models",
@@ -255,6 +257,7 @@ name = "only the warehouse library names a storage adapter"
 type = "forbidden"
 source_modules = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -279,6 +282,7 @@ allow_indirect_imports = true
 name = "only the composition root names an object store adapter"
 type = "forbidden"
 source_modules = [
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -307,7 +311,7 @@ layers = [
     "tz_ps_testing",
     "tz_ps_app",
     "tz_ps_http",
-    "tz_ps_workflow",
+    "tz_ps_workflow | tz_ps_demo_data",
     "tz_ps_conductor",
     "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_files_pypsa | tz_ps_files_calliope",
@@ -435,6 +439,7 @@ forbidden_modules = ["pypsa", "calliope", "linopy"]
 [tool.coverage.run]
 source = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_models",
     "tz_ps_ports",
@@ -471,6 +476,7 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-demo-data = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-app = { workspace = true }

@@ -15,11 +15,11 @@ from typing import Any, override
 
 import uvicorn
 from fastapi import FastAPI
+from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.seed import DEMO_PROJECT
 from tz_ps_conductor import (
     InvalidConfigError,
     SeedResult,

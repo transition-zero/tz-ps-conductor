@@ -1,3 +1,7 @@
+"""The demo project a server writes at its first start. It names the PyPSA framework, which
+neither the conductor nor the HTTP adapter may import, so it is its own package and the
+conductor reads it through the `tz_ps_conductor.demo_data` entry point."""
+
 from __future__ import annotations
 
 from tz_ps_models import Parameter

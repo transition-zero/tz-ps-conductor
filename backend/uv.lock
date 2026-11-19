@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -16,6 +16,7 @@ members = [
     "tz-ps-calliope",
     "tz-ps-conductor-backend",
     "tz-ps-datawarehouse",
+    "tz-ps-demo-data",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
     "tz-ps-expressions",
@@ -307,7 +308,7 @@ name = "cffi"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/57/5f/ff100cae70ebe9d8df1c01a00e510e45d9adb5c1fdda84791b199141de97/cffi-2.1.0.tar.gz", hash = "sha256:efc1cdd798b1aaf39b4610bba7aad28c9bea9b910f25c784ccf9ec1fa719d1f9", size = 531036, upload-time = "2026-07-06T21:34:30.382Z" }
 wheels = [
@@ -2147,7 +2148,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -3443,6 +3444,7 @@ source = { editable = "libs/tz_ps_app" }
 dependencies = [
     { name = "fastapi" },
     { name = "tz-ps-conductor-backend", extra = ["git", "pypsa"] },
+    { name = "tz-ps-demo-data" },
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
@@ -3460,6 +3462,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
+    { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -3699,6 +3702,37 @@ dev = [
 ]
 
 [[package]]
+name = "tz-ps-demo-data"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_demo_data" }
+dependencies = [
+    { name = "tz-ps-conductor-backend" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-pypsa" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-runner" },
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tz-ps-conductor-backend", editable = "." },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
+
+[[package]]
 name = "tz-ps-duckdb-filesystem"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_duckdb_filesystem" }
@@ -3845,6 +3879,7 @@ postgresql = [
 ]
 pypsa = [
     { name = "tz-ps-conductor-backend", extra = ["pypsa"] },
+    { name = "tz-ps-demo-data" },
 ]
 
 [package.dev-dependencies]
@@ -3864,6 +3899,7 @@ requires-dist = [
     { name = "tz-ps-conductor-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
     { name = "tz-ps-conductor-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-demo-data", marker = "extra == 'pypsa'", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },

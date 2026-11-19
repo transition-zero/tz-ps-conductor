@@ -314,9 +314,9 @@ across worktrees breaks whichever one is behind. Setting the variable turns this
 the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command and the demo networks, and the dev
-tools, so run `make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as
-it stands, so export it first to get the same storage root `make serve` would pick:
+`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
+`make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
+so export it first to get the same storage root `make serve` would pick:
 
 ```bash
 export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
@@ -335,16 +335,14 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-A server writes the `Demo` project itself at its first start on an empty storage root;
-see [The demo project](../README.md#the-demo-project). `make serve` is the one start that
-does not: its sync leaves out `tz-ps-app`, the only package that holds the demo networks,
-so its server finds none and starts on an empty root. `uv run tz-ps-http` and
-`uv run tz-ps-conductor serve` both write the project, since `make install` keeps that
-package. `tz-ps-conductor seed` writes it on demand, into the root
-`TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is unset, so export
-the variable above first to write into the root `make serve` uses. It refuses while a
-server holds that root. A store that already has a `Demo` project is left as it is, even
-one without `dispatch`, and the POST below then answers 404. Start a server, then:
+A server writes the `Demo` project itself at its first start on an empty storage root, so
+`make serve` already has a network to solve; see
+[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
+project on demand, into the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when
+the variable is unset, so export the variable above first to write into the root
+`make serve` uses. It refuses while a server holds that root. A store that already has a
+`Demo` project is left as it is, even one without `dispatch`, and the POST below then
+answers 404. Start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # {"items":[],"total":0,...}
@@ -394,6 +392,7 @@ backend/
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
 - `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
+- `tz_ps_demo_data` — the `Demo` project a server writes at its first start: the two demo networks, built with the domain API, announced under the `tz_ps_conductor.demo_data` entry point. `tz-ps-http`'s `pypsa` extra installs it, so every way of starting a server holds it.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 

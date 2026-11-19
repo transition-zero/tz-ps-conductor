@@ -116,6 +116,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     assert project["entry-points"] == {
         "tz_ps_conductor.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
         "tz_ps_conductor.network_file_formats": {"pypsa-netcdf": "tz_ps_files_pypsa:PyPSANetCDF"},
+        "tz_ps_conductor.demo_data": {"conductor": "tz_ps_demo_data:build_demo_project"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_conductor.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_conductor.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
