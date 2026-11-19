@@ -56,7 +56,7 @@ msgid "{0} · {1} avg"
 msgstr "{0} · {1} avg"
 
 #. placeholder {0}: detail?.carrier || "AC"
-#. placeholder {1}: number(detail?.vNom ?? 0)
+#. placeholder {1}: number(detail?.vNom ?? 0, 2)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
@@ -103,7 +103,7 @@ msgstr "{0} kB"
 msgid "{0} km"
 msgstr "{0} km"
 
-#. placeholder {0}: number(detail?.vNom ?? 0)
+#. placeholder {0}: number(detail?.vNom ?? 0, 2)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} kV"
 msgstr "{0} kV"

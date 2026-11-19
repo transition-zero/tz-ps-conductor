@@ -105,6 +105,8 @@ const HOVER_AS = new Map([
 	["branch-lines", "branch-hits"],
 	["merged-lines", "merged-hits"],
 	["transformer-symbols", "branch-hits"],
+	["link-arrows", "link-hits"],
+	["marker-counts", "markers"],
 	["bus-dot-labels", "bus-dots"],
 ]);
 const INTERACTIVE = [
@@ -270,7 +272,6 @@ export function MapView({
 						if (event.originalEvent.buttons !== 0) setHover(null);
 						else hoverAt(event.point, event.features ?? []);
 					}}
-					onMouseLeave={() => setHover(null)}
 					onMouseDown={() => setHover(null)}
 					onMouseUp={(event) => {
 						pointer.current = event.point;
