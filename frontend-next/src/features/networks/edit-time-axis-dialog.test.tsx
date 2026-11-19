@@ -143,6 +143,7 @@ beforeEach(() => {
 				url_token: token,
 				component_type: type,
 				field_count: 1,
+				display: { glyph: "generic", rank: 0, visibility: "always" },
 			})),
 		})),
 		getGetNetworkSnapshotWeightingsMockHandler(() => {
@@ -180,6 +181,7 @@ beforeEach(() => {
 			component_type: String(params.type),
 			url_token: String(params.type),
 			fields: [],
+			display: { glyph: "generic", rank: 0, visibility: "always" },
 			port_families: [],
 			referenced_by: [],
 		})),

@@ -805,7 +805,7 @@ test("a constraint save reports success only once the moved draft is stored", as
 
 	// Assert
 	expect(
-		storedInIndexedDb("composer", "drafts", "Iberia 2035/iberia-base"),
+		storedInIndexedDb("conductor", "drafts", "Iberia 2035/iberia-base"),
 	).toMatchObject({ baseVersion: "v-8" });
 });
 

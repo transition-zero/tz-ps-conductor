@@ -9,7 +9,13 @@ from typing import Any
 import pytest
 from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
-from tz_ps_models.component import ComponentType, PortFamily
+from tz_ps_models.component import (
+    ComponentType,
+    ComponentTypeDisplay,
+    PortFamily,
+    TypeGlyph,
+    TypeVisibility,
+)
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.framework import (
     ComponentModelFramework,
@@ -359,6 +365,35 @@ def test_the_revision_moves_with_what_the_framework_describes_and_only_with_it()
     # Assert
     assert revisions[0] == revisions[1]
     assert revisions[0] != revisions[2]
+
+
+def test_the_revision_moves_with_a_types_display() -> None:
+    # Arrange
+    plain = MockFramework("stub", component_types=(_component_type("Bus", "stub"),))
+    drawn = _component_type("Bus", "stub").model_copy(
+        update={
+            "display": ComponentTypeDisplay(
+                glyph=TypeGlyph.NODE, rank=10, visibility=TypeVisibility.ALWAYS
+            )
+        }
+    )
+    redrawn = MockFramework("stub", component_types=(drawn,))
+
+    # Act
+    revisions = (plain.revision, redrawn.revision)
+
+    # Assert
+    assert revisions[0] != revisions[1]
+
+
+def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_generic() -> None:
+    # Act
+    display = _component_type("Bus", "stub").display
+
+    # Assert
+    assert display == ComponentTypeDisplay(
+        glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
+    )
 
 
 # ---------------------------------------------------------------------------

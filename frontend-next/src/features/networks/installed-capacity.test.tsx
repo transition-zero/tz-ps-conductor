@@ -113,6 +113,7 @@ beforeEach(() => {
 			fields: Object.entries(defaults[String(params.type)] ?? {}).map(
 				([name, value]) => field(name, value),
 			),
+			display: { glyph: "generic", rank: 0, visibility: "always" },
 			port_families: [],
 			referenced_by: [],
 		})),
@@ -170,6 +171,7 @@ beforeEach(() => {
 					component_type: url_token,
 					url_token,
 					field_count: 1,
+					display: { glyph: "generic", rank: 0, visibility: "always" },
 				}),
 			),
 		})),

@@ -178,8 +178,11 @@ Feature: Running a network file import
     And the import failed as "dispatch-error" with no load failure
     And no file is staged
 
-  # A PyPSA user carries constraints in `n.meta["composer"]["constraints"]`, which PyPSA
-  # writes into the file as JSON. "constraints-in-meta.nc" holds "cap" and "share",
+  # A PyPSA user carries constraints in `n.meta["conductor"]["constraints"]`, which PyPSA
+  # writes into the file as JSON; a file from before the rename holds them under
+  # `composer`, which the import reads when `conductor` is absent.
+  # "constraints-under-both-keys.nc" holds "cap" under `conductor` and "share"
+  # under `composer`. "constraints-in-meta.nc" holds "cap" and "share",
   # "one-bad-constraint.nc" holds "cap" and a "broken" one naming a component type PyPSA
   # lacks, "malformed-constraints.nc" holds a constraints key that is not a list,
   # "null-constraints.nc" one that is null, "composer-not-an-object.nc" a `composer` that is
