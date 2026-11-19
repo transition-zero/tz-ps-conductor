@@ -20,6 +20,7 @@ import {
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
+import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import {
 	clusterIndex,
 	drawGlyph,
@@ -89,6 +90,17 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 
 const KEEP_NONE = new Set<string>();
 
+const INTERACTIVE = [
+	"bubbles",
+	"markers",
+	"buses",
+	"bus-dots",
+	"link-hits",
+	"branch-hits",
+	"merged-hits",
+];
+const CLICKABLE = new Set(["bubbles"]);
+
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 
@@ -121,7 +133,7 @@ export function MapView({
 	};
 	const map = useRef<MapRef | null>(null);
 	const [zoom, setZoom] = useState(0);
-	const [cursor, setCursor] = useState<string>();
+	const [hover, setHover] = useState<MapHover | null>(null);
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index),
@@ -207,10 +219,25 @@ export function MapView({
 					touchPitch={false}
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
-					interactiveLayerIds={["bubbles"]}
-					cursor={cursor}
-					onMouseEnter={() => setCursor("pointer")}
-					onMouseLeave={() => setCursor(undefined)}
+					interactiveLayerIds={INTERACTIVE}
+					cursor={hover && CLICKABLE.has(hover.layer) ? "pointer" : undefined}
+					onMouseMove={(event) => {
+						const [feature] = event.features ?? [];
+						setHover(
+							feature === undefined || event.originalEvent.buttons !== 0
+								? null
+								: {
+										layer: feature.layer.id,
+										properties: feature.properties,
+										x: event.point.x,
+										y: event.point.y,
+										width: pane.current?.clientWidth ?? 0,
+										height: pane.current?.clientHeight ?? 0,
+									},
+						);
+					}}
+					onMouseLeave={() => setHover(null)}
+					onMoveStart={() => setHover(null)}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
 						// Not event.features, which can hold the last feature hovered.
@@ -239,6 +266,9 @@ export function MapView({
 				>
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
+				{hover && (
+					<MapTooltip hover={hover} network={network} mixes={drawn.mixes} />
+				)}
 				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
 					<Button
 						ref={trigger}

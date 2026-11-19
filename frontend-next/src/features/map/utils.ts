@@ -31,6 +31,7 @@ type MultiLineString = { type: "MultiLineString"; coordinates: Position[][] };
 type LineString = { type: "LineString"; coordinates: Position[] };
 
 type Marker = {
+	id: string;
 	bus: string;
 	glyph: string;
 	color: string | null;
@@ -164,18 +165,42 @@ type Branch = {
 	name: string;
 	type: "line" | "transformer" | "link";
 	capacity: number;
+	length: number | null;
+	carrier: string | null;
 	width: number;
 	offset: number;
 	legs: Leg[];
 };
 
+type MarkerType = "generator" | "load" | "storage_unit" | "store";
+
+type BusDetail = {
+	carrier: string | null;
+	vNom: number | null;
+	load: number;
+	// Installed MW by carrier.
+	mix: Map<string, number>;
+};
+
+function addMix(sum: Map<string, number>, more: Map<string, number>) {
+	for (const [carrier, mw] of more)
+		sum.set(carrier, (sum.get(carrier) ?? 0) + mw);
+}
+
 export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	const spots = new Map<string, Spot>();
 	const spotOf = new Map<string, Spot>();
+	const details = new Map<string, BusDetail>();
 	map.buses.name.forEach((name, i) => {
 		const x = map.buses.x[i] ?? null;
 		const y = map.buses.y[i] ?? null;
 		if (!isPlausible(x, y)) return;
+		details.set(name, {
+			carrier: map.buses.carrier[i] ?? null,
+			vNom: map.buses.v_nom[i] ?? null,
+			load: 0,
+			mix: new Map(),
+		});
 		const at: Position = [x ?? 0, y ?? 0];
 		const key = at.join(",");
 		const spot = spots.get(key) ?? {
@@ -220,6 +245,8 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			from: map.lines.bus0[i] ?? "",
 			to: [map.lines.bus1[i] ?? ""],
 			capacity: map.lines.s_nom[i] ?? 0,
+			length: map.lines.length[i] ?? null,
+			carrier: null,
 		})),
 		...map.transformers.name.map((name, i) => ({
 			name,
@@ -227,6 +254,8 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			from: map.transformers.bus0[i] ?? "",
 			to: [map.transformers.bus1[i] ?? ""],
 			capacity: map.transformers.s_nom[i] ?? 0,
+			length: null,
+			carrier: null,
 		})),
 		...map.links.name.map((name, i) => ({
 			name,
@@ -238,6 +267,8 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 				return typeof value === "string" ? value : "";
 			}),
 			capacity: map.links.p_nom[i] ?? 0,
+			length: null,
+			carrier: map.links.carrier[i] ?? null,
 		})),
 	];
 	// A leg between buses at one spot is inside its marker, so it is not drawn.
@@ -284,12 +315,18 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		});
 
 	// 2. Markers: one per spot, type and carrier, on an arc above the spot
-	const colors = new Map(
+	const carriers = new Map(
 		map.carriers.name.map((name, i) => {
 			const color = map.carriers.color[i] ?? null;
-			// A PyPSA colour may be a matplotlib name, such as `tab:blue`, which a canvas
-			// would paint black.
-			return [name, color && CSS.supports("color", color) ? color : null];
+			return [
+				name,
+				{
+					label: map.carriers.nice_name[i] || name,
+					// A PyPSA colour may be a matplotlib name, such as `tab:blue`, which a
+					// canvas would paint black.
+					color: color && CSS.supports("color", color) ? color : null,
+				},
+			];
 		}),
 	);
 	type Group = Omit<Marker, "size" | "offset" | "badge" | "label"> & {
@@ -297,56 +334,69 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		value: number;
 	};
 	const groups = new Map<Spot, Map<string, Group>>();
+	const members = new Map<
+		string,
+		{
+			type: MarkerType;
+			carrier: string | null;
+			members: { name: string; bus: string; value: number }[];
+		}
+	>();
 	const add = (
-		buses: (string | null)[],
-		glyph: string,
-		scale: Group["scale"],
+		type: MarkerType,
+		section: {
+			name: string[];
+			bus: (string | null)[];
+			carrier?: (string | null)[];
+		},
 		values: (number | null)[],
-		carriers: (string | null)[] | null,
 	) => {
-		buses.forEach((bus, i) => {
-			const spot = bus === null ? undefined : spotOf.get(bus);
-			if (spot === undefined) return;
-			const carrier = carriers?.[i] ?? null;
+		const glyph = type === "store" ? "storage_unit" : type;
+		const scale =
+			type === "load" ? "demand" : type === "store" ? "energy" : "power";
+		section.bus.forEach((bus, i) => {
+			if (bus === null) return;
+			const spot = spotOf.get(bus);
+			const detail = details.get(bus);
+			if (spot === undefined || detail === undefined) return;
+			const carrier = section.carrier?.[i] ?? null;
+			const value = values[i] ?? 0;
+			if (scale === "power") {
+				spot.mw += Math.max(0, value);
+				const mix = carrier ?? "";
+				if (value > 0) detail.mix.set(mix, (detail.mix.get(mix) ?? 0) + value);
+			}
+			if (type === "load") detail.load += value;
 			const key = `${glyph}:${scale}:${carrier ?? ""}`;
+			const id = `${spot.id}\u0000${key}`;
+			const member = { name: section.name[i] ?? "", bus, value };
 			const bySpot = groups.get(spot) ?? new Map<string, Group>();
 			groups.set(spot, bySpot);
 			const seen = bySpot.get(key);
-			const value = values[i] ?? 0;
-			if (scale === "power") spot.mw += Math.max(0, value);
 			if (seen) {
 				seen.count += 1;
 				seen.value += value;
+				members.get(id)?.members.push(member);
 				return;
 			}
+			members.set(id, { type, carrier, members: [member] });
 			bySpot.set(key, {
+				id,
 				bus: spot.id,
 				glyph,
 				scale,
 				value,
 				count: 1,
 				outline: scale === "energy",
-				color: carrier === null ? null : (colors.get(carrier) ?? null),
+				color: carrier === null ? null : (carriers.get(carrier)?.color ?? null),
 			});
 		});
 	};
 	const { generators, loads, storage_units, stores } = map;
-	add(
-		generators.bus,
-		"generator",
-		"power",
-		generators.p_nom,
-		generators.carrier,
-	);
-	add(loads.bus, "load", "demand", loads.p_set, null);
-	add(
-		storage_units.bus,
-		"storage_unit",
-		"power",
-		storage_units.p_nom,
-		storage_units.carrier,
-	);
-	add(stores.bus, "storage_unit", "energy", stores.e_nom, stores.carrier);
+	add("generator", generators, generators.p_nom);
+	add("load", loads, loads.p_set);
+	add("storage_unit", storage_units, storage_units.p_nom);
+	add("store", stores, stores.e_nom);
 
 	const all = [...groups.values()].flatMap((bySpot) => [...bySpot.values()]);
 	const largest = new Map<Group["scale"], number>();
@@ -397,7 +447,13 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		buses: spotOf.size,
 		spots: [...spots.values()],
 		branches,
+		branchOf: new Map(
+			branches.map((branch) => [`${branch.type} ${branch.name}`, branch]),
+		),
 		markers,
+		members,
+		details,
+		carriers,
 		format,
 	};
 }
@@ -432,6 +488,7 @@ export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
 type Bubble = {
 	id: number;
 	buses: number;
+	mw: number;
 	label: string;
 	size: number;
 	expansion: number;
@@ -449,24 +506,32 @@ export function drawZoom(
 	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
 	const bubbles: Feature<Point, Bubble>[] = [];
-	const mws: number[] = [];
+	const mixes = new Map<number, Map<string, number>>();
+	const spotById = new Map(network.spots.map((spot) => [spot.id, spot]));
 	for (const point of index?.getClusters([-180, -90, 180, 90], level) ?? []) {
 		const { properties } = point;
 		if (!("cluster" in properties) || index === null) continue;
 		const at = point.geometry.coordinates as Position;
 		const end = { key: `bubble ${properties.cluster_id}`, at };
+		const mix = new Map<string, number>();
 		for (const leaf of index.getLeaves(
 			properties.cluster_id,
 			Number.POSITIVE_INFINITY,
-		))
+		)) {
 			gathered.set(leaf.properties.id, end);
-		mws.push(properties.mw);
+			for (const name of spotById.get(leaf.properties.id)?.names ?? []) {
+				const detail = network.details.get(name);
+				if (detail) addMix(mix, detail.mix);
+			}
+		}
+		mixes.set(properties.cluster_id, mix);
 		bubbles.push(
 			feature(
 				{ type: "Point", coordinates: at },
 				{
 					id: properties.cluster_id,
 					buses: properties.buses,
+					mw: properties.mw,
 					label: network.format.count(properties.buses),
 					size: 0,
 					expansion: index.getClusterExpansionZoom(properties.cluster_id),
@@ -476,16 +541,16 @@ export function drawZoom(
 	}
 	let maxMw = 0;
 	let maxBuses = 0;
-	bubbles.forEach(({ properties }, i) => {
-		maxMw = Math.max(maxMw, mws[i] ?? 0);
+	for (const { properties } of bubbles) {
+		maxMw = Math.max(maxMw, properties.mw);
 		maxBuses = Math.max(maxBuses, properties.buses);
-	});
-	bubbles.forEach(({ properties }, i) => {
+	}
+	for (const { properties } of bubbles) {
 		const share =
-			maxMw > 0 ? (mws[i] ?? 0) / maxMw : properties.buses / maxBuses;
+			maxMw > 0 ? properties.mw / maxMw : properties.buses / maxBuses;
 		properties.size =
 			BUBBLE_PX.min + (BUBBLE_PX.max - BUBBLE_PX.min) * Math.sqrt(share);
-	});
+	}
 
 	// 2. Lone spots, in full when nothing else is within FULL_SPACING_PX on screen
 	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
@@ -542,9 +607,13 @@ export function drawZoom(
 		{ name: string; width: number; offset: number }
 	>[] = [];
 	const symbols: Feature<Point, BranchSymbol>[] = [];
+	type Tally = Record<
+		"lines" | "transformers" | "links",
+		{ count: number; capacity: number }
+	>;
 	const merged = new Map<
 		string,
-		{ ends: [End, End]; branches: Set<string>; capacity: number }
+		{ ends: [End, End]; branches: Set<string>; capacity: number; by: Tally }
 	>();
 	for (const branch of network.branches) {
 		const real: Leg[] = [];
@@ -562,9 +631,20 @@ export function drawZoom(
 				ends,
 				branches: new Set<string>(),
 				capacity: 0,
+				by: {
+					lines: { count: 0, capacity: 0 },
+					transformers: { count: 0, capacity: 0 },
+					links: { count: 0, capacity: 0 },
+				},
 			};
 			const id = `${branch.type} ${branch.name}`;
-			if (!line.branches.has(id)) line.capacity += Math.max(0, branch.capacity);
+			if (!line.branches.has(id)) {
+				const capacity = Math.max(0, branch.capacity);
+				const tally = line.by[`${branch.type}s`];
+				line.capacity += capacity;
+				tally.count += 1;
+				tally.capacity += capacity;
+			}
 			line.branches.add(id);
 			merged.set(key, line);
 		}
@@ -617,10 +697,16 @@ export function drawZoom(
 	let maxMerged = 0;
 	for (const { capacity } of merged.values())
 		maxMerged = Math.max(maxMerged, capacity);
-	const mergedLines = [...merged.values()].map(({ ends, capacity }) =>
+	const mergedLines = [...merged.values()].map(({ ends, capacity, by }) =>
 		feature(
 			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
 			{
+				lines: by.lines.count,
+				lineCapacity: by.lines.capacity,
+				transformers: by.transformers.count,
+				transformerCapacity: by.transformers.capacity,
+				links: by.links.count,
+				linkCapacity: by.links.capacity,
 				width:
 					maxMerged > 0
 						? MERGED_PX.min +
@@ -632,6 +718,7 @@ export function drawZoom(
 
 	return {
 		bubbles: collection(bubbles),
+		mixes,
 		buses: collection(
 			lone.map((spot) =>
 				feature(

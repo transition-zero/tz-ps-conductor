@@ -6,6 +6,7 @@ import {
 	BUS_PX,
 	DOT_PX,
 	GLYPH_PX,
+	HIT_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/utils";
@@ -48,6 +49,11 @@ export function MapLayers({
 						"line-width": ["get", "width"],
 					}}
 				/>
+				<Layer
+					id="merged-hits"
+					type="line"
+					paint={{ "line-opacity": 0, "line-width": HIT_PX }}
+				/>
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
@@ -58,6 +64,15 @@ export function MapLayers({
 						"line-color": ink.foreground,
 						"line-opacity": 0.32,
 						"line-width": ["get", "width"],
+						"line-offset": ["get", "offset"],
+					}}
+				/>
+				<Layer
+					id="branch-hits"
+					type="line"
+					paint={{
+						"line-opacity": 0,
+						"line-width": HIT_PX,
 						"line-offset": ["get", "offset"],
 					}}
 				/>
@@ -72,6 +87,15 @@ export function MapLayers({
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 						"line-dasharray": [3, 2.5],
+					}}
+				/>
+				<Layer
+					id="link-hits"
+					type="line"
+					paint={{
+						"line-opacity": 0,
+						"line-width": HIT_PX,
+						"line-offset": ["get", "offset"],
 					}}
 				/>
 			</Source>

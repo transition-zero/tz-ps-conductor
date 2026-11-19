@@ -1134,9 +1134,7 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 	await screen.findByTestId("map");
 
 	// Act
-	act(() => {
-		fireMapEvent("onMouseEnter", {});
-	});
+	hover("bubbles", features("bubbles")[0]);
 	const hovered = mapDouble.props?.cursor;
 	act(() => {
 		fireMapEvent("onMouseLeave", {});
@@ -1173,3 +1171,403 @@ test("buses at identical coordinates show as one bus named for their count", asy
 	};
 	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
 });
+
+type DrawnFeature = ReturnType<typeof features>[number];
+
+function hover(
+	layer: string,
+	feature: DrawnFeature | undefined,
+	point = { x: 100, y: 100 },
+) {
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point,
+			features: feature ? [{ ...feature, layer: { id: layer } }] : [],
+			originalEvent: { buttons: 0 },
+		});
+	});
+}
+
+function tooltip() {
+	return within(screen.getByRole("tooltip"));
+}
+
+const named = (id: string, name: string) =>
+	features(id).find((f) => f.properties.name === name);
+
+const TIPS = networkMap({
+	buses: [
+		{ name: "North", x: 10, y: 54, carrier: "AC", v_nom: 380 },
+		{ name: "Capital", x: 11, y: 51, v_nom: 220 },
+		{ name: "South", x: 11.5, y: 48, carrier: "DC" },
+		{ name: "Isle", x: 12, y: 50 },
+	],
+	lines: [
+		{
+			name: "n-c",
+			bus0: "North",
+			bus1: "Capital",
+			s_nom: 1490.4,
+			length: 312.2,
+		},
+	],
+	transformers: [{ name: "t", bus0: "Capital", bus1: "South", s_nom: 300 }],
+	links: [
+		{ name: "hvdc", bus0: "North", bus1: "South", p_nom: 200 },
+		{ name: "h2", bus0: "South", bus1: "Capital", carrier: "H2", p_nom: 80 },
+	],
+	generators: [
+		{ name: "wind", bus: "North", carrier: "wind", p_nom: 1200 },
+		{ name: "solar", bus: "North", carrier: "solar", p_nom: 300 },
+		{ name: "gas", bus: "North", carrier: "gas", p_nom: 50 },
+		{ name: "coal", bus: "North", carrier: "coal", p_nom: 20 },
+		{ name: "nuclear", bus: "North", carrier: "nuclear", p_nom: 10 },
+		{ name: "oil", bus: "North", carrier: "oil", p_nom: 5 },
+		...Array.from({ length: 8 }, (_, i) => ({
+			name: `farm${i}`,
+			bus: "Capital",
+			carrier: "wind",
+			p_nom: 10 * (i + 1),
+		})),
+	],
+	loads: [
+		{ name: "demand", bus: "North", p_set: 57.4 },
+		{ name: "industry", bus: "North", p_set: 10 },
+		{ name: "city", bus: "Capital", p_set: 42.2 },
+	],
+	storage_units: [
+		{ name: "battery", bus: "South", carrier: "battery", p_nom: 20 },
+	],
+	stores: [{ name: "tank", bus: "South", carrier: "H2", e_nom: 40 }],
+	carriers: [
+		{ name: "wind", color: "#235ebc", nice_name: "Onshore wind" },
+		{ name: "solar", color: "#f9d002", nice_name: "Solar PV" },
+	],
+});
+
+async function openTips() {
+	serveMap(TIPS);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+}
+
+const marker = (bus: string, glyph: string) =>
+	features("markers").find(
+		(f) => f.properties.bus === bus && f.properties.glyph === glyph,
+	);
+
+test("hovering a bus shows its carrier, voltage, average load and installed mix", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("buses", named("buses", "North"));
+
+	// Assert
+	const tip = tooltip();
+	expect(tip.getByText("North")).toBeVisible();
+	expect(tip.getByText("Carrier").nextSibling).toHaveTextContent("AC");
+	expect(tip.getByText("Voltage").nextSibling).toHaveTextContent("380 kV");
+	expect(tip.getByText("Avg load").nextSibling).toHaveTextContent("67 MW");
+	expect(tip.getByText("1,585")).toBeVisible();
+	expect(tip.getByText("MW installed")).toBeVisible();
+	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
+		"Onshore wind1,200 MW",
+	);
+	expect(tip.getByText("Solar PV")).toBeVisible();
+	expect(tip.getByText("nuclear")).toBeVisible();
+	expect(tip.queryByText("oil")).toBeNull();
+	expect(tip.getByText("1 more")).toBeVisible();
+});
+
+test("a bus without a carrier reads AC, and one without load or capacity hides them", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("bus-dots", named("buses", "Isle"));
+	const isle = screen.getByRole("tooltip").textContent;
+	hover("buses", named("buses", "Capital"));
+
+	// Assert
+	expect(isle).toBe("IsleCarrierACVoltage0 kV");
+	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("AC");
+	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
+		"42 MW",
+	);
+});
+
+test("hovering a line shows its rating and length, and a transformer its rating", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("branch-hits", named("branches", "n-c"));
+	const line = tooltip();
+	const rating = line.getByText("Rating").nextSibling?.textContent;
+	const length = line.getByText("Length").nextSibling?.textContent;
+	hover("branch-hits", named("branches", "t"));
+
+	// Assert
+	expect([rating, length]).toEqual(["1,490 MVA", "312 km"]);
+	expect(tooltip().getByText("t")).toBeVisible();
+	expect(tooltip().getByText("Rating").nextSibling).toHaveTextContent(
+		"300 MVA",
+	);
+	expect(tooltip().queryByText("Length")).toBeNull();
+});
+
+test("hovering a link shows its carrier, DC when unset, and its capacity", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("link-hits", named("links", "hvdc"));
+	const unset = tooltip().getByText("Carrier").nextSibling?.textContent;
+	hover("link-hits", named("links", "h2"));
+
+	// Assert
+	expect(unset).toBe("DC");
+	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("H2");
+	expect(tooltip().getByText("Capacity").nextSibling).toHaveTextContent(
+		"80 MW",
+	);
+});
+
+test("hovering a marker for one component shows its fields: a load's mean demand, a store's energy", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("markers", marker("Capital", "load"));
+	const load = screen.getByRole("tooltip").textContent;
+	hover("markers", marker("North", "generator"));
+	const generator = screen.getByRole("tooltip").textContent;
+	hover(
+		"markers",
+		features("markers").find((f) => f.properties.outline === true),
+	);
+	const store = screen.getByRole("tooltip").textContent;
+	hover(
+		"markers",
+		features("markers").find(
+			(f) =>
+				f.properties.glyph === "storage_unit" && f.properties.outline === false,
+		),
+	);
+
+	// Assert
+	expect(load).toBe("cityBusCapitalDemand42 MW avg");
+	expect(generator).toBe("windCarrierwindCapacity1,200 MW");
+	expect(store).toBe("tankCarrierH2Energy40 MWh");
+	expect(screen.getByRole("tooltip")).toHaveTextContent(
+		"batteryCarrierbatteryPower20 MW",
+	);
+});
+
+test("hovering a marker for several components lists the largest six and counts the rest", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("markers", marker("Capital", "generator"));
+
+	// Assert
+	const tip = tooltip();
+	expect(tip.getByText("Onshore wind · 8")).toBeVisible();
+	expect(tip.getByText("farm7").nextSibling).toHaveTextContent("80 MW");
+	expect(tip.getByText("farm2")).toBeVisible();
+	expect(tip.queryByText("farm1")).toBeNull();
+	expect(tip.getByText("2 more")).toBeVisible();
+});
+
+test("hovering a bubble counts its buses and installed capacity, with its top three carriers", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5;
+	serveMap(
+		networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			generators: [
+				{ name: "g1", bus: "w000", carrier: "wind", p_nom: 6000 },
+				{ name: "g2", bus: "w001", carrier: "solar", p_nom: 3000 },
+				{ name: "g3", bus: "w002", carrier: "gas", p_nom: 700 },
+				{ name: "g4", bus: "w003", carrier: "coal", p_nom: 1 },
+			],
+			carriers: [{ name: "wind", color: "#235ebc", nice_name: "Onshore wind" }],
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover(
+		"bubbles",
+		features("bubbles").find((f) => Number(f.geometry.coordinates[0]) < 9),
+	);
+
+	// Assert
+	const tip = tooltip();
+	expect(tip.getByText("40 buses · 9.7 GW installed")).toBeVisible();
+	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
+		"Onshore wind6 GW",
+	);
+	expect(tip.getByText("gas").closest("div")).toHaveTextContent("gas700 MW");
+	expect(tip.queryByText("coal")).toBeNull();
+});
+
+test("hovering a merged line splits its counts and capacity by type, and keeps the default cursor", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5;
+	const west = grid("w", 40, 0.001, [6, 50]);
+	const east = grid("e", 40, 0.001, [12, 50]);
+	serveMap(
+		networkMap({
+			buses: [...west, ...east],
+			lines: Array.from({ length: 12 }, (_, i) => ({
+				name: `l${i}`,
+				bus0: west[i]?.name,
+				bus1: east[i]?.name,
+				s_nom: 350,
+			})),
+			links: Array.from({ length: 3 }, (_, i) => ({
+				name: `k${i}`,
+				bus0: east[i]?.name,
+				bus1: west[i]?.name,
+				p_nom: 466.67,
+			})),
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover("merged-hits", features("merged")[0]);
+
+	// Assert
+	expect(
+		tooltip().getByText("12 lines · 4.2 GVA, 3 links · 1.4 GW"),
+	).toBeVisible();
+	expect(mapDouble.props?.cursor).toBeUndefined();
+	expect(mapDouble.props?.interactiveLayerIds).toContain("merged-hits");
+	expect(mapDouble.layers.get("merged-hits")).toMatchObject({
+		paint: { "line-opacity": 0, "line-width": 12 },
+	});
+});
+
+test("buses at identical coordinates list their buses on hover", async () => {
+	// Arrange
+	serveMap(
+		networkMap({
+			buses: [
+				{ name: "Frankfurt", x: 8.68, y: 50.11, v_nom: 380 },
+				{ name: "Frankfurt DC", x: 8.68, y: 50.11, carrier: "DC", v_nom: 1 },
+				{ name: "London", x: -0.13, y: 51.51 },
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover("buses", features("buses")[0]);
+
+	// Assert
+	const tip = tooltip();
+	expect(tip.getByText("2 buses")).toBeVisible();
+	expect(tip.getByText("Frankfurt").nextSibling).toHaveTextContent(
+		"AC · 380 kV",
+	);
+	expect(tip.getByText("Frankfurt DC").nextSibling).toHaveTextContent(
+		"DC · 1 kV",
+	);
+});
+
+test("the tooltip sits below the pointer in the map's top half and above it in the bottom half", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+	await openTips();
+
+	// Act
+	hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	const top = screen.getByRole("tooltip").style;
+	const below = { top: top.top, bottom: top.bottom, left: top.left };
+	hover("buses", named("buses", "North"), { x: 990, y: 700 });
+
+	// Assert
+	expect(below).toEqual({ top: "114px", bottom: "", left: "114px" });
+	const { style } = screen.getByRole("tooltip");
+	expect([style.top, style.bottom, style.left]).toEqual(["", "114px", "760px"]);
+});
+
+test("the tooltip goes when the pointer leaves, presses to drag, or the map moves", async () => {
+	// Arrange
+	await openTips();
+	const north = named("buses", "North");
+
+	// Act
+	hover("buses", north);
+	act(() => {
+		fireMapEvent("onMouseLeave", {});
+	});
+	const afterLeave = screen.queryByRole("tooltip");
+	hover("buses", north);
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point: { x: 120, y: 100 },
+			features: [{ ...north, layer: { id: "buses" } }],
+			originalEvent: { buttons: 1 },
+		});
+	});
+	const whileDragging = screen.queryByRole("tooltip");
+	hover("buses", north);
+	act(() => {
+		fireMapEvent("onMoveStart", {});
+	});
+
+	// Assert
+	expect(afterLeave).toBeNull();
+	expect(whileDragging).toBeNull();
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("only a bubble takes the pointer: buses and lines are not clickable yet", async () => {
+	// Arrange
+	await openTips();
+
+	// Act
+	hover("buses", named("buses", "North"));
+
+	// Assert
+	expect(mapDouble.props?.cursor).toBeUndefined();
+	expect(mapDouble.props?.interactiveLayerIds).toEqual(
+		expect.arrayContaining([
+			"bubbles",
+			"buses",
+			"bus-dots",
+			"markers",
+			"branch-hits",
+			"link-hits",
+			"merged-hits",
+		]),
+	);
+});
+
+function grid(
+	prefix: string,
+	count: number,
+	step: number,
+	[x, y]: [number, number],
+) {
+	return Array.from({ length: count }, (_, i) => ({
+		name: `${prefix}${String(i).padStart(3, "0")}`,
+		x: x + (i % 10) * step,
+		y: y + Math.floor(i / 10) * step,
+	}));
+}

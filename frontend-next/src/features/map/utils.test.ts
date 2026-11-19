@@ -807,6 +807,40 @@ describe("clustering", () => {
 		expect(merged[0]?.geometry.coordinates).toContainEqual([9, 54]);
 	});
 
+	test("a merged line counts its lines, transformers and links apart, each with its own capacity", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			lines: [
+				{ name: "a", bus0: "w000", bus1: "e000", s_nom: 300 },
+				{ name: "b", bus0: "e001", bus1: "w001", s_nom: 200 },
+				{ name: "inside", bus0: "w000", bus1: "w001", s_nom: 999 },
+			],
+			transformers: [{ name: "a", bus0: "w002", bus1: "e001", s_nom: 100 }],
+			links: [
+				{ name: "fan", bus0: "w003", bus1: "e002", bus2: "e003", p_nom: 400 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.merged.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({
+				lines: 2,
+				lineCapacity: 500,
+				transformers: 1,
+				transformerCapacity: 100,
+				links: 1,
+				linkCapacity: 400,
+			}),
+		]);
+	});
+
 	test("joins two bubbles by their only intertie, with or without a lone bus elsewhere", () => {
 		// Arrange
 		const buses = [

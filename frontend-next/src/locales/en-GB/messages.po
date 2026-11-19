@@ -15,6 +15,18 @@ msgstr ".nc file"
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
+#. placeholder {0}: count("lines")
+#. placeholder {1}: apparent(count("lineCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# line} other {# lines}} · {1}"
+msgstr "{0, plural, one {# line} other {# lines}} · {1}"
+
+#. placeholder {0}: count("links")
+#. placeholder {1}: power(count("linkCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# link} other {# links}} · {1}"
+msgstr "{0, plural, one {# link} other {# links}} · {1}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -26,20 +38,44 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: count("transformers")
+#. placeholder {1}: apparent(count("transformerCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
+msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
+#. placeholder {0}: detail?.carrier ?? "AC"
+#. placeholder {1}: number(detail?.vNom ?? 0)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} · {1} kV"
+msgstr "{0} · {1} kV"
 
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
 
+#. placeholder {0}: number(mva / 1000, 1)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} GVA"
+msgstr "{0} GVA"
+
 #. placeholder {0}: i18n.number(mw / 1000, { maximumFractionDigits: 1 })
+#. placeholder {0}: number(mw / 1000, 1)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} GW"
 msgstr "{0} GW"
+
+#. placeholder {0}: number(mwh / 1000, 1)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} GWh"
+msgstr "{0} GWh"
 
 #. placeholder {0}: values.file.name
 #: src/features/networks/import-network-dialog.tsx
@@ -50,6 +86,16 @@ msgstr "{0} is not a .nc file."
 #: src/features/networks/import-network-dialog.tsx
 msgid "{0} kB"
 msgstr "{0} kB"
+
+#. placeholder {0}: number(branch.length ?? 0)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} km"
+msgstr "{0} km"
+
+#. placeholder {0}: number(detail?.vNom ?? 0)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} kV"
+msgstr "{0} kV"
 
 #. placeholder {0}: i18n.number(values.file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
 #: src/features/networks/import-network-dialog.tsx
@@ -68,10 +114,30 @@ msgstr "{0} more"
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 
+#. placeholder {0}: number(branch.capacity)
+#. placeholder {0}: number(mva)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} MVA"
+msgstr "{0} MVA"
+
 #. placeholder {0}: i18n.number(Math.round(mw))
+#. placeholder {0}: number(branch.capacity)
+#. placeholder {0}: number(detail?.load ?? 0)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} MW"
 msgstr "{0} MW"
+
+#. placeholder {0}: number(only.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} MW avg"
+msgstr "{0} MW avg"
+
+#. placeholder {0}: number(mwh)
+#. placeholder {0}: number(only.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} MWh"
+msgstr "{0} MWh"
 
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
@@ -79,6 +145,7 @@ msgstr "{0} MW"
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
 
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/import-network-dialog.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
 msgstr "{buses, plural, one {# bus} other {# buses}}"
@@ -138,6 +205,15 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#. placeholder {0}: power(mw)
+#: src/features/map/map-tooltip.tsx
+msgid "{count} · {0} installed"
+msgstr "{count} · {0} installed"
+
+#: src/features/map/map-tooltip.tsx
+msgid "{count} more"
+msgstr "{count} more"
 
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
@@ -391,6 +467,10 @@ msgstr "At most {0} steps."
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
 
+#: src/features/map/map-tooltip.tsx
+msgid "Avg load"
+msgstr "Avg load"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
@@ -423,6 +503,10 @@ msgstr "Bug report opened on GitHub"
 #: src/features/home/start-cards.tsx
 msgid "Build your first network"
 msgstr "Build your first network"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Bus"
+msgstr "Bus"
 
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -458,9 +542,17 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/map/map-tooltip.tsx
+msgid "Capacity"
+msgstr "Capacity"
+
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Carrier"
+msgstr "Carrier"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -772,6 +864,10 @@ msgstr "Delete…"
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
+#: src/features/map/map-tooltip.tsx
+msgid "Demand"
+msgstr "Demand"
+
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -838,6 +934,10 @@ msgstr "Empty network"
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
 msgstr "Ends with"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Energy"
+msgstr "Energy"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -994,6 +1094,10 @@ msgstr "From version"
 #: src/features/map/map-view.tsx
 msgid "Full view"
 msgstr "Full view"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Generator"
+msgstr "Generator"
 
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -1168,6 +1272,7 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length"
 msgstr "Length"
@@ -1204,6 +1309,10 @@ msgstr "Lines"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Load"
+msgstr "Load"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
@@ -1287,6 +1396,10 @@ msgstr "More ways to make a network"
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
+
+#: src/features/map/map-tooltip.tsx
+msgid "MW installed"
+msgstr "MW installed"
 
 #: src/components/rename-dialog.tsx
 #: src/features/networks/import-network-dialog.tsx
@@ -1562,6 +1675,10 @@ msgstr "Page not found"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/features/map/map-tooltip.tsx
+msgid "Power"
+msgstr "Power"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
 msgstr "Press Ctrl+Enter to open filter"
@@ -1621,6 +1738,10 @@ msgstr "Quarterly"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Rating"
+msgstr "Rating"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Reading the file"
@@ -1832,9 +1953,17 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/map/map-tooltip.tsx
+msgid "Storage unit"
+msgstr "Storage unit"
+
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Store"
+msgstr "Store"
 
 #: src/features/networks/utils.ts
 msgid "Stores"
@@ -2139,6 +2268,10 @@ msgstr "viewing"
 #: src/features/shell/placeholder.tsx
 msgid "Visualisation"
 msgstr "Visualisation"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Voltage"
+msgstr "Voltage"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Waiting"

@@ -1,0 +1,258 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { CSSProperties } from "react";
+import {
+	TOOLTIP_GAP_PX,
+	TOOLTIP_ROOM_PX,
+	TOOLTIP_ROWS,
+} from "@/features/map/constants";
+import type { drawNetwork, drawZoom } from "@/features/map/utils";
+
+export type MapHover = {
+	layer: string;
+	properties: Record<string, unknown>;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+
+type Row = [string, string];
+
+export function MapTooltip({
+	hover,
+	network,
+	mixes,
+}: {
+	hover: MapHover;
+	network: ReturnType<typeof drawNetwork>;
+	mixes: ReturnType<typeof drawZoom>["mixes"];
+}) {
+	const { t, i18n } = useLingui();
+	const number = (value: number, digits = 0) =>
+		i18n.number(value, { maximumFractionDigits: digits });
+	const power = (mw: number) =>
+		mw >= 1000 ? t`${number(mw / 1000, 1)} GW` : t`${number(mw)} MW`;
+	const apparent = (mva: number) =>
+		mva >= 1000 ? t`${number(mva / 1000, 1)} GVA` : t`${number(mva)} MVA`;
+	const energy = (mwh: number) =>
+		mwh >= 1000 ? t`${number(mwh / 1000, 1)} GWh` : t`${number(mwh)} MWh`;
+	const more = (count: number) => t`${count} more`;
+	const carrierLabel = (carrier: string) =>
+		carrier === "" ? "—" : (network.carriers.get(carrier)?.label ?? carrier);
+	const ranked = (mix: Map<string, number> | undefined) =>
+		[...(mix ?? [])]
+			.sort(([, a], [, b]) => b - a)
+			.map(([carrier, mw]) => ({
+				carrier,
+				mw,
+				label: carrierLabel(carrier),
+				color:
+					network.carriers.get(carrier)?.color ??
+					"var(--color-muted-foreground)",
+			}));
+	const { properties } = hover;
+	const name = String(properties.name ?? "");
+
+	let title = "";
+	const rows: Row[] = [];
+	let parts: ReturnType<typeof ranked> = [];
+	let bubble = false;
+
+	if (hover.layer === "buses" || hover.layer === "bus-dots") {
+		const spot =
+			Number(properties.buses) > 1
+				? network.spots.find((candidate) => candidate.id === name)
+				: undefined;
+		if (spot) {
+			title = spot.label;
+			for (const bus of spot.names.slice(0, TOOLTIP_ROWS.several)) {
+				const detail = network.details.get(bus);
+				rows.push([
+					bus,
+					t`${detail?.carrier ?? "AC"} · ${number(detail?.vNom ?? 0)} kV`,
+				]);
+			}
+			if (spot.names.length > TOOLTIP_ROWS.several)
+				rows.push([more(spot.names.length - TOOLTIP_ROWS.several), ""]);
+		} else {
+			const detail = network.details.get(name);
+			title = name;
+			rows.push(
+				[t`Carrier`, detail?.carrier ?? "AC"],
+				[t`Voltage`, t`${number(detail?.vNom ?? 0)} kV`],
+			);
+			if ((detail?.load ?? 0) > 0)
+				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
+			parts = ranked(detail?.mix);
+		}
+	} else if (hover.layer === "branch-hits" || hover.layer === "link-hits") {
+		const type = hover.layer === "link-hits" ? "link" : properties.type;
+		const branch = network.branchOf.get(`${type} ${name}`);
+		title = name;
+		if (branch?.type === "link")
+			rows.push(
+				[t`Carrier`, branch.carrier ?? "DC"],
+				[t`Capacity`, t`${number(branch.capacity)} MW`],
+			);
+		else if (branch) {
+			rows.push([t`Rating`, t`${number(branch.capacity)} MVA`]);
+			if (branch.type === "line")
+				rows.push([t`Length`, t`${number(branch.length ?? 0)} km`]);
+		}
+	} else if (hover.layer === "markers") {
+		const group = network.members.get(String(properties.id));
+		const members = group?.members ?? [];
+		const [only] = members;
+		if (group && members.length > 1) {
+			const typeLabel = {
+				generator: t`Generator`,
+				load: t`Load`,
+				storage_unit: t`Storage unit`,
+				store: t`Store`,
+			}[group.type];
+			title = `${group.carrier === null ? typeLabel : carrierLabel(group.carrier)} · ${number(members.length)}`;
+			const unit = group.type === "store" ? energy : power;
+			for (const member of [...members]
+				.sort((a, b) => b.value - a.value)
+				.slice(0, TOOLTIP_ROWS.several))
+				rows.push([member.name, unit(member.value)]);
+			if (members.length > TOOLTIP_ROWS.several)
+				rows.push([more(members.length - TOOLTIP_ROWS.several), ""]);
+		} else if (group && only) {
+			title = only.name;
+			const carrier = group.carrier ?? "";
+			if (group.type === "load")
+				rows.push(
+					[t`Bus`, only.bus],
+					[t`Demand`, t`${number(only.value)} MW avg`],
+				);
+			else if (group.type === "store")
+				rows.push(
+					[t`Carrier`, carrier],
+					[t`Energy`, t`${number(only.value)} MWh`],
+				);
+			else
+				rows.push(
+					[t`Carrier`, carrier],
+					[
+						group.type === "generator" ? t`Capacity` : t`Power`,
+						t`${number(only.value)} MW`,
+					],
+				);
+		}
+	} else if (hover.layer === "bubbles") {
+		bubble = true;
+		const buses = Number(properties.buses);
+		const mw = Number(properties.mw);
+		const count = t`${plural(buses, { one: "# bus", other: "# buses" })}`;
+		title = mw > 0 ? t`${count} · ${power(mw)} installed` : count;
+		parts = ranked(mixes.get(Number(properties.id))).slice(
+			0,
+			TOOLTIP_ROWS.bubble,
+		);
+	} else if (hover.layer === "merged-hits") {
+		const count = (key: string) => Number(properties[key] ?? 0);
+		title = [
+			count("lines") > 0 &&
+				t`${plural(count("lines"), { one: "# line", other: "# lines" })} · ${apparent(count("lineCapacity"))}`,
+			count("transformers") > 0 &&
+				t`${plural(count("transformers"), { one: "# transformer", other: "# transformers" })} · ${apparent(count("transformerCapacity"))}`,
+			count("links") > 0 &&
+				t`${plural(count("links"), { one: "# link", other: "# links" })} · ${power(count("linkCapacity"))}`,
+		]
+			.filter(Boolean)
+			.join(", ");
+	}
+
+	const room = bubble ? TOOLTIP_ROOM_PX.bubble : TOOLTIP_ROOM_PX.component;
+	const style: CSSProperties = {
+		left: Math.min(hover.x + TOOLTIP_GAP_PX, Math.max(hover.width - room, 0)),
+		...(hover.y > hover.height / 2
+			? { bottom: hover.height - hover.y + TOOLTIP_GAP_PX }
+			: { top: hover.y + TOOLTIP_GAP_PX }),
+	};
+	const total = parts.reduce((sum, part) => sum + part.mw, 0);
+	const dot = (color: string) => (
+		<span
+			className="size-2 shrink-0 rounded-full"
+			style={{ background: color }}
+		/>
+	);
+
+	return (
+		<div
+			role="tooltip"
+			style={style}
+			className="pointer-events-none absolute z-30 min-w-37.5 rounded-lg border border-border-strong bg-popover px-3.5 py-3 text-popover-foreground shadow-float"
+		>
+			<div className="text-xs font-medium">{title}</div>
+			{rows.length > 0 && (
+				<div className="mt-2 flex flex-col gap-1">
+					{rows.map(([label, value]) => (
+						<div key={label} className="flex justify-between gap-4 text-xs">
+							<span className="text-muted-foreground">{label}</span>
+							<span className="tabular-nums">{value}</span>
+						</div>
+					))}
+				</div>
+			)}
+			{bubble && parts.length > 0 && (
+				<div className="mt-2 flex flex-col gap-1">
+					{parts.map((part) => (
+						<div
+							key={part.carrier}
+							className="flex items-center justify-between gap-4 text-xs"
+						>
+							<span className="flex items-center gap-1.5 text-muted-foreground">
+								{dot(part.color)}
+								<span>{part.label}</span>
+							</span>
+							<span className="tabular-nums">{power(part.mw)}</span>
+						</div>
+					))}
+				</div>
+			)}
+			{!bubble && parts.length > 0 && (
+				<div className="mt-2.5 w-52.5 border-t pt-2.5">
+					<div className="flex items-baseline gap-1.5">
+						<span className="text-lg font-medium tabular-nums">
+							{number(total)}
+						</span>
+						<span className="text-xs text-muted-foreground">{t`MW installed`}</span>
+					</div>
+					<div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-muted">
+						{parts.map((part) => (
+							<span
+								key={part.carrier}
+								style={{
+									width: `${(part.mw / total) * 100}%`,
+									background: part.color,
+								}}
+							/>
+						))}
+					</div>
+					<div className="mt-2 flex flex-col gap-1">
+						{parts.slice(0, TOOLTIP_ROWS.mix).map((part) => (
+							<div
+								key={part.carrier}
+								className="flex items-center justify-between gap-4 text-xs"
+							>
+								<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+									{dot(part.color)}
+									<span className="truncate">{part.label}</span>
+								</span>
+								<span className="tabular-nums">{t`${number(part.mw)} MW`}</span>
+							</div>
+						))}
+						{parts.length > TOOLTIP_ROWS.mix && (
+							<div className="text-xs text-muted-foreground">
+								{more(parts.length - TOOLTIP_ROWS.mix)}
+							</div>
+						)}
+					</div>
+				</div>
+			)}
+		</div>
+	);
+}
