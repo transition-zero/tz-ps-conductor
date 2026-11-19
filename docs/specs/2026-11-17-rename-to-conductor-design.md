@@ -87,9 +87,8 @@ little. Where a break would lose a user's data, the design migrates it.
   `tz_ps_datawarehouse`; the git commit author (`_git.py:491`); `LogSource`; the `.nc` key;
   the workflow import rewrite; the PyPSA solve's constraint names
   (`solver_pypsa/_custom_constraints.py:69`); `tz_ps_app`'s CLI name. The Calliope file's
-  `composer` attribute and its `composer_constraints` (`calliope/rules.py:33`) and
-  `composer_{index}` (`tz_ps_files_calliope/custom_constraints.py:108`) maths names stay in
-  this rung; decision 22 on epic #2221 places them.
+  `composer` attribute and its `composer_constraints` and `composer_{index}` maths names
+  become `conductor`, and an import reads none of the old names (decision 22 on epic #2221).
 - `backend/` config: `pyproject.toml` (the distribution, import-linter), `mutation.toml`,
   `release/pyproject.toml` and its generator, `ci_scripts/*`, `uv.lock`,
   `tests/function_verbs_allow_list.txt`.

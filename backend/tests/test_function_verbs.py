@@ -131,9 +131,12 @@ def _iterate_named_functions(
         if isinstance(node, ast.ClassDef):
             yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            is_dunder = node.name.startswith("__") and node.name.endswith("__")
+            # A dunder, or an enum hook such as `_missing_`: Python names it, not us.
+            is_python_hook = (
+                len(node.name) > 2 and node.name.startswith("_") and node.name.endswith("_")
+            )
             if not (
-                is_dunder
+                is_python_hook
                 or node.name.startswith(_FOREIGN_PREFIXES)
                 or _takes_its_name_elsewhere(node)
             ):

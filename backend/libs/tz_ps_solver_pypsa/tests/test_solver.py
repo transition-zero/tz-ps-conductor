@@ -1119,7 +1119,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
-    assert log.lines[0].source is LogSource.COMPOSER
+    assert log.lines[0].source is LogSource.CONDUCTOR
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
@@ -1153,8 +1153,8 @@ def test_a_solve_estimated_over_its_memory_limit_still_runs_and_logs_a_warning(
 
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1
-    assert log.count(LogSource.COMPOSER, "This solve may need about") == 1
-    assert log.count(LogSource.COMPOSER, "more than its 1.0 MiB limit.") == 1
+    assert log.count(LogSource.CONDUCTOR, "This solve may need about") == 1
+    assert log.count(LogSource.CONDUCTOR, "more than its 1.0 MiB limit.") == 1
 
 
 @requires_pypsa
@@ -1163,7 +1163,7 @@ def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path
     log = _solve_under_a_memory_limit(28 * 1024**3, tmp_path)
 
     # Assert
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1177,7 +1177,7 @@ def test_a_solve_with_no_limit_estimated_over_the_machines_memory_warns_of_swap(
     assert log.count(LogSource.SOLVER, "Model status") == 1
     assert (
         log.count(
-            LogSource.COMPOSER,
+            LogSource.CONDUCTOR,
             "more than this machine's 1.0 MiB; it may use swap and take a long time.",
         )
         == 1
@@ -1192,7 +1192,7 @@ def test_a_solve_with_no_limit_estimated_under_the_machines_memory_logs_no_warni
     log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=28 * 1024**3)
 
     # Assert
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1202,7 +1202,7 @@ def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
 
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1229,7 +1229,7 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[1].source is LogSource.COMPOSER
+    assert log.lines[1].source is LogSource.CONDUCTOR
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 

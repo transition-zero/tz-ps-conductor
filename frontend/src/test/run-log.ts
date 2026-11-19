@@ -45,7 +45,7 @@ export class FakeLog {
 		const { attempt } = this;
 		this.lines = this.lines.filter((line) => line.attempt !== attempt);
 		this.attempt = { ...attempt, restart: attempt.restart + 1 };
-		return this.write([marker], "composer");
+		return this.write([marker], "conductor");
 	}
 
 	serve() {

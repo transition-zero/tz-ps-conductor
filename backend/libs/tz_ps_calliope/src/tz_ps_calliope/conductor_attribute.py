@@ -1,7 +1,7 @@
-"""The ``composer`` attribute of a Calliope file's ``inputs`` group: JSON text of
+"""The ``conductor`` attribute of a Calliope file's ``inputs`` group: JSON text of
 ``{"constraints": [{name, expression, description?}], "timesteps": [label, ...]}``, the
 network's custom constraints and the labels its timesteps carry, as Conductor writes them.
-The file also holds the constraints as the ``composer_constraints`` maths, which an import
+The file also holds the constraints as the ``conductor_constraints`` maths, which an import
 leaves out."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import normalise_timestep
 
-COMPOSER_ATTRIBUTE: Final = "composer"
+CONDUCTOR_ATTRIBUTE: Final = "conductor"
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ _CONSTRAINTS: Final = "constraints"
 _TIMESTEPS: Final = "timesteps"
 
 
-def serialize_composer_attribute(model: NetworkModel) -> str:
+def serialize_conductor_attribute(model: NetworkModel) -> str:
     constraints = [constraint.model_dump() for constraint in model.constraints]
     return json.dumps({_CONSTRAINTS: constraints, _TIMESTEPS: list(model.timesteps)})
 
@@ -54,10 +54,10 @@ def _read_quietly(held: Any, key: str) -> Any:
     """What the attribute holds under ``key``, without a word about its shape: a reader of the
     constraints reports that."""
     try:
-        composer = json.loads(held)
+        conductor = json.loads(held)
     except (TypeError, ValueError):
         return None
-    return composer.get(key) if isinstance(composer, Mapping) else None
+    return conductor.get(key) if isinstance(conductor, Mapping) else None
 
 
 def _is_the_same_date(label: str, date: str) -> bool:
@@ -79,26 +79,28 @@ def import_constraints(model: NetworkModel, held: Any) -> None:
 
 
 def _read_listed_constraints(held: Any) -> list[Any] | None:
-    composer = _parse_composer(held)
-    if composer is None:
+    conductor = _parse_conductor(held)
+    if conductor is None:
         return None
-    listed = composer.get(_CONSTRAINTS)
+    listed = conductor.get(_CONSTRAINTS)
     if not isinstance(listed, list):
-        _log_warning(f"`{COMPOSER_ATTRIBUTE}.{_CONSTRAINTS}` must be a list of constraint objects.")
+        _log_warning(
+            f"`{CONDUCTOR_ATTRIBUTE}.{_CONSTRAINTS}` must be a list of constraint objects."
+        )
         return None
     return listed
 
 
-def _parse_composer(held: Any) -> Mapping[str, Any] | None:
+def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
     try:
-        composer = json.loads(held)
+        conductor = json.loads(held)
     except (TypeError, ValueError):
         _log_unreadable_attribute()
         return None
-    if not isinstance(composer, Mapping):
-        _log_warning(f"`{COMPOSER_ATTRIBUTE}` must be an object holding `{_CONSTRAINTS}`.")
+    if not isinstance(conductor, Mapping):
+        _log_warning(f"`{CONDUCTOR_ATTRIBUTE}` must be an object holding `{_CONSTRAINTS}`.")
         return None
-    return composer
+    return conductor
 
 
 def _build_accepted(
@@ -139,8 +141,8 @@ def _build_refusal_detail(refusal: ValidationError) -> str:
 def _log_unreadable_attribute() -> None:
     logger.warning(
         "The file's `%s` attribute is not valid JSON, so its constraints are left out.",
-        COMPOSER_ATTRIBUTE,
-        extra=NetworkFileWarning.build_log_extra(COMPOSER_ATTRIBUTE),
+        CONDUCTOR_ATTRIBUTE,
+        extra=NetworkFileWarning.build_log_extra(CONDUCTOR_ATTRIBUTE),
     )
 
 

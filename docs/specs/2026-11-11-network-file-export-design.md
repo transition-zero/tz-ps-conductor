@@ -107,7 +107,7 @@ depend on its third-party library (decision 4).
   has custom constraints. The stored outputs in the file are still the ones that Composer
   solved.
 - **A Calliope file cannot give back the constraints as Composer wrote them.** The
-  compiler renames each constraint to `composer_{index}` and rewrites its expression as
+  compiler renames each constraint to `conductor_{index}` and rewrites its expression as
   Calliope maths (`_custom_constraints.py:121`). No import code reads that maths back.
   Decision 10 settles it.
 - **The import job stores the framework, not a format.** The import tables have a
@@ -318,10 +318,10 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 **Decided:** A, by @thomaschristopherking ([answers](https://github.com/transition-zero/tz-ps-composer/issues/1659#issuecomment-6802824542)).
 
 - The inputs, and the custom constraints in two forms:
-  - As the `composer_constraints` maths, so a Calliope user who solves the file gets the
+  - As the `conductor_constraints` maths, so a Calliope user who solves the file gets the
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
-    with `meta`. The import reads the text, and leaves out the `composer_constraints`
+    with `meta`. The import reads the text, and leaves out the `conductor_constraints`
     maths and its `composer_*` lookup inputs. It reads the constraints only while the file
     still applies that maths, because the attribute outlives an edit that removes it.
 - The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
