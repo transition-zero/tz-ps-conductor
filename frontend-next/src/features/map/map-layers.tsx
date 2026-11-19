@@ -133,7 +133,7 @@ export function MapLayers({
 				<Layer
 					id="bus-dots"
 					type="circle"
-					filter={["!", ["get", "full"]]}
+					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
 					paint={{
 						"circle-radius": DOT_PX / 2,
 						"circle-color": ink.muted,
@@ -175,6 +175,7 @@ export function MapLayers({
 						"text-optional": true,
 					}}
 					paint={{
+						"icon-opacity": ["case", ["get", "shown"], 1, 0],
 						"text-color": ink.foreground,
 						"text-halo-color": ink.halo,
 						"text-halo-width": 1.5,

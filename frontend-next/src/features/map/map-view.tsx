@@ -237,7 +237,10 @@ export function MapView({
 					onExit={exitFull}
 				/>
 			)}
-			<div ref={pane} className={cn("relative flex-1", full && "border-t")}>
+			<div
+				ref={pane}
+				className={cn("@container relative flex-1", full && "border-t")}
+			>
 				<MapLibre
 					key={`${basemap.attempt}:${basemap.failed}`}
 					ref={attach}
@@ -342,7 +345,7 @@ export function MapView({
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
 					</Button>
 				</div>
-				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
+				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
 					<p role="status" className="sr-only">
 						{basemap.failed && t`Map tiles didn't load`}
 					</p>

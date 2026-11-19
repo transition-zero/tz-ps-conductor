@@ -45,16 +45,14 @@ export const LOAD_SHOWN_MW = 0.0005;
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };
 
-export const MAP_KINDS = [
-	"buses",
-	"lines",
-	"links",
-	"transformers",
-	"generators",
-	"loads",
-	"storage_units",
-	"stores",
-	"names",
-] as const;
-export type MapKind = (typeof MAP_KINDS)[number];
+export type MapKind =
+	| "buses"
+	| "lines"
+	| "links"
+	| "transformers"
+	| "generators"
+	| "loads"
+	| "storage_units"
+	| "stores"
+	| "names";
 export const LEGEND_CARRIERS = 6;

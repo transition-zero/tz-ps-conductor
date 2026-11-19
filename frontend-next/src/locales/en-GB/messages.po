@@ -49,6 +49,11 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
+#. placeholder {0}: carriers.length
+#: src/features/map/map-legend.tsx
+msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
+msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
+
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
@@ -1954,11 +1959,6 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
-#. placeholder {0}: carriers.length
-#: src/features/map/map-legend.tsx
-msgid "Search {0} carriers"
-msgstr "Search {0} carriers"
-
 #: src/features/map/map-legend.tsx
 msgid "Search carriers"
 msgstr "Search carriers"
@@ -1990,7 +1990,7 @@ msgstr "Series in the way"
 msgid "Set weightings"
 msgstr "Set weightings"
 
-#. placeholder {0}: carriers.length
+#. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"

@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
 import {
@@ -5,9 +6,9 @@ import {
 	type MapKind,
 	SMALL_NETWORK_BUSES,
 } from "@/features/map/constants";
+import { StoreGlyph } from "@/features/map/store-glyph";
 import type { drawNetwork } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { GLYPHS } from "@/features/networks/constants";
 import { Button } from "@/ui/button";
 import { SearchIcon, ShapesIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
@@ -92,14 +93,7 @@ export function MapLegend({
 			"stores",
 			t({ message: "Store", context: "component type" }),
 			t`Stores at their bus`,
-			<svg key="store" aria-hidden viewBox="0 0 12 12" className="size-3.5">
-				<path
-					d={GLYPHS.get("storage_unit")?.d}
-					fill="none"
-					strokeWidth="1.3"
-					className="stroke-type-store"
-				/>
-			</svg>,
+			<StoreGlyph key="store" />,
 		],
 	];
 	const section = (title: string, rows: Row[]) => {
@@ -177,60 +171,68 @@ export function MapLegend({
 				align="start"
 				sideOffset={8}
 				aria-label={t`Legend`}
-				className="w-62 gap-0 p-0"
+				className="max-h-(--available-height) w-62 gap-0 overflow-hidden p-0"
 			>
-				{section(t`On the map`, onMap)}
-				{section(t`At each bus`, atBus)}
-				{carriers.length > 0 && (
-					<section className="border-t px-1 pt-1 pb-1">
-						<h3 className="flex h-9 items-center px-2 font-medium">
-							{t`Carriers`}
-						</h3>
-						{all && (
-							<div className="mx-1 mb-1.5 flex h-9 items-center gap-2 rounded-lg bg-background px-3">
-								<SearchIcon className="size-4 shrink-0 text-foreground-secondary" />
-								<input
-									ref={focus}
-									type="search"
-									value={query}
-									onChange={(event) => setQuery(event.target.value)}
-									placeholder={t`Search ${carriers.length} carriers`}
-									aria-label={t`Search carriers`}
-									className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-								/>
-							</div>
-						)}
-						{all && matches.length === 0 && (
-							<p className="flex h-8 items-center px-2 text-muted-foreground">
-								{t`No carrier matches`}
-							</p>
-						)}
-						{all ? (
-							<ScrollArea className="flex max-h-50 flex-col">
+				<ScrollArea className="flex min-h-0 flex-col">
+					{section(t`On the map`, onMap)}
+					{section(t`At each bus`, atBus)}
+					{carriers.length > 0 && (
+						<section className="border-t px-1 pt-1 pb-1">
+							<h3 className="flex h-9 items-center px-2 font-medium">
+								{t`Carriers`}
+							</h3>
+							{all && (
+								<div className="mx-1 mb-1.5 flex h-9 items-center gap-2 rounded-lg bg-background px-3">
+									<SearchIcon className="size-4 shrink-0 text-foreground-secondary" />
+									<input
+										ref={focus}
+										type="search"
+										value={query}
+										onChange={(event) => setQuery(event.target.value)}
+										placeholder={t`${plural(carriers.length, {
+											one: "Search # carrier",
+											other: "Search # carriers",
+										})}`}
+										aria-label={t`Search carriers`}
+										className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+									/>
+								</div>
+							)}
+							{all && matches.length === 0 && (
+								<p className="flex h-8 items-center px-2 text-muted-foreground">
+									{t`No carrier matches`}
+								</p>
+							)}
+							{all ? (
+								<ScrollArea className="flex max-h-50 flex-col">
+									<ul>{items}</ul>
+								</ScrollArea>
+							) : (
 								<ul>{items}</ul>
-							</ScrollArea>
-						) : (
-							<ul>{items}</ul>
-						)}
-						{carriers.length > LEGEND_CARRIERS && (
-							<Button
-								variant="ghost"
-								className="w-full justify-start px-2 font-normal text-muted-foreground"
-								onClick={() => {
-									setAll(!all);
-									setQuery("");
-								}}
-							>
-								{all ? t`Show fewer` : t`Show all ${carriers.length}`}
-							</Button>
-						)}
-					</section>
-				)}
-				{network.buses > SMALL_NETWORK_BUSES && (
-					<p className="border-t px-3 py-2.5 text-xs text-muted-foreground">
-						{t`Bubble = nearby buses, sized by installed MW`}
-					</p>
-				)}
+							)}
+							{carriers.length > LEGEND_CARRIERS && (
+								<Button
+									variant="ghost"
+									size="lg"
+									className="w-full justify-start px-2 font-normal text-muted-foreground"
+									onClick={() => {
+										setAll(!all);
+										setQuery("");
+									}}
+								>
+									{all
+										? t`Show fewer`
+										: t`Show all ${i18n.number(carriers.length)}`}
+								</Button>
+							)}
+						</section>
+					)}
+					{network.buses > SMALL_NETWORK_BUSES && (
+						<p className="border-t px-3 py-2.5 text-xs text-muted-foreground">
+							{t`Bubble = nearby buses, sized by installed MW`}
+						</p>
+					)}
+				</ScrollArea>
 			</PopoverContent>
 		</Popover>
 	);

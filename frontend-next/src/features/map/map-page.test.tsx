@@ -944,7 +944,11 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 	]);
 	const filter = (id: string) =>
 		(mapDouble.layers.get(id) as { filter: unknown }).filter;
-	expect(filter("bus-dots")).toEqual(["!", ["get", "full"]]);
+	expect(filter("bus-dots")).toEqual([
+		"all",
+		["get", "shown"],
+		["!", ["get", "full"]],
+	]);
 	expect(filter("buses")).toEqual(["get", "full"]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
@@ -1071,6 +1075,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		full: false,
 		buses: 2,
 		label: "2 buses",
+		shown: true,
 	});
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
@@ -2138,7 +2143,11 @@ test("Show on map holds one toggle per type in the table's order, then Bus names
 });
 
 test.each([
-	["Buses", () => sourceNames("buses"), []],
+	[
+		"Buses",
+		() => features("buses").map((f) => f.properties.shown),
+		[false, false, false],
+	],
 	["Lines", () => sourceNames("branches"), ["t"]],
 	["Transformers", () => sourceNames("branches"), ["n-c"]],
 	["Links", () => sourceNames("links"), []],
@@ -2181,7 +2190,7 @@ test("unticking Buses hides the bubbles, and unticking every branch type hides t
 
 	// Assert
 	expect(features("bubbles")).toEqual([]);
-	expect(features("buses")).toEqual([]);
+	expect(features("buses").some((f) => f.properties.shown)).toBe(false);
 	expect(features("merged")).toEqual([]);
 });
 
@@ -2220,7 +2229,11 @@ test("Only shows just that type", async () => {
 		.map((toggle) => toggle.closest("label")?.textContent);
 	expect(ticked).toEqual(["Links"]);
 	expect(sourceNames("links")).toEqual(["hvdc"]);
-	expect(sourceNames("buses")).toEqual([]);
+	expect(features("buses").map((f) => f.properties)).toEqual(
+		Array.from({ length: 3 }, () =>
+			expect.objectContaining({ shown: false, label: "" }),
+		),
+	);
 	expect(sourceNames("branches")).toEqual([]);
 	expect(features("markers")).toEqual([]);
 });
@@ -2410,4 +2423,132 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	// Assert
 	expect(legendRows(legend, "Carriers")).toHaveLength(6);
 	expect(legend.queryByRole("searchbox")).toBeNull();
+});
+
+test("Only Bus names keeps every name on the map and draws no bus glyph or dot", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+
+	// Act
+	await userEvent.click(
+		popover.getByRole("button", { name: "Only Bus names" }),
+	);
+
+	// Assert
+	expect(features("buses").map((f) => f.properties)).toEqual(
+		["North", "Capital", "South"].map((label) =>
+			expect.objectContaining({ label, shown: false }),
+		),
+	);
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			filter: unknown;
+			paint: Record<string, unknown>;
+		};
+	expect(layer("bus-dots").filter).toEqual([
+		"all",
+		["get", "shown"],
+		["!", ["get", "full"]],
+	]);
+	expect(layer("buses").paint["icon-opacity"]).toEqual([
+		"case",
+		["get", "shown"],
+		1,
+		0,
+	]);
+});
+
+test("a hidden bus's name opens no tooltip", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("checkbox", { name: "Buses" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	hover("buses", named("buses", "North"));
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("both map tools fit a short window: each is capped at the room below its button and scrolls", async () => {
+	// Arrange
+	serveMap(CARRIERS);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	await openShowOnMap();
+	const showOnMap = screen.getByRole("dialog", { name: "Show on the map" });
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: "Legend" }));
+	const legend = await screen.findByRole("dialog", { name: "Legend" });
+
+	// Assert
+	for (const popup of [showOnMap, legend]) {
+		expect(popup.className).toContain("max-h-(--available-height)");
+		expect(popup.querySelector('[data-slot="scroll-area"]')).not.toBeNull();
+	}
+});
+
+test("a notice over the map drops below the map tools when the pane is narrow", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	const notice = (await screen.findByText("1 bus not shown")).parentElement;
+	expect(notice?.className).toContain("@max-xl:top-18");
+	expect(notice?.parentElement?.className).toContain("@container");
+});
+
+test("the Legend's carrier counts read in the app's number format, and Show all is the design's 36 px", async () => {
+	// Arrange
+	const many = Array.from({ length: 1200 }, (_, i) => `c${i}`);
+	const legend = await openLegend(
+		networkMap({
+			buses: [{ name: "North", x: 10, y: 54 }],
+			generators: many.map((carrier) => ({
+				name: carrier,
+				bus: "North",
+				carrier,
+				p_nom: 1,
+			})),
+			carriers: many.map((name) => ({ name, color: "#888888" })),
+		}),
+	);
+
+	// Act
+	const showAll = legend.getByRole("button", { name: "Show all 1,200" });
+	const size = showAll.className;
+	await userEvent.click(showAll);
+
+	// Assert
+	expect(size).toContain("h-10");
+	expect(legend.getByRole("searchbox")).toHaveAttribute(
+		"placeholder",
+		"Search 1,200 carriers",
+	);
+});
+
+test("Show on map draws Stores as the outlined storage pill the map uses", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	const popover = await openShowOnMap();
+
+	// Assert
+	const path = popover
+		.getByRole("checkbox", { name: "Stores" })
+		.closest("label")
+		?.querySelector('svg[viewBox="0 0 12 12"] path');
+	expect(path).toHaveAttribute("fill", "none");
+	expect(path?.getAttribute("class")).toContain("stroke-type-store");
 });

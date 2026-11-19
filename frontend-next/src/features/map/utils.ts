@@ -649,7 +649,7 @@ export function drawZoom(
 		{ ends: [End, End]; branches: Set<string>; capacity: number; by: Tally }
 	>();
 	for (const branch of network.branches) {
-		if (hidden.has(`${branch.type}s`)) continue;
+		const off = hidden.has(`${branch.type}s`);
 		const real: Leg[] = [];
 		for (const leg of branch.legs) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
@@ -676,14 +676,16 @@ export function drawZoom(
 				const capacity = Math.max(0, branch.capacity);
 				const tally = line.by[`${branch.type}s`];
 				line.capacity += capacity;
-				tally.count += 1;
-				tally.capacity += capacity;
+				if (!off) {
+					tally.count += 1;
+					tally.capacity += capacity;
+				}
 			}
 			line.branches.add(id);
 			merged.set(key, line);
 		}
 		const [first] = real;
-		if (first === undefined) continue;
+		if (first === undefined || off) continue;
 		const properties = {
 			name: branch.name,
 			width: branch.width,
@@ -739,8 +741,12 @@ export function drawZoom(
 	let maxMerged = 0;
 	for (const { capacity } of merged.values())
 		maxMerged = Math.max(maxMerged, capacity);
-	const mergedLines = [...merged.values()].map(({ ends, capacity, by }) =>
-		feature(
+	const mergedLines = [...merged.values()].flatMap(({ ends, by }) => {
+		const capacity =
+			by.lines.capacity + by.transformers.capacity + by.links.capacity;
+		if (by.lines.count + by.transformers.count + by.links.count === 0)
+			return [];
+		return feature(
 			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
 			{
 				lines: by.lines.count,
@@ -755,13 +761,13 @@ export function drawZoom(
 							(MERGED_PX.max - MERGED_PX.min) * Math.sqrt(capacity / maxMerged)
 						: MERGED_PX.min,
 			},
-		),
-	);
+		);
+	});
 
 	return {
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
 		buses: collection(
-			(hidden.has("buses") ? [] : lone).map((spot) =>
+			lone.map((spot) =>
 				feature(
 					{ type: "Point" as const, coordinates: spot.at },
 					{
@@ -769,6 +775,7 @@ export function drawZoom(
 						label: hidden.has("names") ? "" : spot.label,
 						buses: spot.names.length,
 						full: full.has(spot.id),
+						shown: !hidden.has("buses"),
 					},
 				),
 			),
@@ -808,7 +815,7 @@ export function holds(
 ) {
 	const name = String(properties.name ?? "");
 	if (layer === "buses" || layer === "bus-dots")
-		return network.spotById.has(name);
+		return properties.shown !== false && network.spotById.has(name);
 	if (layer === "markers") return network.members.has(String(properties.id));
 	if (layer === "branch-hits")
 		return network.branchOf.has(`${properties.type} ${name}`);
