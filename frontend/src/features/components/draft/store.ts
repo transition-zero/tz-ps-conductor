@@ -128,7 +128,7 @@ function transact(
 // Empties the old database rather than deleting it: once deleted, an old tab creates
 // it afresh at version 3 and writes drafts this build never reads. A failed copy leaves
 // it as it was, and the next load copies it again. A failed clear after the copy is not
-// an error: MOVED stops the next load copying again, and that load clears it.
+// an error; the next load clears it.
 async function moveOldDrafts(db: IDBDatabase): Promise<void> {
 	const old = await open(OLD_DATABASE, OLD_VERSION, (request) =>
 		createStores(request),
