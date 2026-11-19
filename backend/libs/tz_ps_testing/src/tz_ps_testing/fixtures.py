@@ -67,6 +67,16 @@ def _create_folder_link(link: Path, target: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def logging_left_unconfigured() -> Iterator[None]:
+    """A lib test that reaches get_warehouse or get_runner configures logging, and caplog
+    in a later test in the same process then catches records it should not."""
+    yield
+    logging_config = sys.modules.get("tz_ps_conductor.logging_config")
+    if logging_config is not None:
+        logging_config.clear_logging_handlers()
+
+
+@pytest.fixture(autouse=True)
 def registry_without_discovery() -> Iterator[None]:
     """Once tz_ps_conductor is imported, every registry read discovers first. In the test
     process that would fill a registry a test patched to control which frameworks exist,
