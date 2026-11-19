@@ -84,12 +84,20 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # The SDK both frontends share: Orval, which generates it, and its tooling.
+  # The SDK both frontends share: the parser's runtime (antlr4ng, antlr4-c3), and the
+  # generators, Orval and antlr-ng, with their tooling. A bump of a production
+  # dependency fails lock-check until `pnpm update @tz-ps-conductor/sdk` runs in both
+  # apps and their lockfiles are committed.
   - package-ecosystem: "npm"
     directory: "/frontend-sdk"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, so the
+      # types offer no API that the oldest supported runtime lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: "development"

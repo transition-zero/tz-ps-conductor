@@ -2,8 +2,9 @@ name: Frontend
 
 # `contracts/**` is in the filter because the tests read its fixtures, and
 # `frontend-sdk/**` because the app compiles the SDK as its own source; the SDK's drift
-# checks, for its client and its expression parser, are in frontend-sdk.yml. Biome, and with it the layer rules, is
-# not here — lint.yml runs the root `make lint`, which covers this side already.
+# checks, for its client and its expression parser, are in frontend-sdk.yml. Biome, and
+# with it the layer rules, is not here — lint.yml runs the root `make lint`, which
+# covers this side already.
 on:
   push:
     branches: [main]

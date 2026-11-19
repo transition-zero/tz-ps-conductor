@@ -24,21 +24,23 @@ refresh:
 
 # Regenerates the client and the parser over the committed trees and compares each, so
 # a new, changed or removed file fails whether or not it is staged. The committed trees
-# are put back afterwards.
+# are put back afterwards, by a trap armed only once both copies exist: armed earlier, a
+# failed copy would delete the committed trees.
 drift:
 	@set -e; tmp=$$(mktemp -d); \
-	trap 'rm -rf src/generated src/expressions/generated; cp -R "$$tmp/api" src/generated; cp -R "$$tmp/grammar" src/expressions/generated; rm -rf "$$tmp"' EXIT; \
+	trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R src/generated "$$tmp/api"; \
 	cp -R src/expressions/generated "$$tmp/grammar"; \
+	trap 'rm -rf src/generated src/expressions/generated; cp -R "$$tmp/api" src/generated; cp -R "$$tmp/grammar" src/expressions/generated; rm -rf "$$tmp"' EXIT; \
 	pnpm generate-api; \
 	pnpm generate-grammar; \
 	diff -r "$$tmp/api" src/generated; \
 	diff -r "$$tmp/grammar" src/expressions/generated
 
-# pnpm leaves the peer ranges it recorded for this `file:` package alone when
-# package.json changes, and a frozen install does not notice.
+# pnpm leaves the peer ranges and dependencies it recorded for this `file:` package
+# alone when package.json changes, and a frozen install does not notice.
 lock-check:
-	node scripts/check-peer-locks.mjs
+	node scripts/check-locks.mjs
 
 lint:
 	pnpm exec biome check

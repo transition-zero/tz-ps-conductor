@@ -25,14 +25,14 @@ TanStack Query hooks, the MSW handlers and the faker factories. antlr-ng generat
 - **Each app holds a copy, which only that app's `pnpm install` updates.** `make api`
   runs `make refresh`, which reinstalls in both apps and clears Vite's pre-bundle in
   `node_modules/.vite`, as does `make grammar`. Run `make refresh` after an edit to
-  hand-written code too. A running
-  dev server still needs a restart.
+  hand-written code too. A running dev server still needs a restart.
 - **`file:`, never `link:`.** A symlinked package resolves `@tanstack/react-query` from
   this directory's `node_modules`, so the app holds two copies and the hooks fail with
   "No QueryClient set". Each app's `src/sdk.test.ts` checks for one copy.
 - **A change to `dependencies` here needs `pnpm update @tz-ps-conductor/sdk` in both
   apps.** `pnpm install` keeps the dependencies it recorded for a `file:` package, so
-  `make refresh` installs nothing new, and `lock-check` does not notice.
+  `make refresh` installs nothing new. `make lock-check` fails on a lockfile that records
+  other dependencies.
 - **A change to a peer range here needs the same edit in both apps' lockfiles.**
   Neither `pnpm install` nor `--lockfile-only` rewrites the peer ranges recorded for a
   `file:` package, and a frozen install does not notice. `make lock-check` fails on a
