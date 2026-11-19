@@ -125,6 +125,7 @@ for (const [route, version] of [
 
 			// Assert
 			expect(onlyOf(router)).toBe(name);
+			expect(router.state.location.search).toMatchObject({ only: name });
 		},
 	);
 }
