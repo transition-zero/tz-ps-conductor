@@ -247,6 +247,13 @@ class HttpNetworkDriver(HttpDriver):
             raise AssertionError(f"expected the current version titled {title!r}, found {found!r}")
 
     def confirm_derived_value_refused(self, name: str, problem: ExpressionProblem) -> None:
+        # A refused write lists errors only, and the problem document carries no severity,
+        # so an expected warning could only pass here by mistake.
+        if problem.severity != "error":
+            raise AssertionError(
+                f"expected derived value {name!r} refused with {problem}, but a refusal "
+                "lists errors only"
+            )
         refusal = self._get_refusal(
             httpx.codes.UNPROCESSABLE_ENTITY,
             ("invalid-derived-values",),
