@@ -47,7 +47,7 @@ test.afterEach(() => {
 });
 
 function configFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeConfig(document: unknown) {
@@ -118,8 +118,8 @@ test("shows the document's settings over the defaults, and the machine, from a f
 		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
 		machine: MACHINE,
 		storage: {
-			folder: path.join(home, "tz-ps-composer"),
-			defaultFolder: path.join(home, "tz-ps-composer"),
+			folder: path.join(home, "tz-ps-conductor"),
+			defaultFolder: path.join(home, "tz-ps-conductor"),
 			gitFound: true,
 		},
 		fileManager: "Finder",
@@ -368,12 +368,12 @@ test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTO
 	// Assert
 	expect(named).toEqual({
 		folder: path.join(home, "elsewhere"),
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		gitFound: true,
 	});
 	expect(pinned).toEqual({
 		folder: fixed,
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		fixedBy: ROOT_VARIABLE,
 		gitFound: true,
 	});
@@ -474,7 +474,7 @@ test("a folder chosen back to the default removes it from the document", async (
 
 	// Act
 	await controller.save({
-		"storage.root_path": path.join(home, "tz-ps-composer"),
+		"storage.root_path": path.join(home, "tz-ps-conductor"),
 	});
 
 	// Assert

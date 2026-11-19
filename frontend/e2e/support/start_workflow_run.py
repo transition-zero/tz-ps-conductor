@@ -37,7 +37,7 @@ def build_raise_gas() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=MAX_PASSES)
         .add_step("load", load, Var("base"))

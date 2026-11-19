@@ -2369,7 +2369,7 @@ components:
 
     ComponentTypeSummary:
       type: object
-      required: [component_type, url_token, field_count]
+      required: [component_type, url_token, field_count, display]
       properties:
         component_type:
           type: string
@@ -2384,6 +2384,7 @@ components:
           type: integer
           minimum: 0
           description: How many fields the component type defines.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
 
     ComponentTypeSummaryPage:
       type: object
@@ -2391,12 +2392,58 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order.
+          description: In `url_token` order. A client lists them by `display.rank`.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
+
+    ComponentTypeDisplay:
+      type: object
+      required: [glyph, rank, visibility]
+      description: How a client draws the type and where it lists it.
+      properties:
+        glyph: {$ref: '#/components/schemas/TypeGlyph'}
+        rank:
+          type: integer
+          description: >-
+            Where the type sits in a list, ascending. Types of equal rank keep
+            `url_token` order.
+        visibility: {$ref: '#/components/schemas/TypeVisibility'}
+
+    TypeGlyph:
+      type: string
+      enum:
+        - node
+        - line
+        - link
+        - transformer
+        - generator
+        - load
+        - storage_unit
+        - store
+        - carrier
+        - constraint
+        - shape
+        - standard_type
+        - shunt
+        - process
+        - technology
+        - generic
+      description: >-
+        Which drawing a client shows for the type. A framework that says nothing
+        gives `generic`, and a client draws `generic` for a value it does not know.
+
+    TypeVisibility:
+      type: string
+      enum: [always, when_present, on_expand]
+      description: >-
+        When a client lists the type before the reader asks for every type:
+        `always`, even when the network holds none; `when_present`, while the
+        network holds one; `on_expand`, not at all. Once the reader asks, every
+        type is listed, at 0 or not. A framework that says nothing gives
+        `always`.
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, fields, port_families, referenced_by]
+      required: [component_type, url_token, display, fields, port_families, referenced_by]
       properties:
         component_type:
           type: string
@@ -2407,6 +2454,7 @@ components:
         description:
           type: string
           description: Present only when the read is sent `descriptions=true`.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
         fields:
           type: array
           description: >-
@@ -3052,9 +3100,9 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, composer]
+          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `composer` marks a line Conductor wrote itself: that the
+            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
             attempt restarted after a recovery, or how many lines the cap dropped.
         text: {type: string}
 
@@ -3490,6 +3538,11 @@ components:
           description: >-
             The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`,
             `str`, or the name of an Enum of a step package.
+        framework:
+          type: string
+          description: >-
+            The framework of the network that a network variable names, such as `pypsa`.
+            Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
           description: Absent when the variable has no default.
@@ -4123,7 +4176,18 @@ paths:
         - name: sort
           in: query
           required: false
-          schema: {type: string, enum: [name, -last_updated_at], default: name}
+          schema:
+            type: string
+            enum: [name, -name, network_count, -network_count, last_updated_at, -last_updated_at]
+            default: name
+          description: A leading `-` sorts descending. Names compare without regard to case.
+        - name: search
+          in: query
+          required: false
+          schema: {type: string}
+          description: |
+            Part of a project's name, in any case, every character literal. Trimmed; blank
+            means no search. Applied before paging, so `total` counts the matches.
       responses:
         '200':
           description: One page of projects in `sort` order, ties by name.

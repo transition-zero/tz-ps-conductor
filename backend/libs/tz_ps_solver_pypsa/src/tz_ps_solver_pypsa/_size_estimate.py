@@ -65,7 +65,7 @@ def _build_warning_over(
     needs, has = _build_size_descriptions(estimate, ceiling_bytes)
     return LogLine(
         at=datetime.now(UTC),
-        source=LogSource.COMPOSER,
+        source=LogSource.CONDUCTOR,
         text=template.format(needs=needs, has=has),
     )
 

@@ -106,7 +106,7 @@ export function LogLines({ lines }: { lines: RunLogLine[] }) {
 					data-source={line.source}
 					className={cn(
 						"whitespace-pre-wrap break-words",
-						line.source === "composer" && "italic opacity-60",
+						line.source === "conductor" && "italic opacity-60",
 					)}
 				>
 					{line.text}

@@ -13,6 +13,7 @@ export default defineConfig({
 	testDir: "./e2e",
 	forbidOnly: ci,
 	retries: ci ? 1 : 0,
+	workers: 1,
 	reporter: [["list"], ["html", { open: "never" }]],
 	use: {
 		...devices["Desktop Chrome"],

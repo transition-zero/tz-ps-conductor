@@ -105,7 +105,7 @@ def _build_compiled_constraint(
     ]
     if errors:
         raise _build_error(constraint.name, f"does not resolve on Calliope: {errors[0]}")
-    model_name = f"composer_{index}"
+    model_name = f"conductor_{index}"
     builder = MathsBuilder(lookup, model_name, constraint.name)
     left, right = build_aligned(
         builder.build(parsed.left), builder.build(parsed.right), builder.build_error

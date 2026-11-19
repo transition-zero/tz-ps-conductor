@@ -58,6 +58,8 @@ export interface WorkflowVariable {
   name: string;
   /** The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`, `str`, or the name of an Enum of a step package. */
   type: string;
+  /** The framework of the network that a network variable names, such as `pypsa`. Absent for every other variable. */
+  framework?: string;
   /** Absent when the variable has no default. */
   default?: WorkflowValue | null;
 }

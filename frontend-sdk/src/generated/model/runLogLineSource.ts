@@ -54,7 +54,7 @@
  */
 
 /**
- * What wrote the line. `composer` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped.
+ * What wrote the line. `conductor` marks a line Conductor wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped.
  */
 export type RunLogLineSource = typeof RunLogLineSource[keyof typeof RunLogLineSource];
 
@@ -63,5 +63,5 @@ export const RunLogLineSource = {
   solver: 'solver',
   pypsa: 'pypsa',
   linopy: 'linopy',
-  composer: 'composer',
+  conductor: 'conductor',
 } as const;
