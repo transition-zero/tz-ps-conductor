@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import (
     ComparedChange,
+    DerivedValueChange,
+    DerivedValueEntry,
+    ExpressionProblem,
     NetworkDriver,
     SliceRefusal,
     VersionChoice,
@@ -63,6 +66,11 @@ _EVERY_NTH = {"second": 2, "third": 3}
 _ALL_BUT = "snapshot but "
 _NOTHING = "nothing"
 _CHANGES: Mapping[str, ComparedChange] = {"added": "added", "removed": "removed"}
+_DERIVED_VALUE_CHANGES: Mapping[str, DerivedValueChange] = {
+    "added": "added",
+    "removed": "removed",
+    "unchanged": "unchanged",
+}
 _SLICE_REFUSALS: Mapping[str, SliceRefusal] = {
     "is not one of the network's snapshots": "not on the axis",
     "comes before a snapshot kept ahead of it": "out of order",
@@ -202,8 +210,61 @@ class NetworkDsl:
         self._driver.note_version()
         self._root.series.note_version()
 
-    def set_derived_value(self, name: str, expression: str) -> None:
-        self._driver.set_derived_values({name: expression})
+    def has_derived_value(self, name: str, expression: str) -> None:
+        self._driver.has_derived_values([DerivedValueEntry(name, expression)])
+
+    def has_derived_values(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.has_derived_values(_parse_derived_values(table))
+
+    def set_derived_value(self, name: str, expression: str, title: str | None = None) -> None:
+        self._driver.set_derived_values([DerivedValueEntry(name, expression)], title)
+
+    def set_derived_values(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.set_derived_values(_parse_derived_values(table))
+
+    def remove_derived_values(self) -> None:
+        self._driver.set_derived_values([])
+
+    def check_derived_values(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.check_derived_values(_parse_derived_values(table))
+
+    def confirm_derived_values(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.confirm_derived_values(_parse_derived_values(table))
+
+    def confirm_no_derived_values(self) -> None:
+        self._driver.confirm_derived_values([])
+
+    def confirm_current_version_titled(self, title: str) -> None:
+        self._driver.confirm_current_version_titled(title)
+
+    def confirm_derived_value_refused(
+        self, name: str, position: int, end: int, message: str
+    ) -> None:
+        self._driver.confirm_derived_value_refused(
+            name, ExpressionProblem("error", message, position, end)
+        )
+
+    def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
+        self._driver.confirm_derived_values_refused_as_repeated(name)
+
+    def confirm_check_found(self, name: str, position: int, end: int, message: str) -> None:
+        self._driver.confirm_check_found(name, [ExpressionProblem("error", message, position, end)])
+
+    def confirm_check_warned(self, name: str, position: int, end: int, message: str) -> None:
+        self._driver.confirm_check_found(
+            name, [ExpressionProblem("warning", message, position, end)]
+        )
+
+    def confirm_check_found_nothing(self, name: str) -> None:
+        self._driver.confirm_check_found(name, [])
+
+    def confirm_derived_value_compared(self, name: str, change: str) -> None:
+        self._driver.confirm_derived_value_compared(name, _DERIVED_VALUE_CHANGES[change])
+
+    def confirm_derived_value_changed(
+        self, name: str, fields: Sequence[tuple[str, str, str]]
+    ) -> None:
+        self._driver.confirm_derived_value_changed(name, fields)
 
     def compare(self, from_version: str, to_version: str) -> None:
         self._driver.compare(_VERSIONS[from_version], _VERSIONS[to_version])
@@ -536,6 +597,13 @@ class NetworkDsl:
             self._root.project.find_name(project),
             self._root.project.find_network_name(network, project),
         )
+
+
+def _parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:
+    """``table`` names its columns in its first row: ``name`` and ``expression``, and
+    ``unit`` and ``description`` where the scenario sets them."""
+    header, *rows = table
+    return [DerivedValueEntry(**dict(zip(header, row, strict=True))) for row in rows]
 
 
 def _parse_value(text: str) -> float | None:
