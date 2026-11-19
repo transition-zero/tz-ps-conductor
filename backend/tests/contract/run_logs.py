@@ -184,11 +184,14 @@ def test_an_ended_runs_log_is_complete_only_once_a_page_is_not_full(
 ) -> None:
     # Arrange
     whole = _read_log(client, solved_run, limit=_WHOLE_LOG)
-    pages = [_read_log(client, solved_run, after=0, limit=2)]
+    after = 0
+    pages = [_read_log(client, solved_run, after=after, limit=2)]
 
     # Act
     while len(pages[-1]["lines"]) == 2:
-        pages.append(_read_log(client, solved_run, after=pages[-1]["next_after"], limit=2))
+        assert pages[-1]["next_after"] > after, pages
+        after = pages[-1]["next_after"]
+        pages.append(_read_log(client, solved_run, after=after, limit=2))
 
     # Assert
     assert [page["complete"] for page in pages] == [False] * (len(pages) - 1) + [True], pages
