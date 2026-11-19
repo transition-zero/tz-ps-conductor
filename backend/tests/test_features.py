@@ -22,8 +22,6 @@ from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
-from tests.steps.framework_hook import *  # noqa: F401, F403
-from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
@@ -54,7 +52,6 @@ from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
-from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
 
 scenarios("features")
