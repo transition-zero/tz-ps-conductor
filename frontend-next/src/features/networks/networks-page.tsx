@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import {
 	keepPreviousData,
+	useIsMutating,
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
+	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
 	getListAllNetworksQueryOptions,
@@ -76,6 +78,8 @@ export function NetworksPage() {
 		networksQueryOptions(params),
 	);
 	const [removing, setRemoving] = useState(false);
+	const deleting =
+		useIsMutating({ mutationKey: getDeleteNetworkMutationKey() }) > 0;
 	const searchBox = useRef<HTMLInputElement>(null);
 	const grid = useRef<DataGridHandle>(null);
 	const queryClient = useQueryClient();
@@ -118,7 +122,12 @@ export function NetworksPage() {
 			setRemoving(false);
 		}
 	};
-	const none = data?.total === 0 && !search && !isPlaceholderData && !removing;
+	const none =
+		data?.total === 0 &&
+		!search &&
+		!isPlaceholderData &&
+		!removing &&
+		!deleting;
 	const live =
 		isPlaceholderData || !data
 			? []
@@ -183,7 +192,9 @@ export function NetworksPage() {
 	} else if (
 		!data ||
 		(data.items.length === 0 &&
-			((isPlaceholderData && (data.total > 0 || !search)) || removing))
+			((isPlaceholderData && (data.total > 0 || !search)) ||
+				removing ||
+				deleting))
 	) {
 		body = (
 			<div className="flex flex-col gap-4">

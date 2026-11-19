@@ -52,18 +52,22 @@ def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]
     return [(item.summary.key.project, item.summary.key.name) for item in page]
 
 
+@pytest.mark.parametrize("search", ["", "wind"])
 @pytest.mark.parametrize("order", list(NetworkOrder))
 def test_every_order_reads_a_page_from_an_index_without_sorting_the_table(
-    tmp_path: Path, order: NetworkOrder
+    tmp_path: Path, order: NetworkOrder, search: str
 ) -> None:
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
     NetworkIndex(path).save_networks([build_indexed("acme", "a")])
-    statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT 50 OFFSET 0"
+    where = "WHERE instr(name_sort, ?) > 0" if search else ""
+    statement = f"{_SELECT_SUMMARY} {where} {_ORDER_CLAUSES[order]} LIMIT 50 OFFSET 0"
 
     # Act
     with sqlite3.connect(path) as connection:
-        plan = connection.execute(f"EXPLAIN QUERY PLAN {statement}").fetchall()
+        plan = connection.execute(
+            f"EXPLAIN QUERY PLAN {statement}", (search,) if search else ()
+        ).fetchall()
 
     # Assert
     assert not [step for step in plan if "TEMP B-TREE" in step[-1]]

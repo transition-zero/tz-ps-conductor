@@ -4,7 +4,7 @@ import {
 	getListAllNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
@@ -51,27 +51,29 @@ beforeEach(() => {
 	requests = [];
 	server.use(
 		getListProjectsMockHandler({ items: [], total: 0, limit: 6, offset: 0 }),
-		getListAllNetworksMockHandler(({ request }) => {
-			const params = new URL(request.url).searchParams;
-			requests.push(params);
-			const search = params.get("search")?.toLowerCase() ?? "";
-			const offset = Number(params.get("offset") ?? 0);
-			const limit = Number(params.get("limit") ?? 50);
-			const sort = params.get("sort") ?? "name";
-			const key = sort.replace(/^-/, "") as "name" | "project" | "updated_at";
-			const sign = sort.startsWith("-") ? -1 : 1;
-			const matches = networks
-				.filter((n) => n.name.toLowerCase().includes(search))
-				.sort((a, b) => sign * a[key].localeCompare(b[key]));
-			return {
-				items: matches.slice(offset, offset + limit),
-				total: matches.length,
-				limit,
-				offset,
-			};
-		}),
+		getListAllNetworksMockHandler(listNetworks),
 	);
 });
+
+function listNetworks({ request }: { request: Request }) {
+	const params = new URL(request.url).searchParams;
+	requests.push(params);
+	const search = params.get("search")?.toLowerCase() ?? "";
+	const offset = Number(params.get("offset") ?? 0);
+	const limit = Number(params.get("limit") ?? 50);
+	const sort = params.get("sort") ?? "name";
+	const key = sort.replace(/^-/, "") as "name" | "project" | "updated_at";
+	const sign = sort.startsWith("-") ? -1 : 1;
+	const matches = networks
+		.filter((n) => n.name.toLowerCase().includes(search))
+		.sort((a, b) => sign * a[key].localeCompare(b[key]));
+	return {
+		items: matches.slice(offset, offset + limit),
+		total: matches.length,
+		limit,
+		offset,
+	};
+}
 
 const byAria = (attribute: string) => (a: Element, b: Element) =>
 	Number(a.getAttribute(attribute)) - Number(b.getAttribute(attribute));
@@ -166,15 +168,16 @@ test("clicking Name orders every network A to Z from page 1, and Buses does not 
 test("clicking Project asks the server to sort by project, and the rows keep the server's order", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			if (new URL(request.url).searchParams.get("sort") !== "project") return;
-			requests.push(new URL(request.url).searchParams);
-			return HttpResponse.json({
+		getListAllNetworksMockHandler((info) => {
+			if (new URL(info.request.url).searchParams.get("sort") !== "project")
+				return listNetworks(info);
+			requests.push(new URL(info.request.url).searchParams);
+			return {
 				items: [network("b", 1, "zeta"), network("a", 2, "acme")],
 				total: 2,
 				limit: 50,
 				offset: 0,
-			});
+			};
 		}),
 	);
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
@@ -333,7 +336,9 @@ test("while the networks load, the table's header is drawn over placeholder rows
 test("a failed read shows the server's detail, and Retry shows the networks once it answers", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", () => problem(500, "The warehouse is locked.")),
+		getListAllNetworksMockHandler(() => {
+			throw problem(500, "The warehouse is locked.");
+		}),
 	);
 	await renderWithRouter({ initialLocation: "/networks" });
 	expect(await screen.findByText("Could not load your networks")).toBeVisible();
@@ -467,8 +472,10 @@ test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", as
 		release = resolve;
 	});
 	server.use(
-		http.get("*/networks", async ({ request }) => {
-			if (new URL(request.url).searchParams.get("offset") === "50") await held;
+		getListAllNetworksMockHandler(async (info) => {
+			if (new URL(info.request.url).searchParams.get("offset") === "50")
+				await held;
+			return listNetworks(info);
 		}),
 	);
 	onTestFinished(release);
@@ -490,11 +497,14 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 	// Arrange
 	let failed = false;
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			if (failed || new URL(request.url).searchParams.get("offset") !== "50")
-				return;
+		getListAllNetworksMockHandler((info) => {
+			if (
+				failed ||
+				new URL(info.request.url).searchParams.get("offset") !== "50"
+			)
+				return listNetworks(info);
 			failed = true;
-			return problem(400, "The page could not be read.");
+			throw problem(400, "The page could not be read.");
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/networks" });
@@ -515,9 +525,10 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 test("going back to page 1 after page 2 fails to load leaves nothing selected", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			if (new URL(request.url).searchParams.get("offset") === "50")
-				return problem(400, "The page could not be read.");
+		getListAllNetworksMockHandler((info) => {
+			if (new URL(info.request.url).searchParams.get("offset") === "50")
+				throw problem(400, "The page could not be read.");
+			return listNetworks(info);
 		}),
 	);
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
@@ -560,9 +571,46 @@ test("deleting the only network keeps the search box and placeholder rows until 
 	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks yet")).toBeNull();
+	expect(screen.queryByText("No networks found")).toBeNull();
+	expect(
+		document.querySelectorAll("[data-slot=skeleton]").length,
+	).toBeGreaterThan(0);
 	expect(screen.getByRole("searchbox")).toBeVisible();
 	release();
 	expect(await screen.findByText("No networks yet")).toBeVisible();
+});
+
+test("leaving during a refused delete of the last page's only network and coming back stays on that page", async () => {
+	// Arrange
+	networks = networks.slice(0, 51);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			await held;
+			throw problem(409, "A run of this network is still solving.");
+		}),
+	);
+	onTestFinished(release);
+	const { router } = await renderWithRouter({
+		initialLocation: "/networks?page=2",
+	});
+	await screen.findByText("51–51 of 51");
+	await tickRow("n051");
+	await confirmDelete(1);
+	await waitFor(() => expect(rowNames()).toHaveLength(0));
+
+	// Act
+	await router.navigate({ to: "/projects" });
+	router.history.back();
+	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
+	release();
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["gb/n051"]));
+	expect(router.state.location.search).toEqual({ page: 2 });
 });
 
 test("deleting the last match shows placeholder rows, not No networks found, and a refused one comes back", async () => {
@@ -587,6 +635,9 @@ test("deleting the last match shows placeholder rows, not No networks found, and
 	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks found")).toBeNull();
+	expect(
+		document.querySelectorAll("[data-slot=skeleton]").length,
+	).toBeGreaterThan(0);
 	expect(screen.getByRole("searchbox")).toBeVisible();
 	release();
 	expect(await screen.findByText("Could not delete n120")).toBeVisible();
@@ -618,6 +669,9 @@ test("deleting every row of page 1 shows placeholder rows, not No networks found
 	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks found")).toBeNull();
+	expect(
+		document.querySelectorAll("[data-slot=skeleton]").length,
+	).toBeGreaterThan(0);
 	release();
 	await waitFor(() =>
 		expect(rowNames()).toEqual(
