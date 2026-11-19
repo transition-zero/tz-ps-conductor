@@ -308,9 +308,7 @@ export function MapView({
 				>
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
-				{live && (
-					<MapTooltip hover={live} network={network} mixes={drawn.mixes} />
-				)}
+				{live && <MapTooltip hover={live} network={network} index={index} />}
 				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
 					<Button
 						ref={trigger}

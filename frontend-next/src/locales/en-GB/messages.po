@@ -49,7 +49,13 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
-#. placeholder {0}: detail?.carrier ?? "AC"
+#. placeholder {0}: member.bus
+#. placeholder {1}: unit(member.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+#. placeholder {0}: detail?.carrier || "AC"
 #. placeholder {1}: number(detail?.vNom ?? 0)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} · {1} kV"
@@ -104,6 +110,8 @@ msgstr "{0} MB"
 
 #. placeholder {0}: i18n.number(constraints.length - SHOWN)
 #. placeholder {0}: i18n.number(rest.length)
+#. placeholder {0}: number(count)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/constraints-card.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} more"
@@ -211,10 +219,6 @@ msgstr "{count, plural, one {year} other {years}}"
 msgid "{count} · {0} installed"
 msgstr "{count} · {0} installed"
 
-#: src/features/map/map-tooltip.tsx
-msgid "{count} more"
-msgstr "{count} more"
-
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
@@ -244,6 +248,11 @@ msgstr "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
+#. placeholder {0}: number(members.length)
+#: src/features/map/map-tooltip.tsx
+msgid "{label} · {0}"
+msgstr "{label} · {0}"
+
 #: src/features/networks/installed-capacity.tsx
 msgid "{label} · {amount}"
 msgstr "{label} · {amount}"
@@ -251,6 +260,11 @@ msgstr "{label} · {amount}"
 #: src/features/networks/import-network-dialog.tsx
 msgid "{lines, plural, one {# line} other {# lines}}"
 msgstr "{lines, plural, one {# line} other {# lines}}"
+
+#: src/features/map/map-tooltip.tsx
+msgctxt "a list of parts"
+msgid "{list}, {part}"
+msgstr "{list}, {part}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{m}m {s}s"
@@ -1311,6 +1325,7 @@ msgid "Links"
 msgstr "Links"
 
 #: src/features/map/map-tooltip.tsx
+msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
@@ -1962,6 +1977,7 @@ msgid "Storage units"
 msgstr "Storage units"
 
 #: src/features/map/map-tooltip.tsx
+msgctxt "component type"
 msgid "Store"
 msgstr "Store"
 

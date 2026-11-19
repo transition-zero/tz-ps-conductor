@@ -6,7 +6,12 @@ import {
 	TOOLTIP_ROOM_PX,
 	TOOLTIP_ROWS,
 } from "@/features/map/constants";
-import type { drawNetwork, drawZoom } from "@/features/map/utils";
+import {
+	bubbleMix,
+	type clusterIndex,
+	type drawNetwork,
+} from "@/features/map/utils";
+import { cn } from "@/lib/utils";
 
 export type MapHover = {
 	layer: string;
@@ -22,22 +27,24 @@ type Row = [string, string];
 export function MapTooltip({
 	hover,
 	network,
-	mixes,
+	index,
 }: {
 	hover: MapHover;
 	network: ReturnType<typeof drawNetwork>;
-	mixes: ReturnType<typeof drawZoom>["mixes"];
+	index: ReturnType<typeof clusterIndex>;
 }) {
 	const { t, i18n } = useLingui();
 	const number = (value: number, digits = 0) =>
 		i18n.number(value, { maximumFractionDigits: digits });
+	// Compared once rounded, so 999.6 MW reads 1 GW rather than 1,000 MW.
+	const large = (value: number) => Math.abs(Math.round(value)) >= 1000;
 	const power = (mw: number) =>
-		mw >= 1000 ? t`${number(mw / 1000, 1)} GW` : t`${number(mw)} MW`;
+		large(mw) ? t`${number(mw / 1000, 1)} GW` : t`${number(mw)} MW`;
 	const apparent = (mva: number) =>
-		mva >= 1000 ? t`${number(mva / 1000, 1)} GVA` : t`${number(mva)} MVA`;
+		large(mva) ? t`${number(mva / 1000, 1)} GVA` : t`${number(mva)} MVA`;
 	const energy = (mwh: number) =>
-		mwh >= 1000 ? t`${number(mwh / 1000, 1)} GWh` : t`${number(mwh)} MWh`;
-	const more = (count: number) => t`${count} more`;
+		large(mwh) ? t`${number(mwh / 1000, 1)} GWh` : t`${number(mwh)} MWh`;
+	const more = (count: number) => t`${number(count)} more`;
 	const carrierLabel = (carrier: string) =>
 		carrier === "" ? "—" : (network.carriers.get(carrier)?.label ?? carrier);
 	const ranked = (mix: Map<string, number> | undefined) =>
@@ -61,16 +68,14 @@ export function MapTooltip({
 
 	if (hover.layer === "buses" || hover.layer === "bus-dots") {
 		const spot =
-			Number(properties.buses) > 1
-				? network.spots.find((candidate) => candidate.id === name)
-				: undefined;
+			Number(properties.buses) > 1 ? network.spotById.get(name) : undefined;
 		if (spot) {
 			title = spot.label;
 			for (const bus of spot.names.slice(0, TOOLTIP_ROWS.several)) {
 				const detail = network.details.get(bus);
 				rows.push([
 					bus,
-					t`${detail?.carrier ?? "AC"} · ${number(detail?.vNom ?? 0)} kV`,
+					t`${detail?.carrier || "AC"} · ${number(detail?.vNom ?? 0)} kV`,
 				]);
 			}
 			if (spot.names.length > TOOLTIP_ROWS.several)
@@ -79,10 +84,10 @@ export function MapTooltip({
 			const detail = network.details.get(name);
 			title = name;
 			rows.push(
-				[t`Carrier`, detail?.carrier ?? "AC"],
+				[t`Carrier`, detail?.carrier || "AC"],
 				[t`Voltage`, t`${number(detail?.vNom ?? 0)} kV`],
 			);
-			if ((detail?.load ?? 0) > 0)
+			if ((detail?.load ?? 0) !== 0)
 				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
 			parts = ranked(detail?.mix);
 		}
@@ -92,7 +97,7 @@ export function MapTooltip({
 		title = name;
 		if (branch?.type === "link")
 			rows.push(
-				[t`Carrier`, branch.carrier ?? "DC"],
+				[t`Carrier`, branch.carrier || "DC"],
 				[t`Capacity`, t`${number(branch.capacity)} MW`],
 			);
 		else if (branch) {
@@ -105,23 +110,30 @@ export function MapTooltip({
 		const members = group?.members ?? [];
 		const [only] = members;
 		if (group && members.length > 1) {
-			const typeLabel = {
-				generator: t`Generator`,
-				load: t`Load`,
-				storage_unit: t`Storage unit`,
-				store: t`Store`,
-			}[group.type];
-			title = `${group.carrier === null ? typeLabel : carrierLabel(group.carrier)} · ${number(members.length)}`;
+			const label = group.carrier
+				? carrierLabel(group.carrier)
+				: {
+						generator: t`Generator`,
+						load: t({ message: "Load", context: "component type" }),
+						storage_unit: t`Storage unit`,
+						store: t({ message: "Store", context: "component type" }),
+					}[group.type];
+			title = t`${label} · ${number(members.length)}`;
 			const unit = group.type === "store" ? energy : power;
 			for (const member of [...members]
 				.sort((a, b) => b.value - a.value)
 				.slice(0, TOOLTIP_ROWS.several))
-				rows.push([member.name, unit(member.value)]);
+				rows.push([
+					member.name,
+					group.type === "load"
+						? t`${member.bus} · ${unit(member.value)}`
+						: unit(member.value),
+				]);
 			if (members.length > TOOLTIP_ROWS.several)
 				rows.push([more(members.length - TOOLTIP_ROWS.several), ""]);
 		} else if (group && only) {
 			title = only.name;
-			const carrier = group.carrier ?? "";
+			const carrier = group.carrier || "—";
 			if (group.type === "load")
 				rows.push(
 					[t`Bus`, only.bus],
@@ -147,22 +159,27 @@ export function MapTooltip({
 		const mw = Number(properties.mw);
 		const count = t`${plural(buses, { one: "# bus", other: "# buses" })}`;
 		title = mw > 0 ? t`${count} · ${power(mw)} installed` : count;
-		parts = ranked(mixes.get(Number(properties.id))).slice(
+		parts = ranked(bubbleMix(network, index, Number(properties.id))).slice(
 			0,
 			TOOLTIP_ROWS.bubble,
 		);
 	} else if (hover.layer === "merged-hits") {
 		const count = (key: string) => Number(properties[key] ?? 0);
-		title = [
+		const listed = [
 			count("lines") > 0 &&
 				t`${plural(count("lines"), { one: "# line", other: "# lines" })} · ${apparent(count("lineCapacity"))}`,
 			count("transformers") > 0 &&
 				t`${plural(count("transformers"), { one: "# transformer", other: "# transformers" })} · ${apparent(count("transformerCapacity"))}`,
 			count("links") > 0 &&
 				t`${plural(count("links"), { one: "# link", other: "# links" })} · ${power(count("linkCapacity"))}`,
-		]
-			.filter(Boolean)
-			.join(", ");
+		].filter((part) => part !== false);
+		title = listed.reduce(
+			(list, part) =>
+				list === ""
+					? part
+					: t({ message: `${list}, ${part}`, context: "a list of parts" }),
+			"",
+		);
 	}
 
 	const room = bubble ? TOOLTIP_ROOM_PX.bubble : TOOLTIP_ROOM_PX.component;
@@ -184,14 +201,17 @@ export function MapTooltip({
 		<div
 			role="tooltip"
 			style={style}
-			className="pointer-events-none absolute z-30 min-w-37.5 rounded-lg border border-border-strong bg-popover px-3.5 py-3 text-popover-foreground shadow-float"
+			className={cn(
+				"pointer-events-none absolute z-30 min-w-37.5 rounded-lg border border-border-strong bg-popover px-3.5 py-3 wrap-break-word text-popover-foreground shadow-float",
+				bubble ? "max-w-55" : "max-w-60",
+			)}
 		>
 			<div className="text-xs font-medium">{title}</div>
 			{rows.length > 0 && (
 				<div className="mt-2 flex flex-col gap-1">
 					{rows.map(([label, value]) => (
 						<div key={label} className="flex justify-between gap-4 text-xs">
-							<span className="text-muted-foreground">{label}</span>
+							<span className="min-w-0 text-muted-foreground">{label}</span>
 							<span className="tabular-nums">{value}</span>
 						</div>
 					))}
