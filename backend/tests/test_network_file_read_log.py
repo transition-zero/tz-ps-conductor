@@ -7,7 +7,7 @@ import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from tz_ps_ports import NetworkLoadError
 
-from tests.steps.network_file_uploads import read_upload
+from tests.support.network_files import read_upload
 from tz_ps_composer import Network
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 
