@@ -2,7 +2,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
+import {
+	type MapGeoJSONFeature,
+	Map as MapLibre,
+	type MapRef,
+	type Point,
+} from "@vis.gl/react-maplibre";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
 	type KeyboardEvent,
@@ -90,14 +95,20 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 
 const KEEP_NONE = new Set<string>();
 
+// A drawn stroke, and the wide invisible line it is hovered across.
+const HIT_OF = new Map([
+	["link-lines", "link-hits"],
+	["branch-lines", "branch-hits"],
+	["merged-lines", "merged-hits"],
+]);
+const HITS = new Set(HIT_OF.values());
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
 	"buses",
 	"bus-dots",
-	"link-hits",
-	"branch-hits",
-	"merged-hits",
+	...HIT_OF.keys(),
+	...HITS,
 ];
 const CLICKABLE = new Set(["bubbles"]);
 
@@ -133,13 +144,38 @@ export function MapView({
 	};
 	const map = useRef<MapRef | null>(null);
 	const [zoom, setZoom] = useState(0);
-	const [hover, setHover] = useState<MapHover | null>(null);
+	const [hover, setHover] = useState<
+		(MapHover & { drawn: ReturnType<typeof drawZoom> }) | null
+	>(null);
+	const pointer = useRef<Point | null>(null);
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index),
 		[network, zoom, index],
 	);
+	// A hover read from an earlier drawing, before a redraw or a new version.
+	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
+	// Within its 12 px band a line's neighbour may sit on top: a stroke under the
+	// pointer wins over a band.
+	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
+		const feature =
+			features.find((candidate) => !HITS.has(candidate.layer.id)) ??
+			features[0];
+		setHover(
+			feature === undefined
+				? null
+				: {
+						layer: HIT_OF.get(feature.layer.id) ?? feature.layer.id,
+						properties: feature.properties,
+						x: point.x,
+						y: point.y,
+						width: pane.current?.clientWidth ?? 0,
+						height: pane.current?.clientHeight ?? 0,
+						drawn,
+					},
+		);
+	};
 	const fitOptions = () => ({
 		padding: fitPadding(
 			pane.current?.clientWidth ?? 0,
@@ -220,24 +256,28 @@ export function MapView({
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
 					interactiveLayerIds={INTERACTIVE}
-					cursor={hover && CLICKABLE.has(hover.layer) ? "pointer" : undefined}
+					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
 					onMouseMove={(event) => {
-						const [feature] = event.features ?? [];
-						setHover(
-							feature === undefined || event.originalEvent.buttons !== 0
-								? null
-								: {
-										layer: feature.layer.id,
-										properties: feature.properties,
-										x: event.point.x,
-										y: event.point.y,
-										width: pane.current?.clientWidth ?? 0,
-										height: pane.current?.clientHeight ?? 0,
-									},
-						);
+						pointer.current = event.point;
+						if (event.originalEvent.buttons !== 0) setHover(null);
+						else hoverAt(event.point, event.features ?? []);
 					}}
 					onMouseLeave={() => setHover(null)}
+					onMouseOut={() => {
+						pointer.current = null;
+						setHover(null);
+					}}
 					onMoveStart={() => setHover(null)}
+					onIdle={() => {
+						const ref = map.current;
+						if (pointer.current === null || ref === null) return;
+						hoverAt(
+							pointer.current,
+							ref.queryRenderedFeatures(pointer.current, {
+								layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+							}),
+						);
+					}}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
 						// Not event.features, which can hold the last feature hovered.
@@ -247,14 +287,16 @@ export function MapView({
 							layers: ["bubbles"],
 						});
 						const expansion = bubble?.properties.expansion;
+						const now = ref.getZoom();
 						if (
 							bubble?.geometry.type !== "Point" ||
-							typeof expansion !== "number"
+							typeof expansion !== "number" ||
+							expansion <= now
 						)
 							return;
 						ref.easeTo({
 							center: bubble.geometry.coordinates as [number, number],
-							zoom: Math.min(expansion, ref.getZoom() + BUBBLE_ZOOM_STEPS),
+							zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
 						});
 					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
@@ -266,8 +308,8 @@ export function MapView({
 				>
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
-				{hover && (
-					<MapTooltip hover={hover} network={network} mixes={drawn.mixes} />
+				{live && (
+					<MapTooltip hover={live} network={network} mixes={drawn.mixes} />
 				)}
 				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
 					<Button
