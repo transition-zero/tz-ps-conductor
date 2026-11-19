@@ -1,5 +1,4 @@
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
-import { shortId } from "@/features/runs/utils";
 
 export interface HistorySearch {
 	from?: string;
@@ -101,7 +100,7 @@ export interface HistoryRow {
 	above: number[];
 	below: number[];
 	joining: number[];
-	restoredFrom: string | undefined;
+	restoredFrom: { number: number } | { id: string } | undefined;
 	overtaken: boolean;
 }
 
@@ -173,8 +172,8 @@ export function buildHistory(
 					restored == null
 						? undefined
 						: listed === undefined
-							? shortId(restored)
-							: `v${listed.version_number}`,
+							? { id: restored }
+							: { number: listed.version_number },
 				overtaken:
 					currentLine.size > 0 &&
 					version.authoring_run_id != null &&

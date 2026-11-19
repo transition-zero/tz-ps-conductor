@@ -4,6 +4,7 @@ import { type ReactNode, useId } from "react";
 import { accentSpan, buildHistory, type Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { VersionHistoryRow } from "@/features/networks/version-history";
+import { shortId } from "@/features/runs/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/ui/card";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
@@ -38,7 +39,7 @@ export function VersionPanel({
 	onPick: (id: string) => void;
 	draft?: ReactNode;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const title = useId();
 	const { rows, laneCount } = buildHistory(items ?? [], current);
 	const span = accentSpan(rows, pair);
@@ -77,11 +78,16 @@ export function VersionPanel({
 						{draft}
 						{rows.map((row, index) => {
 							const { version } = row;
+							const source = row.restoredFrom;
+							const from =
+								source === undefined
+									? ""
+									: "number" in source
+										? t`v${i18n.number(source.number)}`
+										: shortId(source.id);
 							const notes = [
 								...(row.overtaken ? [t`overtaken`] : []),
-								...(row.restoredFrom === undefined
-									? []
-									: [t`restored from ${row.restoredFrom}`]),
+								...(source === undefined ? [] : [t`restored from ${from}`]),
 							];
 							const first = index === 0 && draft !== undefined;
 							return (

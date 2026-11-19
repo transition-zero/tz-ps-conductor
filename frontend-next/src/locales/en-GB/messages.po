@@ -434,6 +434,10 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
+#: src/features/networks/version-history.tsx
+msgid "branch {place}"
+msgstr "branch {place}"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -1709,10 +1713,9 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#. placeholder {0}: row.restoredFrom
 #: src/features/history/version-panel.tsx
-msgid "restored from {0}"
-msgstr "restored from {0}"
+msgid "restored from {from}"
+msgstr "restored from {from}"
 
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2085,6 +2088,7 @@ msgstr "Use a length"
 #. placeholder {0}: i18n.number(shown.data.version_number)
 #. placeholder {0}: i18n.number(shown.version_number)
 #: src/features/history/compare-versions.tsx
+#: src/features/history/version-panel.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx

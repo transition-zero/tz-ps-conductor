@@ -522,8 +522,9 @@ test("picking a row keeps its name and changes its description", async () => {
 
 test("the panel lists every version, newest first, whatever their numbers", async () => {
 	// Arrange
-	versions = [1, 3, 2, 5, 4].map((number, index) => ({
+	versions = [1, 3, 2, 5, 4].map((number, index, order) => ({
 		...version(number),
+		parent_version_id: index > 0 ? `v${order[index - 1]}` : null,
 		created_at: new Date(2026, 10, index + 1, 12).toISOString(),
 	}));
 	current = { ...current, version_id: "v4" };
@@ -932,8 +933,6 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 	await expectPair("v6", "v7");
 });
 
-// Lanes
-
 const RUN_ID = "1e0f38df-6c1e-4a3b-9a55-0a1b2c3d4e5f";
 
 function recorded(): NetworkVersion[] {
@@ -982,11 +981,24 @@ function accentLines() {
 	return lanesList().querySelectorAll("line.stroke-brand");
 }
 
-function dotAt(button: HTMLElement) {
-	return within(button)
-		.getByRole("img")
-		.querySelector("circle")
-		?.getAttribute("cx");
+function railOf(button: HTMLElement) {
+	return within(button).getByRole("img");
+}
+
+function laneOf(button: HTMLElement) {
+	return railOf(button).getAttribute("data-lane");
+}
+
+function accentedOf(button: HTMLElement) {
+	return [...railOf(button).querySelectorAll("line.stroke-brand")].map((line) =>
+		line.getAttribute("data-line"),
+	);
+}
+
+function joinsOf(button: HTMLElement) {
+	return [...railOf(button).querySelectorAll('line[data-line="join"]')].map(
+		(line) => line.getAttribute("data-lane"),
+	);
 }
 
 async function recordedRow(name: string) {
@@ -1010,7 +1022,7 @@ test("two versions with one number sit on their own lanes and are picked by id",
 	await userEvent.click(person);
 
 	// Assert
-	expect(dotAt(await recordedRow("v7, Solve results"))).toBe("15");
+	expect(laneOf(run)).not.toBe(laneOf(person));
 	expect(searchOf(router)).toEqual({ from: "run-v6", to: "person-v6" });
 });
 
@@ -1023,22 +1035,41 @@ test("a version off the line the rest follow sits on a second lane", async () =>
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
 	// Assert
-	expect(dotAt(await recordedRow("v6, Solve results"))).toBe("29");
-	expect(dotAt(await recordedRow("v6, Tighten Z1_4"))).toBe("15");
+	expect(laneOf(await recordedRow("v6, Tighten Z1_4"))).toBe("0");
+	expect(laneOf(await recordedRow("v6, Solve results"))).toBe("1");
+	expect(laneOf(await recordedRow("v7, Solve results"))).toBe("0");
 });
 
-test("a run off the current line reads overtaken, and a run on it does not", async () => {
+test("a run off the current line reads overtaken even on the first lane, and a run on it does not", async () => {
 	// Arrange
-	versions = recorded();
-	current = { ...current, version_id: "v8" };
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	versions = [
+		{ ...version(1), created_at: at(1) },
+		{ ...version(2), created_at: at(2) },
+		{
+			...version(3),
+			created_at: at(3),
+			authoring_run_id: "0badc0de-0000-4000-8000-000000000000",
+		},
+		{
+			...version(3),
+			version_id: "later-run",
+			parent_version_id: "v2",
+			created_at: at(4),
+			authoring_run_id: RUN_ID,
+		},
+	];
+	current = { ...current, version_id: "v3" };
 
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
 	// Assert
-	const run = await recordedRow("v6, Solve results");
-	expect(within(run).getByText("overtaken")).toBeVisible();
-	expect(screen.getAllByText("overtaken")).toHaveLength(1);
+	const overtaken = (await rows())[0] as HTMLElement;
+	const onTheLine = (await rows())[1] as HTMLElement;
+	expect(laneOf(overtaken)).toBe("0");
+	expect(within(overtaken).getByText("overtaken")).toBeVisible();
+	expect(within(onTheLine).queryByText("overtaken")).not.toBeInTheDocument();
 });
 
 test("a run's version shows no run id", async () => {
@@ -1057,10 +1088,6 @@ test("a run's version shows no run id", async () => {
 test("a restore reads restored from the vN it copied, or from a short id when that version is not listed", async () => {
 	// Arrange
 	versions = recorded();
-	versions[versions.length - 1] = {
-		...(versions[versions.length - 1] as NetworkVersion),
-		restored_from: "v5",
-	};
 	versions.push({
 		...version(9),
 		version_id: "v9",
@@ -1081,7 +1108,27 @@ test("a restore reads restored from the vN it copied, or from a short id when th
 	).toBeVisible();
 });
 
-test("the accent line joins two picks on one lane with nothing between them on another", async () => {
+test("the accent line joins two picks on one lane and the rows between them, and nothing else", async () => {
+	// Arrange
+	versions = upTo(6);
+	current = { ...current, version_id: "v6" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+
+	// Assert
+	const accented = (await rows()).map(accentedOf);
+	expect(accented).toEqual([
+		[],
+		["below"],
+		["above", "below"],
+		["above", "below"],
+		["above"],
+		[],
+	]);
+});
+
+test("the accent line joins adjacent picks on the first lane of a recorded list", async () => {
 	// Arrange
 	versions = recorded();
 	current = { ...current, version_id: "v8" };
@@ -1090,8 +1137,84 @@ test("the accent line joins two picks on one lane with nothing between them on a
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=v8` });
 
 	// Assert
-	await recordedRow("v7, Solve results");
-	expect(accentLines().length).toBeGreaterThan(0);
+	expect(accentedOf(await recordedRow("v8, Restore v5"))).toEqual(["below"]);
+	expect(accentedOf(await recordedRow("v7, Solve results"))).toEqual(["above"]);
+	expect(accentLines()).toHaveLength(2);
+});
+
+test("a join ends in its version's node from the lane that waited for it", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(joinsOf(await recordedRow("v5, Solve results"))).toEqual(["1"]);
+	expect(joinsOf(await recordedRow("v6, Solve results"))).toEqual([]);
+});
+
+test("a join stops outside the ring of a current version", async () => {
+	// Arrange
+	versions = recorded();
+	current = { ...current, version_id: "v5" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const rail = railOf(await recordedRow("v5, Solve results"));
+	const join = rail.querySelector('line[data-line="join"]') as Element;
+	const ring = rail.querySelector("circle[r='6.5']") as Element;
+	const [x, y] = ["x2", "y2"].map((end) => Number(join.getAttribute(end)));
+	const [cx, cy] = ["cx", "cy"].map((end) => Number(ring.getAttribute(end)));
+	expect(
+		Math.hypot((x as number) - (cx as number), (y as number) - (cy as number)),
+	).toBeCloseTo(8);
+});
+
+test("two overtaken siblings with one number are told apart by their branch", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	const sibling = (id: string, day: number) => ({
+		...version(3),
+		version_id: id,
+		parent_version_id: "v2",
+		created_at: at(day),
+		authoring_run_id: RUN_ID,
+		status: "succeeded" as const,
+	});
+	versions = [
+		{ ...version(1), created_at: at(1) },
+		{ ...version(2), created_at: at(2) },
+		sibling("first", 3),
+		sibling("second", 4),
+		{
+			...version(4),
+			version_id: "tip",
+			parent_version_id: "v2",
+			created_at: at(5),
+		},
+	];
+	current = { ...current, version_id: "tip" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const shown = await rows();
+	const descriptions = shown.map((each) =>
+		each.getAttribute("aria-describedby"),
+	);
+	expect(new Set(descriptions).size).toBe(shown.length);
+	const [, second, first] = shown as HTMLElement[];
+	expect(second).toHaveAccessibleDescription(
+		"Succeeded, 4 Nov, overtaken, branch 2",
+	);
+	expect(first).toHaveAccessibleDescription(
+		"Succeeded, 3 Nov, overtaken, branch 3",
+	);
 });
 
 test("the accent line is left out when the picks sit on different lanes", async () => {
@@ -1144,7 +1267,12 @@ test("the recorded list draws the lanes, joins and notes of the design", async (
 		"v3, Solve results",
 	]);
 	expect(shown[3]).toHaveAccessibleDescription(
-		"Succeeded, Base, 12 Nov, overtaken",
+		"Succeeded, Base, 12 Nov, overtaken, branch 2",
 	);
 	expect(shown[2]).toHaveAccessibleDescription("Not run, Compare, 12 Nov");
+	expect(railOf(shown[3] as HTMLElement)).toHaveTextContent("A");
+	expect(laneOf(shown[3] as HTMLElement)).toBe("1");
+	expect(railOf(shown[2] as HTMLElement)).toHaveTextContent("B");
+	expect(laneOf(shown[2] as HTMLElement)).toBe("0");
+	expect(joinsOf(shown[4] as HTMLElement)).toEqual(["1"]);
 });

@@ -115,7 +115,7 @@ export interface RailLanes {
 	joining: number[];
 }
 
-export function singleLane(top: boolean, bottom: boolean): RailLanes {
+function singleLane(top: boolean, bottom: boolean): RailLanes {
 	return {
 		lane: 0,
 		count: 1,
@@ -125,7 +125,7 @@ export function singleLane(top: boolean, bottom: boolean): RailLanes {
 	};
 }
 
-const LANE_WIDTH = 14;
+const LANE_WIDTH = 20;
 
 const laneX = (lane: number) => 15 + lane * LANE_WIDTH;
 
@@ -159,6 +159,7 @@ function Rail({
 		<svg
 			role="img"
 			aria-label={label}
+			data-lane={lanes.lane}
 			width={30 + (lanes.count - 1) * LANE_WIDTH}
 			height={height}
 			viewBox={`0 0 ${30 + (lanes.count - 1) * LANE_WIDTH} ${height}`}
@@ -167,6 +168,8 @@ function Rail({
 			{lanes.above.map((lane) => (
 				<line
 					key={`a${lane}`}
+					data-line="above"
+					data-lane={lane}
 					x1={laneX(lane)}
 					y1={0}
 					x2={laneX(lane)}
@@ -177,6 +180,8 @@ function Rail({
 			{lanes.below.map((lane) => (
 				<line
 					key={`b${lane}`}
+					data-line="below"
+					data-lane={lane}
 					x1={laneX(lane)}
 					y1={lane === lanes.lane ? middle + cut : middle}
 					x2={laneX(lane)}
@@ -184,16 +189,23 @@ function Rail({
 					{...line(lane === lanes.lane && accentBottom)}
 				/>
 			))}
-			{lanes.joining.map((lane) => (
-				<line
-					key={`j${lane}`}
-					x1={laneX(lane)}
-					y1={0}
-					x2={own}
-					y2={middle}
-					{...line(false)}
-				/>
-			))}
+			{lanes.joining.map((lane) => {
+				const reach = Math.hypot(own - laneX(lane), middle);
+				const stop = (cut / reach) * (own - laneX(lane));
+				const drop = (cut / reach) * middle;
+				return (
+					<line
+						key={`j${lane}`}
+						data-line="join"
+						data-lane={lane}
+						x1={laneX(lane)}
+						y1={0}
+						x2={own - stop}
+						y2={middle - drop}
+						{...line(false)}
+					/>
+				);
+			})}
 			{pick === undefined ? (
 				<>
 					<circle
@@ -275,7 +287,11 @@ export function VersionHistoryRow({
 				: t`${word}, ${side}, ${date}`;
 	const rowHeight = note === undefined ? "h-9" : "h-12";
 	const described = useId();
-	const noted = note === undefined ? description : `${description}, ${note}`;
+	const place = i18n.number(lanes.lane + 1);
+	const branch = lanes.lane === 0 ? undefined : t`branch ${place}`;
+	const noted = [description, note, branch]
+		.filter((part) => part !== undefined)
+		.join(", ");
 	const content = (
 		<>
 			<Rail
