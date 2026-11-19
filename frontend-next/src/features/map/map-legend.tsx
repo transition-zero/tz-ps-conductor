@@ -7,12 +7,11 @@ import type { drawNetwork } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Button } from "@/ui/button";
 import { SearchIcon, ShapesIcon } from "@/ui/icons";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 
 type Row = [Exclude<MapKind, "names">, string, string, ReactNode];
-
-const focus = (element: HTMLElement | null) => element?.focus();
 
 export function MapLegend({
 	network,
@@ -180,10 +179,12 @@ export function MapLegend({
 								{t`Carriers`}
 							</h3>
 							{all && (
-								<div className="mx-1 mb-1.5 flex h-9 items-center gap-2 rounded-lg bg-background px-3">
-									<SearchIcon className="size-4 shrink-0 text-foreground-secondary" />
-									<input
-										ref={focus}
+								<InputGroup variant="filled" className="mx-1 mb-1.5 h-9 w-auto">
+									<InputGroupAddon className="ps-3 text-foreground-secondary">
+										<SearchIcon />
+									</InputGroupAddon>
+									<InputGroupInput
+										autoFocus
 										type="search"
 										value={query}
 										onChange={(event) => setQuery(event.target.value)}
@@ -192,9 +193,8 @@ export function MapLegend({
 											other: "Search # carriers",
 										})}`}
 										aria-label={t`Search carriers`}
-										className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
 									/>
-								</div>
+								</InputGroup>
 							)}
 							{all && matches.length === 0 && (
 								<p className="flex h-8 items-center px-2 text-muted-foreground">

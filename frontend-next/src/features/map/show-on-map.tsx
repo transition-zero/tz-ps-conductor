@@ -100,7 +100,7 @@ export function ShowOnMap({
 								variant="ghost"
 								size="xs"
 								aria-label={t`Only ${label}`}
-								className="text-muted-foreground opacity-0 group-hover/kind:opacity-100 focus-visible:opacity-100"
+								className="text-muted-foreground opacity-0 group-hover/kind:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 								onClick={() =>
 									onHiddenChange(
 										new Set(

@@ -520,23 +520,29 @@ describe("drawNetwork branch symbols", () => {
 });
 
 describe("drawNetwork markers", () => {
-	test("drops a carrier colour that refers to a custom property, which could resolve to an image", () => {
-		// Act
-		const network = drawNetwork(
-			networkMap({
-				buses: FOUR_BUSES,
-				generators: [{ name: "g", bus: "a", carrier: "gas" }],
-				carriers: [
-					{ name: "gas", color: "var(--x, url(https://example.test/a.png))" },
-				],
-			}),
-			FORMAT,
-		);
+	test.each([
+		"var(--x, url(https://example.test/a.png))",
+		"VAR(--x, url(https://example.test/a.png))",
+		"env(safe-area-inset-top, url(https://example.test/a.png))",
+		"Env(x)",
+	])(
+		"drops a carrier colour that refers to a variable, which could resolve to an image: %s",
+		(color) => {
+			// Act
+			const network = drawNetwork(
+				networkMap({
+					buses: FOUR_BUSES,
+					generators: [{ name: "g", bus: "a", carrier: "gas" }],
+					carriers: [{ name: "gas", color }],
+				}),
+				FORMAT,
+			);
 
-		// Assert
-		expect(network.carriers.get("gas")?.color).toBeNull();
-		expect(network.markers[0]?.properties.color).toBeNull();
-	});
+			// Assert
+			expect(network.carriers.get("gas")?.color).toBeNull();
+			expect(network.markers[0]?.properties.color).toBeNull();
+		},
+	);
 
 	test("labels a marker's count with the formatter it is given", () => {
 		// Act

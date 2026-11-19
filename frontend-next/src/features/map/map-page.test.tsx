@@ -2346,31 +2346,37 @@ test("the toggles are not remembered: the map shows every type on the next visit
 		expect(toggle).toBeChecked();
 });
 
-test("in Full view Show on map opens inside the full view, and Esc closes only the popover", async () => {
-	// Arrange
-	serveMap(AURELIA);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Full view" }),
-	);
+test.each([
+	["Show on map", "Show on the map"],
+	["Legend", "Legend"],
+])(
+	"in Full view %s opens inside the full view, and Esc closes only it",
+	async (button, dialog) => {
+		// Arrange
+		serveMap(AURELIA);
+		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Full view" }),
+		);
 
-	// Act
-	await openShowOnMap();
-	const popover = screen.getByRole("dialog", { name: "Show on the map" });
-	const inside = screen
-		.getByRole("dialog", { name: "Map, full view" })
-		.contains(popover);
-	await userEvent.keyboard("{Escape}");
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: button }));
+		const popover = await screen.findByRole("dialog", { name: dialog });
+		const inside = screen
+			.getByRole("dialog", { name: "Map, full view" })
+			.contains(popover);
+		await userEvent.keyboard("{Escape}");
 
-	// Assert
-	expect(inside).toBe(true);
-	await waitFor(() =>
+		// Assert
+		expect(inside).toBe(true);
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: dialog })).toBeNull(),
+		);
 		expect(
-			screen.queryByRole("dialog", { name: "Show on the map" }),
-		).toBeNull(),
-	);
-	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
-});
+			screen.getByRole("dialog", { name: "Map, full view" }),
+		).toBeVisible();
+	},
+);
 
 async function openLegend(map: NetworkMap) {
 	serveMap(map);
@@ -2480,6 +2486,7 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	expect(legend.queryByText("unused")).toBeNull();
 	const search = legend.getByRole("searchbox", { name: "Search carriers" });
 	expect(search).toHaveAttribute("placeholder", "Search 9 carriers");
+	expect(search).toHaveFocus();
 
 	// Act
 	await userEvent.type(search, "wind");
