@@ -1234,6 +1234,10 @@ msgid "Map"
 msgstr "Map"
 
 #: src/features/map/map-view.tsx
+msgid "Map feedback"
+msgstr "Map feedback"
+
+#: src/features/map/map-view.tsx
 msgid "Map tiles didn't load"
 msgstr "Map tiles didn't load"
 
@@ -2001,6 +2005,10 @@ msgstr "To"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
+
+#: src/features/map/map-view.tsx
+msgid "Toggle attribution"
+msgstr "Toggle attribution"
 
 #: src/features/networks/utils.ts
 msgid "Transformers"

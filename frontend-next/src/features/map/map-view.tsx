@@ -4,8 +4,9 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { useCallback, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useRef, useState } from "react";
 import {
+	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	FIT_PADDING,
@@ -46,6 +47,24 @@ function readInk(): MapInk {
 	};
 }
 
+const FOCUSABLE =
+	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+// Keeps Tab inside Full view, as a modal dialog does.
+function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
+	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+	const first = all[0];
+	const last = all.at(-1);
+	const active = document.activeElement;
+	if (event.shiftKey && (active === first || active === root)) {
+		event.preventDefault();
+		last?.focus();
+	} else if (!event.shiftKey && active === last) {
+		event.preventDefault();
+		first?.focus();
+	}
+}
+
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 
@@ -66,13 +85,23 @@ export function MapView({
 		failed: false,
 	});
 	const [full, setFull] = useState(false);
+	const section = useRef<HTMLElement | null>(null);
+	const trigger = useRef<HTMLButtonElement | null>(null);
+	const enterFull = () => {
+		setFull(true);
+		section.current?.focus();
+	};
+	const exitFull = () => {
+		setFull(false);
+		trigger.current?.focus();
+	};
 	const map = useRef<MapRef | null>(null);
 	const attach = useCallback((ref: MapRef | null) => {
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
 		instance.setMissingStyleImageResolver((id) => {
-			const glyph = drawGlyph(id, readInk().halo);
+			const glyph = drawGlyph(id);
 			if (glyph !== null)
 				instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
 		});
@@ -86,22 +115,20 @@ export function MapView({
 
 	return (
 		<section
+			ref={section}
+			tabIndex={-1}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (full && event.key === "Escape") setFull(false);
+				if (!full) return;
+				if (event.key === "Escape") exitFull();
+				if (event.key === "Tab") trapTab(event.currentTarget, event);
 			}}
 			className={cn(
-				"flex flex-1 flex-col bg-background",
+				"flex flex-1 flex-col bg-background outline-none",
 				full && "fixed inset-0 z-50",
 			)}
 		>
-			{full && (
-				<MapViewBar
-					project={project}
-					name={name}
-					onExit={() => setFull(false)}
-				/>
-			)}
+			{full && <MapViewBar project={project} name={name} onExit={exitFull} />}
 			<div className={cn("relative flex-1", full && "border-t")}>
 				<MapLibre
 					key={`${basemap.attempt}:${basemap.failed}`}
@@ -109,14 +136,14 @@ export function MapView({
 					mapLib={mapLib}
 					mapStyle={
 						basemap.failed
-							? {
-									version: 8,
-									glyphs: BASEMAP_STYLE.glyphs,
-									sources: {},
-									layers: [],
-								}
+							? BASEMAP_FALLBACK
 							: BASEMAP_STYLE[dark ? "dark" : "light"]
 					}
+					locale={{
+						"Map.Title": t`Map`,
+						"AttributionControl.ToggleAttribution": t`Toggle attribution`,
+						"AttributionControl.MapFeedback": t`Map feedback`,
+					}}
 					initialViewState={{
 						bounds,
 						fitBoundsOptions: { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM },
@@ -138,12 +165,13 @@ export function MapView({
 				</MapLibre>
 				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
 					<Button
+						ref={trigger}
 						variant="ghost"
 						size="icon-lg"
 						aria-label={full ? t`Exit full view` : t`Full view`}
 						title={full ? t`Exit full view` : t`Full view`}
 						aria-pressed={full}
-						onClick={() => setFull(!full)}
+						onClick={full ? exitFull : enterFull}
 					>
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
 					</Button>

@@ -4,18 +4,34 @@ import type {
 	MapRef,
 	SourceProps,
 } from "@vis.gl/react-maplibre";
-import { type ReactNode, type Ref, useImperativeHandle } from "react";
+import {
+	createContext,
+	type ReactNode,
+	type Ref,
+	useContext,
+	useImperativeHandle,
+	useState,
+} from "react";
 import { vi } from "vitest";
 
 // Stands in for @vis.gl/react-maplibre, which needs WebGL. It records what the page
 // asks the map to draw and lets a test fire the map's events.
+function drawing() {
+	return {
+		sources: new globalThis.Map<string, SourceProps>(),
+		layers: new globalThis.Map<string, LayerProps>(),
+	};
+}
+
+// What the mounted map draws, so a remounted map's layers never mix with its predecessor's.
+const Drawing = createContext(drawing());
+
 function createDouble() {
 	const instance = { setMissingStyleImageResolver: vi.fn(), addImage: vi.fn() };
 	return {
 		props: undefined as MapProps | undefined,
 		mounts: 0,
-		sources: new globalThis.Map<string, SourceProps>(),
-		layers: new globalThis.Map<string, LayerProps>(),
+		...drawing(),
 		ref: {
 			zoomIn: vi.fn(),
 			zoomOut: vi.fn(),
@@ -51,12 +67,19 @@ function MapDouble({
 	children,
 	...props
 }: MapProps & { ref?: Ref<MapRef>; children?: ReactNode }) {
+	const [own] = useState(drawing);
 	mapDouble.props = props;
+	mapDouble.sources = own.sources;
+	mapDouble.layers = own.layers;
 	useImperativeHandle(ref, () => {
 		mapDouble.mounts += 1;
 		return mapDouble.ref as unknown as MapRef;
 	}, []);
-	return <div data-testid="map">{children}</div>;
+	return (
+		<Drawing value={own}>
+			<div data-testid="map">{children}</div>
+		</Drawing>
+	);
 }
 
 export { MapDouble as Map };
@@ -65,11 +88,11 @@ export function Source({
 	children,
 	...props
 }: SourceProps & { children?: ReactNode }) {
-	mapDouble.sources.set(String(props.id), props);
+	useContext(Drawing).sources.set(String(props.id), props);
 	return <>{children}</>;
 }
 
 export function Layer(props: LayerProps) {
-	mapDouble.layers.set(String(props.id), props);
+	useContext(Drawing).layers.set(String(props.id), props);
 	return null;
 }

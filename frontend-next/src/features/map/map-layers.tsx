@@ -23,7 +23,7 @@ export function MapLayers({
 				id="buses"
 				type="symbol"
 				layout={{
-					"icon-image": `node|${ink.bus}|fill`,
+					"icon-image": `node|${ink.bus}|${ink.halo}`,
 					"icon-size": BUS_PX / GLYPH_PX,
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
