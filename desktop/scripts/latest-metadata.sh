@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Copies a pre-release channel's update metadata in a release directory to the latest*.yml
-# names: electron-updater's private GitHub provider reads latest*.yml from whichever
-# release it picks, and with pre-releases allowed it picks the newest pre-release. A
-# stable user is not affected: without pre-releases it asks GitHub for /releases/latest,
-# which never answers a pre-release.
+# names, the only ones the app's update providers read: the app picks the release for its
+# channel itself (src/update-providers.ts), so a stable user never reaches these copies.
 set -euo pipefail
 
 directory=$1

@@ -20,25 +20,29 @@ test("takes the update channel from the version until one is chosen", () => {
 	// Arrange
 	const release = new Preferences(file, "1.2.0");
 	const nightly = new Preferences(file, "1.2.1-nightly.20261019");
+	const candidate = new Preferences(file, "1.3.0-rc.2");
+	const beta = new Preferences(file, "1.3.0-beta.1");
 
 	// Act
-	const channels = [release.updateChannel, nightly.updateChannel];
+	const channels = [release, nightly, candidate, beta].map(
+		(preferences) => preferences.updateChannel,
+	);
 
 	// Assert
-	expect(channels).toEqual(["stable", "nightly"]);
+	expect(channels).toEqual(["stable", "nightly", "rc", "beta"]);
 });
 
 test("keeps the update channel chosen across launches", () => {
 	// Arrange
-	new Preferences(file, "1.2.0").updateChannel = "nightly";
+	new Preferences(file, "1.2.0").updateChannel = "rc";
 
 	// Act
 	const reopened = new Preferences(file, "1.2.0");
 
 	// Assert
-	expect(reopened.updateChannel).toBe("nightly");
+	expect(reopened.updateChannel).toBe("rc");
 	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-		updateChannel: "nightly",
+		updateChannel: "rc",
 	});
 });
 

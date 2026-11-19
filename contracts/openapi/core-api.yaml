@@ -702,24 +702,25 @@ components:
         version:
           type: string
           description: >-
-            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
-            nightly, and `0.0.0+dev` for a source checkout.
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.ZrcN` for a release
+            candidate, `X.Y.ZbN` for a beta, `X.Y.Z.devYYYYMMDD` for a nightly, and
+            `0.0.0+dev` for a source checkout.
         channel:
           type: string
-          enum: [stable, nightly, dev]
+          enum: [stable, nightly, rc, beta, dev]
           description: >-
             Which builds this one belongs with, as a fixed slug to match on.
-            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
-            other build, such as a source checkout, which is never offered an
-            update.
+            `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with
+            that label. `dev`: any other build, such as a source checkout, which
+            is never offered an update.
         newer_release:
           oneOf:
             - $ref: '#/components/schemas/NewerRelease'
             - type: 'null'
           description: >-
             The newest release newer than the running version on its channel: a
-            `stable` install is offered releases, a `nightly` install nightlies
-            and releases. Null when there is none, when the build is on the
+            `stable` install is offered releases, and a pre-release install the
+            pre-releases of its own channel and releases. Null when there is none, when the build is on the
             `dev` channel, and when the lookup found nothing or failed, which it
             logs once. It is looked up through the GitHub CLI when that is
             installed and logged in, otherwise through the GitHub REST API, and
@@ -733,10 +734,13 @@ components:
           type: string
           description: >-
             The version in the spelling `version` of the running server uses:
-            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+            `X.Y.Z` for a release, `X.Y.ZrcN`, `X.Y.ZbN` or
+            `X.Y.Z.devYYYYMMDD` for a pre-release.
         tag:
           type: string
-          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+          description: >-
+            The release's git tag, `vX.Y.Z`, `vX.Y.Z-rc.N`, `vX.Y.Z-beta.N` or
+            `vX.Y.Z-nightly.YYYYMMDD`.
         url:
           type: string
           description: The release's page, which holds its notes.

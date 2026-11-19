@@ -1,4 +1,20 @@
 import { spawnSync } from "node:child_process";
+import {
+	channelOf,
+	compare,
+	type GitHubRelease,
+	newestOnChannel,
+	orderOf,
+	type UpdateChannel,
+} from "./release-channels.ts";
+import {
+	type ChannelFeedOptions,
+	NO_RELEASE_ON_CHANNEL,
+	PrivateChannelProvider,
+	PublicChannelProvider,
+} from "./update-providers.ts";
+
+export type { UpdateChannel } from "./release-channels.ts";
 
 export const OWNER = "transition-zero";
 export const REPO = "tz-ps-composer";
@@ -12,7 +28,6 @@ const RUNS_PAGE = 200;
 const RUNS_TIMEOUT_MS = 5_000;
 const IN_PROGRESS = new Set(["queued", "running"]);
 const MAC_DOWNLOAD = /-mac-arm64\.dmg$/;
-const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d{8}))?$/;
 // electron-updater's codes for a feed that answered but holds no release for the channel.
 const NOTHING_ON_CHANNEL = new Set([
 	"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
@@ -23,7 +38,6 @@ const NOTHING_ON_CHANNEL = new Set([
 const LATEST_NOT_FOUND = "ERR_UPDATER_LATEST_VERSION_NOT_FOUND";
 const HTTP_404 = /: 404\b/;
 
-export type UpdateChannel = "stable" | "nightly";
 export type UpdateStatus =
 	| "idle"
 	| "checking"
@@ -56,17 +70,7 @@ export interface DesktopUpdates {
 	openDownload(): Promise<void>;
 }
 
-/** electron-updater's `GithubOptions`. With a `token` it builds its private GitHub
- * provider, and without one its public provider. `private` is left out: set, it would
- * prefer a `GH_TOKEN` or `GITHUB_TOKEN` in the environment to the token given. */
-export interface FeedOptions {
-	readonly provider: "github";
-	readonly owner: string;
-	readonly repo: string;
-	readonly token?: string;
-	readonly host?: string;
-	readonly protocol?: "http" | "https";
-}
+export type FeedOptions = ChannelFeedOptions;
 
 /** The part of electron-updater's `AppUpdater` the controller drives. It must emit
  * `checking-for-update`, `update-available`, `update-not-available`,
@@ -118,20 +122,6 @@ export interface UpdateOptions {
 	log(message: string): void;
 }
 
-interface GitHubAsset {
-	readonly name?: unknown;
-}
-
-interface GitHubRelease {
-	readonly tag_name?: unknown;
-	readonly draft?: unknown;
-	readonly prerelease?: unknown;
-	readonly html_url?: unknown;
-	readonly assets?: readonly GitHubAsset[];
-}
-
-type Order = readonly [number, number, number, number, number];
-
 export class UpdateController {
 	#state: UpdateState;
 	#channel: UpdateChannel;
@@ -170,9 +160,9 @@ export class UpdateController {
 			}),
 		);
 		updater.on("update-downloaded", (info: { version: string }) => {
-			if (this.#channel === "stable" && info.version.includes("-")) {
+			if (!this.#takes(info.version)) {
 				this.#log(
-					`${info.version} is not a stable version, so it is not installed`,
+					`${info.version} is not on the ${this.#channel} channel, so it is not installed`,
 				);
 				return;
 			}
@@ -261,16 +251,21 @@ export class UpdateController {
 		}
 	}
 
+	/** The providers pick the release for the channel, and read its update metadata
+	 * under the latest*.yml names every release carries. */
 	async #checkFeed(updater: Updater): Promise<void> {
-		const nightly = this.#channel === "nightly";
-		updater.channel = nightly ? "nightly" : "latest";
-		updater.allowPrerelease = nightly;
-		updater.allowDowngrade =
-			!nightly && this.#options.currentVersion.includes("-");
+		updater.channel = "latest";
+		updater.allowPrerelease = false;
+		updater.allowDowngrade = !this.#onChannel();
 		updater.setFeedURL({
-			provider: "github",
+			provider: "custom",
+			updateProvider:
+				this.#token === undefined
+					? PublicChannelProvider
+					: PrivateChannelProvider,
 			owner: OWNER,
 			repo: REPO,
+			updateChannel: this.#channel,
 			...this.#feedHost(),
 			...(this.#token === undefined ? {} : { token: this.#token }),
 		});
@@ -334,9 +329,7 @@ export class UpdateController {
 			newest !== undefined &&
 			(current === undefined ||
 				compare(newest.order, current) > 0 ||
-				(this.#channel === "stable" &&
-					current[3] === 0 &&
-					compare(newest.order, current) !== 0));
+				(!this.#onChannel() && compare(newest.order, current) !== 0));
 		this.#setState(
 			offered
 				? {
@@ -348,38 +341,37 @@ export class UpdateController {
 		);
 	}
 
-	#newestDownload(
-		releases: readonly GitHubRelease[],
-	): { version: string; url: string; order: Order } | undefined {
-		let newest: { version: string; url: string; order: Order } | undefined;
-		for (const release of Array.isArray(releases) ? releases : []) {
-			const tag = release.tag_name;
-			const order = typeof tag === "string" ? orderOf(tag) : undefined;
-			if (
-				order === undefined ||
-				typeof tag !== "string" ||
-				typeof release.html_url !== "string" ||
-				release.draft === true ||
-				(this.#channel === "stable" &&
-					(release.prerelease === true || order[3] === 0)) ||
-				!(release.assets ?? []).some(
-					(asset: GitHubAsset) =>
+	#newestDownload(releases: readonly GitHubRelease[]) {
+		const newest = newestOnChannel(
+			releases,
+			this.#channel,
+			(release) =>
+				typeof release.html_url === "string" &&
+				(release.assets ?? []).some(
+					(asset) =>
 						typeof asset.name === "string" && MAC_DOWNLOAD.test(asset.name),
-				)
-			) {
-				continue;
-			}
-			if (newest === undefined || compare(order, newest.order) > 0) {
-				newest = {
-					version: tag.replace(/^v/, ""),
-					url: release.html_url.startsWith(`${this.#releasesUrl}/`)
-						? release.html_url
-						: this.#releasesUrl,
-					order,
-				};
-			}
+				),
+		);
+		if (newest === undefined) {
+			return undefined;
 		}
-		return newest;
+		const page = String(newest.release.html_url);
+		return {
+			version: newest.tag.replace(/^v/, ""),
+			url: page.startsWith(`${this.#releasesUrl}/`) ? page : this.#releasesUrl,
+			order: newest.order,
+		};
+	}
+
+	/** Whether the running version is a build of the chosen channel. Off it, switching
+	 * channel moves to the channel's newest build, even an older one. */
+	#onChannel(): boolean {
+		return channelOf(this.#options.currentVersion) === this.#channel;
+	}
+
+	#takes(version: string): boolean {
+		const channel = channelOf(version);
+		return channel === this.#channel || channel === "stable";
 	}
 
 	#fail(error: unknown): void {
@@ -399,7 +391,8 @@ export class UpdateController {
 		const nothingOnChannel =
 			typeof code === "string" &&
 			(NOTHING_ON_CHANNEL.has(code) ||
-				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
+				(code === LATEST_NOT_FOUND &&
+					(HTTP_404.test(message) || message.includes(NO_RELEASE_ON_CHANNEL))));
 		if (checking && nothingOnChannel) {
 			this.#log(`No ${this.#channel} release to update to: ${message}`);
 			this.#setState({ status: "idle" });
@@ -441,34 +434,6 @@ export class UpdateController {
 		this.#state = next;
 		this.#options.onState(next);
 	}
-}
-
-/** Major, minor, patch, then 1 for a release or 0 for a nightly, then the nightly's
- * date, so a nightly sorts below the release of the same number and above the one
- * before it. */
-function orderOf(version: string): Order | undefined {
-	const match = VERSION.exec(version);
-	if (match === null) {
-		return undefined;
-	}
-	const [, major, minor, patch, date] = match;
-	return [
-		Number(major),
-		Number(minor),
-		Number(patch),
-		date === undefined ? 1 : 0,
-		Number(date ?? 0),
-	];
-}
-
-function compare(left: Order, right: Order): number {
-	for (let index = 0; index < left.length; index += 1) {
-		const difference = (left[index] ?? 0) - (right[index] ?? 0);
-		if (difference !== 0) {
-			return difference;
-		}
-	}
-	return 0;
 }
 
 /** The token of the user's own `gh` login for github.com, or undefined with no `gh` or

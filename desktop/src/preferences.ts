@@ -1,6 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { UpdateChannel } from "./updates.ts";
+import {
+	channelOf,
+	isUpdateChannel,
+	type UpdateChannel,
+} from "./release-channels.ts";
 
 interface Stored {
 	updateChannel?: UpdateChannel;
@@ -17,7 +21,7 @@ export class Preferences {
 
 	constructor(file: string, currentVersion: string) {
 		this.#file = file;
-		this.#defaultChannel = currentVersion.includes("-") ? "nightly" : "stable";
+		this.#defaultChannel = channelOf(currentVersion) ?? "stable";
 		this.#stored = read(file);
 	}
 
@@ -60,7 +64,7 @@ function read(file: string): Stored {
 		return {};
 	}
 	const stored: Stored = {};
-	if (value.updateChannel === "stable" || value.updateChannel === "nightly") {
+	if (isUpdateChannel(value.updateChannel)) {
 		stored.updateChannel = value.updateChannel;
 	}
 	if (typeof value.productTips === "boolean") {
