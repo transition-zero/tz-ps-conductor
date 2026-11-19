@@ -219,8 +219,8 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
-msgid "{number} · {0}"
-msgstr "{number} · {0}"
+msgid "{number}, {0}"
+msgstr "{number}, {0}"
 
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"

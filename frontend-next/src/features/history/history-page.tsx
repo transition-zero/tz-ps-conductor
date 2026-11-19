@@ -22,14 +22,23 @@ import { VersionPanel } from "@/features/history/version-panel";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { isApiNotFound } from "@/lib/errors";
 
+declare module "@tanstack/react-router" {
+	interface HistoryState {
+		historyChecked?: boolean;
+	}
+}
+
+// `checked`: the route has checked this URL's picks against the network's versions.
 export function HistoryPage({
 	project,
 	name,
 	search,
+	checked,
 }: {
 	project: string;
 	name: string;
 	search: HistorySearch;
+	checked: boolean;
 }) {
 	const navigate = useNavigate();
 	const versions = useNetworkVersions(project, name);
@@ -38,7 +47,8 @@ export function HistoryPage({
 	const items = versions.data?.items;
 	const current = network.data?.version_id ?? undefined;
 	const networkFailed = network.isError ? network.error : null;
-	const pinned = isPinned(search);
+	const [validated, setValidated] = useState(false);
+	const pinned = isPinned(search) && (checked || validated);
 	const pair = pinned
 		? pinnedPair(search)
 		: resolvePair(search, items ?? [], current);
@@ -57,6 +67,7 @@ export function HistoryPage({
 			search: pairSearch(next),
 			replace: true,
 			resetScroll: false,
+			state: (previous) => ({ ...previous, historyChecked: true }),
 		});
 	const written = pairSearch(pair);
 	const key = `${written.from}/${written.to}`;
@@ -65,12 +76,18 @@ export function HistoryPage({
 		!networkFailed &&
 		items?.some((item) => item.version_id === current) === true;
 	const sent = useRef<string | null>(null);
-	// Pins a pair the URL did not name, once, so a refreshed list cannot move it.
+	// Checks and pins a pair the route did not, once, so a refreshed list cannot move it.
 	useEffect(() => {
 		if (pinned) sent.current = null;
 		if (!resolved || sent.current === key) return;
 		sent.current = key;
-		void show(pair);
+		setValidated(true);
+		if (
+			search.from !== written.from ||
+			search.to !== written.to ||
+			search.version !== undefined
+		)
+			void show(pair);
 	});
 
 	const pick = (id: string) => {
@@ -101,6 +118,7 @@ export function HistoryPage({
 				pair={pair}
 				error={networkFailed}
 				onRetry={() => void network.refetch()}
+				listFailed={versions.isError}
 			/>
 		</HistoryPageFrame>
 	);
@@ -144,6 +162,7 @@ export function HistoryPageSkeleton() {
 				pair={NO_PICKS}
 				error={null}
 				onRetry={() => {}}
+				listFailed={false}
 			/>
 		</HistoryPageFrame>
 	);

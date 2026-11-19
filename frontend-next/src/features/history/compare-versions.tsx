@@ -3,12 +3,13 @@ import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import {
+	COMPARE_BASE,
 	COMPARE_GRID,
-	COMPARE_NAMES,
 	COMPARE_VALUE,
 } from "@/features/history/constants";
 import type { Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import {
 	type VersionHistoryPick,
 	VersionHistoryToken,
@@ -36,8 +37,11 @@ function Readout({
 	const { t, i18n } = useLingui();
 	const side = pick === "A" ? t`Base` : t`Compare`;
 	const number = version && t`v${i18n.number(version.version_number)}`;
+	const status = version?.status ?? "not_run";
+	const described = useId();
+	const words = useNetworkStatusLabels();
 	return (
-		<div className={COMPARE_VALUE}>
+		<div className={cn(COMPARE_VALUE, pick === "A" && COMPARE_BASE)}>
 			<dt className="mb-0.5 text-xs font-medium text-muted-foreground">
 				{side}
 			</dt>
@@ -48,7 +52,7 @@ function Readout({
 					<span className="text-muted-foreground">{t`Not picked`}</span>
 				) : (
 					<>
-						<VersionHistoryToken pick={pick} />
+						<VersionHistoryToken pick={pick} status={status} />
 						<Link
 							{...(current
 								? linkOptions({
@@ -60,6 +64,7 @@ function Readout({
 										params: { project, name, version: version.version_id },
 									}))}
 							aria-label={t`Open ${name} ${number}`}
+							aria-describedby={described}
 							className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 						>
 							<span className="truncate font-normal">{name}</span>
@@ -67,6 +72,9 @@ function Readout({
 								{number}
 							</span>
 						</Link>
+						<span id={described} hidden>
+							{words[status]}
+						</span>
 					</>
 				)}
 			</dd>
@@ -82,6 +90,7 @@ export function CompareVersions({
 	pair,
 	error,
 	onRetry,
+	listFailed,
 }: {
 	project: string;
 	name: string;
@@ -90,16 +99,18 @@ export function CompareVersions({
 	pair: Pair;
 	error: unknown;
 	onRetry: () => void;
+	listFailed: boolean;
 }) {
 	const { t } = useLingui();
 	const title = useId();
 	const find = (id: string | null) =>
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
+	const loading = items === undefined && !listFailed;
 	return (
 		<Card
 			aria-labelledby={title}
-			aria-busy={items === undefined}
+			aria-busy={loading}
 			className="min-h-105 min-w-0 flex-1"
 		>
 			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
@@ -108,7 +119,6 @@ export function CompareVersions({
 				</CardTitle>
 			</CardHeader>
 			<dl className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
-				<div className={COMPARE_NAMES} />
 				{(["A", "B"] as const).map((pick) => {
 					const id = pick === "A" ? pair.from : pair.to;
 					return (
@@ -119,7 +129,7 @@ export function CompareVersions({
 							pick={pick}
 							version={find(id)}
 							current={id === current}
-							loading={items === undefined}
+							loading={loading}
 						/>
 					);
 				})}

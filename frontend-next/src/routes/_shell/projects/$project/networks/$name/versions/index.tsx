@@ -23,7 +23,13 @@ export const Route = createFileRoute(
 )({
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	validateSearch: readHistorySearch,
-	beforeLoad: async ({ context, params, search, cause }) => {
+	beforeLoad: async ({
+		context,
+		params,
+		search,
+		cause,
+		location,
+	}): Promise<{ checked: boolean }> => {
 		const { queryClient } = context;
 		let capabilities: Capabilities | undefined;
 		try {
@@ -41,8 +47,12 @@ export const Route = createFileRoute(
 				replace: true,
 			});
 		}
-		// Entering History checks its URL once; a pick on the page writes ids already checked.
-		if (cause !== "enter") return;
+		if (cause === "preload") return { checked: false };
+		// The router reuses this match across networks and calls that "stay" too, so only
+		// the page's own writes, which hold ids it read, skip the check.
+		if (cause === "stay" && location.state.historyChecked) {
+			return { checked: true };
+		}
 
 		const { project, name } = params;
 		let pair: Pair;
@@ -54,20 +64,22 @@ export const Route = createFileRoute(
 					...getListNetworkVersionsQueryOptions(project, name),
 					staleTime: 0,
 				});
-			let versions = await list();
-			const network = await queryClient.query({
-				...getGetNetworkQueryOptions(project, name),
-				staleTime: 0,
-			});
+			let [versions, network] = await Promise.all([
+				list(),
+				queryClient.query({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				}),
+			]);
 			const holdsCurrent = () =>
 				versions.items.some((item) => item.version_id === network.version_id);
 			// A run that landed between the two reads leaves Current out of the list.
 			if (!holdsCurrent()) versions = await list();
-			if (!holdsCurrent()) return;
+			if (!holdsCurrent()) return { checked: false };
 			pair = resolvePair(search, versions.items, network.version_id);
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
-			return;
+			return { checked: false };
 		}
 		const written = pairSearch(pair);
 		if (
@@ -75,19 +87,26 @@ export const Route = createFileRoute(
 			search.to === written.to &&
 			search.version === undefined
 		)
-			return;
+			return { checked: true };
 		throw redirect({
 			to: "/projects/$project/networks/$name/versions",
 			params,
 			search: written,
 			replace: true,
+			state: (previous) => ({ ...previous, historyChecked: true }),
 		});
 	},
 	pendingComponent: HistoryPageSkeleton,
 	component: function History() {
 		const { project, name } = Route.useParams();
 		return (
-			<HistoryPage project={project} name={name} search={Route.useSearch()} />
+			<HistoryPage
+				key={`${project}/${name}`}
+				project={project}
+				name={name}
+				search={Route.useSearch()}
+				checked={Route.useRouteContext({ select: ({ checked }) => checked })}
+			/>
 		);
 	},
 });

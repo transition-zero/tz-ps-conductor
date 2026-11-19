@@ -129,7 +129,7 @@ async function rows() {
 async function row(number: number) {
 	const list = await screen.findByRole("list", { name: "Versions" });
 	return within(list).getByRole("button", {
-		name: `v${number} · Edit ${number}`,
+		name: `v${number}, Edit ${number}`,
 	});
 }
 
@@ -516,28 +516,78 @@ test("picking a row keeps its name and changes its description", async () => {
 	await userEvent.click(await row(3));
 
 	// Assert
-	expect(await row(3)).toHaveAccessibleName("v3 · Edit 3");
+	expect(await row(3)).toHaveAccessibleName("v3, Edit 3");
 	expect(await row(3)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
 });
 
-test("the panel lists every version, newest first", async () => {
+test("the panel lists every version, newest first, whatever their numbers", async () => {
 	// Arrange
-	versions = upTo(12);
-	current = { ...current, version_id: "v12" };
+	versions = [1, 3, 2, 5, 4].map((number, index) => ({
+		...version(number),
+		created_at: new Date(2026, 10, index + 1, 12).toISOString(),
+	}));
+	current = { ...current, version_id: "v4" };
 
 	// Act
-	await renderWithRouter({ initialLocation: HISTORY });
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
 	// Assert
-	expect((await rows()).map((each) => each.getAttribute("aria-label"))).toEqual(
-		Array.from(
-			{ length: 12 },
-			(_, index) => `v${12 - index} · Edit ${12 - index}`,
-		),
+	const shown = await rows();
+	expect(shown).toHaveLength(5);
+	const expected = [
+		["v4, Edit 4", "Not run, current version, 5 Nov"],
+		["v5, Edit 5", "Not run, 4 Nov"],
+		["v2, Edit 2", "Not run, 3 Nov"],
+		["v3, Edit 3", "Not run, 2 Nov"],
+		["v1, Edit 1", "Not run, 1 Nov"],
+	];
+	shown.forEach((each, index) => {
+		const [name, description] = expected[index] as [string, string];
+		expect(each).toHaveAccessibleName(name);
+		expect(each).toHaveAccessibleDescription(description);
+	});
+});
+
+test("picking replaces the History entry, so Back leaves History", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await userEvent.click(await screen.findByRole("link", { name: "History" }));
+	await expectPair("v6", "v7");
+	await userEvent.click(await row(3));
+	await userEvent.click(await row(6));
+	expect(searchOf(router)).toEqual({ from: "v3", to: "v6" });
+
+	// Act
+	act(() => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/map`),
 	);
 });
 
 // Readouts
+
+test("a readout describes its version's run", async () => {
+	// Arrange
+	versions = versions.map((each) =>
+		each.version_id === "v4" ? { ...each, status: "succeeded" } : each,
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
+
+	// Assert
+	await expectPair("v4", "v7");
+	expect(
+		readout("Base").getByRole("link", { name: "Open zonal v4" }),
+	).toHaveAccessibleDescription("Succeeded");
+	expect(
+		readout("Compare").getByRole("link", { name: "Open zonal v7" }),
+	).toHaveAccessibleDescription("Not run");
+});
 
 test("a version name beside Base or Compare opens that version, and Current opens the network", async () => {
 	// Arrange
@@ -588,9 +638,37 @@ test("a failed read of the versions shows the problem and Try again in the panel
 
 	// Assert
 	expect(await panel().findByText("History is down.")).toBeVisible();
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
 	failing = false;
 	await userEvent.click(panel().getByRole("button", { name: "Try again" }));
 	expect(await rows()).toHaveLength(7);
+});
+
+test("a pair the arrival could not check is checked once the versions read", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			if (failing)
+				throw problem(503, "/problems/unavailable", "History is down.");
+			return { items: versions };
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=gone`,
+	});
+	expect(await panel().findByText("History is down.")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(panel().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await expectPair("v2", null);
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v2", to: "" }));
+	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("a versions list that 404s shows the shell's Not found", async () => {
@@ -711,6 +789,42 @@ test("an arrival that reads Current after a solve settled, and the list before i
 	// Assert
 	await expectPair("v7", "v8");
 	expect(searchOf(router)).toEqual({ from: "v7", to: "v8" });
+});
+
+test("moving to another network's History checks its picks against that network", async () => {
+	// Arrange
+	const wind = upTo(3).map((each) => ({
+		...each,
+		version_id: `w${each.version_number}`,
+		parent_version_id:
+			each.version_number > 1 ? `w${each.version_number - 1}` : null,
+	}));
+	server.use(
+		getListNetworkVersionsMockHandler(({ params }) => ({
+			items: params.name === "wind" ? wind : versions,
+		})),
+		getGetNetworkMockHandler(({ params }) =>
+			params.name === "wind"
+				? { ...current, name: "wind", version_id: "w3" }
+				: current,
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+
+	// Act
+	act(() => {
+		void router.navigate({
+			href: "/projects/gb/networks/wind/versions?from=v2&to=v5",
+		});
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "w2", to: "w3" }),
+	);
 });
 
 test("a picked version that leaves the list keeps its id in the URL", async () => {

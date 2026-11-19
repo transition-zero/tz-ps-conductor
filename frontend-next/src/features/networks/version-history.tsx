@@ -69,15 +69,19 @@ function useRailLabel(
 
 export function VersionHistoryToken({
 	pick,
+	status = "not_run",
 	...props
-}: { pick: VersionHistoryPick } & ComponentProps<"svg">) {
+}: {
+	pick: VersionHistoryPick;
+	status?: NetworkVersionStatus;
+} & ComponentProps<"svg">) {
 	return (
 		<svg
 			aria-hidden
 			width={18}
 			height={18}
 			viewBox="0 0 18 18"
-			className="block shrink-0"
+			className="block shrink-0 overflow-visible"
 			{...props}
 		>
 			<circle cx={9} cy={9} r={9} className="fill-brand" />
@@ -92,6 +96,12 @@ export function VersionHistoryToken({
 			>
 				{pick}
 			</text>
+			{status !== "not_run" && (
+				<>
+					<circle cx={18.5} cy={14.5} r={5} className="fill-card" />
+					<circle cx={18.5} cy={14.5} r={3.5} className={MARK[status]} />
+				</>
+			)}
 		</svg>
 	);
 }
@@ -157,13 +167,7 @@ function Rail({
 				</>
 			) : (
 				<>
-					<VersionHistoryToken pick={pick} x={6} y={9} />
-					{status !== "not_run" && (
-						<>
-							<circle cx={24.5} cy={23.5} r={5} className="fill-card" />
-							<circle cx={24.5} cy={23.5} r={3.5} className={MARK[status]} />
-						</>
-					)}
+					<VersionHistoryToken pick={pick} status={status} x={6} y={9} />
 				</>
 			)}
 		</svg>
@@ -255,7 +259,7 @@ export function VersionHistoryRow({
 				<>
 					<button
 						type="button"
-						aria-label={t`${number} · ${version.title}`}
+						aria-label={t`${number}, ${version.title}`}
 						aria-describedby={described}
 						aria-pressed={pick !== undefined}
 						onClick={mode.onPick}
