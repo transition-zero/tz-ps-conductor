@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { CatchNotFound, Link } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { NetworkFacts } from "@/features/networks/network-facts";
@@ -75,7 +75,14 @@ export function QuickLook({
 		>
 			<DrawerContent
 				onClick={(event) => {
-					if (event.target instanceof Element && event.target.closest("a"))
+					if (
+						event.button === 0 &&
+						!event.metaKey &&
+						!event.ctrlKey &&
+						!event.shiftKey &&
+						event.target instanceof Element &&
+						event.target.closest("a")
+					)
 						onOpenChange(false);
 				}}
 			>
@@ -101,6 +108,9 @@ function Look({
 	const types = useQuery(getListFrameworkComponentTypesQueryOptions(framework));
 	const gone = isApiNotFound(error);
 	const links = tabLinks(project, name, null);
+	const goneText = (
+		<p className="px-3 font-semibold">{t`This network no longer exists.`}</p>
+	);
 
 	return (
 		<>
@@ -124,9 +134,11 @@ function Look({
 					</div>
 					<div className="mt-3">
 						{gone ? (
-							<p className="px-3 font-semibold">{t`This network no longer exists.`}</p>
+							goneText
 						) : data && !types.isPending ? (
-							<NetworkFacts network={data} />
+							<CatchNotFound fallback={() => goneText}>
+								<NetworkFacts network={data} />
+							</CatchNotFound>
 						) : error ? (
 							<ReadFailed
 								error={error}

@@ -76,11 +76,11 @@ The design draws only the loaded drawer. The row gives the name at once; everyth
 
 All in `frontend-next/`. No change to `contracts/`, `backend/` or `frontend-sdk/`.
 
-- `src/features/networks/quick-look.tsx` (new): `QuickLook({ network: NetworkSummary | undefined, onOpenChange })`, copying `ProjectDetails`'s drawer shape:
+- `src/features/networks/quick-look.tsx` (new): `QuickLook({ network: NetworkSummary | undefined, open: boolean, onOpenChange })`, copying `ProjectDetails`'s drawer shape:
   - `DrawerHeader`: "Quick look" and Close.
   - Body: the name (19 px semibold), the description from `get_network` when set, then `<NetworkFacts network={…} />`, unchanged (Decisions 1, 4). A click on any link in the body closes the drawer.
   - Footer: Make a copy (ghost, left; closes the drawer, then `useMakeCopy.getState().open({project, name})`), Open map (ghost, → `…/map`), Open (primary, → the network).
-- `src/features/networks/networks-table.tsx`: the ⓘ in the Name cell (24 px ghost `icon-xs`, `Info` at 14 px, `aria-label` "Quick look at {name}", `title` "Quick look", shown on row hover or focus, its click stopped from opening the row), the open state (Decision 3) and `<QuickLook>`.
+- `src/features/networks/networks-table.tsx`: the ⓘ in the Name cell (24 px ghost `icon-xs`, `Info` at 14 px, `aria-label` "Quick look at {name}", `title` "Quick look", shown on row hover (the ⋯ menu's Quick look is the keyboard route), its click stopped from opening the row), the open state (Decision 3) and `<QuickLook>`.
 - `src/features/networks/network-menu.tsx`: "Quick look" with `InfoIcon`, first, above Rename…, through an optional `onQuickLook`.
 
 ## Test plan
@@ -92,8 +92,10 @@ All in `frontend-next/`. No change to `contracts/`, `backend/` or `frontend-sdk/
 | On a project's page, the ⓘ opens the same drawer. | `routes/_shell/projects/$project/-index.test.tsx` |
 | Clicking Snapshots in the drawer opens Edit time axis for that network. | `routes/_shell/-index.test.tsx` (Decision 1) |
 | Clicking Buses goes to `…/components/buses` and closes the drawer. | `routes/_shell/-index.test.tsx` |
+| A Ctrl-click on a link leaves the drawer open. | `routes/_shell/-index.test.tsx` |
 | Make a copy closes the drawer and opens Make a copy for that network; Open goes to the network. | `routes/_shell/-index.test.tsx` |
 | A 404 reads "This network no longer exists." with only Close; a 500 shows Retry. | `routes/_shell/-index.test.tsx` (Decision 4) |
+| A 404 from a read inside the facts reads "This network no longer exists." in the drawer and leaves the page in place. | `routes/_shell/-index.test.tsx` (Decision 4) |
 
 Visual parity is shown in the PR as `frontend-next/CLAUDE.md` requires, with the design and this tree side by side at 1440×900, light and dark.
 

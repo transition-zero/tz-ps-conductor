@@ -945,3 +945,65 @@ test("Quick look whose read fails shows the server's detail and tries again", as
 	// Assert
 	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
 });
+
+test("Clicking Buses in Quick look goes to the network's buses and closes it", async () => {
+	// Arrange
+	serveQuickLook();
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+
+	// Act
+	await userEvent.click(await drawer.findByRole("link", { name: /^Buses/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/gb/networks/base/components/buses",
+		),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("A Ctrl-click on a link in Quick look leaves it open", async () => {
+	// Arrange
+	serveQuickLook();
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	const buses = await drawer.findByRole("link", { name: /^Buses/ });
+
+	// Act
+	const user = userEvent.setup();
+	await user.keyboard("{Control>}");
+	await user.click(buses);
+	await user.keyboard("{/Control}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Quick look" })).toHaveAttribute(
+		"data-open",
+	);
+});
+
+test("Quick look whose weightings answer 404 says the network is gone and stays on Home", async () => {
+	// Arrange
+	serveQuickLook();
+	server.use(
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(404, "No such network.");
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const drawer = await quickLookFromInfo();
+
+	// Assert
+	expect(
+		await drawer.findByText("This network no longer exists."),
+	).toBeVisible();
+	expect(router.history.location.pathname).toBe("/");
+	expect(screen.getByRole("region", { name: "Networks" })).toBeVisible();
+});
