@@ -197,6 +197,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
+- **The demo project a start-up writes lives in a package the `pypsa` extra of
+  `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
+  entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
+  tz-ps-http --no-dev`, which uninstalls `tz-ps-app`, so `make serve` would then write no
+  demo project (owner, 2026-11-19).
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the
