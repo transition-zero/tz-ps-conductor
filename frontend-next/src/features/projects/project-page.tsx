@@ -72,21 +72,23 @@ export function ProjectPage() {
 	const grid = useRef<DataGridHandle>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
+	const [deletedHere, setDeletedHere] = useState(false);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
+		setDeletedHere(false);
 	}
-	const showing = () =>
+	const showing = (fuzzy: boolean) =>
 		Boolean(
 			matchRoute({
 				to: "/projects/$project",
 				params: { project: name },
-				fuzzy: true,
+				fuzzy,
 				pending: router.state.status === "pending",
 			}),
 		);
 	const leaveIfShown = async () => {
-		if (showing()) await navigate({ to: "/projects" });
+		if (showing(true)) await navigate({ to: "/projects" });
 	};
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
@@ -126,6 +128,7 @@ export function ProjectPage() {
 		body = (
 			<StartCards
 				heading={false}
+				autoFocus={deletedHere}
 				onImport={() => openNewNetwork("import", name)}
 				onBlank={() => openNewNetwork("blank", name)}
 			/>
@@ -136,6 +139,7 @@ export function ProjectPage() {
 				key={name}
 				project={name}
 				grid={grid}
+				onDelete={() => setDeletedHere(true)}
 				searchBox={searchBox}
 				networks={matches}
 				showProject={false}
@@ -193,7 +197,7 @@ export function ProjectPage() {
 							kind="networks"
 							search={search}
 							onSearch={(next) => {
-								if (!showing()) return;
+								if (!showing(false)) return;
 								grid.current?.deselectAll();
 								void navigate({
 									search: (prev) => ({ ...prev, search: next }),
@@ -211,7 +215,7 @@ export function ProjectPage() {
 					)}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto max-w-7xl px-8 pb-8">{body}</div>
+			<div className="mx-auto max-w-7xl px-8 pb-28">{body}</div>
 			<p role="status" className="sr-only">
 				{rows?.length !== 0 && matches?.length === 0 && (
 					<>
@@ -228,10 +232,12 @@ function ProjectNetworks({
 	grid,
 	searchBox,
 	networks,
+	onDelete,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
 	grid: RefObject<DataGridHandle | null>;
+	onDelete: () => void;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
 	const { t } = useLingui();
@@ -276,11 +282,15 @@ function ProjectNetworks({
 
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
+		onDelete();
 		setDeleting(true);
 		grid.current?.deselectAll();
 		const path = getListNetworksQueryKey(project)[0];
 		await queryClient.cancelQueries({ queryKey: [path] });
-		const before = queryClient.getQueriesData({ queryKey: [path] });
+		const before = queryClient.getQueriesData<{
+			items: Network[];
+			total?: number;
+		}>({ queryKey: [path] });
 		removeListItems<Network>(queryClient, path, (item) =>
 			chosen.some((network) => network.name === item.name),
 		);
@@ -289,16 +299,33 @@ function ProjectNetworks({
 				deleteNetwork.mutateAsync({ project, name: network.name }),
 			),
 		);
-		const deleted = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
-		if (deleted.length < chosen.length) {
-			for (const [key, page] of before) queryClient.setQueryData(key, page);
-			removeListItems<Network>(queryClient, path, (item) =>
-				deleted.some((network) => network.name === item.name),
+		const refused = chosen.filter((_, i) => settled[i]?.status === "rejected");
+		for (const [key, page] of before) {
+			const back =
+				page?.items.filter((item) =>
+					refused.some((network) => network.name === item.name),
+				) ?? [];
+			queryClient.setQueryData<{ items: Network[]; total?: number }>(
+				key,
+				(now) => {
+					const missing = back.filter(
+						(item) => !now?.items.some((has) => has.name === item.name),
+					);
+					if (!now || missing.length === 0) return now;
+					return {
+						...now,
+						items: [...now.items, ...missing],
+						...(now.total !== undefined && {
+							total: now.total + missing.length,
+						}),
+					};
+				},
 			);
 		}
-		if (deleted.length > 0)
+		const deleted = chosen.length - refused.length;
+		if (deleted > 0)
 			toast.add({
-				title: t`Deleted ${plural(deleted.length, { one: "# network", other: "# networks" })}`,
+				title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
 				type: "success",
 			});
 		await refresh().finally(() => setDeleting(false));

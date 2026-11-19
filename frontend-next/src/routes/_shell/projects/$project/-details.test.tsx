@@ -402,6 +402,42 @@ test("a read of the project still under way when a description saves cannot brin
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
 });
 
+test("a description saved while the project changes keeps the newer network count", async () => {
+	// Arrange
+	const { queryClient, drawer, details } = await openDetails();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async ({ request }) => {
+			const body = (await request.json()) as Partial<Project>;
+			saved.push(body);
+			const answer = { ...project, ...body, network_count: 1 };
+			await held;
+			return answer;
+		}),
+	);
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+	await userEvent.keyboard("Kept{Enter}");
+	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
+	networks = [...networks, network("B", 0)];
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
+	);
+	await waitFor(() => expect(fact(drawer, "Networks")).toHaveTextContent("2"));
+
+	// Act
+	release();
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+	// Assert
+	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
+	expect(fact(drawer, "Networks")).toHaveTextContent("2");
+});
+
 test("one press on the scrim saves the description draft and closes the details", async () => {
 	// Arrange
 	const { details } = await openDetails();

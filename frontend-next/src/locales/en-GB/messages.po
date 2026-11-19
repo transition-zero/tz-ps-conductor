@@ -643,10 +643,9 @@ msgstr "Delete project…"
 msgid "Delete…"
 msgstr "Delete…"
 
-#. placeholder {0}: deleted.length
 #: src/features/projects/project-page.tsx
-msgid "Deleted {0, plural, one {# network} other {# networks}}"
-msgstr "Deleted {0, plural, one {# network} other {# networks}}"
+msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
+msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-actions.tsx

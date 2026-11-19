@@ -148,7 +148,10 @@ function ProjectDescription({ project }: { project: Project }) {
 			});
 			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
 				await queryClient.cancelQueries({ queryKey: key, exact: true });
-				queryClient.setQueryData(key, updated);
+				queryClient.setQueryData<Project>(
+					key,
+					(now) => now && { ...now, description: updated.description },
+				);
 			}
 		} catch (error) {
 			setRefusal(

@@ -1109,6 +1109,43 @@ test("a search whose wait ends while another project opens stays with its own pr
 	expect(router.state.location.search).toEqual({});
 });
 
+test("a search whose wait ends while one of its networks opens leaves the person going there", async () => {
+	// Arrange
+	let releaseNetwork = () => {};
+	const networkHeld = new Promise<void>((resolve) => {
+		releaseNetwork = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await networkHeld;
+			return network("A", 1);
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+		"wind",
+	);
+	const going = router.navigate({
+		to: "/projects/$project/networks/$name",
+		params: { project: "Aurelia", name: "A" },
+	});
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+
+	// Act
+	await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+	releaseNetwork();
+	await act(() => going);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toMatch(
+			/^\/projects\/Aurelia\/networks\/A/,
+		),
+	);
+	expect(router.state.location.search).toEqual({});
+});
+
 async function tickRow(name: string) {
 	const id = gridTestId.selectionColumnCheckbox(`Aurelia/${name}`);
 	await waitFor(() => expect(screen.getAllByTestId(id)).toHaveLength(1));
@@ -1550,6 +1587,78 @@ test("a refused network comes back even when the read after the delete fails", a
 		await screen.findByText("Could not delete B: B is busy."),
 	).toBeVisible();
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+});
+
+test("a refused network comes back without dropping a network that arrived during the delete", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let listFails = false;
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			await held;
+			listFails = true;
+			throw problem(500, "A is busy.");
+		}),
+		getListNetworksMockHandler(() => {
+			if (listFails) throw problem(503, "Down.");
+			return { ...empty, items: networks, total: networks.length };
+		}),
+	);
+	const { queryClient } = await openPage();
+	await tickRow("A");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Delete 1 network" }),
+		).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
+	networks = [...networks, network("New", 0)];
+	await act(() =>
+		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
+	);
+	await waitFor(() => expect(rowNames()).toContain("New"));
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not delete A: A is busy."),
+	).toBeVisible();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
+});
+
+test("deleting every network in the project leaves focus on Import a network", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await openPage();
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 networks",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	const importCard = await screen.findByRole("button", {
+		name: "Import a network",
+	});
+	await waitFor(() => expect(importCard).toHaveFocus());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	expect(importCard).toHaveFocus();
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {
