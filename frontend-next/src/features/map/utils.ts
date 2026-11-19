@@ -25,6 +25,16 @@ export function networkMapQueryOptions(
 	);
 }
 
+// The design's padding, shrunk in a pane too small to hold it.
+export function fitPadding(width: number, height: number) {
+	return {
+		top: Math.min(90, height * 0.12),
+		bottom: Math.min(60, height * 0.18),
+		left: Math.min(120, width * 0.1),
+		right: Math.min(120, width * 0.1),
+	};
+}
+
 // PyPSA defaults x and y to 0, so an unset coordinate is 0 and (0, 0) means never set.
 export function isPlausible(x: number | null, y: number | null) {
 	const lon = x ?? 0;
@@ -53,20 +63,21 @@ export function drawNetwork(map: NetworkMap) {
 		const y = map.buses.y[i] ?? null;
 		if (isPlausible(x, y)) at.set(name, [x ?? 0, y ?? 0]);
 	});
-	const spots = [...at.values()];
-	const bounds: [Position, Position] | null =
-		spots.length === 0
-			? null
-			: [
-					[
-						Math.min(...spots.map((p) => p[0])),
-						Math.min(...spots.map((p) => p[1])),
-					],
-					[
-						Math.max(...spots.map((p) => p[0])),
-						Math.max(...spots.map((p) => p[1])),
-					],
-				];
+	let bounds: [Position, Position] | null = null;
+	for (const [x, y] of at.values()) {
+		if (bounds === null) {
+			bounds = [
+				[x, y],
+				[x, y],
+			];
+			continue;
+		}
+		const [low, high]: [Position, Position] = bounds;
+		bounds = [
+			[Math.min(low[0], x), Math.min(low[1], y)],
+			[Math.max(high[0], x), Math.max(high[1], y)],
+		];
+	}
 
 	return {
 		bounds,

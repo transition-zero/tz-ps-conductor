@@ -1,4 +1,5 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
@@ -7,7 +8,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
@@ -343,16 +344,15 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	);
 
 	// Assert
-	expect(screen.getByRole("region", { name: "Map, full view" })).toBeVisible();
-	expect(
-		screen.getAllByRole("button", { name: "Exit full view" }),
-	).not.toHaveLength(0);
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Exit full view" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
 	expect(mapDouble.mounts).toBe(mounts);
 });
@@ -488,7 +488,7 @@ test("Full view takes focus, so Esc closes it when its trigger never took focus"
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(trigger).toHaveFocus();
 });
 
@@ -499,14 +499,14 @@ test("Esc closes Full view after a click on its bar's text", async () => {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Full view" }),
 	);
-	const view = screen.getByRole("region", { name: "Map, full view" });
+	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
 	// Act
 	await userEvent.click(within(view).getByText("Map"));
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("Tab stays inside Full view, and Esc then returns focus to its trigger", async () => {
@@ -515,7 +515,7 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const trigger = await screen.findByRole("button", { name: "Full view" });
 	await userEvent.click(trigger);
-	const view = screen.getByRole("region", { name: "Map, full view" });
+	const view = screen.getByRole("dialog", { name: "Map, full view" });
 	const outside: (Element | null)[] = [];
 
 	// Act
@@ -528,6 +528,120 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 
 	// Assert
 	expect(outside).toEqual([]);
-	expect(screen.queryByRole("region", { name: "Map, full view" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
+});
+
+test("Esc closes Full view after Retry, which leaves with the pill", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	screen.getByRole("button", { name: "Retry" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
+});
+
+test("a new version mid-visit swaps in its map without closing Full view or refitting", async () => {
+	// Arrange
+	let version = "v2";
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
+		),
+		getGetNetworkMapMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version");
+			return at === "v3"
+				? networkMap({
+						buses: [
+							{ name: "North", x: 10, y: 54 },
+							{ name: "East", x: 14, y: 52 },
+						],
+					})
+				: AURELIA;
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const mounts = mapDouble.mounts;
+
+	// Act
+	version = "v3";
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await vi.waitFor(() =>
+		expect(sourceNames("buses")).toEqual(["North", "East"]),
+	);
+	expect(mapDouble.mounts).toBe(mounts);
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("in a small pane the map fits with padding that leaves it room", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Fit to network" }));
+
+	// Assert
+	const opening = mapDouble.props?.initialViewState?.fitBoundsOptions
+		?.padding as { top: number; bottom: number; left: number; right: number };
+	const fit = mapDouble.ref.fitBounds.mock.calls[0]?.[1].padding;
+	for (const padding of [opening, fit]) {
+		expect(padding.top + padding.bottom).toBeLessThan(120);
+		expect(padding.left + padding.right).toBeLessThan(200);
+	}
+	vi.restoreAllMocks();
+});
+
+test("another network opens fitted to its own buses, not the last one's", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(({ params }) =>
+			params.name === "other"
+				? networkMap({
+						buses: [
+							{ name: "West", x: -3, y: 40 },
+							{ name: "Far", x: -1, y: 42 },
+						],
+					})
+				: AURELIA,
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+
+	// Act
+	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+
+	// Assert
+	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
+		[-3, 40],
+		[-1, 42],
+	]);
 });

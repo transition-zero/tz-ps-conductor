@@ -30,6 +30,8 @@ function createDouble() {
 	const instance = { setMissingStyleImageResolver: vi.fn(), addImage: vi.fn() };
 	return {
 		props: undefined as MapProps | undefined,
+		// The props the mounted map was built with, as MapLibre reads initialViewState.
+		built: undefined as MapProps | undefined,
 		mounts: 0,
 		...drawing(),
 		ref: {
@@ -68,7 +70,9 @@ function MapDouble({
 	...props
 }: MapProps & { ref?: Ref<MapRef>; children?: ReactNode }) {
 	const [own] = useState(drawing);
+	const [built] = useState(props);
 	mapDouble.props = props;
+	mapDouble.built = built;
 	mapDouble.sources = own.sources;
 	mapDouble.layers = own.layers;
 	useImperativeHandle(ref, () => {
