@@ -163,7 +163,7 @@ def test_a_run_inside_its_age_is_left_alone() -> None:
     assert get_workflow_run_store().get(run.run_id).status is WorkflowRunStatus.SUCCEEDED
 
 
-def test_the_free_plan_keeps_only_the_latest_run_of_a_workflow() -> None:
+def test_only_the_latest_run_of_a_workflow_is_kept() -> None:
     _save_one_bus(gas_mw=200.0)
     workflow = _build_solve_and_save()
     first = _run(workflow)
@@ -177,8 +177,7 @@ def test_the_free_plan_keeps_only_the_latest_run_of_a_workflow() -> None:
 
 
 def test_a_discarded_run_leaves_the_objects_of_a_kept_run() -> None:
-    """Only the run's own prefix goes, so the run that the free plan keeps still reads its
-    outputs."""
+    """Only the run's own prefix goes, so the run that stays still reads its outputs."""
     # Arrange
     _save_one_bus(gas_mw=200.0)
     workflow = _build_solve_and_save()

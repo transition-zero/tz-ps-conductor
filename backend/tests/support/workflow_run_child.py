@@ -56,7 +56,7 @@ def run_once() -> str:
 
     workflow = (
         Workflow(_WORKFLOW)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("store", save, Output("load"), as_new_version_of=Var("base"))
     )

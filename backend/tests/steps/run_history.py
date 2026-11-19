@@ -1,4 +1,4 @@
-"""Keeping the runs of a workflow for one month, by plan."""
+"""Keeping the runs of a workflow for one month."""
 
 from __future__ import annotations
 
@@ -56,14 +56,31 @@ _CHILD = Path(__file__).resolve().parent.parent / "support" / "workflow_run_chil
 CHILD_SECONDS = 300.0
 
 
-@given(parsers.parse('the server is on the "{plan}" plan'))
+@given("the server keeps only the latest run of each workflow")
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
     default_storage: dict[str, object],
-    plan: str,
 ) -> None:
-    config = build_config(default_storage, {"run_history": {"plan": plan}})
+    _start_keeping(lifecycle_context, monkeypatch, default_storage, "latest")
+
+
+@given("the server keeps every run of each workflow")
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+) -> None:
+    _start_keeping(lifecycle_context, monkeypatch, default_storage, "every")
+
+
+def _start_keeping(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+    kept_runs: str,
+) -> None:
+    config = build_config(default_storage, {"run_history": {"kept_runs": kept_runs}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))

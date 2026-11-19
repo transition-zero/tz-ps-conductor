@@ -30,7 +30,7 @@ from tz_ps_composer.dependencies import (
     start_run_history_sweep,
     stop_run_history_sweep,
 )
-from tz_ps_composer.run_history import RETENTION_BY_PLAN, Plan, RunHistoryConfig
+from tz_ps_composer.run_history import RETENTION_BY_KEPT_RUNS, KeptRuns, RunHistoryConfig
 
 _REQUEST = WorkflowRunRequest(project="Demo", workflow_name="raise-gas", code_hash="abc", values={})
 
@@ -87,8 +87,8 @@ def _write_an_ended_run(run_id: str) -> None:
     store.record_outcome(run_id, "executor-1", WorkflowRunStatus.SUCCEEDED)
 
 
-def _write_the_two_runs_the_free_plan_cuts_to_one() -> None:
-    """The free plan keeps the latest run of a workflow, so the first expires at once."""
+def _write_the_two_runs_the_sweep_cuts_to_one() -> None:
+    """A server that keeps the latest run of a workflow expires the first run at once."""
     _write_an_ended_run("first")
     _write_an_ended_run("second")
 
@@ -98,7 +98,7 @@ def test_the_sweep_deletes_an_expired_run_at_once(
 ) -> None:
     _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
     start_root_lock()
-    _write_the_two_runs_the_free_plan_cuts_to_one()
+    _write_the_two_runs_the_sweep_cuts_to_one()
 
     start_run_history_sweep()
 
@@ -111,7 +111,7 @@ def test_the_sweep_says_how_many_runs_it_deleted(
 ) -> None:
     _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
     start_root_lock()
-    _write_the_two_runs_the_free_plan_cuts_to_one()
+    _write_the_two_runs_the_sweep_cuts_to_one()
 
     with _capturing("tz_ps_workflow._durable_runs") as captured:
         start_run_history_sweep()
@@ -127,8 +127,8 @@ def test_the_sweep_says_how_many_runs_it_deleted(
 def test_a_process_that_holds_no_root_lock_starts_no_sweep(
     monkeypatch: pytest.MonkeyPatch, default_storage: Mapping[str, object]
 ) -> None:
-    """A notebook does not hold the root, so it must not delete a run with the plan of its
-    own config."""
+    """A notebook does not hold the root, so it must not delete a run under its own
+    config."""
     _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
 
     start_run_history_sweep()
@@ -143,7 +143,7 @@ def test_a_sweep_that_raises_is_logged_and_the_next_one_runs(
     # Arrange
     _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
     start_root_lock()
-    _write_the_two_runs_the_free_plan_cuts_to_one()
+    _write_the_two_runs_the_sweep_cuts_to_one()
     _raise_on_the_first_sweep(monkeypatch)
 
     # Act
@@ -183,13 +183,13 @@ def test_stopping_the_sweep_ends_its_thread(
     assert not is_run_history_sweep_running()
 
 
-def test_a_server_with_no_run_history_key_sweeps_with_the_free_plan(
+def test_a_server_with_no_run_history_key_keeps_the_latest_run(
     monkeypatch: pytest.MonkeyPatch, default_storage: Mapping[str, object]
 ) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(default_storage)}))
     clear_dependencies()
 
-    assert get_run_retention() == RETENTION_BY_PLAN[Plan.FREE]
+    assert get_run_retention() == RETENTION_BY_KEPT_RUNS[KeptRuns.LATEST]
 
 
 def test_the_interval_between_two_sweeps_comes_from_the_config(
@@ -208,7 +208,7 @@ def test_a_running_api_sweeps_and_stops_sweeping_when_it_shuts_down(
     _use_config(monkeypatch, default_storage, {"sweep_seconds": _A_SHORT_INTERVAL})
 
     with TestClient(build_app()):
-        _write_the_two_runs_the_free_plan_cuts_to_one()
+        _write_the_two_runs_the_sweep_cuts_to_one()
         wait_until(lambda: get_workflow_run_store().read_count() == 1, "the first run to go")
         assert is_run_history_sweep_running()
 
