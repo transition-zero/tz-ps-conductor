@@ -158,7 +158,9 @@ def _write_moved_config(path: Path, old: Path) -> bool:
     read stops the move, since what it names cannot be told. A link to a file inside the
     old root is made relative, so it still reads after the rename; any link keeps its
     target, which is what is rewritten."""
-    if not path.exists():
+    # lexists, not exists: a link whose target cannot be reached must stop the move, not
+    # count as no config.
+    if not os.path.lexists(path):
         return False
     try:
         text = path.read_text(encoding="utf-8")
