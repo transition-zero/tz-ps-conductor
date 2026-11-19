@@ -265,7 +265,7 @@ class PythonNetworkDriver:
         )
         self._check = {entry.name: [] for entry in derived_values}
         for problem in problems:
-            self._check.setdefault(problem.name, []).append(_describe_problem(problem))
+            self._check.setdefault(problem.name, []).append(describe_problem(problem))
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         held = self._get_project().get_network_record(self._name).derived_values
@@ -288,7 +288,7 @@ class PythonNetworkDriver:
             raise AssertionError(
                 f"expected derived value {name!r} refused, found {self._refusal!r}"
             )
-        found = [_describe_problem(held) for held in self._refusal.problems if held.name == name]
+        found = [describe_problem(held) for held in self._refusal.problems if held.name == name]
         expected = (True, problem.severity, problem.position, problem.end)
         if [
             (held.message.startswith(problem.message), held.severity, held.position, held.end)
@@ -1015,7 +1015,7 @@ def _build_derived_values(derived_values: Sequence[DerivedValueEntry]) -> list[D
     ]
 
 
-def _describe_problem(problem: ConstraintProblem) -> ExpressionProblem:
+def describe_problem(problem: ConstraintProblem) -> ExpressionProblem:
     return ExpressionProblem(
         "error" if problem.severity is ProblemSeverity.ERROR else "warning",
         problem.message,

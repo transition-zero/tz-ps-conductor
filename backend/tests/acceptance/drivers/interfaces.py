@@ -1386,12 +1386,16 @@ class RunDriver(Protocol):
         ``drafts`` without saving them. The ``confirm_calculated_`` checks read the answer."""
         ...
 
-    def calculate_results_derived_values(self) -> None:
+    def calculate_results_derived_values(self, project: str, network: str) -> None:
         """Works out the derived values of the version that holds the network's results.
         Keeps the refusal of a network that holds none."""
         ...
 
     def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None: ...
+
+    def confirm_calculated_total(self, name: str, total: float) -> None:
+        """``name`` works out to one row, whose total is ``total``. A NaN matches a NaN."""
+        ...
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None: ...
 

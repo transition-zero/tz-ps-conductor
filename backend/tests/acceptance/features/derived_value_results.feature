@@ -99,6 +99,7 @@ Feature: Work out a network's derived values from a solve's results
   Scenario: A total that sums opposite infinities is not a number, and costs no other value
     Given a project with the "two-bus" network
     When the modeller adds generator "swing" on bus "north" with a p_nom of 1
+    And the modeller changes the p_nom_max of generator "swing" to "Infinity"
     And the modeller changes the series, setting the p_max_pu of generator "swing" to 1, 0
     And the modeller solves the network
     And the modeller sets the derived values

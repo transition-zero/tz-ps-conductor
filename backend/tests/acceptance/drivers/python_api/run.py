@@ -48,12 +48,22 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedRow,
+    CalculatedValue,
+    confirm_cells,
+    confirm_problem,
+    confirm_total,
+    find_calculated,
+)
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
+    ExpressionProblem,
     ResultsRefusal,
     SubmissionRefusal,
 )
 from tests.acceptance.drivers.python_api.listing import find_network_summary
+from tests.acceptance.drivers.python_api.network import describe_problem
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -67,19 +77,29 @@ from tests.acceptance.drivers.solved_values import (
 )
 from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
-from tz_ps_composer import NetworkNotFoundError, Project, ProjectNotFoundError
+from tz_ps_composer import (
+    NetworkNotFoundError,
+    NetworkNotSolvedError,
+    Project,
+    ProjectNotFoundError,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
+    from tz_ps_models import (
+        DerivedValueResult,
+        DerivedValueResults,
+        MethodAvailability,
+        RunValueTable,
+        VersionId,
+    )
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import (
         DerivedValueCells,
         DerivedValueEntry,
-        ExpressionProblem,
         SeriesKey,
         VersionFinding,
     )
@@ -127,6 +147,9 @@ class PythonRunDriver:
         self._versions_before = 0
         self._cancel_refusal: Exception | None = None
         self._cancels: list[Exception | None] = []
+        self._calculation: DerivedValueResults | None = None
+        self._calculation_refusal: Exception | None = None
+        self._calculated_network = ("", "")
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -552,31 +575,72 @@ class PythonRunDriver:
         confirm_values(f"the total of {expression!r}", [found], [total])
 
     def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        key, version = run.runner.get_authored_version(run.run_id)
+        project = Project.get(key.project)
+        held = (
+            project.get_network_record(key.name).derived_values
+            if drafts is None
+            else [_build_derived_value(draft) for draft in drafts]
+        )
+        self._calculation = project.calculate_derived_values(
+            key.name, version_id=version, derived_values=held
+        )
 
-    def calculate_results_derived_values(self) -> None:
-        raise NotImplementedError
+    def calculate_results_derived_values(self, project: str, network: str) -> None:
+        self._calculated_network = (project, network)
+        try:
+            self._calculation = Project.get(project).calculate_derived_values(network)
+        except NetworkNotSolvedError as refusal:
+            self._calculation_refusal = refusal
+
+    def _get_calculation(self) -> DerivedValueResults:
+        if self._calculation is None:
+            raise AssertionError(
+                f"expected derived values worked out, found {self._calculation_refusal!r}"
+            )
+        return self._calculation
+
+    def _list_calculated(self) -> list[CalculatedValue]:
+        return [_describe_calculated(result) for result in self._get_calculation().results]
 
     def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
-        raise NotImplementedError
+        confirm_cells(find_calculated(self._list_calculated(), name), cells)
+
+    def confirm_calculated_total(self, name: str, total: float) -> None:
+        confirm_total(find_calculated(self._list_calculated(), name), total)
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None:
-        raise NotImplementedError
+        found = find_calculated(self._list_calculated(), name).unit
+        if found != unit:
+            raise AssertionError(f"expected {name!r} in {unit!r}, found {found!r}")
 
     def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
-        raise NotImplementedError
+        confirm_problem(find_calculated(self._list_calculated(), name), problem)
 
     def confirm_calculated_names(self, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        found = [held.name for held in self._list_calculated()]
+        if found != list(names):
+            raise AssertionError(f"expected derived values {list(names)}, found {found}")
 
     def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None:
-        raise NotImplementedError
+        found = list(self._get_calculation().record.timesteps)
+        if found != list(snapshots):
+            raise AssertionError(f"expected the snapshots {list(snapshots)}, found {found}")
 
     def confirm_calculated_at_current_version(self) -> None:
-        raise NotImplementedError
+        project, network = self._calculated_network
+        current = Project.get(project).get_network_record(network).version.version_id
+        found = self._get_calculation().record.version.version_id
+        if found != current:
+            raise AssertionError(f"expected the current version {current!r}, found {found!r}")
 
     def confirm_calculation_refused_as_unsolved(self) -> None:
-        raise NotImplementedError
+        if not isinstance(self._calculation_refusal, NetworkNotSolvedError):
+            raise AssertionError(
+                f"expected a NetworkNotSolvedError, found {self._calculation_refusal!r} "
+                f"and the answer {self._calculation}"
+            )
 
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         result = self._calculate_derived_result(expression)
@@ -887,3 +951,51 @@ def _read_series(network: Network, component_type: str, name: str, attribute: st
     if values is None:
         raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
     return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]
+
+
+def _build_derived_value(draft: DerivedValueEntry) -> DerivedValue:
+    return DerivedValue(
+        name=draft.name,
+        expression=draft.expression,
+        unit=draft.unit,
+        description=draft.description,
+    )
+
+
+def _describe_calculated(result: DerivedValueResult) -> CalculatedValue:
+    held = result.derived_value
+    problem = result.problem
+    return CalculatedValue(
+        name=held.name,
+        unit=held.unit,
+        dimensions=() if result.cells is None else _list_dimensions(result.cells),
+        rows=None if result.cells is None else _list_rows(result.cells),
+        problem=None if problem is None else describe_problem(problem),
+    )
+
+
+def _list_dimensions(cells: Cells) -> tuple[str, ...]:
+    return (
+        *(("components",) if cells.components is not None else ()),
+        *(("time",) if cells.has_time else ()),
+    )
+
+
+def _list_rows(cells: Cells) -> tuple[CalculatedRow, ...]:
+    names = cells.components if cells.components is not None else (None,)
+    totals = cells.calculate_totals()
+    return tuple(
+        CalculatedRow(
+            component=name,
+            total=totals[index],
+            values=tuple(
+                float(value) if is_held else None
+                for value, is_held in zip(
+                    cells.values[index].tolist(), cells.is_held[index].tolist(), strict=True
+                )
+            )
+            if cells.has_time
+            else None,
+        )
+        for index, name in enumerate(names)
+    )

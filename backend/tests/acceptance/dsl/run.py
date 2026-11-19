@@ -474,7 +474,8 @@ class RunDsl:
         self._driver.calculate_derived_values(parse_derived_values(table))
 
     def calculate_results_derived_values(self) -> None:
-        self._driver.calculate_results_derived_values()
+        project, network, *_ = self._build_submission()
+        self._driver.calculate_results_derived_values(project, network)
 
     def confirm_calculated_number(self, name: str, value: float) -> None:
         self._driver.confirm_calculated_cells(name, DerivedValueCells((), {None: [value]}))
@@ -493,7 +494,7 @@ class RunDsl:
         self._driver.confirm_calculated_cells(name, DerivedValueCells((), {}))
 
     def confirm_calculated_not_a_number(self, name: str) -> None:
-        self._driver.confirm_calculated_cells(name, DerivedValueCells((), {None: [math.nan]}))
+        self._driver.confirm_calculated_total(name, math.nan)
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None:
         self._driver.confirm_calculated_unit(name, unit)
