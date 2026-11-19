@@ -108,6 +108,22 @@ export function compareVersionsQueryOptions(
 	};
 }
 
+export function CompareVersionsFailed({
+	error,
+	onRetry,
+}: {
+	error: unknown;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div className="flex flex-col gap-1 px-5 py-4">
+			<p className="font-medium">{t`The comparison could not be read.`}</p>
+			<ReadFailed error={error} onRetry={onRetry} />
+		</div>
+	);
+}
+
 export function CompareVersions({
 	project,
 	name,
@@ -162,7 +178,9 @@ export function CompareVersions({
 		<Card
 			aria-labelledby={title}
 			aria-busy={
-				loading || (picked && (comparison.isPending || registry.pending))
+				loading ||
+				(picked &&
+					(comparison.isPending || (registry.pending && !registry.error)))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
@@ -225,18 +243,14 @@ export function CompareVersions({
 					</EmptyContent>
 				</Empty>
 			) : comparison.isError ? (
-				<div className="flex flex-col gap-1 px-5 py-4">
-					<p className="font-medium">{t`The comparison could not be read.`}</p>
-					<ReadFailed
-						error={comparison.error}
-						onRetry={() => void comparison.refetch()}
-					/>
-				</div>
+				<CompareVersionsFailed
+					error={comparison.error}
+					onRetry={() => void comparison.refetch()}
+				/>
 			) : registry.error ? (
-				<ReadFailed
+				<CompareVersionsFailed
 					error={registry.error}
 					onRetry={registry.retry}
-					className="px-5 py-4"
 				/>
 			) : (
 				shown !== undefined &&

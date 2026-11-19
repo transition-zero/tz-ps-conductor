@@ -101,9 +101,14 @@ export const Route = createFileRoute(
 		});
 	},
 	loaderDeps: ({ search: { from, to } }) => ({ from, to }),
-	// Not awaited: the version panel draws without waiting for the compare.
-	loader: ({ context: { queryClient }, params, deps: { from, to } }) => {
-		if (from && to && from !== to) {
+	// Not awaited: the version panel draws without waiting for the compare. Only a pair
+	// `beforeLoad` checked against the list is read; the page resolves any other.
+	loader: ({
+		context: { queryClient, checked },
+		params,
+		deps: { from, to },
+	}) => {
+		if (checked && from && to && from !== to) {
 			void queryClient.prefetchQuery(
 				compareVersionsQueryOptions(params.project, params.name, from, to),
 			);

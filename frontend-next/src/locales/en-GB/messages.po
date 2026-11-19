@@ -812,9 +812,10 @@ msgstr "current version"
 msgid "Current version"
 msgstr "Current version"
 
+#. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
-msgid "curve · {points, plural, one {# point} other {# points}}"
-msgstr "curve · {points, plural, one {# point} other {# points}}"
+msgid "curve · {0, plural, one {# point} other {# points}}"
+msgstr "curve · {0, plural, one {# point} other {# points}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
@@ -1648,6 +1649,10 @@ msgstr "Open on GitHub"
 #: src/features/networks/constraints-card.tsx
 msgid "Open table"
 msgstr "Open table"
+
+#: src/features/history/compare-table.tsx
+msgid "Open table for {label}"
+msgstr "Open table for {label}"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"

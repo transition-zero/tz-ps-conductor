@@ -25,7 +25,10 @@ export function useCompareFramework(
 		})),
 	});
 	const reads = needed ? [types, ...descriptions] : [];
-	const failed = reads.filter((read) => read.isError);
+	// A failed refresh keeps the data it had, so only a read with none stops the table.
+	const failed = reads.filter(
+		(read) => read.isError && read.data === undefined,
+	);
 	return {
 		declared: types.data?.items,
 		fieldsOf: (token: string) =>

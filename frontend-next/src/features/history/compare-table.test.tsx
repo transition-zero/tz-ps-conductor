@@ -17,6 +17,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
@@ -26,6 +27,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -47,7 +49,8 @@ let types: { token: string; glyph: TypeGlyph; rank: number }[];
 let labels: Record<string, Record<string, string>>;
 let curves: string[];
 let registryReads: string[];
-let registry: () => Response | "pending" | undefined;
+let registry: (read: string) => Response | "pending" | undefined;
+let registryFramework: string;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -210,6 +213,7 @@ beforeEach(() => {
 	curves = [];
 	registryReads = [];
 	registry = () => undefined;
+	registryFramework = "pypsa";
 	server.use(
 		getGetNetworkMockHandler(() => current),
 		getGetNetworkVersionMockHandler(({ params }) => ({
@@ -233,16 +237,22 @@ beforeEach(() => {
 				to: { ...read.to, version_id: String(to) },
 			};
 		}),
-		getListFrameworkComponentTypesMockHandler(async () => {
+		getListFrameworkComponentTypesMockHandler(async ({ params }) => {
+			if (params.framework !== registryFramework) {
+				throw problem(404, "/problems/framework-not-found", "No framework.");
+			}
 			registryReads.push("types");
-			const answer = registry();
+			const answer = registry("types");
 			if (answer === "pending") await new Promise(() => {});
 			if (answer instanceof Response) throw answer;
 			return { items: types.map(typeSummary) };
 		}),
 		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.framework !== registryFramework) {
+				throw problem(404, "/problems/framework-not-found", "No framework.");
+			}
 			registryReads.push(String(params.type));
-			const answer = registry();
+			const answer = registry(String(params.type));
 			if (answer === "pending") await new Promise(() => {});
 			if (answer instanceof Response) throw answer;
 			return description(String(params.type));
@@ -293,19 +303,19 @@ function row(rows: ReturnType<typeof within>, name: string) {
 
 // The table body
 
-test("the table groups each changed type by attribute then component, and counts every change", async () => {
+test("a hand-built response shaped as mockup 1 groups each changed type by attribute then component, and counts every change", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
 	const links = await group("Links");
 	expect(
-		links.getByRole("button", { name: /2 changes to P Nom p_nom/ }),
+		links.getByRole("button", { name: /2 changes to P Nom 2 changed/ }),
 	).toHaveTextContent("2 changed");
 	const generators = await group("Generators");
 	expect(
 		generators.getByRole("button", {
-			name: /1 change to Marginal Cost marginal_cost/,
+			name: /1 change to Marginal Cost 1 changed/,
 		}),
 	).toHaveTextContent("1 changed");
 	expect(
@@ -313,7 +323,7 @@ test("the table groups each changed type by attribute then component, and counts
 	).toHaveTextContent("2 added");
 	const constraints = await group("Global constraints");
 	expect(
-		constraints.getByRole("button", { name: "1 change to constant 1 changed" }),
+		constraints.getByRole("button", { name: "1 change to Constant 1 changed" }),
 	).toBeVisible();
 	expect(
 		table()
@@ -330,7 +340,7 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom p_nom 2 changed");
+	const rows = await open("2 changes to P Nom 2 changed");
 
 	// Assert
 	expect(
@@ -382,10 +392,8 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const costs = await open(
-		"2 changes to Marginal Cost marginal_cost 2 changed",
-	);
-	const carriers = await open("1 change to carrier 1 changed");
+	const costs = await open("2 changes to Marginal Cost 2 changed");
+	const carriers = await open("1 change to Carrier 1 changed");
 
 	// Assert
 	expect(row(costs, "Wind").getByText("↑ +1.5")).toBeVisible();
@@ -399,7 +407,7 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	expect(gas.queryByText(/[↑↓]/)).toBeNull();
 	const wind = row(carriers, "Wind");
 	expect(
-		wind.getByRole("link", { name: "Wind, carrier, Compare: offshore" }),
+		wind.getByRole("link", { name: "Wind, Carrier, Compare: offshore" }),
 	).toBeVisible();
 	expect(wind.queryByText(/[↑↓]/)).toBeNull();
 });
@@ -449,11 +457,11 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom p_nom 2 changed");
+	const rows = await open("2 changes to P Nom 2 changed");
 
 	// Assert
 	expect(
-		(await group("Links")).getByRole("link", { name: "Open table" }),
+		(await group("Links")).getByRole("link", { name: "Open table for Links" }),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v6/components/links",
@@ -478,12 +486,12 @@ test("when Compare is Current, its links go to the network's own Components tab"
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
 
 	// Act
-	const rows = await open("1 change to constant 1 changed");
+	const rows = await open("1 change to Constant 1 changed");
 
 	// Assert
 	expect(
 		(await group("Global constraints")).getByRole("link", {
-			name: "Open table",
+			name: "Open table for Global constraints",
 		}),
 	).toHaveAttribute(
 		"href",
@@ -491,7 +499,7 @@ test("when Compare is Current, its links go to the network's own Components tab"
 	);
 	expect(
 		row(rows, "CO2 cap").getByRole("link", {
-			name: "CO2 cap, constant, Compare: 10,000",
+			name: "CO2 cap, Constant, Compare: 10,000",
 		}),
 	).toHaveAttribute(
 		"href",
@@ -636,6 +644,7 @@ test("No differences only when every section is unchanged", async () => {
 test("a Calliope compare groups by the framework's declared types, with their labels and order", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
+	registryFramework = "calliope";
 	types = [
 		{ token: "nodes", glyph: "node", rank: 10 },
 		{ token: "techs", glyph: "technology", rank: 20 },
@@ -652,6 +661,10 @@ test("a Calliope compare groups by the framework's declared types, with their la
 					{
 						name: "battery:Z1",
 						fields: [{ field: "flow_cap_max", from: 10, to: 20 }],
+					},
+					{
+						name: "battery:Z2",
+						fields: [{ field: "flow_cap_max", from: 10, to: 25 }],
 					},
 				],
 			},
@@ -678,17 +691,18 @@ test("a Calliope compare groups by the framework's declared types, with their la
 			.getAllByRole("heading", { level: 3 })
 			.map((heading) => heading.textContent),
 	).toEqual(["Techs", "Tech nodes"]);
-	expect(
-		(await group("Techs")).getByRole("button", {
-			name: /1 change to Storage cap cost cost_storage_cap/,
-		}),
-	).toBeVisible();
-	expect(
-		(await group("Tech nodes")).getByRole("button", {
-			name: /1 change to flow_cap_max/,
-		}),
-	).toBeVisible();
-	expect(table().getByText("2 changes")).toBeVisible();
+	const cells = (rows: ReturnType<typeof within>, name: string) =>
+		row(rows, name)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent);
+	const techs = await open(
+		"1 change to Storage cap cost cost_storage_cap 1 changed",
+	);
+	expect(cells(techs, "battery")).toEqual(["200", "150", "↓ −50"]);
+	const nodes = await open("2 changes to flow_cap_max 2 changed");
+	expect(cells(nodes, "battery:Z1")).toEqual(["10", "20", "↑ +10"]);
+	expect(cells(nodes, "battery:Z2")).toEqual(["10", "25", "↑ +15"]);
+	expect(table().getByText("3 changes")).toBeVisible();
 });
 
 // States
@@ -760,7 +774,7 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 test("an open attribute stays open while an uncached pair reads", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
-	await open("2 changes to P Nom p_nom 2 changed");
+	await open("2 changes to P Nom 2 changed");
 	let release = () => {};
 	comparison = () =>
 		new Promise((resolve) => {
@@ -817,8 +831,8 @@ test("one component with several changed fields counts each, in the registry's f
 	expect(
 		generators.getAllByRole("button").map((button) => button.textContent),
 	).toEqual([
-		"1 change to P Nom p_nom 1 changed",
-		"2 changes to Marginal Cost marginal_cost 2 changed",
+		"1 change to P Nom 1 changed",
+		"2 changes to Marginal Cost 2 changed",
 	]);
 	expect(table().getByText("3 changes")).toBeVisible();
 });
@@ -868,7 +882,7 @@ test("a field named added and the added components open apart", async () => {
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	await open("1 change to added 1 changed");
+	await open("1 change to Added 1 changed");
 
 	// Assert
 	expect(
@@ -914,12 +928,12 @@ test("values read as the registry describes them: curves, lists, true and false,
 			.map((cell) => cell.textContent);
 
 	// Assert
-	expect(await cells("1 change to efficiency 1 changed")).toEqual([
+	expect(await cells("1 change to Efficiency 1 changed")).toEqual([
 		"curve · 2 points",
 		"curve · 3 points",
 		"",
 	]);
-	expect(await cells("1 change to bus 1 changed")).toEqual([
+	expect(await cells("1 change to Bus 1 changed")).toEqual([
 		'["Z1","Z2"]',
 		'["Z1"]',
 		"",
@@ -929,15 +943,17 @@ test("values read as the registry describes them: curves, lists, true and false,
 		'{"a":2}',
 		"",
 	]);
-	expect(await cells("1 change to committable 1 changed")).toEqual([
+	expect(await cells("1 change to Committable 1 changed")).toEqual([
 		"false",
 		"true",
 		"",
 	]);
-	expect(
-		await cells("1 change to Marginal Cost marginal_cost 1 changed"),
-	).toEqual(["1", "1.0000001", "↑ +0.0000001"]);
-	expect(await cells("1 change to P Nom p_nom 1 changed")).toEqual([
+	expect(await cells("1 change to Marginal Cost 1 changed")).toEqual([
+		"1",
+		"1.0000001",
+		"↑ +0.0000001",
+	]);
+	expect(await cells("1 change to P Nom 1 changed")).toEqual([
 		"(empty)",
 		"5",
 		"",
@@ -991,6 +1007,141 @@ test("a compare with no component changes reads nothing from the framework", asy
 	// Assert
 	expect(await table().findByText("Also changed: description")).toBeVisible();
 	expect(registryReads).toEqual([]);
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
+});
+
+test("a curve changed at the same number of points names its points", async () => {
+	// Arrange
+	curves = ["efficiency"];
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: {
+				added: [],
+				removed: [],
+				changed: [
+					{
+						name: "Wind",
+						fields: [
+							{
+								field: "efficiency",
+								from: { "0": 0.3, "1": 0.4 },
+								to: { "0": 0.3, "1": 0.5 },
+							},
+						],
+					},
+				],
+			},
+		},
+	};
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Act
+	const wind = row(await open("1 change to Efficiency 1 changed"), "Wind");
+
+	// Assert
+	const after = wind.getByRole("link", {
+		name: "Wind, Efficiency, Compare: curve · 2 points (0: 0.3, 1: 0.5)",
+	});
+	expect(after).toHaveTextContent("curve · 2 points");
+	expect(after).toHaveAttribute("title", "0: 0.3, 1: 0.5");
+	expect(
+		wind.getByRole("link", {
+			name: "Wind, Efficiency, Base: curve · 2 points (0: 0.3, 1: 0.4)",
+		}),
+	).toHaveAttribute("title", "0: 0.3, 1: 0.4");
+});
+
+test("each Open table link names its type", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(
+		(await group("Generators")).getByRole("link", {
+			name: "Open table for Generators",
+		}),
+	).toHaveTextContent("Open table");
+	expect(
+		(await group("Links")).getByRole("link", { name: "Open table for Links" }),
+	).toBeVisible();
+});
+
+test("one changed type's description failing shows the failure with its title, and Try again reads it again", async () => {
+	// Arrange
+	registry = (read) =>
+		read === "generators"
+			? problem(503, "/problems/unavailable", "The generators did not load.")
+			: undefined;
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	expect(
+		await table().findByText("The generators did not load."),
+	).toBeVisible();
+	expect(table().getByText("The comparison could not be read.")).toBeVisible();
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
+
+	// Act
+	registry = () => undefined;
+	await userEvent.click(table().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await group("Generators")).toBeTruthy();
+});
+
+test("a failed refresh of the framework's types keeps the table it already drew", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v4&to=v6`,
+	});
+	await group("Links");
+	registry = () =>
+		problem(503, "/problems/unavailable", "The registry did not answer.");
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+		}),
+	);
+
+	// Assert
+	expect(registryReads.filter((read) => read === "types")).toHaveLength(2);
+	expect(await group("Links")).toBeTruthy();
+	expect(table().queryByText("The registry did not answer.")).toBeNull();
+});
+
+test("a link the route could not check does not start a compare of its ids", async () => {
+	// Arrange
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v99` });
+
+	// Assert
+	expect(await screen.findByText("Pick one more")).toBeVisible();
+	expect(compared).toEqual([]);
+});
+
+test("a failed description shows at once, and the card is not busy, while the types still read", async () => {
+	// Arrange
+	registry = (read) =>
+		read === "types"
+			? "pending"
+			: read === "generators"
+				? problem(503, "/problems/unavailable", "The generators did not load.")
+				: undefined;
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(
+		await table().findByText("The generators did not load."),
+	).toBeVisible();
 	expect(
 		screen.getByRole("region", { name: "Compare versions" }),
 	).toHaveAttribute("aria-busy", "false");

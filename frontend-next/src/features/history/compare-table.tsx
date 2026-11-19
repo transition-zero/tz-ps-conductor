@@ -8,9 +8,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
 import {
-	COMPARE_BASE,
 	COMPARE_COMPARE,
-	COMPARE_DELTA,
 	COMPARE_GRID,
 	COMPARE_NAME,
 	COMPARE_VALUE,
@@ -33,12 +31,18 @@ import { ScrollArea } from "@/ui/scroll-area";
 const VALUE_LINK =
 	"block truncate tabular-nums underline-offset-4 hover:underline";
 
-const ROW = cn(COMPARE_GRID, "px-5 py-1.5");
+// The rows line up with COMPARE_GRID's tracks: across a width W, with 20px at each side
+// and 16px between tracks, Base starts at 35%W + 11.6px and Compare at 60%W + 5.6px.
+// Chromium ignores a calc() column width, so the columns are 35/25/25/15% and the
+// cells' start padding makes up the pixels.
+const ROW_NAME =
+	"truncate py-1.5 ps-15.5 pe-4 text-start font-normal text-foreground-secondary";
 
-const ROW_NAME = cn(
-	COMPARE_NAME,
-	"truncate ps-10.5 text-start font-normal text-foreground-secondary",
-);
+const ROW_BASE = "truncate py-1.5 ps-3 pe-2.5";
+
+const ROW_COMPARE = "truncate py-1.5 ps-1.5 pe-4";
+
+const ROW_DELTA = "py-1.5 pe-5 text-end";
 
 function useNumber() {
 	const { i18n } = useLingui();
@@ -51,44 +55,60 @@ function useNumber() {
 	};
 }
 
+// `detail` spells out what `text` sums up, such as a curve's points.
 function useShown() {
 	const { t, i18n } = useLingui();
-	return (value: unknown, field: FieldDescription | undefined): string => {
-		if (value === null || value === undefined) return t`default`;
-		if (value === "") return t`(empty)`;
-		if (typeof value === "number") {
-			return i18n.number(value, { maximumSignificantDigits: 15 });
+	const number = (value: unknown) =>
+		typeof value === "number"
+			? i18n.number(value, { maximumSignificantDigits: 15 })
+			: String(value);
+	return (
+		value: unknown,
+		field: FieldDescription | undefined,
+	): { text: string; detail?: string } => {
+		if (value === null || value === undefined) return { text: t`default` };
+		if (value === "") return { text: t`(empty)` };
+		if (typeof value === "number") return { text: number(value) };
+		if (typeof value === "boolean") {
+			return { text: value ? t`true` : t`false` };
 		}
-		if (typeof value === "boolean") return value ? t`true` : t`false`;
 		if (typeof value === "object") {
 			if (field?.curve != null && !Array.isArray(value)) {
-				const points = Object.keys(value).length;
-				return t`curve · ${plural(points, { one: "# point", other: "# points" })}`;
+				const points = Object.entries(value).sort(
+					([a], [b]) => Number(a) - Number(b) || (a < b ? -1 : 1),
+				);
+				return {
+					text: t`curve · ${plural(points.length, { one: "# point", other: "# points" })}`,
+					detail: points.map(([x, y]) => `${x}: ${number(y)}`).join(", "),
+				};
 			}
-			return JSON.stringify(value);
+			return { text: JSON.stringify(value) };
 		}
-		return String(value);
+		return { text: String(value) };
 	};
 }
 
+// A label that only spells out the field name, such as "P Nom" for `p_nom`, gets no key.
 function fieldTitle(field: string, display: string | undefined) {
 	const label = (display ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim();
-	return label && label.toLowerCase() !== field.toLowerCase()
-		? { label, key: field }
-		: { label: field, key: null };
+	const spoken = (text: string) => text.replaceAll("_", " ").toLowerCase();
+	if (!label) return { label: field, key: null };
+	return spoken(label) === spoken(field)
+		? { label, key: null }
+		: { label, key: field };
 }
 
 function Delta({ from, to }: { from: unknown; to: unknown }) {
 	const number = useNumber();
 	if (typeof from !== "number" || typeof to !== "number" || from === to) {
-		return <td className={COMPARE_DELTA} />;
+		return <td className={ROW_DELTA} />;
 	}
 	const size = number(Math.abs(to - from));
 	const rising = to > from;
 	return (
 		<td
 			className={cn(
-				COMPARE_DELTA,
+				ROW_DELTA,
 				"tabular-nums",
 				rising ? "text-success" : "text-destructive",
 			)}
@@ -152,8 +172,14 @@ function CompareTableRow({
 				<table
 					id={rows}
 					aria-label={label}
-					className="block w-full border-t border-dashed py-1"
+					className="w-full table-fixed border-t border-dashed"
 				>
+					<colgroup>
+						<col className="w-7/20" />
+						<col className="w-1/4" />
+						<col className="w-1/4" />
+						<col className="w-3/20" />
+					</colgroup>
 					<thead className="sr-only">
 						<tr>
 							<th scope="col">{t`Component`}</th>
@@ -162,7 +188,7 @@ function CompareTableRow({
 							<th scope="col">{t`Delta`}</th>
 						</tr>
 					</thead>
-					<tbody className="block">{children}</tbody>
+					<tbody>{children}</tbody>
 				</table>
 			)}
 		</div>
@@ -248,21 +274,21 @@ function CompareTableGroup({
 				onToggle={() => onToggle(id)}
 			>
 				{rows.map((row) => (
-					<tr key={row.name} className={ROW}>
+					<tr key={row.name}>
 						<th scope="row" className={ROW_NAME}>
 							{row.name}
 						</th>
 						{(["from", "to"] as const).map((side) => {
-							const value = shown(row[side], description);
+							const { text, detail } = shown(row[side], description);
+							const value = detail === undefined ? text : `${text} (${detail})`;
 							const component = row.name;
 							return (
 								<td
 									key={side}
 									className={cn(
-										COMPARE_VALUE,
 										side === "from"
-											? cn(COMPARE_BASE, "text-muted-foreground")
-											: "text-foreground",
+											? cn(ROW_BASE, "text-muted-foreground")
+											: cn(ROW_COMPARE, "text-foreground"),
 									)}
 								>
 									<Link
@@ -272,9 +298,10 @@ function CompareTableGroup({
 												? t`${component}, ${words}, Base: ${value}`
 												: t`${component}, ${words}, Compare: ${value}`
 										}
+										title={detail}
 										className={VALUE_LINK}
 									>
-										{value}
+										{text}
 									</Link>
 								</td>
 							);
@@ -294,6 +321,7 @@ function CompareTableGroup({
 				</h3>
 				<Link
 					{...at(versions.to)}
+					aria-label={t`Open table for ${label}`}
 					className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 				>
 					{t`Open table`}
@@ -315,21 +343,15 @@ function CompareTableGroup({
 								onToggle={() => onToggle(id)}
 							>
 								{names.map((component) => (
-									<tr key={component} className={ROW}>
+									<tr key={component}>
 										<th scope="row" className={ROW_NAME}>
 											{component}
 										</th>
-										<td
-											className={cn(
-												COMPARE_VALUE,
-												COMPARE_BASE,
-												"text-muted-foreground",
-											)}
-										>
+										<td className={cn(ROW_BASE, "text-muted-foreground")}>
 											{base}
 										</td>
-										<td className={COMPARE_VALUE}>{compare}</td>
-										<td className={COMPARE_DELTA} />
+										<td className={ROW_COMPARE}>{compare}</td>
+										<td className={ROW_DELTA} />
 									</tr>
 								))}
 							</CompareTableRow>
@@ -391,7 +413,7 @@ export function CompareTable({
 	}
 	const also = others.map((section) => sectionNames[section]).join(", ");
 	return (
-		<ScrollArea className="min-h-0 flex-1">
+		<ScrollArea className="min-h-0 flex-1" viewportClassName="scroll-pt-10">
 			<div className="pb-16">
 				{groups.map((group) => (
 					<CompareTableGroup

@@ -6,6 +6,7 @@ import type {
 	Run,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCompareNetworkVersionsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -91,6 +92,23 @@ beforeEach(() => {
 			version_id: String(params.versionId),
 		})),
 		getListNetworkVersionsMockHandler(() => ({ items: versions })),
+		getCompareNetworkVersionsMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const span = { count: 0, first: null, last: null };
+			const none = { added: [], removed: [], changed: [] };
+			return {
+				from: { ...version(1), version_id: String(asked.get("from")) },
+				to: { ...version(2), version_id: String(asked.get("to")) },
+				timesteps: { changed: false, from: span, to: span },
+				description: { changed: false, from: "", to: "" },
+				components: {},
+				series: none,
+				constraints: none,
+				derived_values: none,
+				snapshot_weightings: { changed: false, weightings: [] },
+				summary: { added: 0, removed: 0, changed: 0 },
+			};
+		}),
 		getListFrameworkComponentTypesMockHandler({ items: [] }),
 		getGetNetworkSnapshotWeightingsMockHandler({
 			version_id: "v7",
@@ -405,6 +423,7 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 	await expectPair("v3", "v5");
 	expect(await row(3)).toHaveAttribute("aria-pressed", "true");
 	expect(panel().getByText("2 picked")).toBeVisible();
+	expect(await screen.findByText("No differences")).toBeVisible();
 });
 
 test("a page cleared by clicking both picks stays cleared on reload", async () => {

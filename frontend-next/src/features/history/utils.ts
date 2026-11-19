@@ -297,9 +297,10 @@ function changedFields(changes: {
 	);
 }
 
-// Rows each section other than the component types draws when it changed. A time axis
-// or weighting that changed with equal summaries is one row: "Labels differ", "Values differ".
-function sectionChanges(
+// The rows each section other than the component types draws when it changed, which
+// the header's count adds up. A time axis or weighting that changed with equal summaries
+// is one row: "Labels differ", "Values differ".
+export function sectionChanges(
 	comparison: NetworkVersionComparison,
 ): Record<CompareSection, number> {
 	const { timesteps, snapshot_weightings, series } = comparison;
