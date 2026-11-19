@@ -16,6 +16,13 @@ Feature: Preview what a reference in an expression reads
     Then the preview matches 2 components and shows "gas_north, gas_south"
     And the preview holds "gas_north: 20 then 20, gas_south: 0 then 0" over components and time
 
+  Scenario: A derived value's preview reads its output from the solved version after an edit
+    Given a project with the "two-bus" network
+    When the modeller solves the network
+    And the modeller changes generator "gas_north" to a marginal_cost of 70
+    And the modeller previews "Generator[carrier="gas"].p" as a derived value
+    Then the preview holds "gas_north: 20 then 20, gas_south: 0 then 0" over components and time
+
   Scenario: A constraint's preview shows the values of an input
     Given a project with the "two-bus" network
     When the modeller solves the network
