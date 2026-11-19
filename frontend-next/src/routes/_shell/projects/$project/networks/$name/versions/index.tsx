@@ -5,6 +5,7 @@ import {
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { compareVersionsQueryOptions } from "@/features/history/compare-versions";
 import {
 	HistoryPage,
 	HistoryPageSkeleton,
@@ -98,6 +99,20 @@ export const Route = createFileRoute(
 			replace: true,
 			state: (previous) => ({ ...previous, historyChecked: true }),
 		});
+	},
+	loaderDeps: ({ search: { from, to } }) => ({ from, to }),
+	// Not awaited: the version panel draws without waiting for the compare. Only a pair
+	// `beforeLoad` checked against the list is read; the page resolves any other.
+	loader: ({
+		context: { queryClient, checked },
+		params,
+		deps: { from, to },
+	}) => {
+		if (checked && from && to && from !== to) {
+			void queryClient.prefetchQuery(
+				compareVersionsQueryOptions(params.project, params.name, from, to),
+			);
+		}
 	},
 	pendingComponent: HistoryPageSkeleton,
 	component: function History() {
