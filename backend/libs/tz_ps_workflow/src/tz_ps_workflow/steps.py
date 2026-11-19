@@ -27,7 +27,6 @@ from tz_ps_runner import RunFinishedError, RunWritingResultsError, SolveRun
 
 from tz_ps_conductor import ComponentHandle, Network, Project
 from tz_ps_conductor.dependencies import get_workflow_run_store
-from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.save_refusal import set_save_refusal
 from tz_ps_workflow._branch_results import BranchResults
 from tz_ps_workflow._changes import AttributeChange
@@ -71,7 +70,6 @@ from tz_ps_workflow.errors import (
     DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
-    SaveTargetError,
     SolveFailedError,
     UnreadableResultError,
     UnsetAttributeError,
@@ -433,7 +431,10 @@ def _free_solve_input(keys: HandoverKeys) -> None:
     version=1,
     label="Save",
     group="Persistence",
-    description="Saves the network as a new version of a network, or as a new network.",
+    description=(
+        "Writes the network to a project. Name exactly one of as_new_version_of, a network "
+        "the project holds, and as_new_network, a network it does not."
+    ),
 )
 def save(
     net: Network,
@@ -600,36 +601,3 @@ def _find_float(value: object) -> float | None:
         return float(value)
     except OverflowError:
         return None
-
-
-def _get_operand(changed: AttributeChange) -> float:
-    operand = _find_float(changed.value)
-    if operand is None or not math.isfinite(operand):
-        raise InvalidOperandError(f"{changed!r} holds no finite number")
-    return operand
-
-
-def _find_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    try:
-        return float(value)
-    except OverflowError:
-        return None
-
-
-def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if target.version_id is not None:
-        raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
-        )
-    info = run_in_project(
-        Project.build_default_factory(),
-        target.project,
-        lambda project: project.save_network_as(
-            net, target.name, title=title, authored_by=authored_by
-        ),
-    )
-    return target.model_copy(update={"version_id": info.version_id})
