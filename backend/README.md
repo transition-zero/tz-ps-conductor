@@ -559,8 +559,8 @@ the run page's Log tab shows them as they arrive.
 
 - **The cap.** Each attempt keeps its first `log_head_lines` and its last
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
-  source `composer` says how many. When DBOS recovers an attempt after a crash, the
-  lines that attempt wrote before are dropped, and a `composer` line says so.
+  source `conductor` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `conductor` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
   `log_poll_seconds`. The solve process passes the lines to the service through a
