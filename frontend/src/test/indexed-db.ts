@@ -19,6 +19,10 @@ interface Named {
 	// Upgrades waiting for the open connections to close.
 	closing: (() => void)[];
 }
+// A test may switch to fake timers; a request queued under them would never answer once
+// real timers are back, and draftsSettled would wait for ever.
+const realTimeout = globalThis.setTimeout.bind(globalThis);
+
 const databases = new Map<string, Named>();
 const writes = { refuse: false, abort: false, refused: 0, reads: 0 };
 // A write begun before a clear lands in the profile the clear replaced.
@@ -69,8 +73,8 @@ function request<T>(
 	transaction.abortAtCommit ||= abortAtCommit;
 	const begin = (run: () => void) =>
 		gate === undefined
-			? setTimeout(run)
-			: void gate.then(() => setTimeout(run));
+			? realTimeout(run)
+			: void gate.then(() => realTimeout(run));
 	begin(() => {
 		if (transaction.ended) {
 			return;
@@ -81,7 +85,7 @@ function request<T>(
 		if (transaction.pending > 0) {
 			return;
 		}
-		setTimeout(() => {
+		realTimeout(() => {
 			if (transaction.ended) {
 				return;
 			}
@@ -111,7 +115,7 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 		onerror: null,
 	};
 	transaction.ended = true;
-	setTimeout(() => {
+	realTimeout(() => {
 		writes.refused += 1;
 		pending.error = new DOMException("Quota exceeded", "QuotaExceededError");
 		pending.onerror?.();
@@ -336,7 +340,7 @@ export function installIndexedDb(): void {
 					onsuccess: null,
 					onerror: null,
 				};
-				setTimeout(() => {
+				realTimeout(() => {
 					refused.error = new DOMException(
 						`Database ${name} is at a higher version`,
 						"VersionError",
@@ -368,7 +372,7 @@ export function installIndexedDb(): void {
 				opening.onsuccess?.();
 			};
 			const blocking = upgrade ? held : undefined;
-			setTimeout(() => {
+			realTimeout(() => {
 				if (upgrade) {
 					for (const other of others) {
 						other.onversionchange?.();
@@ -380,7 +384,7 @@ export function installIndexedDb(): void {
 					return;
 				}
 				opening.onblocked?.();
-				(blocking ?? named.closing).push(() => setTimeout(finish));
+				(blocking ?? named.closing).push(() => realTimeout(finish));
 			});
 			return opening;
 		},
