@@ -499,7 +499,8 @@ async function readStorage(): Promise<{
 	});
 	database.close();
 	return {
-		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
+		// The page renames the key at load.
+		columns: localStorage.getItem("conductor.columns.PyPSA/generators"),
 		draft,
 	};
 }
