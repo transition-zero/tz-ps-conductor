@@ -3,6 +3,13 @@ import {
 	queryOptions,
 	useQuery,
 } from "@tanstack/react-query";
+import { callAt } from "@tz-ps-conductor/sdk/expressions/call-at";
+import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
+import {
+	readReference,
+	referenceAt,
+} from "@tz-ps-conductor/sdk/expressions/reference";
+import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
 import type { ExpressionPreview } from "@tz-ps-conductor/sdk/generated/model/expressionPreview";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
@@ -16,10 +23,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { Fragment, useMemo } from "react";
 import { CellsTable, formatCell } from "#/features/runs/cells";
-import { callAt } from "#/lib/expressions/call-at";
-import { signatureOf } from "#/lib/expressions/functions";
-import { readReference, referenceAt } from "#/lib/expressions/reference";
-import type { ExpressionMode } from "#/lib/expressions/syntax";
 import { formatCount, plural } from "#/lib/format-number";
 import { useDebounced } from "./constraint-check";
 import { targetOf, typeFieldsQueryOptions, wordsOf } from "./expression-fields";

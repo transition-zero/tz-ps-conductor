@@ -105,7 +105,7 @@ def _write_default_config(text: str) -> Path:
 
 _DEFAULT_DOCUMENT: dict[str, dict[str, object]] = {
     "storage": {"root_path": "/from-file", "warehouse_kind": "NON_VERSIONED"},
-    "logging": {"file": {"path": "/logs/composer.log"}},
+    "logging": {"file": {"path": "/logs/conductor.log"}},
     "http_server": {"host": "0.0.0.0", "port": 8081},
 }
 
@@ -141,8 +141,10 @@ def test_a_default_config_file_that_is_not_json_is_refused(
     with pytest.raises(SystemExit) as exit_info:
         configure_run(build_parser(), root=None, port=9123)
 
+    err = capsys.readouterr().err
     assert exit_info.value.code == 2
-    assert str(path) in capsys.readouterr().err
+    assert str(path) in err
+    assert ENV_VAR not in err
     assert ENV_VAR not in os.environ
 
 
@@ -156,8 +158,10 @@ def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
     with pytest.raises(SystemExit) as exit_info:
         main(["serve", "--no-open"])
 
+    err = capsys.readouterr().err
     assert exit_info.value.code == 2
-    assert repr(str(path)) in capsys.readouterr().err
+    assert repr(str(path)) in err
+    assert ENV_VAR not in err
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
@@ -341,7 +345,7 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
 
 def _read_log_file(root: Path) -> str:
-    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+    return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

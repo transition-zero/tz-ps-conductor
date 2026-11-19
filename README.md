@@ -59,13 +59,21 @@ uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
 `tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
-flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
+flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
 instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
 `tz-ps-conductor seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
 
-Everything is kept under `~/tz-ps-composer`:
+Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
+`~/tz-ps-composer`; the first start of a newer version moves that folder, with its
+`config.json`, unless `TZ_PS_CONDUCTOR_CONFIG` or `--root` names a root of its own; a
+`storage.root_path` in the old folder's own `config.json` moves with it. When both folders
+exist, the new one is used and the log says that the old one remains. Nothing moves while
+another Conductor runs on the old folder: the start refuses, and the next one moves it.
+Close every notebook and every older `serve` before you upgrade: a process that takes no
+lock on the folder, as a notebook does not, is not seen, and the move goes ahead under it.
+
 
 | Path | Holds |
 | --- | --- |
@@ -75,8 +83,8 @@ Everything is kept under `~/tz-ps-composer`:
 | `objects/` | What a solve reads and writes while it runs. |
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
-| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Conductor. See [Configuration](backend/README.md#configuration). |
+| `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional. Conductor writes it only when it moves `~/tz-ps-composer`, to rewrite a `storage.root_path` or `logging.file.path` under the old folder, through a link if `config.json` is one. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
 `storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
@@ -137,7 +145,7 @@ failed. To switch the check off, see
 
 Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
-data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
@@ -155,17 +163,26 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   anyway**.
 - **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
   Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
-  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
-  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
-  terminal and open the app as usual:
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
 
   ```bash
-  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
 - **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
   then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
+
+**Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
+the old app before you first open Conductor: on that first launch Conductor copies the old
+app's settings, port and browser storage, so your remembered columns and unsaved drafts
+carry over, and it asks you to quit the old app if it is still open. On Windows the new
+installer replaces the old app. On Linux an update from within the app
+replaces the AppImage; an AppImage you download yourself sits beside the old one. On
+macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
+opened and shows your data, delete `TZ Power System Composer.app` from Applications.
 
 **Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
@@ -193,9 +210,9 @@ starts on the Nightly channel. The choice is kept by the app, not in the Conduct
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-conductor serve` is
+Only one Conductor can use `~/tz-ps-conductor` at a time. If `tz-ps-conductor serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+are in `~/tz-ps-conductor/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
 for building the app.
 
@@ -286,7 +303,7 @@ The root `Dockerfile` builds the whole app:
 
 ```bash
 docker build -t tz-ps-conductor .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-conductor
+docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_CONDUCTOR_SEED=1 tz-ps-conductor
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
@@ -302,23 +319,24 @@ again on the same storage. Without a mount, Docker makes an anonymous volume, wh
 `--rm` deletes with the container.
 
 **Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
 the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it seeds or serves.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
-that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
+that wheel alone, with git, on a slim Python image. `TZ_PS_CONDUCTOR_SEED` set to
 anything non-empty runs `tz-ps-conductor seed` before `serve`; seeding is safe to repeat
 on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
 change the config, for example to the
-non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
-(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
+non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
@@ -329,10 +347,10 @@ you pass a config that names `storage.warehouse_settings.url`, and the password 
 lists what the database needs. Any other value of `DATABASE` stops the build.
 
 To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
-in a container named `composer-db`, builds the image and serves it on
+in a container named `conductor-db`, builds the image and serves it on
 http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
 (default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
-`composer`). Ctrl-C stops the app; the database keeps running.
+`conductor`). Ctrl-C stops the app; the database keeps running.
 `make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Import a network file

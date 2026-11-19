@@ -277,7 +277,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   (tz_ps_models), declares the `key` it is read from, and reads it with
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
   refused by name, as the conductor refuses `warehouse`.
-- **No environment variable overrides a key,** except `TZ_PS_COMPOSER_CHECK_RELEASES` over
+- **No environment variable overrides a key,** except `TZ_PS_CONDUCTOR_CHECK_RELEASES` over
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
@@ -534,7 +534,7 @@ The run and job contracts are the `RunStore` docstrings
   and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
   the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
-- **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
+- **The solve process reads its config through the inherited `TZ_PS_CONDUCTOR_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
 - **A cancel is recorded before its workflow is cancelled.** `Runner.cancel` calls
@@ -566,7 +566,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
 - **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
   process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
   no version becomes the current version, a saved `Network` becomes the version it holds,
-  and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
+  a `Network` with unsaved changes is `UnsavedNetworkError`, and a network of another
+  framework than its network variable's is `FrameworkMismatchError`), writes the text
   `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
   the record, submits the run through `get_workflow_run_executor()`, and answers a
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
@@ -725,7 +726,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
   after the change, so the read set, the loop variables and the imports see the reference
   inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
-  `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
+  `as_new_network` can name a network that does not exist yet; a network variable
   cannot, because a run pins it.
 - **`Workflow.load_module` reads a generated module back into its graph.** It takes any
   layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
@@ -745,11 +746,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
   module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
-  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_conductor` or `tz_ps_composer` (`Network`) or
-  `tz_ps_workflow` (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an
-  announced module it takes a step that the module defines, or a class that the module
-  holds. A run refuses a step of any other module with `UnknownStepError`, so the two
-  refuse the same modules.
+  or `_WORKFLOW_NAMES` in `_import_parser.py` names `M`. From an announced module
+  it takes a step that the module defines, or a class that the module holds. A run refuses a
+  step of any other module with `UnknownStepError`, so the two refuse the same modules.
 
 ### Network file imports
 

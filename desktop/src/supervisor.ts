@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
 const CONFIG_ERROR_EXIT_CODE = 2;
-const ROOT_IN_USE_EXIT_CODE = 4;
+export const ROOT_IN_USE_EXIT_CODE = 4;
 // uvicorn's STARTUP_FAILURE.
 const STARTUP_FAILURE_EXIT_CODE = 3;
 const STDERR_TAIL_CHARACTERS = 8_192;

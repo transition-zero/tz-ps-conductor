@@ -10,11 +10,15 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectResponseMock } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -148,6 +152,7 @@ beforeEach(() => {
 		getListFrameworksMockHandler({
 			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
 		}),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
 		listNetworksOf({ vn: ["scigrid-de"] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -157,6 +162,9 @@ beforeEach(() => {
 		),
 		getImportNetworkMockHandler(() => current),
 		getGetImportMockHandler(() => current),
+		getListNetworkVersionsMockHandler(empty),
+		getGetNetworkSnapshotWeightingsMockHandler(),
+		getGetNetworkVersionMockHandler(),
 	);
 });
 
@@ -504,6 +512,9 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
+	).toBeVisible();
 });
 
 test("a count of one reads in the singular", async () => {
@@ -691,4 +702,177 @@ test("a foreground import that left one value out says so in its toast", async (
 	expect(
 		await screen.findByText("Imported scigrid-de 2, 1 value left out"),
 	).toBeVisible();
+});
+
+const hourly = (count: number) =>
+	Array.from(
+		{ length: count },
+		(_, i) => `2027-01-01T${String(i).padStart(2, "0")}:00:00`,
+	);
+
+const importedWithWarnings = () =>
+	succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			component_counts: { buses: 585, lines: 852, links: 0 },
+			timesteps: hourly(24),
+		}),
+		warnings: [
+			...leftOut(2),
+			{ type: "network-file-warning", location: "Carrier", message: "no name" },
+		],
+		dropped_warnings: 3,
+	});
+
+const importedTile = () =>
+	screen.findByRole("status", { name: "Imported scigrid-de.nc" });
+
+test("an import opened from the dialog shows the Imported tile with its summary and every warning", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = importedWithWarnings();
+	await poll();
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(
+		tile.getByText(
+			"1,437 components in 2 types · 24 snapshots, 2027-01-01 00:00 to 2027-01-01 23:00",
+		),
+	).toBeVisible();
+	expect(tile.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
+		[
+			"Generator.g0.p_nom: refused",
+			"Generator.g1.p_nom: refused",
+			"Carrier: no name",
+		],
+	);
+	expect(
+		tile.getByText(
+			"3 more warnings were not kept; the server log holds them all.",
+		),
+	).toBeVisible();
+});
+
+test("an import opened from the background toast shows the Imported tile", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = importedWithWarnings();
+	await poll();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(tile.getByText("Carrier: no name")).toBeVisible();
+});
+
+test("the Imported tile's title wraps a file name too long for its column", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = importedWithWarnings();
+	await poll();
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(tile.getByText("Imported scigrid-de.nc")).toHaveClass("wrap-anywhere");
+});
+
+test("an import with no warnings shows only the summary line", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = succeeded({ buses: 1, lines: 0, snapshots: 0 });
+	await poll();
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(tile.getByText("1 component in 1 type · no time axis")).toBeVisible();
+	expect(tile.queryByRole("list")).toBeNull();
+});
+
+test("dismissing the Imported tile clears it from the history entry, so a reload does not bring it back", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await startImport();
+	current = importedWithWarnings();
+	await poll();
+	await importedTile();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
+		).toBeNull(),
+	);
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(router.history.location.state.imported).toBeUndefined();
+});
+
+test("an Imported tile meant for another network does not show", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await startImport();
+	current = importedWithWarnings();
+	await poll();
+	await importedTile();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "vn", name: "scigrid-de" },
+			state: (previous) => previous,
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "scigrid-de" }),
+	).toBeVisible();
+	expect(router.history.location.state.imported).toBeDefined();
+	expect(
+		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
+	).toBeNull();
+});
+
+test("the toast's Open is used once, so it cannot bring back a dismissed tile", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = importedWithWarnings();
+	await poll();
+	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+	await importedTile();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Open" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
+	).toBeNull();
 });

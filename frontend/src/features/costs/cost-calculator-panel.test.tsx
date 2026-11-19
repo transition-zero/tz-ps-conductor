@@ -730,7 +730,7 @@ test("remembered inputs of the wrong shape are ignored", async () => {
 	// Arrange
 	arrange();
 	localStorage.setItem(
-		"composer.costs.rate-per-unit.PyPSA/generators",
+		"conductor.costs.rate-per-unit.PyPSA/generators",
 		JSON.stringify({ rate: 7, lifetime: "25" }),
 	);
 	await renderComponentGrid();
@@ -746,7 +746,7 @@ test("a rate remembered as a percentage is not reopened as a per unit rate", asy
 	// Arrange
 	arrange();
 	localStorage.setItem(
-		"composer.costs.PyPSA/generators",
+		"conductor.costs.PyPSA/generators",
 		JSON.stringify({
 			scale: "units",
 			per: "kW",
@@ -772,7 +772,7 @@ test("the calculator still works when storage is blocked", async () => {
 	arrange();
 	const getItem = Storage.prototype.getItem;
 	const setItem = Storage.prototype.setItem;
-	const blocked = (key: string) => key.startsWith("composer.costs.");
+	const blocked = (key: string) => key.startsWith("conductor.costs.");
 	vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
 		this: Storage,
 		key,

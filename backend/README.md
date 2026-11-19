@@ -40,24 +40,40 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 
 ## Configuration
 
-One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
-file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
+One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
+file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
+Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-conductor"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
+its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
+and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
+is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
+file that cannot be read stops the move. A `storage.root_path` in that old file does not
+stop the move; it moves with the file. When `--root`, or a config supplied through
+`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
+file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
+command, exits with:
+
+- **2** when the config or the flags are refused;
+- **4** when another process holds the storage root, the old one included; nothing moves;
+- **5** when the old root could not be moved, for example after waiting 60 seconds for
+  another process that is moving it. The folder stays where it was, and the message says
+  when its config file was already rewritten.
 
 ### Checking for a newer release
 
 `GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
-`TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
+`TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
 
 ### Where a time series is stored
 
@@ -165,17 +181,17 @@ The service writes one log, to the console and to a file, in one format. Three s
 under `logging` control it:
 
 ```json
-{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-conductor/logs/service.log", "level": "INFO"}}}
 ```
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
 - `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
-  by default. With no `path`, the file is `logs/tz-ps-composer.log` under the storage
+  by default. With no `path`, the file is `logs/tz-ps-conductor.log` under the storage
   root, so `{"file": {"level": "DEBUG"}}` keeps that file and follows the storage root.
 - A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
   refuses to start with any other level or any other key under `logging`.
 
-When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+When the document has no `file` key, the log goes to `logs/tz-ps-conductor.log` under the
 storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
 midnight, and the service keeps 14 days of it.
 
@@ -233,7 +249,7 @@ sends. A record made during a request, a run or a job carries `request.id`, `run
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
-Every signal names the service `tz-ps-composer`, with the installed package version. The
+Every signal names the service `tz-ps-conductor`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
 apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section enables
 it. The service also refuses to start with telemetry on if another component, such as
@@ -297,30 +313,30 @@ Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash
-TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+TZ_PS_CONDUCTOR_CONFIG=/path/to/config.json make serve
 ```
 
 `DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
-default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+default, or `postgresql`. With no `TZ_PS_CONDUCTOR_CONFIG`, `postgresql` needs the database
 in `WAREHOUSE_URL`; with one, the document names it:
 
 ```bash
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
-in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
 `tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
+`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
 so export it first to get the same storage root `make serve` would pick:
 
 ```bash
-export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
+export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http                       # the API alone
 uv run python -m tz_ps_http             # the same
 uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
@@ -337,7 +353,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 ### Try the API
 
 `tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
+seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor` when the variable is
 unset, so export the variable above first to seed the root `make serve` uses. A store
 that already has a `sample` project is left as it is, even one without `dispatch`, and the
 POST below then answers 404. Seed, start a server, then:
@@ -400,10 +416,10 @@ caps how much of it runs at once, re-runs a solve or an import interrupted by a 
 and counts a solve's retry attempts in a way that survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
 dependency.
 
-Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-conductor"}}
 ```
 
 | Field | Default | Meaning |
@@ -426,6 +442,21 @@ started with, including across a restart.
 
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
+
+DBOS records which application owns each of its rows. The service was named
+`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
+the old name gives them to the new one before DBOS launches. The rename does not resume
+their work: this release also moves the application version, and DBOS recovers only a
+workflow whose version matches, so start-up fails each solve an older release left
+unfinished and starts each unfinished import again from its staged file. A PostgreSQL
+deployment starts fresh under the new name: nothing is renamed there.
+
+Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
+held. The new release reads only the new name. With it unset, the release reads
+`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
+reads selects another root than the old variable did, it finds none of the old networks,
+rows or staged imports there, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it.
 
 ### The measures backfill
 
@@ -544,8 +575,8 @@ the run page's Log tab shows them as they arrive.
 
 - **The cap.** Each attempt keeps its first `log_head_lines` and its last
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
-  source `composer` says how many. When DBOS recovers an attempt after a crash, the
-  lines that attempt wrote before are dropped, and a `composer` line says so.
+  source `conductor` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `conductor` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
   `log_poll_seconds`. The solve process passes the lines to the service through a

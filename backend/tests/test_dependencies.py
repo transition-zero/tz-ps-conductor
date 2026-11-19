@@ -93,14 +93,17 @@ def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) ->
 
 
 def test_the_default_root_and_config_directory_are_the_same_folder() -> None:
-    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == ("~/tz-ps-composer", "~/tz-ps-composer")
+    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == (
+        "~/tz-ps-conductor",
+        "~/tz-ps-conductor",
+    )
 
 
 class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Home is redirected so the default ~/tz-ps-composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz-ps-conductor/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
         clear_dependencies()
@@ -121,6 +124,38 @@ class TestGetConfig:
 
         assert get_config(StorageConfig).resolved_root_path == tmp_path / "data"
 
+    def test_the_config_is_read_from_tz_ps_conductor_config(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        monkeypatch.setenv(
+            "TZ_PS_CONDUCTOR_CONFIG", json.dumps({"storage": {"root_path": str(tmp_path)}})
+        )
+        clear_dependencies()
+
+        # Act
+        config = get_config(StorageConfig)
+
+        # Assert
+        assert config.resolved_root_path == tmp_path
+
+    def test_the_name_from_before_the_rename_has_no_effect(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        monkeypatch.delenv("TZ_PS_CONDUCTOR_CONFIG", raising=False)
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG", json.dumps({"storage": {"root_path": str(tmp_path)}})
+        )
+        _redirect_home(monkeypatch, tmp_path / "home")
+        clear_dependencies()
+
+        # Act
+        config = get_config(StorageConfig)
+
+        # Assert
+        assert config.root_path == DEFAULT_ROOT_PATH
+
     def test_a_key_nobody_wrote_falls_back_to_defaults(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
@@ -140,7 +175,7 @@ class TestGetConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         home = tmp_path / "home"
-        default_directory = home / "tz-ps-composer"
+        default_directory = home / "tz-ps-conductor"
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
@@ -200,7 +235,7 @@ def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _read_log(root: Path) -> str:
-    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+    return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
 
 
 class TestWarehouseKindFallback:
@@ -373,7 +408,7 @@ class TestBuildLoggingConfig:
 
         config = build_logging_config()
 
-        expected = str(tmp_path / "logs" / "tz-ps-composer.log")
+        expected = str(tmp_path / "logs" / "tz-ps-conductor.log")
         assert config.file == FileLoggingConfig(path=expected, level="INFO")
 
     def test_a_null_file_turns_file_logging_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -397,7 +432,7 @@ class TestBuildLoggingConfig:
             handler.flush()
 
         # Assert
-        written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+        written = (tmp_path / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
         assert " DEBUG tz_ps_conductor.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -722,7 +757,7 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
         configure_logging,
     )
 
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     clear_logging_handlers()
     try:
         configure_logging(

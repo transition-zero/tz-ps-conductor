@@ -4,7 +4,7 @@ export const OWNER = "transition-zero";
 export const REPO = "tz-ps-composer";
 /** A stand-in for github.com, such as `http://127.0.0.1:8123`, served as a GitHub
  * Enterprise host is: the API under `/api/v3`. For tests. */
-export const GITHUB_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_GITHUB";
+export const GITHUB_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_GITHUB";
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1_000;
 const LOOKUP_TIMEOUT_MS = 30_000;
 const GH_TIMEOUT_MS = 5_000;
@@ -312,7 +312,7 @@ export class UpdateController {
 				{
 					headers: {
 						accept: "application/vnd.github+json",
-						"user-agent": "tz-ps-composer-desktop",
+						"user-agent": "tz-ps-conductor-desktop",
 						...(this.#token === undefined
 							? {}
 							: { authorization: `Bearer ${this.#token}` }),

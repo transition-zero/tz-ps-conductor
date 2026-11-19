@@ -4,7 +4,7 @@ from pathlib import Path
 
 import calliope.model
 import pandas as pd
-from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE, serialize_composer_attribute
+from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE, serialize_conductor_attribute
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_models import FailureReason, NetworkModel
@@ -24,14 +24,14 @@ def write_calliope_netcdf(model: NetworkModel, path: Path) -> None:
     network that Calliope refuses."""
     _validate_each_timestep_is_a_date(model.timesteps)
     calliope_model = _build_model(_build_definition(model))
-    calliope_model.inputs.attrs[COMPOSER_ATTRIBUTE] = serialize_composer_attribute(model)
+    calliope_model.inputs.attrs[CONDUCTOR_ATTRIBUTE] = serialize_conductor_attribute(model)
     calliope_model.to_netcdf(path)  # type: ignore[no-untyped-call]
 
 
 def _validate_each_timestep_is_a_date(timesteps: tuple[str, ...]) -> None:
     """Calliope indexes by date, so a label such as ``h0`` has nowhere to go. A label that is
     a date in another form, such as ``2005-01-01T00:00:00``, is written as Calliope writes a
-    date and comes back from the ``composer`` attribute."""
+    date and comes back from the ``conductor`` attribute."""
     for timestep in timesteps:
         try:
             pd.Timestamp(timestep)

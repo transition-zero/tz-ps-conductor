@@ -6,7 +6,19 @@ import { createServer } from "node:http";
 import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
-const config = process.env.TZ_PS_COMPOSER_CONFIG;
+const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
+// FAKE_BACKEND_MIGRATE=failed answers as a backend whose move failed; otherwise the
+// move has nothing to do.
+if (process.argv[2] === "migrate-root") {
+	record("migrate-root");
+	if (process.env.FAKE_BACKEND_MIGRATE === "failed") {
+		process.stderr.write(
+			"tz-ps-conductor: error: the storage root /tmp/old was not moved: renaming it failed\n",
+		);
+		process.exit(5);
+	}
+	process.exit(0);
+}
 // A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
 const mode =
 	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??
@@ -48,7 +60,7 @@ if (config !== undefined) {
 	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
-			"tz-ps-conductor: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+			"tz-ps-conductor: error: --port cannot be used with TZ_PS_CONDUCTOR_CONFIG\n",
 		);
 		process.exit(2);
 	}
@@ -70,7 +82,7 @@ if (
 
 if (mode === "config-error") {
 	process.stderr.write(
-		"tz-ps-conductor: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+		"tz-ps-conductor: error: --port cannot be used while TZ_PS_CONDUCTOR_CONFIG is set\n",
 	);
 	process.exit(2);
 }

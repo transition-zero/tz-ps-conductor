@@ -22,6 +22,9 @@ dependencies = [
     # tests use live in an installed package, this one.
     "tz-ps-conductor-backend",
     "tz-ps-workflow",
+    # A network variable names a framework that the registry must hold.
+    "tz-ps-calliope",
+    "tz-ps-pypsa",
     # The fixtures build a run store (sqlite), a warehouse, which reaches duckdb once a
     # series outgrows max_inline_series_length, and PostgreSQL databases (postgresql).
     "tz-ps-datawarehouse[sqlite,postgresql]",
@@ -48,6 +51,8 @@ testing = "tz_ps_testing.workflow_steps"
 [tool.uv.sources]
 tz-ps-conductor-backend = { workspace = true }
 tz-ps-workflow = { workspace = true }
+tz-ps-calliope = { workspace = true }
+tz-ps-pypsa = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }

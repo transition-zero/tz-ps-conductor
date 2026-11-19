@@ -13,6 +13,7 @@ export default defineConfig({
 	testDir: "./e2e",
 	forbidOnly: ci,
 	retries: ci ? 1 : 0,
+	workers: 1,
 	reporter: [["list"], ["html", { open: "never" }]],
 	use: {
 		...devices["Desktop Chrome"],
@@ -30,7 +31,7 @@ export default defineConfig({
 			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-conductor serve --no-open`,
 			cwd: "../backend",
 			env: {
-				TZ_PS_COMPOSER_CONFIG: JSON.stringify({
+				TZ_PS_CONDUCTOR_CONFIG: JSON.stringify({
 					storage: { root_path: warehouse, warehouse_kind: "GIT" },
 					http_server: { host: "127.0.0.1", port: 8765 },
 					logging: { file: null },

@@ -97,7 +97,7 @@ const STATISTICS = [
 	{ name: "Wind energy", expression: "2", unit: "MWh" },
 ];
 
-const COLUMNS_KEY = "composer.columns.PyPSA/generators";
+const COLUMNS_KEY = "conductor.columns.PyPSA/generators";
 const FACTOR = "statistic:Capacity factor";
 const WIND = "statistic:Wind energy";
 const CAPACITY = "measure:optimal_capacity";

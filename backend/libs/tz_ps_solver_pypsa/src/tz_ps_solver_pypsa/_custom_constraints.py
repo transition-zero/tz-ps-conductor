@@ -66,7 +66,7 @@ class CompiledConstraint:
 
     @property
     def model_name(self) -> str:
-        return f"Composer-{self.name}"
+        return f"Conductor-{self.name}"
 
 
 @dataclass(frozen=True)

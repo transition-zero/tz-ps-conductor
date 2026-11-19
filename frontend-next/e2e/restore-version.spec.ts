@@ -20,7 +20,9 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 	// Act
 	await bar.getByRole("button", { name: "Version 2, open versions" }).click();
 	await page.getByRole("menuitem", { name: /^v1/ }).click();
-	await expect(bar.getByText("V1 · Read-only")).toBeVisible();
+	await expect(
+		bar.getByRole("button", { name: "Version 1, read-only, open versions" }),
+	).toBeVisible();
 	await page.getByRole("button", { name: "Restore this version…" }).click();
 	await page
 		.getByRole("dialog")

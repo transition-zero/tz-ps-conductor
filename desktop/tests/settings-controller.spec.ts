@@ -47,7 +47,7 @@ test.afterEach(() => {
 });
 
 function configFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeConfig(document: unknown) {
@@ -118,8 +118,8 @@ test("shows the document's settings over the defaults, and the machine, from a f
 		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
 		machine: MACHINE,
 		storage: {
-			folder: path.join(home, "tz-ps-composer"),
-			defaultFolder: path.join(home, "tz-ps-composer"),
+			folder: path.join(home, "tz-ps-conductor"),
+			defaultFolder: path.join(home, "tz-ps-conductor"),
 			gitFound: true,
 		},
 		fileManager: "Finder",
@@ -355,7 +355,7 @@ test("names the changed settings, in a sentence for how the server stopped, when
 	]);
 });
 
-test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", () => {
 	// Arrange
 	writeConfig({ storage: { root_path: "~/elsewhere" } });
 	const fixed = path.join(scratch, "fixed");
@@ -368,12 +368,12 @@ test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP
 	// Assert
 	expect(named).toEqual({
 		folder: path.join(home, "elsewhere"),
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		gitFound: true,
 	});
 	expect(pinned).toEqual({
 		folder: fixed,
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		fixedBy: ROOT_VARIABLE,
 		gitFound: true,
 	});
@@ -425,7 +425,7 @@ test("refuses a folder that cannot be written to", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+test("refuses a change of folder while TZ_PS_CONDUCTOR_DESKTOP_ROOT sets it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
@@ -474,7 +474,7 @@ test("a folder chosen back to the default removes it from the document", async (
 
 	// Act
 	await controller.save({
-		"storage.root_path": path.join(home, "tz-ps-composer"),
+		"storage.root_path": path.join(home, "tz-ps-conductor"),
 	});
 
 	// Assert
@@ -527,7 +527,7 @@ test("shows a bad hand-set log level, endpoint or retry setting on its control, 
 
 test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
 	// Arrange
-	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	writeConfig({ logging: { file: { path: "/var/log/conductor.log" } } });
 	const { controller } = control();
 
 	// Act
@@ -539,7 +539,7 @@ test("log detail writes the file's level beside a hand-set path, and alone when 
 
 	// Assert
 	expect(beside).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
 });

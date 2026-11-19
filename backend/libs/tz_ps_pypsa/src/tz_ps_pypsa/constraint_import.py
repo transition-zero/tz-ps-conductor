@@ -13,27 +13,30 @@ from tz_ps_models import (
     ProblemSeverity,
 )
 
+from tz_ps_pypsa.conductor_meta import find_conductor_meta
+
 logger = logging.getLogger(__name__)
 
 _LOCATION = "constraints"
 
 
 def import_constraints(model: NetworkModel, meta: Any) -> None:
-    """Reads ``meta["composer"]["constraints"]``, a list of ``{name, expression,
+    """Reads ``meta["conductor"]["constraints"]``, a list of ``{name, expression,
     description?}``, and checks it as a save would. A constraint with an error, or whose
     name an earlier one holds in any case, is reported and left out; one with only warnings
     is kept and reported."""
-    if not isinstance(meta, Mapping) or "composer" not in meta:
+    found = find_conductor_meta(meta)
+    if found is None:
         return
-    composer = meta["composer"]
-    if not isinstance(composer, Mapping):
-        _warn("`composer` must be an object holding `constraints`.")
+    key, conductor = found
+    if not isinstance(conductor, Mapping):
+        _warn(f"`{key}` must be an object holding `constraints`.")
         return
-    if "constraints" not in composer:
+    if "constraints" not in conductor:
         return
-    held = composer["constraints"]
+    held = conductor["constraints"]
     if not isinstance(held, list):
-        _warn("`composer.constraints` must be a list of constraint objects.")
+        _warn(f"`{key}.constraints` must be a list of constraint objects.")
         return
     candidates = _read_candidates(held)
     problems = model.check_constraints(candidates).problems if candidates else ()

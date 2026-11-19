@@ -127,6 +127,11 @@ def save_another_version(net: Network, title: str) -> Network:
     return net
 
 
+@step(name="testing.build_network_ref", version=1, recovery=Recovery.RECOMPUTE)
+def build_network_ref(net: Network) -> NetworkRef:
+    return NetworkRef(project=net.project_name, name=net.name)
+
+
 @step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
 def build_estimate(net: Network) -> Estimate:
     return Estimate(is_feasible=True, objective=0.0, network=net)
