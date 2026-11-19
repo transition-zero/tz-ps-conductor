@@ -1439,7 +1439,7 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 
 	// Assert
 	expect(load).toBe("cityBusCapitalDemand42 MW avg");
-	expect(generator).toBe("windCarrierwindCapacity1,200 MW");
+	expect(generator).toBe("windCarrierwindCapacity1.2 GW");
 	expect(store).toBe("tankCarrierH2Energy40 MWh");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(
 		"batteryCarrierbatteryPower20 MW",
@@ -1799,9 +1799,11 @@ test("loads grouped at buses sharing one spot each keep their bus", async () => 
 	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("Load · 2")).toBeVisible();
-	expect(tip.getByText("power").nextSibling).toHaveTextContent("Twin · 30 MW");
+	expect(tip.getByText("power").nextSibling).toHaveTextContent(
+		"Twin · 30 MW avg",
+	);
 	expect(tip.getByText("heat").nextSibling).toHaveTextContent(
-		"Twin heat · 12 MW",
+		"Twin heat · 12 MW avg",
 	);
 });
 
@@ -1829,15 +1831,202 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 	expect(tooltip().getByText("small").nextSibling).toHaveTextContent("1 MW");
 });
 
-test("the tooltip is no wider than the room kept for it, so a long name wraps inside the pane", async () => {
+test("the tooltip is no wider than the room its placement keeps", async () => {
 	// Arrange
+	mapDouble.camera.zoom = 5;
+	serveMap(
+		networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			lines: [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 1 }],
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	hover("bubbles", features("bubbles")[0]);
+	const bubble = screen.getByRole("tooltip").style.maxWidth;
+	hover("merged-hits", features("merged")[0]);
+
+	// Assert
+	expect(bubble).toBe(`${TOOLTIP_ROOM_PX.bubble}px`);
+	expect(screen.getByRole("tooltip").style.maxWidth).toBe(
+		`${TOOLTIP_ROOM_PX.component}px`,
+	);
+});
+
+const SMALL = networkMap({
+	buses: [
+		{ name: "Low", x: 10, y: 54, v_nom: 0.4 },
+		{ name: "Far", x: 11, y: 50 },
+		{ name: "Idle", x: 12, y: 52 },
+	],
+	lines: [{ name: "short", bus0: "Low", bus1: "Far", length: 0.3 }],
+	generators: [{ name: "plant", bus: "Far", carrier: "gas", p_nom: 1500 }],
+	loads: [
+		{ name: "tiny", bus: "Low", p_set: 0.004 },
+		{ name: "off", bus: "Idle", p_set: 0 },
+	],
+});
+
+async function openSmall() {
+	serveMap(SMALL);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+}
+
+test("values under one keep their leading digits, and a zero average load hides", async () => {
+	// Arrange
+	await openSmall();
+
+	// Act
+	hover("buses", named("buses", "Low"));
+	const bus = screen.getByRole("tooltip").textContent;
+	hover("branch-hits", named("branches", "short"));
+	const line = tooltip().getByText("Length").nextSibling?.textContent;
+	hover("markers", marker("Low", "load"));
+	const load = tooltip().getByText("Demand").nextSibling?.textContent;
+	hover("buses", named("buses", "Idle"));
+
+	// Assert
+	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW");
+	expect([line, load]).toEqual(["0.3 km", "0.004 MW avg"]);
+	expect(tooltip().queryByText("Avg load")).toBeNull();
+});
+
+test("a lone component's capacity reads in the same unit as in a group", async () => {
+	// Arrange
+	await openSmall();
+
+	// Act
+	hover("markers", marker("Far", "generator"));
+
+	// Assert
+	expect(tooltip().getByText("Capacity").nextSibling).toHaveTextContent(
+		"1.5 GW",
+	);
+});
+
+test("a hit the current drawing does not hold opens no tooltip, and the next one under the pointer is read instead", async () => {
+	// Arrange
+	await openTips();
+	const stale = {
+		...marker("North", "generator"),
+		properties: { id: "gone" },
+		layer: { id: "markers" },
+	};
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point: { x: 100, y: 100 },
+			features: [stale],
+			originalEvent: { buttons: 0 },
+		});
+	});
+	const alone = screen.queryByRole("tooltip");
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point: { x: 100, y: 100 },
+			features: [stale, { ...named("buses", "North"), layer: { id: "buses" } }],
+			originalEvent: { buttons: 0 },
+		});
+	});
+
+	// Assert
+	expect(alone).toBeNull();
+	expect(tooltip().getByText("North")).toBeVisible();
+});
+
+test("a bubble from an earlier drawing opens no tooltip", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+
+	// Act
+	hover("bubbles", {
+		...bubble,
+		properties: { ...bubble?.properties, buses: 999 },
+	} as DrawnFeature);
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("a drag takes the tooltip away, and the next idle reads what lies under the release point", async () => {
+	// Arrange
+	await openTips();
+	hover("buses", named("buses", "North"), { x: 100, y: 100 });
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+	});
+	const pressed = screen.queryByRole("tooltip");
+	act(() => {
+		fireMapEvent("onMouseUp", { point: { x: 300, y: 200 } });
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(pressed).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
+		{ x: 300, y: 200 },
+		expect.anything(),
+	);
+});
+
+test("a dot's count and a transformer's symbol are hovered as their bus and their transformer", async () => {
+	// Arrange
+	await openTips();
+	const symbol = features("branch-symbols").find(
+		(f) => f.properties.glyph === "transformer",
+	);
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseMove", {
+			point: { x: 100, y: 100 },
+			features: [
+				{ ...symbol, layer: { id: "transformer-symbols" } },
+				{ ...named("branches", "n-c"), layer: { id: "branch-lines" } },
+			],
+			originalEvent: { buttons: 0 },
+		});
+	});
+	const transformer = tooltip().getByText("Rating").nextSibling?.textContent;
+	const title = screen.getByRole("tooltip").firstChild?.textContent;
+	hover("bus-dot-labels", named("buses", "South"));
+
+	// Assert
+	expect([title, transformer]).toEqual(["t", "300 MVA"]);
+	expect(tooltip().getByText("South")).toBeVisible();
+	expect(mapDouble.props?.interactiveLayerIds).toEqual(
+		expect.arrayContaining(["bus-dot-labels", "transformer-symbols"]),
+	);
+});
+
+test("in a short pane the tooltip is kept to the room on its side of the pointer", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
 	await openTips();
 
 	// Act
-	hover("buses", named("buses", "North"));
-	const component = screen.getByRole("tooltip").className;
+	hover("markers", marker("Capital", "generator"), { x: 100, y: 100 });
+	const below = screen.getByRole("tooltip").style.maxHeight;
+	hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
 
 	// Assert
-	expect(component).toContain(`max-w-${TOOLTIP_ROOM_PX.component / 4}`);
-	expect(component).toContain("wrap-break-word");
+	expect(below).toBe("192px");
+	expect(screen.getByRole("tooltip").style.maxHeight).toBe("222px");
 });

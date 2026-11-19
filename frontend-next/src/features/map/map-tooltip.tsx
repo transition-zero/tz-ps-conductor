@@ -11,7 +11,6 @@ import {
 	type clusterIndex,
 	type drawNetwork,
 } from "@/features/map/utils";
-import { cn } from "@/lib/utils";
 
 export type MapHover = {
 	layer: string;
@@ -35,8 +34,12 @@ export function MapTooltip({
 }) {
 	const { t, i18n } = useLingui();
 	const number = (value: number, digits = 0) =>
-		i18n.number(value, { maximumFractionDigits: digits });
-	// Compared once rounded, so 999.6 MW reads 1 GW rather than 1,000 MW.
+		i18n.number(
+			value,
+			value !== 0 && Math.abs(value) < 1
+				? { maximumSignificantDigits: 2 }
+				: { maximumFractionDigits: digits },
+		);
 	const large = (value: number) => Math.abs(Math.round(value)) >= 1000;
 	const power = (mw: number) =>
 		large(mw) ? t`${number(mw / 1000, 1)} GW` : t`${number(mw)} MW`;
@@ -87,7 +90,7 @@ export function MapTooltip({
 				[t`Carrier`, detail?.carrier || "AC"],
 				[t`Voltage`, t`${number(detail?.vNom ?? 0)} kV`],
 			);
-			if ((detail?.load ?? 0) !== 0)
+			if (number(detail?.load ?? 0) !== number(0))
 				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
 			parts = ranked(detail?.mix);
 		}
@@ -126,7 +129,7 @@ export function MapTooltip({
 				rows.push([
 					member.name,
 					group.type === "load"
-						? t`${member.bus} · ${unit(member.value)}`
+						? t`${member.bus} · ${power(member.value)} avg`
 						: unit(member.value),
 				]);
 			if (members.length > TOOLTIP_ROWS.several)
@@ -135,21 +138,15 @@ export function MapTooltip({
 			title = only.name;
 			const carrier = group.carrier || "—";
 			if (group.type === "load")
-				rows.push(
-					[t`Bus`, only.bus],
-					[t`Demand`, t`${number(only.value)} MW avg`],
-				);
+				rows.push([t`Bus`, only.bus], [t`Demand`, t`${power(only.value)} avg`]);
 			else if (group.type === "store")
-				rows.push(
-					[t`Carrier`, carrier],
-					[t`Energy`, t`${number(only.value)} MWh`],
-				);
+				rows.push([t`Carrier`, carrier], [t`Energy`, energy(only.value)]);
 			else
 				rows.push(
 					[t`Carrier`, carrier],
 					[
 						group.type === "generator" ? t`Capacity` : t`Power`,
-						t`${number(only.value)} MW`,
+						power(only.value),
 					],
 				);
 		}
@@ -183,9 +180,15 @@ export function MapTooltip({
 	}
 
 	const room = bubble ? TOOLTIP_ROOM_PX.bubble : TOOLTIP_ROOM_PX.component;
+	const above = hover.y > hover.height / 2;
 	const style: CSSProperties = {
 		left: Math.min(hover.x + TOOLTIP_GAP_PX, Math.max(hover.width - room, 0)),
-		...(hover.y > hover.height / 2
+		maxWidth: room,
+		maxHeight: Math.max(
+			0,
+			(above ? hover.y : hover.height - hover.y) - 2 * TOOLTIP_GAP_PX,
+		),
+		...(above
 			? { bottom: hover.height - hover.y + TOOLTIP_GAP_PX }
 			: { top: hover.y + TOOLTIP_GAP_PX }),
 	};
@@ -201,10 +204,7 @@ export function MapTooltip({
 		<div
 			role="tooltip"
 			style={style}
-			className={cn(
-				"pointer-events-none absolute z-30 min-w-37.5 rounded-lg border border-border-strong bg-popover px-3.5 py-3 wrap-break-word text-popover-foreground shadow-float",
-				bubble ? "max-w-55" : "max-w-60",
-			)}
+			className="pointer-events-none absolute z-30 min-w-37.5 overflow-hidden rounded-lg border border-border-strong bg-popover px-3.5 py-3 wrap-break-word text-popover-foreground shadow-float"
 		>
 			<div className="text-xs font-medium">{title}</div>
 			{rows.length > 0 && (
