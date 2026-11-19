@@ -45,6 +45,38 @@
 			}
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["**/src/expressions/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; customFetch is the one request path."
+									},
+									{
+										"group": [
+											"react",
+											"react/**",
+											"react-dom",
+											"react-dom/**",
+											"@tanstack/**"
+										],
+										"message": "The expressions hold no React; an app draws them itself."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"

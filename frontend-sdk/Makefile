@@ -35,8 +35,8 @@ drift:
 	trap 'rm -rf src/generated src/expressions/generated; cp -R "$$tmp/api" src/generated; cp -R "$$tmp/grammar" src/expressions/generated; rm -rf "$$tmp"' EXIT; \
 	pnpm generate-api; \
 	pnpm generate-grammar; \
-	diff -r "$$tmp/api" src/generated; \
-	diff -r "$$tmp/grammar" src/expressions/generated
+	rc=0; diff -r "$$tmp/api" src/generated || rc=1; \
+	diff -r "$$tmp/grammar" src/expressions/generated || rc=1; exit $$rc
 
 # pnpm leaves the peer ranges and dependencies it recorded for this `file:` package
 # alone when package.json changes, and a frozen install does not notice.

@@ -49,6 +49,13 @@ const recordedDependencies = (block) => {
 };
 
 let stale = false;
+for (const [name, version] of Object.entries(dependencies)) {
+	if (!/^\d+\.\d+\.\d+$/.test(version)) {
+		console.error(`pin ${name} exactly in package.json, not ${version}`);
+		stale = true;
+	}
+}
+if (stale) process.exit(1);
 for (const app of ["frontend", "frontend-next"]) {
 	const path = `../${app}/pnpm-lock.yaml`;
 	const lines = readFileSync(path, "utf8").split("\n");

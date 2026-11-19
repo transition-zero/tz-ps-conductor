@@ -15,9 +15,7 @@ const COLOURS: Record<SyntaxKind, string> = {
 	keyword: "text-syntax-keyword",
 };
 
-export interface Underline {
-	start: number;
-	end: number;
+export interface Underline extends Range {
 	severity?: "error" | "warning";
 }
 

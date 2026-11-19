@@ -101,6 +101,10 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: "development"
+      # antlr4-c3 pins antlr4ng exactly, so a lone antlr4ng bump installs a second copy.
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
 
   # The Playwright image of the end-to-end suite, in the one-line Dockerfile that
   # frontend/Makefile and e2e.yml read. It moves with @playwright/test (see above).
