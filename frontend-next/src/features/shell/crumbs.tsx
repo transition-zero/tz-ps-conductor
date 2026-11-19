@@ -12,9 +12,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { changesLink } from "@/features/history/changes-link";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
-import { changesPair } from "@/features/history/utils";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -332,6 +331,7 @@ function VersionItem({
 }) {
 	const { t, i18n } = useLingui();
 	const number = i18n.number(version.version_number);
+	const { title } = version;
 	return (
 		<div className="group/row relative w-0 min-w-full">
 			<DropdownMenuItem render={link}>
@@ -344,7 +344,7 @@ function VersionItem({
 			</DropdownMenuItem>
 			{changes !== undefined && (
 				<DropdownMenuItem
-					aria-label={t`Changes in v${number}, ${version.title}`}
+					aria-label={t`Changes in v${number}, ${title}`}
 					render={changes}
 					className={cn(
 						"absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs",

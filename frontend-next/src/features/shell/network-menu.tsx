@@ -14,8 +14,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { changesLink } from "@/features/history/changes-link";
-import { changesPair } from "@/features/history/utils";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
@@ -57,9 +56,17 @@ function CompareVersionsItem({
 		versions.data?.items ?? [],
 		network.data?.version_id,
 	);
-	if (pair === null) return null;
+	const pending = network.isPending || versions.isPending;
+	if (pair === null && !pending) return null;
 	return (
-		<DropdownMenuItem render={<Link {...changesLink(project, name, pair)} />}>
+		<DropdownMenuItem
+			disabled={pair === null}
+			render={
+				pair === null ? undefined : (
+					<Link {...changesLink(project, name, pair)} />
+				)
+			}
+		>
 			<GitCompareIcon />
 			{t`Compare versions`}
 		</DropdownMenuItem>

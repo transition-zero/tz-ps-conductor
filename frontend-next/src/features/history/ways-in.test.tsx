@@ -3,7 +3,6 @@ import type {
 	Network,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListNetworkVersionsQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCompareNetworkVersionsMockHandler,
 	getGetNetworkMockHandler,
@@ -17,6 +16,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	renderWithRouter,
@@ -340,7 +340,7 @@ test("the menu has no Compare versions for a network with one version", async ()
 	// Arrange
 	versions = upTo(1);
 	current = { ...current, version_id: "v1" };
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
 	const menu = await openMenu();
@@ -349,10 +349,9 @@ test("the menu has no Compare versions for a network with one version", async ()
 	await menu.findByRole("menuitem", { name: "Make a copy…" });
 	await waitFor(() =>
 		expect(
-			queryClient.getQueryData(getListNetworkVersionsQueryKey("gb", "zonal")),
-		).toBeDefined(),
+			menu.queryByRole("menuitem", { name: "Compare versions" }),
+		).toBeNull(),
 	);
-	expect(menu.queryByRole("menuitem", { name: "Compare versions" })).toBeNull();
 });
 
 test("the menu has no Compare versions when Current's parent is not listed", async () => {
@@ -360,7 +359,7 @@ test("the menu has no Compare versions when Current's parent is not listed", asy
 	versions = upTo(7).map((each) =>
 		each.version_id === "v7" ? { ...each, parent_version_id: "gone" } : each,
 	);
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
 	const menu = await openMenu();
@@ -369,13 +368,12 @@ test("the menu has no Compare versions when Current's parent is not listed", asy
 	await menu.findByRole("menuitem", { name: "Make a copy…" });
 	await waitFor(() =>
 		expect(
-			queryClient.getQueryData(getListNetworkVersionsQueryKey("gb", "zonal")),
-		).toBeDefined(),
+			menu.queryByRole("menuitem", { name: "Compare versions" }),
+		).toBeNull(),
 	);
-	expect(menu.queryByRole("menuitem", { name: "Compare versions" })).toBeNull();
 });
 
-test("the menu's trigger reads the versions before the menu opens, so Compare versions is there when it does", async () => {
+test("the menu's trigger reads the versions before the menu opens, so Compare versions is ready when it does", async () => {
 	// Arrange
 	let reads = 0;
 	server.use(
@@ -390,9 +388,51 @@ test("the menu's trigger reads the versions before the menu opens, so Compare ve
 
 	// Act
 	await userEvent.hover(trigger);
+	await waitFor(() => expect(reads).toBeGreaterThan(before));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	await userEvent.click(trigger);
 
 	// Assert
-	await waitFor(() => expect(reads).toBeGreaterThan(before));
+	const item = within(await screen.findByRole("menu")).getByRole("menuitem", {
+		name: "Compare versions",
+	});
+	expect(item).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Compare versions is in the menu, off, while the versions are still read, and opens its pair once they are", async () => {
+	// Arrange
+	server.use(
+		getListNetworkVersionsMockHandler(async () => {
+			await delay(300);
+			return { items: versions };
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	const trigger = await screen.findByRole("button", { name: "Network menu" });
+
+	// Act
+	trigger.focus();
+	await userEvent.keyboard("{Enter}");
+	const menu = within(await screen.findByRole("menu"));
+
+	// Assert
+	const item = await menu.findByRole("menuitem", { name: "Compare versions" });
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	await waitFor(() =>
+		expect(
+			menu.getByRole("menuitem", { name: "Compare versions" }),
+		).not.toHaveAttribute("aria-disabled", "true"),
+	);
+
+	// Act
+	menu.getByRole("menuitem", { name: "Compare versions" }).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await expectComparing("v6", "v7");
+	expect(where(router)).toBe(`${NETWORK}/versions`);
 });
 
 test("Escape closes the dialog a compare's page has open before it goes back", async () => {
@@ -476,6 +516,12 @@ test("the switcher has no Changes on the Current row or the first version, and t
 		"aria-activedescendant",
 		menu.getByRole("menuitem", { name: "Changes in v3, Edit 3" }).id,
 	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await expectComparing("v2", "v3");
 });
 
 test("a pick order from one comparison does not carry into the pair a way in opens", async () => {

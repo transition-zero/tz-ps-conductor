@@ -19,9 +19,8 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ComponentProps, type ReactNode, useId } from "react";
-import { changesLink } from "@/features/history/changes-link";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
-import { changesPair } from "@/features/history/utils";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -247,7 +246,7 @@ function isToday(date: Date) {
 }
 
 const ROW =
-	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
+	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors group-hover/row:bg-foreground/6";
 
 export function VersionHistoryRow({
 	version,
@@ -481,6 +480,7 @@ export function VersionHistory({
 								? null
 								: changesPair(items, row.version_id);
 							const number = i18n.number(row.version_number);
+							const title = row.title;
 							return (
 								<VersionHistoryRow
 									key={row.version_id}
@@ -502,7 +502,7 @@ export function VersionHistory({
 										changes === null ? undefined : (
 											<Link
 												{...changesLink(project, name, changes)}
-												aria-label={t`Changes in v${number}, ${row.title}`}
+												aria-label={t`Changes in v${number}, ${title}`}
 												className={buttonVariants({
 													variant: "outline",
 													size: "xs",

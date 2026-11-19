@@ -66,7 +66,9 @@ function Readout({
 	const described = useId();
 	const words = useNetworkStatusLabels();
 	return (
-		<div className={cn(COMPARE_VALUE, pick === "A" && COMPARE_BASE)}>
+		<div
+			className={cn(COMPARE_VALUE, pick === "A" && cn(COMPARE_BASE, "pe-6"))}
+		>
 			<dt className="mb-0.5 text-xs font-medium text-muted-foreground">
 				{side}
 			</dt>
@@ -257,13 +259,13 @@ export function CompareVersions({
 					{t`Compare versions`}
 				</CardTitle>
 				{changes > 0 && (
-					<span className="text-sm text-muted-foreground tabular-nums">
+					<span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
 						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
 					</span>
 				)}
 				{compared !== undefined && (
 					<div className="ms-auto flex items-center">
-						<span className="me-1.5 text-sm text-muted-foreground tabular-nums">
+						<span className="me-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
 							{t`Compare · v${i18n.number(compared.version_number)}`}
 						</span>
 						<HeaderButton label={t`Newer version`} onClick={newer}>

@@ -1542,3 +1542,13 @@ test("History opened from its tab has no Back or Close", async () => {
 	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 });
+
+test("History loaded directly with an explicit from and to has no Back or Close", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+	await expectPair("v2", "v5");
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+});

@@ -1,3 +1,4 @@
+import { linkOptions } from "@tanstack/react-router";
 import type {
 	ComponentTypeSummary,
 	FieldChange,
@@ -56,6 +57,19 @@ function pairEnding(
 	return parent === undefined
 		? { from: null, to: shown.version_id }
 		: { from: parent.version_id, to: shown.version_id };
+}
+
+export function changesLink(
+	project: string,
+	name: string,
+	pair: { from: string; to: string },
+) {
+	return linkOptions({
+		to: "/projects/$project/networks/$name/versions",
+		params: { project, name },
+		search: pair,
+		state: { canGoBack: true },
+	});
 }
 
 export function changesPair(
