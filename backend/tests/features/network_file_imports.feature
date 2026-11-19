@@ -196,6 +196,14 @@ Feature: Running a network file import
     And network "iberia" of "acme" holds the constraints "cap, share"
     And constraint "cap" of network "iberia" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
 
+  Scenario: A file carrying constraints under both meta keys imports those of the newer key
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "constraints-under-both-keys.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-under-both-keys.nc"
+    And network "iberia" of "acme" holds the constraints "cap"
+
   Scenario: A file with no constraints in its meta imports none
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

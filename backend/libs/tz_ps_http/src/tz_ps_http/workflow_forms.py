@@ -43,6 +43,7 @@ _FINISH_CHECK_PLACE: Final = "a finished-when test"
 class WorkflowVariable(BaseModel):
     name: str
     type: str
+    framework: str | MISSING = MISSING
     default: JsonValue | MISSING = MISSING
 
 
@@ -241,6 +242,7 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     return WorkflowVariable(
         name=variable.name,
         type=variable.value_type.__name__,
+        framework=MISSING if variable.framework is None else variable.framework,
         default=_build_form_value(variable.default, place) if variable.has_default else MISSING,
     )
 

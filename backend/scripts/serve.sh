@@ -24,7 +24,7 @@ esac
 # Store under this checkout rather than the shared default in the home directory: two
 # checkouts on either side of a change to a stored vocabulary cannot read each other's
 # records, and every worktree on this machine would otherwise write the same folder.
-if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
+if [[ -z "${TZ_PS_CONDUCTOR_CONFIG:-}" ]]; then
   storage="\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\""
   if [[ "$database" == postgresql ]]; then
     if [[ -z "${WAREHOUSE_URL:-}" ]]; then
@@ -33,7 +33,7 @@ if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
     fi
     storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$WAREHOUSE_URL\"}"
   fi
-  export TZ_PS_COMPOSER_CONFIG="{\"storage\": {$storage}}"
+  export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {$storage}}"
 fi
 
 # --package selects the API member; its pypsa extra adds the solver, and the database's

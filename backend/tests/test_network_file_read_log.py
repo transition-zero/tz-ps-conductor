@@ -18,7 +18,7 @@ _NETWORK_LOGGER_PREFIX = " INFO tz_ps_conductor.network "
 def _configure_a_log_file_at_info(directory: Path) -> Path:
     # INFO is enabled through configure_logging, never caplog's level, which would replace
     # the configuration the line is logged under.
-    log_file = directory / "composer.log"
+    log_file = directory / "conductor.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_file), level="INFO")))
     return log_file
 

@@ -78,7 +78,7 @@ export class WorkflowRuns {
 	private startScript(args: string[]): Script {
 		const child = spawn("uv", ["run", "--no-sync", "python", SCRIPT, ...args], {
 			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: this.server.config },
+			env: { ...process.env, TZ_PS_CONDUCTOR_CONFIG: this.server.config },
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		const script = { child, ended: waitForEnd(child) };

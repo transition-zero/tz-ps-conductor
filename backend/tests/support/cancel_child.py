@@ -1,4 +1,4 @@
-"""The config comes from ``TZ_PS_COMPOSER_CONFIG``, which the test sets."""
+"""The config comes from ``TZ_PS_CONDUCTOR_CONFIG``, which the test sets."""
 
 from __future__ import annotations
 

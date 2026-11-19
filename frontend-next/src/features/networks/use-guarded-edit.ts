@@ -41,6 +41,10 @@ export function useGuardedEdit(network: Network) {
 		begin: () => {
 			from.current ??= network.version_id ?? null;
 		},
+		// Another field's save made `saved`, which an open edit here has now seen.
+		follow: (saved: Network) => {
+			if (from.current !== null) from.current = saved.version_id ?? null;
+		},
 		end: () => {
 			edit.current += 1;
 			from.current = null;

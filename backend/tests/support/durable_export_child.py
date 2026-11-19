@@ -1,6 +1,6 @@
 """Child process for the export recovery test: submit an export, then block inside its
 write step so the parent can kill this process mid-flight. It reads its storage from the
-inherited ``TZ_PS_COMPOSER_CONFIG``.
+inherited ``TZ_PS_CONDUCTOR_CONFIG``.
 
 Run: python durable_export_child.py <state_dir>
 """

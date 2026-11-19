@@ -60,7 +60,7 @@ def _split_power(inputs: xr.Dataset) -> xr.Dataset:
     [("bad_label", ['"power,hv"']), ("power_and_Power", ['"Power"', '"power"'])],
     ids=["comma", "case-only"],
 )
-def test_a_label_composer_cannot_name_is_refused(
+def test_a_label_conductor_cannot_name_is_refused(
     fixture: str, named: list[str], rewrite_calliope_file: Any
 ) -> None:
     path = (

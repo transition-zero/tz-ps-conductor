@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from tz_ps_models import AuthoringStep, NetworkRef
+from tz_ps_models import AuthoringStep
 from tz_ps_testing.workflow_steps import (
     build_unchanged_network,
     calculate_component_count,
@@ -41,7 +41,7 @@ from tz_ps_workflow import (
     step,
 )
 from tz_ps_workflow._graph import StepCall, WorkflowGraph
-from tz_ps_workflow._scopes import Scope
+from tz_ps_workflow._scopes import Scope, TypedValue
 from tz_ps_workflow._types import find_field_type
 
 from tz_ps_conductor import Network
@@ -185,7 +185,7 @@ class _CallableStep:
 def _start_workflow() -> Workflow:
     return (
         Workflow("cheap-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("cost", float, default=35.0)
         .add_variable("plants", int, default=2)
         .add_step("load", load, Var("base"))
@@ -333,7 +333,7 @@ def test_a_scope_names_the_place_that_reads_an_output_field_python_cannot_resolv
     build_step_module: Callable[[str, str], types.ModuleType],
 ) -> None:
     hidden = build_step_module("hidden_field_place_steps", _HIDDEN_FIELD_STEPS)
-    scope = Scope(WorkflowGraph("cheap-gas")).build_with_output("report", hidden.Report)
+    scope = Scope(WorkflowGraph("cheap-gas")).build_with_output("report", TypedValue(hidden.Report))
     place = "step 'cost', argument 'cost_per_mwh'"
     expected = re.escape(f"{place} reads Output('report').cost, but")
 
@@ -550,7 +550,7 @@ def test_add_step_refuses_two_steps_that_the_module_would_import_under_one_name(
 def test_add_step_refuses_a_name_the_generated_module_already_holds(
     workflow_name: str, variable_name: str, step_id: str
 ) -> None:
-    workflow = Workflow(workflow_name).add_variable(variable_name, NetworkRef)
+    workflow = Workflow(workflow_name).add_network_variable(variable_name, framework="pypsa")
 
     with pytest.raises(ReservedNameError):
         workflow.add_step(step_id, load, Var(variable_name))

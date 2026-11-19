@@ -7,11 +7,13 @@ export function SearchBox({
 	kind,
 	search,
 	onSearch,
+	onType,
 	ref,
 }: {
 	kind: "projects" | "networks";
 	search: string | undefined;
 	onSearch: (next: string | undefined) => void;
+	onType?: () => void;
 	ref?: Ref<HTMLInputElement>;
 }) {
 	const { t } = useLingui();
@@ -48,7 +50,10 @@ export function SearchBox({
 				ref={ref}
 				type="search"
 				value={typed}
-				onChange={(event) => setTyped(event.target.value)}
+				onChange={(event) => {
+					setTyped(event.target.value);
+					onType?.();
+				}}
 				placeholder={label}
 				aria-label={label}
 				className="text-sm"

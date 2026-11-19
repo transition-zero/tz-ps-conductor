@@ -76,9 +76,9 @@ _PRELUDE = textwrap.dedent(
 
 
 def _in_a_fresh_process(code: str, config: dict[str, object] | Path | None = None) -> str:
-    # TZ_PS_COMPOSER_CONFIG takes either JSON or a path to a JSON file.
+    # TZ_PS_CONDUCTOR_CONFIG takes either JSON or a path to a JSON file.
     raw = str(config) if isinstance(config, Path) else json.dumps(config or {})
-    env = {**os.environ, "TZ_PS_COMPOSER_CONFIG": raw}
+    env = {**os.environ, "TZ_PS_CONDUCTOR_CONFIG": raw}
     result = subprocess.run(
         [sys.executable, "-c", _PRELUDE + textwrap.dedent(code)],
         capture_output=True,
@@ -339,7 +339,7 @@ def test_a_plugin_that_reads_the_registry_while_it_loads_does_not_start_discover
 
 
 def test_a_plugin_that_fails_to_load_is_logged_and_skipped(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         def _broken():
@@ -364,7 +364,7 @@ def test_a_plugin_that_fails_to_load_is_logged_and_skipped(tmp_path: Path) -> No
 
 
 def test_the_conductor_works_with_no_framework_installed(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         import importlib.abc
@@ -409,7 +409,7 @@ def test_the_conductor_works_with_no_framework_installed(tmp_path: Path) -> None
 
 
 def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         from tz_ps_models.framework import Framework
@@ -438,7 +438,7 @@ def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path
 
 
 def test_discovery_does_not_replace_a_framework_registered_by_hand(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         from tz_ps_models.framework import Framework
@@ -478,7 +478,7 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
         # Portable, unlike a path under /dev/null, which Windows treats as a folder.
         not_a_directory = tmp_path / "not-a-directory"
         not_a_directory.write_text("")
-        settings = {"logging": {"file": {"path": str(not_a_directory / "composer.log")}}}
+        settings = {"logging": {"file": {"path": str(not_a_directory / "conductor.log")}}}
     elif isinstance(config, str):
         settings = tmp_path / "config.json"
         settings.write_bytes(b"\xff\xfe{}")

@@ -485,7 +485,7 @@ def _serve(storage: StorageConfig, root: Path) -> Iterator[str]:
     }
     config.write_text(json.dumps(document))
     command = ["tz-ps-conductor", "serve", "--no-open", "--stop-on-stdin-close"]
-    environment = {**os.environ, "TZ_PS_COMPOSER_CONFIG": str(config)}
+    environment = {**os.environ, "TZ_PS_CONDUCTOR_CONFIG": str(config)}
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment
     ) as server:

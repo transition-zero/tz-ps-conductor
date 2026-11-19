@@ -11,13 +11,19 @@ import {
 	getListNetworkVersionsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { nameRefusal } from "@/features/forms/names";
-import { OverviewActions } from "@/features/networks/overview-actions";
 import {
 	type Refusal,
 	useGuardedEdit,
 } from "@/features/networks/use-guarded-edit";
+import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
@@ -33,9 +39,11 @@ import { toast } from "@/ui/toast";
 export function OverviewHeader({
 	network,
 	readOnly,
+	onRenamed,
 }: {
 	network: Network;
 	readOnly: boolean;
+	onRenamed?: (to: string) => void;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -89,6 +97,7 @@ export function OverviewHeader({
 		const renamed = await title.save({ name: to }, (error) =>
 			refusalOf(error, t`Could not rename the network. Try again.`, to),
 		);
+		description.follow(renamed);
 		queryClient.setQueryData(
 			getGetNetworkQueryKey(project, renamed.name),
 			renamed,
@@ -98,8 +107,12 @@ export function OverviewHeader({
 		await followRename(
 			{ to: overview, params: { project, name } },
 			{ to: overview, params: { project, name: renamed.name } },
+			() => onRenamed?.(renamed.name),
 		);
 		removePath(queryClient, networkPath);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
 		toast.add({ title: t`Network renamed`, type: "success" });
 		for (const queryKey of [
 			getListAllNetworksQueryKey(),
@@ -113,6 +126,7 @@ export function OverviewHeader({
 		const updated = await description.save({ description: text }, (error) =>
 			refusalOf(error, t`Could not save the description. Try again.`),
 		);
+		title.follow(updated);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
 		for (const queryKey of [
 			getGetNetworkQueryKey(project, name),
@@ -128,71 +142,71 @@ export function OverviewHeader({
 		setRenaming(true);
 	};
 
+	const asked = useRenameNetwork(
+		({ target }) => target?.project === project && target.name === name,
+	);
+	const answer = useEffectEvent(() => {
+		useRenameNetwork.getState().close();
+		if (!readOnly) startRename();
+	});
+	useEffect(() => {
+		if (asked) answer();
+	}, [asked]);
+
 	const titleRefusal =
 		title.refusal ?? (typedRefusal ? { message: typedRefusal } : undefined);
 
 	return (
-		<section className="flex items-start gap-4">
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
-				<Editable
-					value={name}
-					onSubmit={rename}
-					readOnly={readOnly}
-					editing={renaming}
-					onEditingChange={(next) =>
-						next ? startRename() : setRenaming(false)
-					}
-					onCancel={() => {
-						title.end();
-						setTyped(undefined);
-					}}
-					aria-label={t`Network name`}
-					className="-ms-2"
-				>
-					<h1 className="text-2xl/tight font-semibold tracking-tight">
-						<EditablePreview className="truncate whitespace-nowrap" />
-						<EditableInput
-							aria-invalid={titleRefusal !== undefined}
-							aria-describedby={
-								titleRefusal ? "overview-title-refusal" : undefined
-							}
-							onChange={(event) => {
-								title.dismiss();
-								setTyped(event.target.value);
-							}}
-						/>
-					</h1>
-					<RefusalLine
-						id="overview-title-refusal"
-						refusal={titleRefusal}
-						onReload={title.reload}
+		<section className="flex min-w-0 flex-col gap-1">
+			<Editable
+				value={name}
+				onSubmit={rename}
+				readOnly={readOnly}
+				editing={renaming}
+				onEditingChange={(next) => (next ? startRename() : setRenaming(false))}
+				onCancel={() => {
+					title.end();
+					setTyped(undefined);
+				}}
+				aria-label={t`Network name`}
+				className="-ms-2"
+			>
+				<h1 className="text-2xl/tight font-semibold tracking-tight">
+					<EditablePreview className="truncate whitespace-nowrap" />
+					<EditableInput
+						aria-invalid={titleRefusal !== undefined}
+						aria-describedby={
+							titleRefusal ? "overview-title-refusal" : undefined
+						}
+						onChange={(event) => {
+							title.dismiss();
+							setTyped(event.target.value);
+						}}
 					/>
-					{title.reloaded && <ReloadedLine text={title.reloaded.name} />}
-					{renaming && (
-						<p className="px-2 text-xs text-foreground-faint">
-							{t`Enter to save · Esc to cancel`}
-						</p>
-					)}
-				</Editable>
-				<OverviewDescription
-					value={network.description ?? ""}
-					readOnly={readOnly}
-					onSubmit={describe}
-					onBegin={description.begin}
-					onCancel={description.end}
-					onType={description.dismiss}
-					refusal={description.refusal}
-					reloaded={description.reloaded?.description}
-					onReload={description.reload}
+				</h1>
+				<RefusalLine
+					id="overview-title-refusal"
+					refusal={titleRefusal}
+					onReload={title.reload}
 				/>
-			</div>
-			{!readOnly && (
-				<OverviewActions
-					network={network}
-					onRename={startRename}
-					renaming={title.saving}
-				/>
-			)}
+				{title.reloaded && <ReloadedLine text={title.reloaded.name} />}
+				{renaming && (
+					<p className="px-2 text-xs text-foreground-faint">
+						{t`Enter to save · Esc to cancel`}
+					</p>
+				)}
+			</Editable>
+			<OverviewDescription
+				value={network.description ?? ""}
+				readOnly={readOnly}
+				onSubmit={describe}
+				onBegin={description.begin}
+				onCancel={description.end}
+				onType={description.dismiss}
+				refusal={description.refusal}
+				reloaded={description.reloaded?.description}
+				onReload={description.reload}
+			/>
 		</section>
 	);
 }

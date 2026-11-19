@@ -23,6 +23,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
     RAISE_GAS_FORM,
     RUN_PROJECT,
+    build_cut_gas_workflow,
     build_raise_gas_workflow,
     write_run_code,
 )
@@ -65,6 +66,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
 _GAS: Final = ComponentId(component_type="Generator", name="gas")
 
 
@@ -84,7 +87,7 @@ def _build_raise_gas_by_keyword() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, version=Var("base"))
@@ -168,7 +171,7 @@ def test_a_step_has_input_only_when_it_reads_something_other_than_the_output_of_
     )
     workflow = (
         Workflow("inputs")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load_for_testing, Var("base"))
         .add_step("count", calculate_component_count, Output("load"), "Generator")
         .add_step("cost", set_marginal_cost, Output("load"), "gas", 50.0)
@@ -211,7 +214,7 @@ def test_a_condition_reads_as_dollar_objects_of_its_comparisons_and_joins(
     # Arrange
     workflow = (
         Workflow("conditions")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_forced", bool, default=False)
         .add_step("load", load_for_testing, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
@@ -259,7 +262,7 @@ def test_a_model_an_enum_member_a_collection_and_a_change_read_as_plain_json_and
     pinned = NetworkRef(project=RUN_PROJECT, name="base", version_id=VersionId("9a3f11"))
     workflow = (
         Workflow("values")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("fuel", Fuel, default=Fuel.GAS)
         .add_step("load", load_for_testing, Var("base"))
         .add_step("retire", set_description, description=Retirement(components=[_GAS]))
@@ -282,7 +285,7 @@ def test_a_model_an_enum_member_a_collection_and_a_change_read_as_plain_json_and
 
     # Assert
     assert form["variables"] == [
-        {"name": "base", "type": "NetworkRef"},
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
         {"name": "fuel", "type": "Fuel", "default": "gas"},
     ]
     keywords = {step_id: node.get("keywords") for step_id, node in _list_steps_by_id(form).items()}
@@ -302,6 +305,35 @@ def test_a_model_an_enum_member_a_collection_and_a_change_read_as_plain_json_and
     }
 
 
+def test_a_network_variable_reads_with_its_framework_and_every_other_variable_without_one(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    pinned = NetworkRef(project=RUN_PROJECT, name="one-bus", version_id=VersionId("v3"))
+    workflow = (
+        Workflow("cut-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("other", framework="calliope", default=pinned)
+        .add_variable("cut", float, default=0.5)
+        .add_step("load", load, Var("base"))
+    )
+
+    # Act
+    form = _build_form(workflow, tmp_path)
+
+    # Assert
+    assert form["variables"] == [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {
+            "name": "other",
+            "type": "NetworkRef",
+            "framework": "calliope",
+            "default": {"project": RUN_PROJECT, "name": "one-bus", "version_id": "v3"},
+        },
+        {"name": "cut", "type": "float", "default": 0.5},
+    ]
+
+
 def test_a_loop_gives_its_pass_limit_and_what_it_does_at_the_limit(tmp_path: Path) -> None:
     # Arrange
     body = (
@@ -312,7 +344,7 @@ def test_a_loop_gives_its_pass_limit_and_what_it_does_at_the_limit(tmp_path: Pat
     )
     workflow = (
         Workflow("limited")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load_for_testing, Var("base"))
         .add_loop_until("lower-loop", max_passes=4, on_limit=OnLimit.CONTINUE, body=body)
     )
@@ -323,6 +355,40 @@ def test_a_loop_gives_its_pass_limit_and_what_it_does_at_the_limit(tmp_path: Pat
     # Assert
     loop = _list_steps_by_id(form)["lower-loop"]
     assert (loop["max_passes"], loop["on_limit"]) == (4, "continue")
+
+
+def test_the_constraint_steps_read_as_steps_whose_bound_is_a_change(tmp_path: Path) -> None:
+    # Act
+    form = _build_form(build_cut_gas_workflow(), tmp_path)
+
+    # Assert
+    nodes = _list_steps_by_id(form)
+    body = nodes["cut-loop"]["body"]
+    assert isinstance(body, list)
+    assert [nodes["add-cap"], body[-1], nodes["uncap"]] == [
+        {
+            "kind": "step",
+            "id": "add-cap",
+            "step": "workflow.add_constraint",
+            "keywords": {
+                "name": "gas-cap",
+                "expression": 'sum(Generator[carrier="gas"].p) <= 1800',
+            },
+        },
+        {
+            "kind": "step",
+            "id": "lower",
+            "step": "workflow.update_constraint",
+            "input": {"$loop_input": {}},
+            "keywords": {"name": "gas-cap", "bound": {"$scale": {"$var": "cut"}}},
+        },
+        {
+            "kind": "step",
+            "id": "uncap",
+            "step": "workflow.remove_constraint",
+            "keywords": {"name": "gas-cap"},
+        },
+    ]
 
 
 @pytest.mark.parametrize(
@@ -336,7 +402,7 @@ def test_a_dict_whose_key_is_not_a_str_is_refused_with_its_place(
     # Arrange
     workflow = (
         Workflow("keys")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load_for_testing, Var("base"))
         .add_step("describe", set_description, description={"gas": 1.0, key: 2.0})
     )
@@ -388,7 +454,7 @@ def test_the_step_descriptions_hold_each_step_that_a_path_of_a_condition_calls(
     # Arrange
     workflow = (
         Workflow("branched")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_forced", bool, default=False)
         .add_step("load", load_for_testing, Var("base"))
         .add_condition(
@@ -414,7 +480,7 @@ def test_a_step_with_no_label_group_or_description_gives_none_for_each(tmp_path:
     # Arrange
     workflow = (
         Workflow("plain")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load_for_testing, Var("base"))
     )
 
@@ -448,7 +514,7 @@ def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(
 def test_a_call_that_does_not_fit_the_signature_of_its_step_is_refused() -> None:
     # Arrange
     call = StepCall("drop", remove_components, (Var("base"),), (("names", "gas"),))
-    graph = WorkflowGraph("unfit", (Variable("base", NetworkRef),), (call,))
+    graph = WorkflowGraph("unfit", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
 
     # Act and assert
     with pytest.raises(UnconvertibleGraphError, match="^step 'drop': got an unexpected keyword"):
@@ -458,7 +524,7 @@ def test_a_call_that_does_not_fit_the_signature_of_its_step_is_refused() -> None
 def test_a_value_that_the_json_form_cannot_hold_is_refused_with_its_place() -> None:
     # Arrange
     call = StepCall("describe", set_description, (Var("base"),), (("description", {1, 2}),))
-    graph = WorkflowGraph("unheld", (Variable("base", NetworkRef),), (call,))
+    graph = WorkflowGraph("unheld", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
     message = "step 'describe', argument 'description', holds {1, 2}, which the JSON form cannot"
 
     # Act and assert

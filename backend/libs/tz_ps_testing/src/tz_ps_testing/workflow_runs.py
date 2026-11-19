@@ -5,18 +5,22 @@ import hashlib
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import NetworkRef, ObjectKey, StepStatus
+from tz_ps_models import ObjectKey, StepStatus
 from tz_ps_ports import ObjectStore
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
     OnInfeasible,
+    Scale,
+    add_constraint,
     check_predicate,
     load,
+    remove_constraint,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 from tz_ps_conductor import Project
@@ -30,7 +34,7 @@ RUN_PROJECT: Final = "Demo"
 RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
     "name": "raise-gas",
     "variables": [
-        {"name": "base", "type": "NetworkRef"},
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
         {"name": "step_mw", "type": "float", "default": 20.0},
         {"name": "max_passes", "type": "int", "default": 10},
     ],
@@ -111,7 +115,7 @@ def build_raise_gas_workflow() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -122,6 +126,32 @@ def build_raise_gas_workflow() -> Workflow:
         )
         .add_loop_until("raise-loop", max_passes=Var("max_passes"), body=body)
         .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def build_cut_gas_workflow() -> Workflow:
+    """The constraint steps of the design of milestone 1c, in the form of its sample."""
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(Var("cut")))
+    )
+    return (
+        Workflow("cut-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("cut", float, default=0.5)
+        .add_variable("max_passes", int, default=10)
+        .add_step("load", load, Var("base"))
+        .add_step(
+            "add-cap",
+            add_constraint,
+            name="gas-cap",
+            expression='sum(Generator[carrier="gas"].p) <= 1800',
+        )
+        .add_loop_until("cut-loop", max_passes=Var("max_passes"), body=body)
+        .add_step("uncap", remove_constraint, Output("cut-loop"), name="gas-cap")
+        .add_step("save-uncapped", save, as_new_version_of=Var("base"))
     )
 
 

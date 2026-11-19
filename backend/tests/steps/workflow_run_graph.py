@@ -136,7 +136,7 @@ def _(
 ) -> None:
     workflow = (
         Workflow("keyed")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("describe", set_description, description={1: "one"})
     )
@@ -160,7 +160,7 @@ def _(
 ) -> None:
     workflow = (
         Workflow("branched")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
         .add_condition(

@@ -17,6 +17,10 @@ msgstr " · {0}"
 msgid ".nc file"
 msgstr ".nc file"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
+msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -28,10 +32,20 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: labels.length
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: i18n.number(mw / 1000, { maximumFractionDigits: 1 })
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} GW"
+msgstr "{0} GW"
 
 #. placeholder {0}: values.file.name
 #: src/features/networks/import-network-dialog.tsx
@@ -48,6 +62,23 @@ msgstr "{0} kB"
 msgid "{0} MB"
 msgstr "{0} MB"
 
+#. placeholder {0}: i18n.number(constraints.length - SHOWN)
+#. placeholder {0}: i18n.number(rest.length)
+#: src/features/networks/constraints-card.tsx
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} more"
+msgstr "{0} more"
+
+#. placeholder {0}: i18n.number(total - shown)
+#: src/features/networks/version-history.tsx
+msgid "{0} more · {total, plural, one {# version} other {# versions}}"
+msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
+
+#. placeholder {0}: i18n.number(Math.round(mw))
+#: src/features/networks/installed-capacity.tsx
+msgid "{0} MW"
+msgstr "{0} MW"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -58,13 +89,33 @@ msgstr "{0} to {1}"
 msgid "{buses, plural, one {# bus} other {# buses}}"
 msgstr "{buses, plural, one {# bus} other {# buses}}"
 
+#: src/features/networks/network-card.tsx
+msgid "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
+msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · {axis}, {from}"
+msgstr "{components} · {axis}, {from}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · {axis}, {from} to {to}"
+msgstr "{components} · {axis}, {from} to {to}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{components} · no time axis"
+msgstr "{components} · no time axis"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+
+#: src/features/networks/network-facts.tsx
+msgid "{count, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {day} other {days}}"
@@ -94,6 +145,15 @@ msgstr "{count, plural, one {year} other {years}}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#: src/features/networks/imported-tile.tsx
+msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+
+#. placeholder {0}: distinct.size
+#: src/features/networks/utils.ts
+msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
+msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
+
 #: src/components/list-pager.tsx
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
@@ -105,6 +165,10 @@ msgstr "{h}h {m}m"
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "{label} · {amount}"
+msgstr "{label} · {amount}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "{lines, plural, one {# line} other {# lines}}"
@@ -139,6 +203,7 @@ msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
 #: src/features/networks/overview-header.tsx
+#: src/features/networks/refusal-notice.tsx
 msgid "{name} changed since you opened it."
 msgstr "{name} changed since you opened it."
 
@@ -158,6 +223,10 @@ msgstr "{name} created"
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#: src/features/networks/utils.ts
+msgid "{only} at every snapshot"
+msgstr "{only} at every snapshot"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
 msgstr "{s}s"
@@ -167,8 +236,35 @@ msgid "{selected} selected"
 msgstr "{selected} selected"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/networks/imported-tile.tsx
+msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
+msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
+msgstr "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
+
+#: src/features/networks/version-history.tsx
+msgid "{total, plural, one {# version} other {# versions}}"
+msgstr "{total, plural, one {# version} other {# versions}}"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/networks/network-facts.tsx
+msgid "{word} on v{0}"
+msgstr "{word} on v{0}"
+
+#: src/features/networks/version-history.tsx
+msgid "{word}, version shown"
+msgstr "{word}, version shown"
+
+#. placeholder {0}: i18n.number(more)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "+{0} more"
+msgstr "+{0} more"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
@@ -225,6 +321,10 @@ msgstr "Add a description"
 msgid "Add description"
 msgstr "Add description"
 
+#: src/features/networks/network-card.tsx
+msgid "Add one in Components."
+msgstr "Add one in Components."
+
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
@@ -237,6 +337,15 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
+#. placeholder {0}: i18n.number(total)
+#: src/features/networks/constraints-card.tsx
+msgid "All {0}"
+msgstr "All {0}"
+
+#: src/features/networks/network-facts.tsx
+msgid "All components"
+msgstr "All components"
+
 #: src/features/shell/crumbs.tsx
 msgid "All networks in this project"
 msgstr "All networks in this project"
@@ -244,6 +353,10 @@ msgstr "All networks in this project"
 #: src/features/shell/crumbs.tsx
 msgid "All projects"
 msgstr "All projects"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
+msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
@@ -315,6 +428,7 @@ msgid "Build your first network"
 msgstr "Build your first network"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
 msgid "Buses"
 msgstr "Buses"
 
@@ -322,6 +436,8 @@ msgstr "Buses"
 #: src/components/rename-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/delete-networks-dialog.tsx
+#: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -415,6 +531,7 @@ msgid "Column of ticks"
 msgstr "Column of ticks"
 
 #: src/features/networks/overview-actions.tsx
+#: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
@@ -423,6 +540,7 @@ msgstr "Coming soon"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Components"
@@ -432,6 +550,10 @@ msgstr "Components"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/networks/constraints-card.tsx
+msgid "Constraints"
+msgstr "Constraints"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
@@ -439,6 +561,11 @@ msgstr "Contains"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Continue in background"
 msgstr "Continue in background"
+
+#: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
+msgid "Copied from"
+msgstr "Copied from"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
@@ -478,6 +605,7 @@ msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
 #: src/features/networks/overview-actions.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
 
@@ -531,6 +659,10 @@ msgstr "Could not load this network. Try again."
 msgid "Could not load this section."
 msgstr "Could not load this section."
 
+#: src/features/networks/read-failed.tsx
+msgid "Could not load this."
+msgstr "Could not load this."
+
 #: src/features/networks/use-network-destination.ts
 msgid "Could not load what this needs. Try again."
 msgstr "Could not load what this needs. Try again."
@@ -540,6 +672,7 @@ msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
 #: src/features/networks/use-guarded-edit.ts
+#: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 
@@ -566,6 +699,18 @@ msgstr "Could not restore the version. Try again."
 msgid "Could not save the description. Try again."
 msgstr "Could not save the description. Try again."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Could not save the time axis. Try again."
+msgstr "Could not save the time axis. Try again."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Could not save the weightings. Try again."
+msgstr "Could not save the weightings. Try again."
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Could not slice the time axis. Try again."
+msgstr "Could not slice the time axis. Try again."
+
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
@@ -587,6 +732,11 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "Custom"
+msgstr "Custom"
+
+#: src/features/networks/constraints-card.tsx
+msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
@@ -640,6 +790,7 @@ msgstr "Delete project…"
 #: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-page.tsx
 #: src/features/projects/projects-table.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
@@ -650,6 +801,7 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-menu.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
@@ -661,9 +813,17 @@ msgstr "Deleted {name}"
 msgid "Description"
 msgstr "Description"
 
+#: src/features/networks/network-facts.tsx
+msgid "Differ by kind"
+msgstr "Differ by kind"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
 msgstr "Dislike"
+
+#: src/features/networks/imported-tile.tsx
+msgid "Dismiss"
+msgstr "Dismiss"
 
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
@@ -693,9 +853,21 @@ msgstr "Drop one file at a time."
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Edit snapshot weightings"
+msgstr "Edit snapshot weightings"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Edit time axis"
+msgstr "Edit time axis"
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -712,6 +884,10 @@ msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
 #: src/features/forms/names.ts
 msgid "Enter a name"
 msgstr "Enter a name"
+
+#: src/features/networks/utils.ts
+msgid "Enter a number of 0 or more."
+msgstr "Enter a number of 0 or more."
 
 #: src/features/runs/utils.ts
 msgid "Enter a number."
@@ -781,7 +957,12 @@ msgstr "Every unit"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
+#: src/features/networks/network-facts.tsx
+msgid "Facts"
+msgstr "Facts"
+
 #: src/features/networks/use-last-solve-words.ts
+#: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
 msgstr "Failed"
@@ -812,6 +993,10 @@ msgstr "Filtering operator"
 msgid "First {0} of {1} rows"
 msgstr "First {0} of {1} rows"
 
+#: src/features/networks/network-facts.tsx
+msgid "First snapshot"
+msgstr "First snapshot"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
@@ -825,6 +1010,7 @@ msgid "Framework"
 msgstr "Framework"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/networks/edit-time-axis-dialog.tsx
 msgid "From"
 msgstr "From"
 
@@ -833,12 +1019,23 @@ msgid "From version"
 msgstr "From version"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
+msgid "Generators"
+msgstr "Generators"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
 msgid "Generators"
 msgstr "Generators"
 
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
 msgstr "Give each option a value."
+
+#: src/features/networks/constraints-card.tsx
+msgctxt "constraints"
+msgid "Global"
+msgstr "Global"
 
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
@@ -912,6 +1109,10 @@ msgstr "Import cancelled"
 msgid "Import network"
 msgstr "Import network"
 
+#: src/features/networks/imported-tile.tsx
+msgid "Imported {fileName}"
+msgstr "Imported {fileName}"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "Imported {name}"
 msgstr "Imported {name}"
@@ -929,14 +1130,24 @@ msgid "In progress"
 msgstr "In progress"
 
 #: src/features/networks/use-last-solve-words.ts
+#: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity"
+msgstr "Installed capacity"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity by carrier"
+msgstr "Installed capacity by carrier"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
 #: src/features/networks/use-last-solve-words.ts
+#: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -952,11 +1163,34 @@ msgstr "just now"
 msgid "Keep solving"
 msgstr "Keep solving"
 
+#. placeholder {0}: i18n.number(kept)
+#. placeholder {1}: labels.length
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
+
+#. placeholder {0}: i18n.number(kept)
+#. placeholder {1}: labels.length
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
+msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
+
+#. placeholder {0}: describeWeighting(weightings[each] ?? [])
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Kept as is · {0}"
+msgstr "Kept as is · {0}"
+
+#: src/features/networks/network-facts.tsx
+msgid "Last snapshot"
+msgstr "Last snapshot"
+
+#: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/project-details.tsx
 msgid "Last solve"
 msgstr "Last solve"
 
+#: src/features/networks/network-facts.tsx
 #: src/features/projects/project-details.tsx
 msgid "Last updated"
 msgstr "Last updated"
@@ -990,8 +1224,29 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/networks/utils.ts
 msgid "Lines"
 msgstr "Lines"
+
+#: src/features/networks/utils.ts
+msgid "Links"
+msgstr "Links"
+
+#: src/features/networks/constraints-card.tsx
+msgid "Loading constraints"
+msgstr "Loading constraints"
+
+#: src/features/networks/constraints-card.tsx
+msgid "Loading global constraints"
+msgstr "Loading global constraints"
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Loading installed capacity"
+msgstr "Loading installed capacity"
+
+#: src/features/networks/utils.ts
+msgid "Loads"
+msgstr "Loads"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/overview-actions.tsx
@@ -1069,6 +1324,7 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#: src/features/networks/network-card.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
@@ -1077,6 +1333,10 @@ msgstr "Network"
 #: src/features/shell/crumbs.tsx
 msgid "Network {name}, switch network"
 msgstr "Network {name}, switch network"
+
+#: src/features/networks/network-overview.tsx
+msgid "Network at a glance"
+msgstr "Network at a glance"
 
 #: src/features/shell/network-menu.tsx
 msgid "Network menu"
@@ -1117,14 +1377,34 @@ msgstr "New network"
 msgid "New project"
 msgstr "New project"
 
+#: src/features/networks/version-history.tsx
+msgid "Newest versions"
+msgstr "Newest versions"
+
 #: src/features/networks/copy-network-picker.tsx
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
 
+#: src/features/networks/network-card.tsx
+msgid "No buses yet."
+msgstr "No buses yet."
+
+#: src/features/networks/constraints-card.tsx
+msgid "No constraints."
+msgstr "No constraints."
+
+#: src/features/networks/constraints-card.tsx
+msgid "No custom constraints."
+msgstr "No custom constraints."
+
 #: src/features/networks/overview-header.tsx
 msgid "No description."
 msgstr "No description."
+
+#: src/features/networks/constraints-card.tsx
+msgid "No global constraints."
+msgstr "No global constraints."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
@@ -1162,6 +1442,10 @@ msgstr "no repeats"
 msgid "No rows to show"
 msgstr "No rows to show"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "No snapshot matches."
+msgstr "No snapshot matches."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
@@ -1171,18 +1455,31 @@ msgstr "No time axis for now. You can add one later."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/networks/utils.ts
+msgid "Nodes"
+msgstr "Nodes"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "None"
 msgstr "None"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Not a snapshot on this axis."
+msgstr "Not a snapshot on this axis."
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
 msgstr "Not blank"
 
 #: src/features/networks/use-last-solve-words.ts
+#: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
 msgid "Not run"
 msgstr "Not run"
+
+#: src/features/networks/network-facts.tsx
+msgid "Not set"
+msgstr "Not set"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Not started"
@@ -1195,6 +1492,11 @@ msgstr "not ticked"
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
+msgid "Objective"
+msgstr "Objective"
 
 #: src/features/runs/solve-form.tsx
 msgid "off"
@@ -1228,6 +1530,10 @@ msgstr "Open buses"
 msgid "Open generators"
 msgstr "Open generators"
 
+#: src/features/networks/version-history.tsx
+msgid "Open history"
+msgstr "Open history"
+
 #: src/features/shell/crumbs.tsx
 msgid "Open History"
 msgstr "Open History"
@@ -1236,9 +1542,17 @@ msgstr "Open History"
 msgid "Open lines"
 msgstr "Open lines"
 
+#: src/features/networks/network-card.tsx
+msgid "Open map"
+msgstr "Open map"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
+
+#: src/features/networks/constraints-card.tsx
+msgid "Open table"
+msgstr "Open table"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
@@ -1290,6 +1604,7 @@ msgstr "Previous"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
@@ -1349,6 +1664,7 @@ msgid "Recent runs"
 msgstr "Recent runs"
 
 #: src/features/networks/overview-header.tsx
+#: src/features/networks/refusal-notice.tsx
 msgid "Reload"
 msgstr "Reload"
 
@@ -1371,6 +1687,7 @@ msgstr "Rename project"
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-actions.tsx
 #: src/features/projects/project-menu.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
 
@@ -1437,10 +1754,18 @@ msgstr "Run {0} already solved this version with these options."
 msgid "Running"
 msgstr "Running"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Save time axis"
+msgstr "Save time axis"
+
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Saves a new version. The network will need to be run again."
+msgstr "Saves a new version. The network will need to be run again."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Saving components"
@@ -1466,10 +1791,35 @@ msgstr "Selected"
 msgid "Send feedback"
 msgstr "Send feedback"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Series in the way"
+msgstr "Series in the way"
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Set weightings"
+msgstr "Set weightings"
+
+#: src/features/networks/network-facts.tsx
+msgid "Show all types"
+msgstr "Show all types"
+
+#: src/features/networks/network-facts.tsx
+msgid "Show fewer"
+msgstr "Show fewer"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Slice to a range"
+msgstr "Slice to a range"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Slice to range"
+msgstr "Slice to range"
+
+#: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
 msgid "Snapshots"
 msgstr "Snapshots"
@@ -1508,7 +1858,21 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/networks/utils.ts
+msgid "Storage units"
+msgstr "Storage units"
+
+#: src/features/networks/utils.ts
+msgid "Stores"
+msgstr "Stores"
+
+#: src/features/networks/utils.ts
+msgctxt "snapshot weighting"
+msgid "Stores"
+msgstr "Stores"
+
 #: src/features/networks/use-last-solve-words.ts
+#: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
@@ -1526,6 +1890,18 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
+#: src/features/networks/utils.ts
+msgid "Tech nodes"
+msgstr "Tech nodes"
+
+#: src/features/networks/utils.ts
+msgid "Techs"
+msgstr "Techs"
+
+#: src/features/networks/utils.ts
+msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
+msgstr "The axis needs at least 2 snapshots to set weightings from their spacing."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
@@ -1533,6 +1909,10 @@ msgstr "The axis would pass the year 9999."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "The end is before the start."
+msgstr "The end is before the start."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
@@ -1551,6 +1931,10 @@ msgstr "The file is larger than 1 GiB, the most the server takes."
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
+msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
@@ -1558,6 +1942,14 @@ msgstr "The import failed."
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
+
+#: src/features/networks/utils.ts
+msgid "The snapshots must be dates and times to set weightings from their spacing."
+msgstr "The snapshots must be dates and times to set weightings from their spacing."
+
+#: src/features/networks/utils.ts
+msgid "The snapshots must be in increasing time order to set weightings from their spacing."
+msgstr "The snapshots must be in increasing time order to set weightings from their spacing."
 
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve had finished, so it was not cancelled."
@@ -1612,6 +2004,14 @@ msgstr "ticked"
 msgid "Time axis"
 msgstr "Time axis"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Time axis saved"
+msgstr "Time axis saved"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Time axis sliced"
+msgstr "Time axis sliced"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -1624,6 +2024,14 @@ msgstr "Timestep labels file"
 msgid "To"
 msgstr "To"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "To (inclusive)"
+msgstr "To (inclusive)"
+
+#: src/features/networks/utils.ts
+msgid "Transformers"
+msgstr "Transformers"
+
 #: src/features/projects/projects-page.tsx
 msgid "Try a different name, or start a new project."
 msgstr "Try a different name, or start a new project."
@@ -1631,6 +2039,10 @@ msgstr "Try a different name, or start a new project."
 #: src/features/projects/project-page.tsx
 msgid "Try a different name."
 msgstr "Try a different name."
+
+#: src/features/networks/read-failed.tsx
+msgid "Try again"
+msgstr "Try again"
 
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
@@ -1671,20 +2083,21 @@ msgid "Use a length"
 msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number)
-#. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {0}: i18n.number(shown.data.version_number)
+#. placeholder {0}: i18n.number(shown.version_number)
+#: src/features/networks/network-facts.tsx
+#: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
 #: src/features/shell/crumbs.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
-#. placeholder {0}: i18n.number(number)
-#: src/features/shell/crumbs.tsx
-msgid "V{0}"
-msgstr "V{0}"
-
+#. placeholder {0}: i18n.number(shown.version_number)
 #. placeholder {0}: i18n.number(version.version_number)
+#. placeholder {1}: shown.title
 #. placeholder {1}: version.title
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/networks/network-facts.tsx
 msgid "v{0} · {1}"
 msgstr "v{0} · {1}"
 
@@ -1694,25 +2107,43 @@ msgstr "v{0} · {1}"
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
 
-#. placeholder {0}: i18n.number(number)
-#: src/features/shell/crumbs.tsx
-msgid "V{0} · Read-only"
-msgstr "V{0} · Read-only"
-
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
+#: src/features/shell/crumbs.tsx
+msgid "V{shown}"
+msgstr "V{shown}"
+
+#: src/features/shell/crumbs.tsx
+msgid "V{shown} · {title}"
+msgstr "V{shown} · {title}"
+
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
 
-#. placeholder {0}: i18n.number(number)
+#: src/features/networks/network-facts.tsx
+msgid "Version"
+msgstr "Version"
+
 #: src/features/shell/crumbs.tsx
-msgid "Version {0}, open versions"
-msgstr "Version {0}, open versions"
+msgid "Version {shown}, open versions"
+msgstr "Version {shown}, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "Version {shown}, read-only, open versions"
+msgstr "Version {shown}, read-only, open versions"
+
+#: src/features/networks/version-history.tsx
+msgid "Version history"
+msgstr "Version history"
+
+#: src/features/networks/version-history.tsx
+msgid "Versions"
+msgstr "Versions"
 
 #: src/features/projects/projects-page.tsx
 msgid "View"
@@ -1726,6 +2157,7 @@ msgstr "View all"
 msgid "viewing"
 msgstr "viewing"
 
+#: src/features/networks/installed-capacity.tsx
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Visualisation"
@@ -1742,6 +2174,26 @@ msgstr "weekly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Weekly"
 msgstr "Weekly"
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weight by spacing"
+msgstr "Weight by spacing"
+
+#: src/features/networks/network-facts.tsx
+msgid "Weightings"
+msgstr "Weightings"
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings differ from the spacing ({step, plural, one {# hour} other {# hours}})."
+msgstr "Weightings differ from the spacing ({step, plural, one {# hour} other {# hours}})."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings differ from the spacing."
+msgstr "Weightings differ from the spacing."
+
+#: src/features/networks/edit-weightings-dialog.tsx
+msgid "Weightings saved"
+msgstr "Weightings saved"
 
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"

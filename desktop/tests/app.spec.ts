@@ -11,6 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
@@ -34,6 +35,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
+import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -66,6 +68,7 @@ interface Launched {
 	app: ElectronApplication;
 	page: Page;
 	root: string;
+	/** Empty when the app pinned its own folder. */
 	userData: string;
 	backendPids(): number[];
 	/** The app's stdout and stderr as they came, which carry the backend's own. */
@@ -110,8 +113,9 @@ test.afterEach(async () => {
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
-function commandLine(userData: string) {
-	const appArgs = [`--user-data-dir=${userData}`];
+/** No `userData` leaves the app to pin its own folder. */
+function commandLine(userData: string | undefined) {
+	const appArgs = userData === undefined ? [] : [`--user-data-dir=${userData}`];
 	return packaged === undefined
 		? {
 				// Resolved only here: resolving it downloads Electron when it is missing.
@@ -139,17 +143,25 @@ function environment(
 	return { ...env, ...extra };
 }
 
-async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
+/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
+ * given a `preferences.json` there that dismisses its first-run notice, unless the folder
+ * must start `empty`. */
+async function launch(
+	extra: NodeJS.ProcessEnv = {},
+	{
+		userData = path.join(scratch, "user-data"),
+		empty = false,
+	}: { userData?: string | null; empty?: boolean } = {},
+): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	const userData = path.join(scratch, "user-data");
-	if (packaged !== undefined) {
+	if (packaged !== undefined && !empty && userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
 			JSON.stringify({ productTipsNoticeShown: true }),
 		);
 	}
-	const { executablePath, args } = commandLine(userData);
+	const { executablePath, args } = commandLine(userData ?? undefined);
 	const { app, stdout, output } = await launchReadingStdout({
 		executablePath,
 		args,
@@ -161,7 +173,14 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	running.add(app);
 	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
-	return { app, page, root, userData, backendPids, output };
+	return {
+		app,
+		page,
+		root,
+		userData: userData ?? "",
+		backendPids,
+		output,
+	};
 }
 
 /** Runs while a failed test's app is still up, so a hung backend can still be read, and
@@ -366,9 +385,124 @@ test("is named for the product, not the package", async () => {
 	const name = await app.evaluate(({ app }) => app.name);
 
 	// Assert
-	expect(name).toBe("TZ Power System Composer");
+	expect(name).toBe("Conductor");
 	await app.close();
 });
+
+test("keeps the old app's drafts and remembered columns on the first launch", async () => {
+	// Arrange
+	const appData = path.join(scratch, "app-data");
+	const old = await launch(
+		{},
+		{ userData: path.join(appData, OLD_USER_DATA_FOLDER) },
+	);
+	await expectProjectsPage(old.page);
+	const origin = new URL(old.page.url()).origin;
+	await old.page.evaluate(seedStorage);
+	await old.app.close();
+
+	// Act
+	const current = await launch(
+		{},
+		{ userData: path.join(appData, USER_DATA_FOLDER), empty: true },
+	);
+	await expectProjectsPage(current.page);
+
+	// Assert
+	expect(new URL(current.page.url()).origin).toBe(origin);
+	expect(await current.page.evaluate(readStorage)).toEqual({
+		columns: '["p_nom"]',
+		draft: { seeded: true },
+	});
+	await current.app.close();
+});
+
+test("pins its folder to tz-ps-conductor in the app data folder, and copies the old app's into it", async () => {
+	test.skip(
+		process.platform !== "linux",
+		"Only Linux lets a test move the app data folder, with XDG_CONFIG_HOME",
+	);
+	// Arrange
+	const appData = path.join(scratch, "config");
+	const old = path.join(appData, OLD_USER_DATA_FOLDER);
+	mkdirSync(old, { recursive: true });
+	const port = await freePort();
+	writeFileSync(path.join(old, "backend.json"), JSON.stringify({ port }));
+	writeFileSync(
+		path.join(old, "preferences.json"),
+		JSON.stringify({ productTipsNoticeShown: true }),
+	);
+
+	// Act
+	const { app, page } = await launch(
+		{ XDG_CONFIG_HOME: appData },
+		{ userData: null },
+	);
+
+	// Assert
+	expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(
+		path.join(appData, USER_DATA_FOLDER),
+	);
+	await expect
+		.poll(() => page.url())
+		.toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/`));
+	await app.close();
+});
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createServer();
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => {
+			const address = server.address();
+			server.close(() =>
+				resolve(typeof address === "object" && address ? address.port : 0),
+			);
+		});
+	});
+}
+
+/** The frontend's remembered columns and drafts, written as an old build stores them. */
+async function seedStorage(): Promise<void> {
+	localStorage.setItem("composer.columns.PyPSA/generators", '["p_nom"]');
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer", 1);
+		request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	await new Promise<void>((resolve, reject) => {
+		const transaction = database.transaction("drafts", "readwrite");
+		transaction.objectStore("drafts").put({ seeded: true }, "smoke/grid");
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+	});
+	database.close();
+}
+
+async function readStorage(): Promise<{
+	columns: string | null;
+	draft: unknown;
+}> {
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	const draft = await new Promise<unknown>((resolve, reject) => {
+		const request = database
+			.transaction("drafts")
+			.objectStore("drafts")
+			.get("smoke/grid");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	database.close();
+	return {
+		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
+		draft,
+	};
+}
 
 test("a second launch focuses the first window", async () => {
 	// Arrange
@@ -1317,7 +1451,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 	await app.close();
 });
 
-test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+test("settings given inline in TZ_PS_CONDUCTOR_CONFIG show read-only", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend(
 		{},
@@ -1477,7 +1611,7 @@ test("Change… switches the storage folder: the backend serves from the new one
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: fresh } });
 	expect(listFiles(fresh)).toEqual(
-		expect.arrayContaining([".git", path.join("logs", "tz-ps-composer.log")]),
+		expect.arrayContaining([".git", path.join("logs", "tz-ps-conductor.log")]),
 	);
 	expect(listFiles(old)).toEqual(before);
 	await recordOpenedPaths(app);
@@ -1524,7 +1658,7 @@ test("a folder that cannot be written to, or that nests with the current one, is
 	await app.close();
 });
 
-test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
+test("TZ_PS_CONDUCTOR_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
 	// Arrange
 	const { app, root } = await launchOnFakeBackend({});
 
@@ -1670,7 +1804,7 @@ test("Write a log file Off writes a null file and takes Log detail away, and On 
 test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		logging: { file: { path: "/var/log/composer.log" } },
+		logging: { file: { path: "/var/log/conductor.log" } },
 	});
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
@@ -1685,7 +1819,7 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 
 	// Assert
 	expect(readSettingsFile()).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	await app.close();
 });
@@ -1877,7 +2011,7 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 		storage: { root_path: fresh },
 		logging: { file: { level: "DEBUG" } },
 	});
-	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	const log = path.join(fresh, "logs", "tz-ps-conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
@@ -1895,7 +2029,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		settingsFile(),
 		JSON.stringify({
 			storage: { root_path: root },
-			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 		}),
 	);
 
@@ -1907,7 +2041,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 	await expectProjectsPage(page);
 
 	// Assert
-	const log = path.join(root, "diagnostics", "composer.log");
+	const log = path.join(root, "diagnostics", "conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
