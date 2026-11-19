@@ -1,6 +1,7 @@
 "use client";
 
-// Hand edit: DialogContent caps its height at the window, less a margin, and scrolls.
+// shadcn CLI output with one hand edit: DialogContent caps its height at the window,
+// less a margin, and scrolls. `--overwrite` discards it.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "@phosphor-icons/react";

@@ -1,4 +1,5 @@
-// Hand edit: AlertDialogContent caps its height at the window, less a margin, and scrolls.
+// shadcn CLI output with one hand edit: AlertDialogContent caps its height at the
+// window, less a margin, and scrolls. `--overwrite` discards it.
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { cn } from "cn";
 import type * as React from "react";

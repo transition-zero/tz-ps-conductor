@@ -327,6 +327,33 @@ test.describe("the expression editor", () => {
 		await expect(box).toHaveValue("sum(Li)");
 	});
 
+	test("in a short window, the chosen completion scrolls into view", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const names = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2035",
+		});
+		await page.goto(networkUrl(names.project, names.network));
+		await page.setViewportSize({ width: 1280, height: 400 });
+		const { box } = await openAddConstraint(page);
+		await box.click();
+		await page.keyboard.type("s");
+		await expect(
+			page.getByRole("listbox", { name: "Completions" }),
+		).toBeVisible();
+
+		// Act
+		await page.keyboard.press("ArrowUp");
+
+		// Assert
+		await expect(page.getByRole("option", { selected: true })).toBeInViewport({
+			ratio: 1,
+		});
+	});
+
 	test("accepting a function puts the caret between its brackets and shows its signature", async ({
 		page,
 		request,

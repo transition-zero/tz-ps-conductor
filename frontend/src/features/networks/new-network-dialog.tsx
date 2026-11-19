@@ -183,7 +183,7 @@ export function NewNetworkDialog({
 			}}
 		>
 			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] sm:max-w-xl"
+				className="grid-rows-[minmax(0,1fr)] sm:max-w-xl"
 				{...drop.targetProps}
 			>
 				{open && (

@@ -137,28 +137,32 @@ test.describe("New project", () => {
 		});
 	}
 
-	test("a long description scrolls inside its box, and the dialog scrolls inside a short window", async ({
+	test("a description's box holds three lines, scrolls from the fourth, and the dialog scrolls inside a short window", async ({
 		page,
 	}) => {
 		// Arrange
 		await page.setViewportSize({ width: 1280, height: 250 });
 		const dialog = await openNewProject(page);
 		const description = dialog.getByLabel("Description");
+		const scrolls = () =>
+			description.evaluate((box) => box.scrollHeight > box.clientHeight);
 
 		// Act
-		await description.fill(
-			Array.from({ length: 20 }, (_, line) => `Line ${line + 1}`).join("\n"),
-		);
+		await description.fill("One\nTwo\nThree");
 
 		// Assert
-		expect(
-			await description.evaluate((box) => box.scrollHeight > box.clientHeight),
-		).toBe(true);
+		expect(await scrolls()).toBe(false);
+
+		// Act
+		await description.fill("One\nTwo\nThree\nFour");
+
+		// Assert
+		expect(await scrolls()).toBe(true);
 		const create = dialog.getByRole("button", { name: "Create project" });
 		await expect(create).not.toBeInViewport();
 		await dialog.getByLabel("Name").hover();
 		await page.mouse.wheel(0, 1000);
-		await expect(create).toBeInViewport();
+		await expect(create).toBeInViewport({ ratio: 1 });
 	});
 
 	test("a name that needs escaping round-trips", async ({
