@@ -1,16 +1,17 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getListNetworksQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
@@ -39,6 +40,7 @@ import { Skeleton } from "#/ui/components/skeleton";
 import { axisDifference, copySources, pick } from "./copy-source";
 import {
 	type Between,
+	type Finer,
 	fitSeries,
 	fitSummary,
 	readAxis,
@@ -67,6 +69,11 @@ interface CopySeriesDialogProps {
 	unit: string | null;
 	// The series as held, or undefined where the field has none.
 	held: NetworkSeriesItem | undefined;
+	// Where given, the copy goes into the draft instead of a new version.
+	intoDraft?: (values: ExtendedFloat[]) => void;
+	// Where given, the copy goes back to the form that opened the dialog, which shows
+	// it, so nothing is written or announced.
+	intoForm?: (values: ExtendedFloat[]) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -132,6 +139,8 @@ function CopySeries({
 	address,
 	unit,
 	held,
+	intoDraft,
+	intoForm,
 	onSubmittingChange,
 	onDone,
 }: Omit<CopySeriesDialogProps, "open" | "onOpenChange"> & {
@@ -160,6 +169,19 @@ function CopySeries({
 		defaultValues,
 		onSubmit: async ({ value }) => {
 			if (source === undefined || values === undefined) {
+				return;
+			}
+			if (intoForm !== undefined) {
+				intoForm(values);
+				onDone();
+				return;
+			}
+			if (intoDraft !== undefined) {
+				intoDraft(values);
+				toast.success(
+					`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component} in the draft.`,
+				);
+				onDone();
 				return;
 			}
 			onSubmittingChange(true);
@@ -249,6 +271,7 @@ function CopySeries({
 	);
 	const [years, setYears] = useState<YearMatch>("calendar");
 	const [between, setBetween] = useState<Between>("line");
+	const [finer, setFiner] = useState<Finer>("mean");
 	const sourceLabels = series.data?.timesteps;
 	const differs =
 		sourceLabels !== undefined &&
@@ -261,10 +284,10 @@ function CopySeries({
 						series.data.timesteps,
 						series.data.values,
 						readAxis(labels),
-						{ years, between },
+						{ years, between, finer },
 						chosen.network,
 					),
-		[series.data, differs, labels, years, between, chosen.network],
+		[series.data, differs, labels, years, between, finer, chosen.network],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const fittedColumn = fitted?.columns[0];
@@ -346,8 +369,12 @@ function CopySeries({
 			<DialogHeader>
 				<DialogTitle>Copy from another series</DialogTitle>
 				<DialogDescription>
-					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>, as a new
-					version of {name}.
+					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>,{" "}
+					{intoForm !== undefined
+						? "for the component you are adding."
+						: intoDraft === undefined
+							? `as a new version of ${name}.`
+							: "in the draft."}
 				</DialogDescription>
 			</DialogHeader>
 			<SaveProblems
@@ -499,22 +526,27 @@ function CopySeries({
 					)}
 					onYearsChange={setYears}
 					onBetweenChange={setBetween}
+					onFinerChange={setFiner}
 				/>
 			)}
-			<VersionTextFields
-				form={form}
-				fields="version"
-				idPrefix="copy-series"
-				auto={auto}
-				refusal={refusal}
-				onEdit={clear}
-			/>
+			{intoDraft === undefined && intoForm === undefined && (
+				<VersionTextFields
+					form={form}
+					fields="version"
+					idPrefix="copy-series"
+					auto={auto}
+					refusal={refusal}
+					onEdit={clear}
+				/>
+			)}
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
 					<SaveFooter
 						submitting={submitting}
 						ready={values !== undefined}
 						onCancel={onDone}
+						{...(intoDraft !== undefined && { label: "Copy into the draft" })}
+						{...(intoForm !== undefined && { label: "Copy" })}
 					/>
 				)}
 			</form.Subscribe>

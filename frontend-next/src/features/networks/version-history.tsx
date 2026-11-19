@@ -1,0 +1,306 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import {
+	Link,
+	type LinkOptions,
+	linkOptions,
+	notFound,
+} from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type {
+	CopiedFrom,
+	Network,
+	NetworkVersion,
+	NetworkVersionStatus,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { tabLinks } from "@/features/shell/tab-links";
+import { isApiNotFound } from "@/lib/errors";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@/ui/card";
+import { ArrowRight } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+const NEWEST = 3;
+const AROUND = 2;
+
+const MARK: Record<NetworkVersionStatus, string> = {
+	succeeded: "fill-success",
+	failed: "fill-destructive",
+	invalid: "fill-destructive",
+	infeasible: "fill-warning",
+	not_run: "fill-card stroke-muted-foreground",
+};
+
+function Rail({
+	status,
+	shown,
+	top,
+	bottom,
+}: {
+	status: NetworkVersionStatus;
+	shown: boolean;
+	top: boolean;
+	bottom: boolean;
+}) {
+	const { t } = useLingui();
+	const word = useNetworkStatusLabels()[status];
+	const cut = shown ? 8 : 0;
+	return (
+		<svg
+			role="img"
+			aria-label={shown ? t`${word}, version shown` : word}
+			width={30}
+			height={36}
+			viewBox="0 0 30 36"
+			className="block shrink-0"
+		>
+			{top && (
+				<line
+					x1={15}
+					y1={0}
+					x2={15}
+					y2={18 - cut}
+					className="stroke-border-strong"
+					strokeWidth={1.25}
+				/>
+			)}
+			{bottom && (
+				<line
+					x1={15}
+					y1={18 + cut}
+					x2={15}
+					y2={36}
+					className="stroke-border-strong"
+					strokeWidth={1.25}
+				/>
+			)}
+			<circle
+				cx={15}
+				cy={18}
+				r={status === "not_run" ? 3 : 3.5}
+				strokeWidth={1.25}
+				className={MARK[status]}
+			/>
+			{shown && (
+				<circle
+					cx={15}
+					cy={18}
+					r={6.5}
+					fill="none"
+					strokeWidth={1.5}
+					className="stroke-foreground-secondary"
+				/>
+			)}
+		</svg>
+	);
+}
+
+function isToday(date: Date) {
+	return date.toDateString() === new Date().toDateString();
+}
+
+function VersionRow({
+	version,
+	link,
+	shown,
+	top,
+	bottom,
+}: {
+	version: NetworkVersion;
+	link: LinkOptions;
+	shown: boolean;
+	top: boolean;
+	bottom: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const at = new Date(version.created_at);
+	return (
+		<li>
+			<Link
+				{...link}
+				className="flex h-9 items-center gap-1.5 ps-2 pe-3.5 transition-colors hover:bg-foreground/6"
+			>
+				<Rail
+					status={version.status ?? "not_run"}
+					shown={shown}
+					top={top}
+					bottom={bottom}
+				/>
+				<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
+					{t`v${i18n.number(version.version_number)}`}
+				</span>
+				<span className="min-w-0 flex-1 truncate text-sm text-foreground">
+					{version.title}
+				</span>
+				<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
+					{isToday(at)
+						? i18n.date(at, { hour: "2-digit", minute: "2-digit" })
+						: i18n.date(at, { day: "numeric", month: "short" })}
+				</span>
+			</Link>
+		</li>
+	);
+}
+
+function CopiedFromLine({ source }: { source: CopiedFrom }) {
+	const { t, i18n } = useLingui();
+	const shown = useQuery(
+		getGetNetworkVersionQueryOptions(
+			source.project,
+			source.network,
+			source.version_id,
+		),
+	);
+	return (
+		<div className="flex min-w-0 items-center border-b px-3.5 py-2 text-sm text-muted-foreground">
+			<span className="shrink-0 whitespace-pre">{t`Copied from`} </span>
+			<Link
+				to="/projects/$project/networks/$name/versions/$version"
+				params={{
+					project: source.project,
+					name: source.network,
+					version: source.version_id,
+				}}
+				className="min-w-0 truncate text-foreground-secondary underline-offset-4 hover:text-foreground hover:underline"
+			>
+				{source.network}
+			</Link>
+			{shown.data !== undefined && (
+				<span className="ms-1 inline-flex h-4.25 shrink-0 items-center rounded-sm bg-foreground/6 px-1 text-xs leading-none font-medium text-foreground-secondary tabular-nums">
+					{t`v${i18n.number(shown.data.version_number)}`}
+				</span>
+			)}
+		</div>
+	);
+}
+
+function Count({ total, shown }: { total: number; shown: number }) {
+	const { t, i18n } = useLingui();
+	return total > shown
+		? t`${i18n.number(total - shown)} more · ${plural(total, { one: "# version", other: "# versions" })}`
+		: t`${plural(total, { one: "# version", other: "# versions" })}`;
+}
+
+export function VersionHistory({
+	network,
+	version,
+}: {
+	network: Network;
+	version?: string;
+}) {
+	const { t } = useLingui();
+	const { project, name } = network;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const versions = useNetworkVersions(project, name);
+	const latest = useQuery(getGetNetworkQueryOptions(project, name));
+	if (isApiNotFound(latest.error)) throw notFound();
+	if (!keepsNetworkHistory(capabilities.data)) return null;
+	const { history } = tabLinks(project, name, null);
+	const items = versions.data?.items ?? [];
+	const viewed = items.findIndex((item) => item.version_id === version);
+	const start = viewed === -1 ? items.length - NEWEST : viewed - AROUND;
+	const end = viewed === -1 ? items.length : viewed + AROUND + 1;
+	const rows = items.slice(Math.max(start, 0), end).reverse();
+	const newerHidden = end < items.length;
+	const olderHidden = start > 0;
+	const copiedFrom = items[0]?.copied_from;
+
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>{t`Version history`}</CardTitle>
+				<CardAction>
+					<Link
+						{...history}
+						search={version === undefined ? {} : { version }}
+						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
+					>
+						{t`Open history`}
+						<ArrowRight className="size-3.5" />
+					</Link>
+				</CardAction>
+			</CardHeader>
+			{versions.isError ? (
+				<CardContent>
+					<ReadFailed
+						error={versions.error}
+						onRetry={() => void versions.refetch()}
+					/>
+				</CardContent>
+			) : versions.data === undefined ? (
+				<>
+					<div className="flex flex-col gap-4 px-3.5 py-3.5">
+						{["a", "b", "c"].map((key) => (
+							<Skeleton key={key} className="h-5 w-full bg-foreground/8" />
+						))}
+					</div>
+					<CardFooter className="py-1.5">
+						<Skeleton className="h-4 w-32 bg-foreground/8" />
+					</CardFooter>
+				</>
+			) : (
+				<>
+					{copiedFrom && <CopiedFromLine source={copiedFrom} />}
+					<ol
+						aria-label={
+							version === undefined ? t`Newest versions` : t`Versions`
+						}
+						className="flex flex-col py-1"
+					>
+						{rows.map((row, index) => {
+							const current = row.version_id === latest.data?.version_id;
+							return (
+								<VersionRow
+									key={row.version_id}
+									version={row}
+									shown={
+										version === undefined ? current : row.version_id === version
+									}
+									top={index > 0 || newerHidden}
+									bottom={index < rows.length - 1 || olderHidden}
+									link={
+										current
+											? linkOptions({
+													to: "/projects/$project/networks/$name",
+													params: { project, name },
+													activeOptions: { exact: true },
+												})
+											: linkOptions({
+													to: "/projects/$project/networks/$name/versions/$version",
+													params: {
+														project,
+														name,
+														version: row.version_id,
+													},
+													activeOptions: { exact: true },
+												})
+									}
+								/>
+							);
+						})}
+					</ol>
+					<CardFooter className="py-1.5 text-sm">
+						<span className="min-w-0 flex-1 truncate">
+							<Count total={items.length} shown={rows.length} />
+						</span>
+					</CardFooter>
+				</>
+			)}
+		</Card>
+	);
+}

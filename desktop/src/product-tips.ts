@@ -13,7 +13,7 @@ export interface DesktopProductTips {
 	stop(): Promise<void>;
 }
 
-export const NO_USERPILOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_NO_USERPILOT";
+export const NO_USERPILOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_NO_USERPILOT";
 
 /** The desktop release workflow stamps the token into the packaged `package.json`, so a
  * local or pull request build has none. A non-empty `NO_USERPILOT_VARIABLE` withholds

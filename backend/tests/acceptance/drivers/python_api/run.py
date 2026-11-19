@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+import numpy as np
+from pydantic import JsonValue
+from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    OBJECTIVE,
+    DerivedValue,
+    JobStatus,
+    RunValuesQuery,
+)
+from tz_ps_models.errors import InvalidSnapshotWeightingsError
+
+from tests.acceptance.drivers.solved_values import (
+    TOLERANCE,
+    confirm_delay,
+    confirm_idle_snapshots,
+    confirm_not_share,
+    confirm_share,
+    confirm_sums_to_total,
+    confirm_values,
+)
+from tests.support.waits import wait_until
+from tz_ps_conductor import Project
+
+if TYPE_CHECKING:
+    from tz_ps_models import DerivedValueResult
+    from tz_ps_models.expressions import Cells
+    from tz_ps_runner import SolveRun
+
+    from tests.acceptance.drivers.interfaces import SeriesKey
+    from tz_ps_conductor import Network
+
+
+class PythonRunDriver:
+    def __init__(self) -> None:
+        self._project: Project | None = None
+        self._network = ""
+        self._run: SolveRun | None = None
+        self._refusal: InvalidSnapshotWeightingsError | None = None
+
+    def solve(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._project = Project.get(project)
+        self._network = network
+        try:
+            run = self._project.get_network(network).solve(params=dict(params))
+        except InvalidSnapshotWeightingsError as refusal:
+            self._refusal = refusal
+            return
+        self._run = run
+        wait_until(lambda: run.find_outcome() is not None, f"the run of {network!r}")
+
+    def confirm_succeeded(self) -> None:
+        run = self._get_run()
+        status = run.get_status()
+        if status is not JobStatus.SUCCEEDED:
+            raise AssertionError(
+                f"expected the run to succeed, found {status}: {run.find_outcome()}"
+            )
+
+    def confirm_objective_matches_reference(self, objective: float) -> None:
+        found = self._get_run().get_result().attribute(OBJECTIVE)
+        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+            raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
+
+    def confirm_constraint_binding(self, name: str) -> None:
+        held = {result.name: result for result in self._get_run().get_result().constraints}
+        found = held.get(name)
+        if found is None or found.binding is not True:
+            raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
+
+    def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
+        solved = self._get_solved()
+        for bus, expected in prices.items():
+            found = _read_series(solved, "Bus", bus, "marginal_price")
+            confirm_values(f"bus {bus!r} priced", found, expected)
+
+    def confirm_measure_matches_reference(
+        self, measure: str, component_type: str, component: str, values: Sequence[float]
+    ) -> None:
+        found, _ = self._read_measure(measure, component_type, component)
+        confirm_values(f"{measure} of {component_type} {component!r}", found, values)
+
+    def confirm_measure_sums_to_total(
+        self, measure: str, component_type: str, component: str
+    ) -> None:
+        found, total = self._read_measure(measure, component_type, component)
+        confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
+
+    def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
+        confirm_values(repr(expression), self._calculate_derived_value(expression), values)
+
+    def confirm_derived_value_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        _, total = self._read_measure(measure, component_type, component)
+        confirm_values(repr(expression), self._calculate_derived_value(expression), [total])
+
+    def confirm_derived_value_total_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        _, total = self._read_measure(measure, component_type, component)
+        (found,) = self._get_one_row(expression).calculate_totals()
+        if found is None:
+            raise AssertionError(f"expected {expression!r} to have a total, found none")
+        confirm_values(f"the total of {expression!r}", [found], [total])
+
+    def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
+        result = self._calculate_derived_result(expression)
+        if result.problem is None or reason not in result.problem.message:
+            raise AssertionError(
+                f"expected {expression!r} refused because it {reason}, found the cells "
+                f"{result.cells} and the problem {result.problem}"
+            )
+
+    def confirm_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
+
+    def confirm_not_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_not_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
+
+    def confirm_idle_snapshots(self, generator: str, count: int) -> None:
+        output = _read_series(self._get_solved(), "Generator", generator, "p")
+        confirm_idle_snapshots(generator, output, count)
+
+    def confirm_link_delay(self, link: str, snapshots: int) -> None:
+        solved = self._get_solved()
+        confirm_delay(
+            link,
+            _read_series(solved, "Link", link, "p0"),
+            _read_series(solved, "Link", link, "p1"),
+            snapshots,
+        )
+
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        if self._refusal is None:
+            run = self._get_run()
+            raise AssertionError(
+                f"expected the solve to be refused at {location}, found run {run.run_id} "
+                f"{run.get_status()}: {run.find_outcome()}"
+            )
+        problems = self._refusal.problems
+        if not any(
+            problem.location == location and label in problem.message for problem in problems
+        ):
+            raise AssertionError(
+                f"expected a problem at {location} naming {label!r}, found {problems}"
+            )
+
+    def _get_run(self) -> SolveRun:
+        if self._run is None:
+            raise AssertionError("expected a run of the network, found none")
+        return self._run
+
+    def _read_measure(
+        self, measure: str, component_type: str, component: str
+    ) -> tuple[list[float], float]:
+        """Each snapshot's value and the total."""
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        query = RunValuesQuery(
+            names=frozenset({measure}),
+            filters={
+                COMPONENT_TYPE_KEY: frozenset({component_type}),
+                COMPONENT_KEY: frozenset({component}),
+            },
+            is_over_time=True,
+        )
+        table = self._project.read_run_values(
+            self._network, query, version_id=self._get_solved().version
+        )
+        groups = table.groups
+        values = groups[0].values if len(groups) == 1 else None
+        found = [value for value in values or () if value is not None]
+        if values is None or len(found) != len(values):
+            raise AssertionError(
+                f"expected {measure} of {component_type} {component!r} in every snapshot, "
+                f"found {groups}"
+            )
+        return found, groups[0].total
+
+    def _calculate_derived_value(self, expression: str) -> list[float]:
+        cells = self._get_one_row(expression)
+        if not cells.is_held.all():
+            raise AssertionError(f"expected {expression!r} to hold every value, found {cells}")
+        return [float(value) for value in cells.values[0]]
+
+    def _get_one_row(self, expression: str) -> Cells:
+        result = self._calculate_derived_result(expression)
+        cells = result.cells
+        if cells is None or len(cells.values) != 1:
+            raise AssertionError(
+                f"expected {expression!r} to hold one row of values, found {cells} "
+                f"with the problem {result.problem}"
+            )
+        return cells
+
+    def _calculate_derived_result(self, expression: str) -> DerivedValueResult:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        results = self._project.calculate_derived_values(
+            self._network,
+            version_id=self._get_solved().version,
+            derived_values=[DerivedValue(name="checked", expression=expression)],
+        )
+        (result,) = results.results
+        return result
+
+    def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
+        solved = self._get_solved()
+        return [_read_series(solved, *key) for key in keys]
+
+    def _get_solved(self) -> Network:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        return self._project.get_results(self._network)
+
+
+def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:
+    component = network.find_component(component_type, name)
+    values = None if component is None else getattr(component, attribute)
+    if values is None:
+        raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
+    return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]

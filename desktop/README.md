@@ -1,7 +1,7 @@
-# TZ Power System Composer desktop app
+# Conductor desktop app
 
-An Electron app that runs the Composer backend on your machine and shows the web app in a
-window. The installers carry their own Python and Composer, with PyPSA; like the wheel,
+An Electron app that runs the Conductor backend on your machine and shows the web app in a
+window. The installers carry their own Python and Conductor, with PyPSA; like the wheel,
 they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
 update and switch channel; this
 file holds the detail behind it, and how to build the app. For how the code is organised,
@@ -12,18 +12,18 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 
 ### Data, config and logs
 
-- The data is `~/tz-ps-composer`, the same folder `tz-ps-composer serve` uses. Only one of
-  the two can use it at a time. If the other is running, the app shows "Composer is already
+- The data is `~/tz-ps-composer`, the same folder `tz-ps-conductor serve` uses. Only one of
+  the two can use it at a time. If the other is running, the app shows "Conductor is already
   running" and quits; the backend's exit code for this is 4.
-- The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_COMPOSER_CONFIG`
+- The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_CONDUCTOR_CONFIG`
   names, as `serve` does. It overrides the port with the one it remembers in
   `userData/backend.json`, or lets the OS pick a free one when it has none or that one is
-  taken, and, if `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
+  taken, and, if `TZ_PS_CONDUCTOR_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
   the data and the logs.
-- Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. **Help →
+- Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-conductor.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
-- The app keeps its own small files in Electron's `userData` folder, apart from the Composer
+- The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
   `~/Library/Application Support/TZ Power System Composer` on macOS,
@@ -63,9 +63,10 @@ pages that show history say so.
   few seconds, up to the limit on a slow shell setup, and a git that you install later is
   found at the next start.
 - **Windows:** install [Git for Windows](https://gitforwindows.org).
-- **Any OS:** to name a git that is not on the PATH, set `storage.git_path` in
-  `~/tz-ps-composer/config.json`. If the same file sets `storage.warehouse_kind` to `GIT`
-  and no git runs, the app cannot start and says why.
+- **Any OS:** to name a git that is not on the PATH, set `git_path` under
+  `storage.warehouse_settings` in `~/tz-ps-composer/config.json`. At start, the app moves
+  an old `storage.git_path` there and saves the file. If the same file sets
+  `storage.warehouse_kind` to `GIT` and no git runs, the app cannot start and says why.
 
 ### Updates
 
@@ -106,9 +107,11 @@ make -C desktop smoke       # the app's tests, through Electron, against a real 
 make -C desktop package     # payload, then the installer for this OS, in release/
 ```
 
-`make start` runs `tz-ps-composer` from the PATH, or the one that
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `backend/.venv/bin/tz-ps-composer`.
-`TZ_PS_COMPOSER_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
+`make start` runs `tz-ps-conductor` from the PATH, or the one that
+`TZ_PS_CONDUCTOR_DESKTOP_BACKEND` names, for example `"$PWD/backend/.venv/bin/tz-ps-conductor"`.
+The path must be absolute: the backend starts in the storage root, so a relative one does
+not resolve.
+`TZ_PS_CONDUCTOR_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
 `~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
 says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
 "TZ Power System Composer" (`productName` in `package.json`, with the icon in
@@ -127,17 +130,17 @@ To test a packaged app, set `DESKTOP_APP_EXECUTABLE` to its executable (under
 update, build N and N+1 into two folders and set `DESKTOP_UPDATE_FROM` and
 `DESKTOP_UPDATE_TO` to them for the `update` project; `.github/workflows/desktop.yml` does
 this on Windows and Linux. The app tests never reach GitHub: they set
-`TZ_PS_COMPOSER_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`), and
+`TZ_PS_CONDUCTOR_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`), and
 `GH_TOKEN` so `gh` does not hand them your own token.
 
 ### Environment variables
 
 | Variable | Effect |
 | --- | --- |
-| `TZ_PS_COMPOSER_DESKTOP_BACKEND` | A `tz-ps-composer` to run in place of the bundled Python. |
-| `TZ_PS_COMPOSER_DESKTOP_ROOT` | The storage root, in place of `~/tz-ps-composer`. |
-| `TZ_PS_COMPOSER_CONFIG` | The backend's config document, read as `serve` reads it. |
-| `TZ_PS_COMPOSER_DESKTOP_GITHUB` | A stand-in for github.com, for tests; it also turns update checks on in an unpackaged app. |
+| `TZ_PS_CONDUCTOR_DESKTOP_BACKEND` | A `tz-ps-conductor` to run in place of the bundled Python. |
+| `TZ_PS_CONDUCTOR_DESKTOP_ROOT` | The storage root, in place of `~/tz-ps-composer`. |
+| `TZ_PS_CONDUCTOR_CONFIG` | The backend's config document, read as `serve` reads it. |
+| `TZ_PS_CONDUCTOR_DESKTOP_GITHUB` | A stand-in for github.com, for tests; it also turns update checks on in an unpackaged app. |
 | `DESKTOP_APP_EXECUTABLE` | A packaged app for `make smoke` to test. |
 | `DESKTOP_UPDATE_FROM`, `DESKTOP_UPDATE_TO` | The two release folders for the `update` project. |
 

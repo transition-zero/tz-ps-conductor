@@ -1,4 +1,11 @@
 version: 2
+
+multi-ecosystem-groups:
+  # One PR bumps @playwright/test with the image the visual baselines render in.
+  playwright:
+    schedule:
+      interval: "weekly"
+
 updates:
   # GitHub Actions used across all workflows in .github/workflows.
   - package-ecosystem: "github-actions"
@@ -9,6 +16,21 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # Base images pinned by tag and digest in the root Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # Bumped by hand: the runtime image's Python is the backend's floor, which
+      # backend/tests/test_python_versions.py holds every shipped build to.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # Backend Python dependencies (uv reads pyproject.toml + uv.lock).
   - package-ecosystem: "uv"
@@ -46,9 +68,10 @@ updates:
   # Frontend npm dependencies (pnpm reads package.json + pnpm-lock.yaml).
   - package-ecosystem: "npm"
     directory: "/frontend"
+    multi-ecosystem-group: "playwright"
+    patterns: ["@playwright/test"]
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
     ignore:
       # Held at the major of the Node floor in package.json's engines, so the
       # types offer no API that the oldest supported runtime lacks.
@@ -70,6 +93,15 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: "development"
+
+  # The Playwright image of the end-to-end suite, in the one-line Dockerfile that
+  # frontend/Makefile and e2e.yml read. It moves with @playwright/test (see above).
+  - package-ecosystem: "docker"
+    directory: "/frontend/e2e"
+    multi-ecosystem-group: "playwright"
+    patterns: ["*"]
+    schedule:
+      interval: "weekly"
 
   # Desktop npm dependencies: build tooling, and electron-updater at run time.
   - package-ecosystem: "npm"

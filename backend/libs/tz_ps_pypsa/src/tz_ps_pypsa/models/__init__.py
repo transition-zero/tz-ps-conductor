@@ -1887,7 +1887,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
-                default_rank=2,
+                default_rank=3,
                 group=ParameterGroup.CAPACITY,
                 paired_input="s_nom",
             ),
@@ -2189,6 +2189,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=2,
                 group=ParameterGroup.RESULTS,
             ),
             ParameterType(
@@ -6681,7 +6682,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
-                default_rank=2,
+                default_rank=3,
                 group=ParameterGroup.CAPACITY,
                 paired_input="s_nom",
             ),
@@ -6944,6 +6945,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=2,
                 group=ParameterGroup.RESULTS,
             ),
             ParameterType(

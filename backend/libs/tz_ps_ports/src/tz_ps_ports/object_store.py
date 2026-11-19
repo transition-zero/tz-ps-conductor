@@ -41,7 +41,11 @@ class ObjectStore(Protocol):
         ...
 
     def discard(self, key: ObjectKey) -> None:
-        """Raise nothing when there is no object at ``key``."""
+        """Raise nothing when there is no object at ``key``.
+
+        Delete an unfinished write to ``key`` as well. A killed process leaves one
+        behind, and no listing shows it, so only the key reaches it.
+        """
         ...
 
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:

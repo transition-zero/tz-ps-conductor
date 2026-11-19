@@ -1,14 +1,14 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
@@ -55,7 +55,7 @@ const HISTORY: NetworkVersion[] = [
 		parent_version_id: "v-2",
 		created_at: "2026-10-07T17:58:00Z",
 	}),
-	version(4, `results of run ${RUN_CURRENT.slice(0, 8)}`, {
+	version(4, "Solve run of v3", {
 		version_id: "v-4",
 		parent_version_id: "v-3",
 		authoring_run_id: RUN_CURRENT,
@@ -240,7 +240,7 @@ test("each version links to its own page", async () => {
 	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-3-run`);
 	expect(
 		within(rowOf(items, "v-4")).getByRole("link", {
-			name: `Open v4 results of run ${RUN_CURRENT.slice(0, 8)}`,
+			name: "Open v4 Solve run of v3",
 		}),
 	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-4`);
 });
@@ -325,7 +325,7 @@ test("the network page's version links to its versions, with no count beside it"
 
 	// Assert
 	expect(
-		await screen.findByRole("link", { name: "v4 Results of run 3f2a91c4" }),
+		await screen.findByRole("link", { name: "v4 Solve run of v3" }),
 	).toHaveAttribute("href", VERSIONS_PAGE);
 	expect(screen.queryByText(/\d+ versions$/)).toBeNull();
 });

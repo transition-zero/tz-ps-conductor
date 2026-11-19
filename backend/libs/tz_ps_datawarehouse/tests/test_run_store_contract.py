@@ -38,6 +38,8 @@ from tz_ps_models import (
     RecordResult,
     RunLog,
     RunMeasurements,
+    RunWarning,
+    RunWarningType,
     StoredVersionInput,
     UnpinnedNetworkError,
     VersionId,
@@ -58,12 +60,15 @@ HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
 
 
 def _request_for(
-    network: NetworkRef, solve_params: dict[str, JsonValue] | None = None
+    network: NetworkRef,
+    solve_params: dict[str, JsonValue] | None = None,
+    method: str = "optimize",
 ) -> RunRequest:
     return RunRequest(
         input=StoredVersionInput(network=network),
         target=NewVersionTarget(),
         solve_params=solve_params or {},
+        method=method,
     )
 
 
@@ -72,10 +77,14 @@ REQUEST = _request_for(BASELINE)
 EVERY_KIND = {
     "stored version into a new version": REQUEST,
     "stored version into a handover": RunRequest(
-        input=StoredVersionInput(network=BASELINE), target=HANDOVER_TARGET
+        method="optimize", input=StoredVersionInput(network=BASELINE), target=HANDOVER_TARGET
     ),
-    "handover into a new version": RunRequest(input=HANDOVER_INPUT, target=NewVersionTarget()),
-    "handover into a handover": RunRequest(input=HANDOVER_INPUT, target=HANDOVER_TARGET),
+    "handover into a new version": RunRequest(
+        method="optimize", input=HANDOVER_INPUT, target=NewVersionTarget()
+    ),
+    "handover into a handover": RunRequest(
+        method="optimize", input=HANDOVER_INPUT, target=HANDOVER_TARGET
+    ),
 }
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
@@ -109,6 +118,18 @@ def test_a_run_records_what_the_solve_was_asked_to_do(run_store: RunStore) -> No
     run = run_store.get(run_store.submit(request).run_id)
 
     assert run.solve_params == {"solver": "highs", "threads": 4}
+
+
+def test_a_run_records_the_method_it_was_asked_to_run(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(_request_for(BASELINE, method="plan")).run_id)
+
+    assert run.method == "plan"
+
+
+def test_a_listed_run_names_its_method(run_store: RunStore) -> None:
+    run_store.submit(_request_for(BASELINE, method="plan"))
+
+    assert [view.run.method for view in run_store.list()] == ["plan"]
 
 
 def test_a_stored_version_input_at_no_version_is_refused(run_store: RunStore) -> None:
@@ -275,6 +296,42 @@ def test_spans_keep_the_runs_inside_any_one_of_them_and_the_count_agrees(
     assert counted == 2
 
 
+def test_in_flight_keeps_the_queued_and_running_runs_and_the_count_agrees(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    queued = run_store.submit(_request_for(BASELINE)).run_id
+    running = run_store.submit(_request_for(EXPANSION))
+    run_store.mark_running(running.job_id)
+    ended = run_store.submit(_request_for(BASELINE)).job_id
+    run_store.record_outcome(ended, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [running.run_id, queued]
+    assert counted == 2
+
+
+def test_in_flight_leaves_out_a_run_whose_older_job_is_live_and_latest_has_ended(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submitted = run_store.submit(_request_for(BASELINE))
+    retry = run_store.create_job(submitted.run_id)
+    run_store.record_outcome(retry, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert listed == []
+    assert counted == 0
+
+
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
     # Arrange
     run_store.submit(_request_for(BASELINE))
@@ -317,6 +374,30 @@ def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunS
     assert len(run_store.list()) == 1
 
 
+def test_an_idempotency_key_finds_the_run_that_claimed_it(run_store: RunStore) -> None:
+    # Arrange
+    submitted = run_store.submit(REQUEST, idempotency_key="retry-me")
+    run_store.submit(REQUEST, idempotency_key="another")
+
+    # Act
+    found = run_store.find_run_by_idempotency_key("retry-me")
+
+    # Assert
+    assert found is not None
+    assert found.run_id == submitted.run_id
+
+
+def test_an_unclaimed_idempotency_key_finds_no_run(run_store: RunStore) -> None:
+    run_store.submit(REQUEST)
+
+    assert run_store.find_run_by_idempotency_key("never-claimed") is None
+
+
+def test_a_nul_character_in_a_found_idempotency_key_is_refused(run_store: RunStore) -> None:
+    with pytest.raises(NulCharacterError):
+        run_store.find_run_by_idempotency_key("retry\x00me")
+
+
 def test_a_first_claim_on_an_idempotency_key_is_new(run_store: RunStore) -> None:
     assert run_store.submit(REQUEST, idempotency_key="fresh").is_new is True
 
@@ -345,6 +426,13 @@ def test_an_idempotency_key_replayed_for_other_solve_params_raises(run_store: Ru
         run_store.submit(_request_for(BASELINE, {"solver": "gurobi"}), idempotency_key="retry-me")
 
 
+def test_an_idempotency_key_replayed_for_another_method_raises(run_store: RunStore) -> None:
+    run_store.submit(_request_for(BASELINE, method="optimize"), idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(_request_for(BASELINE, method="pf"), idempotency_key="retry-me")
+
+
 @pytest.mark.parametrize("asked", EVERY_KIND.values(), ids=EVERY_KIND.keys())
 def test_an_idempotency_key_replayed_for_the_same_input_and_target_returns_the_first_run(
     run_store: RunStore, asked: RunRequest
@@ -367,7 +455,8 @@ def test_an_idempotency_key_replayed_for_another_handover_raises(run_store: RunS
 
     with pytest.raises(IdempotencyConflictError):
         run_store.submit(
-            RunRequest(input=elsewhere, target=HANDOVER_TARGET), idempotency_key="retry-me"
+            RunRequest(method="optimize", input=elsewhere, target=HANDOVER_TARGET),
+            idempotency_key="retry-me",
         )
 
 
@@ -693,6 +782,48 @@ def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
     # Assert
     run = run_store.get(submission.run_id)
     assert (run.objective, run.solve_seconds) == (None, None)
+
+
+_NOT_CONVERGED = RunWarning(
+    type=RunWarningType.PF_NOT_CONVERGED,
+    detail="The power flow did not converge at 1 timestep: t1.",
+)
+
+
+def test_a_successful_outcome_s_warnings_are_kept_on_the_attempt_and_the_run(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(_request_for(BASELINE))
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id,
+        Outcome.build_success(warnings=(_NOT_CONVERGED,)),
+        output_version_id=VersionId("v4"),
+    )
+
+    # Assert
+    outcome = run_store.get_job(submission.job_id).outcome
+    assert outcome is not None
+    assert outcome.warnings == (_NOT_CONVERGED,)
+    assert run_store.get(submission.run_id).warnings == (_NOT_CONVERGED,)
+    (view,) = run_store.list()
+    assert view.run.warnings == (_NOT_CONVERGED,)
+
+
+def test_a_failed_outcome_keeps_no_warnings_on_the_run(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(_request_for(BASELINE))
+    failure = Outcome.build_failure(FailureReason.SOLVER_ERROR)
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id, failure.model_copy(update={"warnings": (_NOT_CONVERGED,)})
+    )
+
+    # Assert
+    assert run_store.get(submission.run_id).warnings == ()
 
 
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:

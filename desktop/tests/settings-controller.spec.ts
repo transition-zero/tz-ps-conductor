@@ -289,12 +289,12 @@ test("refuses to save over inline settings", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("says the folder is in use when another Composer holds it", async () => {
+test("says the folder is in use when another Conductor holds it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		trial: {
 			outcome: "refused",
-			error: new RootInUseError("Composer is already running on /x"),
+			error: new RootInUseError("Conductor is already running on /x"),
 		},
 	});
 
@@ -305,7 +305,7 @@ test("says the folder is in use when another Composer holds it", async () => {
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"Another Composer is using that folder, so Composer went back to the previous settings.",
+			"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	});
 	expect(calls.at(-1)).toBe("start");
 });
@@ -345,17 +345,17 @@ test("names the changed settings, in a sentence for how the server stopped, when
 		{
 			outcome: "rolled back",
 			message:
-				"The server refused the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server refused the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 		{
 			outcome: "rolled back",
 			message:
-				"The server stopped as it started with the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server stopped as it started with the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 	]);
 });
 
-test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", () => {
 	// Arrange
 	writeConfig({ storage: { root_path: "~/elsewhere" } });
 	const fixed = path.join(scratch, "fixed");
@@ -425,7 +425,7 @@ test("refuses a folder that cannot be written to", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+test("refuses a change of folder while TZ_PS_CONDUCTOR_DESKTOP_ROOT sets it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
@@ -481,9 +481,14 @@ test("a folder chosen back to the default removes it from the document", async (
 	expect(readConfig()).toEqual({});
 });
 
-test("turning version history off removes the git path", async () => {
+test("turning version history off removes the warehouse settings", async () => {
 	// Arrange
-	writeConfig({ storage: { git_path: "/opt/git/bin/git", other: 1 } });
+	writeConfig({
+		storage: {
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+			other: 1,
+		},
+	});
 	const { controller } = control();
 
 	// Act
@@ -522,7 +527,7 @@ test("shows a bad hand-set log level, endpoint or retry setting on its control, 
 
 test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
 	// Arrange
-	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	writeConfig({ logging: { file: { path: "/var/log/conductor.log" } } });
 	const { controller } = control();
 
 	// Act
@@ -534,7 +539,7 @@ test("log detail writes the file's level beside a hand-set path, and alone when 
 
 	// Assert
 	expect(beside).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
 });
@@ -685,7 +690,7 @@ test("a pending restart the backend refuses puts back the document from before t
 			{
 				outcome: "rolled back",
 				message:
-					"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 			},
 		]);
 	expect(readConfig()).toEqual({ other: { kept: true } });
@@ -714,7 +719,7 @@ test("Save and restart while waiting restarts at once, and drops the pending res
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+			"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 	});
 	expect(readConfig()).toEqual({ other: { kept: true } });
 	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);
@@ -800,20 +805,26 @@ test("refuses a git program path that is not a program, before saving", async ()
 	const { controller, calls } = control();
 
 	// Act
-	const found = controller.check({ "storage.git_path": program });
-	const missing = await controller.saveNow({
-		"storage.git_path": path.join(scratch, "gti"),
+	const found = controller.check({
+		"storage.warehouse_settings.git_path": program,
 	});
-	const plain = controller.check({ "storage.git_path": notProgram });
+	const missing = await controller.saveNow({
+		"storage.warehouse_settings.git_path": path.join(scratch, "gti"),
+	});
+	const plain = controller.check({
+		"storage.warehouse_settings.git_path": notProgram,
+	});
 
 	// Assert
 	expect(found.errors).toEqual({});
 	expect(missing).toEqual({
 		outcome: "invalid",
-		errors: { "storage.git_path": "No program at this path" },
+		errors: {
+			"storage.warehouse_settings.git_path": "No program at this path",
+		},
 	});
 	expect(plain.errors).toEqual({
-		"storage.git_path": "No program at this path",
+		"storage.warehouse_settings.git_path": "No program at this path",
 	});
 	expect(calls).toEqual([]);
 });
@@ -831,7 +842,7 @@ test("refuses version history turned on with no git, and leaves the backend's ow
 
 	// Assert
 	expect(turnedOn.errors).toEqual({
-		"storage.git_path":
+		"storage.warehouse_settings.git_path":
 			"Git is not installed. Install git, or choose the program.",
 	});
 	expect(untouched.errors).toEqual({});

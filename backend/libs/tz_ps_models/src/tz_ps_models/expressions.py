@@ -152,6 +152,12 @@ class MatchCount:
 
 
 @dataclass(frozen=True)
+class Weighting:
+    name: str | None
+    values: FloatGrid
+
+
+@dataclass(frozen=True)
 class Cells:
     """``values`` and ``is_held`` are two-dimensional: a row per component, or one row
     where there is no component dimension, and a column per timestep, or one column where
@@ -165,6 +171,46 @@ class Cells:
     component_types: tuple[str, ...] = ()
     """The type of each row's component, where there is a component dimension."""
     has_time: bool = False
+    hours: int | None = None
+    """How many times each value counts the hours its timestep stands for: 1 for an energy,
+    such as a measure, and 0 for a power, such as an output attribute. None where there is
+    no time dimension."""
+    weighting: Weighting | None = None
+    """What a sum over time multiplies a value of ``hours`` 0 by, and what a mean or a count
+    over time counts. None where there is no time dimension."""
+    once: FloatGrid | None = None
+    """The part of each value of ``hours`` 1 that is not multiplied by ``weighting``, which a
+    mean over time divides by the number of timesteps, not by the weighting. None where
+    there is none."""
+
+    def calculate_totals(self) -> list[float | None]:
+        """Each row's sum over time, as ``sum`` adds it up, or its one cell where there is no
+        time dimension. None for a row that holds no cell, or whose ``hours`` a sum over time
+        refuses."""
+        scale = self.build_sum_scale()
+        totals: list[float | None] = []
+        for values, is_held in zip(self.values, self.is_held, strict=True):
+            if scale is None or not is_held.any():
+                totals.append(None)
+                continue
+            with np.errstate(all="ignore"):
+                totals.append(float(np.sum((values * scale)[is_held])))
+        return totals
+
+    def find_weights(self) -> FloatGrid:
+        return np.ones(self.values.shape[1]) if self.weighting is None else self.weighting.values
+
+    def build_sum_scale(self) -> FloatGrid | None:
+        """What a sum over time multiplies each timestep's value by: the weighting for a
+        power, 1 for an energy, and None for a value that is neither."""
+        if not self.has_time:
+            return np.ones(self.values.shape[1])
+        match self.hours:
+            case 0:
+                return self.find_weights()
+            case 1 | None:
+                return np.ones(self.values.shape[1])
+        return None
 
 
 class ExpressionLookup(Protocol):

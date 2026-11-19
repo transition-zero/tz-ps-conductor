@@ -115,7 +115,7 @@ def test_every_output_records_its_foreach() -> None:
     assert registry.entries["flow_cap"].foreach == ("nodes", "techs", "carriers")
     assert registry.entries["flow_cap"].math_file == "base"
     # milp declares purchased_units as a variable; operate declares it as a parameter
-    # for operate mode only, which Composer does not run.
+    # for operate mode only, which Conductor does not run.
     assert registry.entries["purchased_units"].kind is EntryKind.VARIABLE
     assert set(registry.math_files) == _BUILTIN_MATH_FILES
     assert registry.math_files["base"].dimensions == (
@@ -189,6 +189,43 @@ def test_series_capability_follows_resample_method() -> None:
     assert not any(
         entry.series for entry in registry.entries.values() if entry.kind is EntryKind.LOOKUP
     )
+
+
+def test_the_series_capable_parameters_are_the_expected_set() -> None:
+    # The narrowing check refuses taking series capability away, so this set must only
+    # change on purpose.
+    # Arrange
+    expected = {
+        "cost_export",
+        "cost_flow_in",
+        "cost_flow_out",
+        "cost_source_use",
+        "distance",
+        "flow_in_eff",
+        "flow_in_eff_per_distance",
+        "flow_out_eff",
+        "flow_out_eff_per_distance",
+        "flow_out_min_relative",
+        "flow_out_parasitic_eff",
+        "sink_use_equals",
+        "sink_use_max",
+        "sink_use_min",
+        "source_eff",
+        "source_use_equals",
+        "source_use_max",
+        "source_use_min",
+        "storage_discharge_depth",
+        "storage_loss",
+        "timestep_resolution",
+        "timestep_weights",
+    }
+
+    # Act
+    registry = load_registry()
+
+    # Assert
+    series = {name for name, entry in registry.entries.items() if entry.series}
+    assert series == expected
 
 
 @requires_calliope

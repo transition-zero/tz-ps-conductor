@@ -4,12 +4,12 @@ import {
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 	getListProjectsResponseMock,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { beforeEach, expect, test } from "vitest";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
@@ -77,6 +77,60 @@ test("typing 2030 in the network switcher leaves the two 2030 networks", async (
 	]);
 });
 
+test.each([
+	[
+		"Network zonal 2030, switch network",
+		"Search networks",
+		"No networks match “hydro”",
+	],
+	[
+		"Project gb, switch project",
+		"Search projects",
+		"No projects match “hydro”",
+	],
+])(
+	"%s says so when nothing matches the search",
+	async (button, search, empty) => {
+		// Arrange
+		await renderWithRouter({
+			initialLocation: "/projects/gb/networks/zonal%202030",
+		});
+		await userEvent.click(await screen.findByRole("button", { name: button }));
+		await screen.findAllByRole("menuitem");
+
+		// Act
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: search }),
+			"hydro",
+		);
+
+		// Assert
+		expect(await screen.findByText(empty)).toBeVisible();
+	},
+);
+
+test("picking another network from its map opens that network's map", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030/map",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "zonal 2019" }),
+	);
+
+	// Assert
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/zonal 2019/map",
+	);
+});
+
 test("the project switcher lists the projects and opens the one chosen", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
@@ -107,13 +161,13 @@ test("the version badge reads the current version's number", async () => {
 	expect(await screen.findByText("V1")).toBeVisible();
 });
 
-test("outside a network the bar names Composer over the Home and Projects tabs", async () => {
+test("outside a network the bar names Conductor over the Home and Projects tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
 	// Assert
 	const tabs = within(screen.getByRole("navigation", { name: "Workspace" }));
-	expect(screen.getByRole("link", { name: "Composer" })).toHaveAttribute(
+	expect(screen.getByRole("link", { name: "Conductor" })).toHaveAttribute(
 		"href",
 		"/",
 	);

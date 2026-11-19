@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from tz_ps_models import DerivedValue, ProblemSeverity
 
-from tz_ps_composer import Network
-from tz_ps_composer.expression_checks import list_derived_value_problems
+from tz_ps_conductor import Network
+from tz_ps_conductor.expression_checks import list_derived_value_problems
 
 
 @pytest.mark.parametrize(

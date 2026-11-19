@@ -7,6 +7,7 @@ function; a test binds its leading arguments with ``functools.partial``.
 
 from __future__ import annotations
 
+import functools
 import logging
 import mmap
 import os
@@ -30,7 +31,14 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
 )
-from tz_ps_runner import PreparedMeasures, PreparedSolve, PreparedSolveFactory, SolveProcessLog
+from tz_ps_runner import (
+    ExportFileRecord,
+    PreparedExport,
+    PreparedMeasures,
+    PreparedSolve,
+    PreparedSolveFactory,
+    SolveProcessLog,
+)
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
@@ -135,13 +143,18 @@ def build_a_solve_that_logs(
     request: SolveRequestRecord,
     directory: Path,
     log: SolveProcessLog,
+    *,
+    first: Callable[[], object] | None = None,
 ) -> PreparedSolve:
     """Prepares the solve with ``build_prepared_solve``, then solves with a stand-in that
-    logs each ``(logger name, level, text)``. Each logger in ``lowered_to_info`` is set to
-    INFO first, as the PyPSA solver's run log capture sets ``pypsa``'s."""
+    calls ``first``, if given, and logs each ``(logger name, level, text)``. Each logger in
+    ``lowered_to_info`` is set to INFO first, as the PyPSA solver's run log capture sets
+    ``pypsa``'s."""
     prepared = build_prepared_solve(request, directory, log)
 
     def _solve(given: SolveRequest) -> NetworkHandover:
+        if first is not None:
+            first()
         for name in lowered_to_info:
             logging.getLogger(name).setLevel(logging.INFO)
         for name, level, text in records:
@@ -305,7 +318,7 @@ class _Forwarder(logging.Handler):
 
 
 def _configure_forwarding(log: SolveProcessLog) -> None:
-    """What the composer's ``configure_forwarded_logging`` does in a real solve process."""
+    """What the conductor's ``configure_forwarded_logging`` does in a real solve process."""
     logging.getLogger().addHandler(_Forwarder(log))
 
 
@@ -394,3 +407,43 @@ def build_a_measures_refusal(
         _RefusingMeasuresWriter(SolveError(reason, detail)),
         MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
     )
+
+
+def _write_the_kept_record(kept: Path, record: ExportFileRecord, directory: Path) -> None:
+    kept.write_bytes(
+        pickle.dumps((os.getpid(), record.export_id, record.file_format, directory.is_dir()))
+    )
+
+
+def build_an_export_that_keeps_its_record(
+    kept: Path, record: ExportFileRecord, directory: Path, log: SolverLog
+) -> PreparedExport:
+    """Writes where it ran, what it was asked and whether its directory exists, in place of
+    any file."""
+    return PreparedExport(
+        functools.partial(_write_the_kept_record, kept, record, directory), record
+    )
+
+
+def _raise_now(failure: BaseException) -> None:
+    raise failure
+
+
+def build_an_export_that_raises(
+    failure: BaseException, record: ExportFileRecord, directory: Path, log: SolverLog
+) -> PreparedExport:
+    return PreparedExport(functools.partial(_raise_now, failure), record)
+
+
+def _write_until_killed(heartbeat: Path) -> None:
+    while True:
+        with heartbeat.open("a") as file:
+            file.write(".")
+        time.sleep(_BEAT_SECONDS)
+
+
+def build_an_export_that_beats_into(
+    heartbeat: Path, record: ExportFileRecord, directory: Path, log: SolverLog
+) -> PreparedExport:
+    """Writes to ``heartbeat`` until something kills the process."""
+    return PreparedExport(functools.partial(_write_until_killed, heartbeat), record)

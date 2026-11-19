@@ -9,10 +9,10 @@ dependencies = [
     "tz-ps-models",
 ]
 
-# The composer resolves a network's framework from a registry keyed by name and
+# The conductor resolves a network's framework from a registry keyed by name and
 # may not import this package - the import-linter contracts forbid it - so the
 # composition root discovers it here instead.
-[project.entry-points."tz_ps_composer.frameworks"]
+[project.entry-points."tz_ps_conductor.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
 
 [build-system]

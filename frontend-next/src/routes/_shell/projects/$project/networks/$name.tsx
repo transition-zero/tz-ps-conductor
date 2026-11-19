@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -8,9 +8,10 @@ export const Route = createFileRoute(
 )({
 	beforeLoad: async ({ context, params }) => {
 		try {
-			await context.queryClient.ensureQueryData(
-				getGetNetworkQueryOptions(params.project, params.name),
-			);
+			await context.queryClient.query({
+				...getGetNetworkQueryOptions(params.project, params.name),
+				staleTime: "static",
+			});
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
 

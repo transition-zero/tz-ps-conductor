@@ -9,11 +9,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from embedded_postgres._commands import POSTGRES_BIN_PATH
 from embedded_postgres.postgres_server import PostgresServer, get_server
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import POSTGRESQL_SCHEME
 
 
 @contextmanager
@@ -33,6 +34,20 @@ def run_embedded_server() -> Iterator[PostgresServer]:
 
 def build_server_url(server: PostgresServer) -> URL:
     return make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
+
+
+def get_server_program(name: str) -> str:
+    """A program of the embedded server's own, such as `psql` or `pg_dump`, which is of
+    its version whatever is on PATH."""
+    found = shutil.which(name, path=str(POSTGRES_BIN_PATH))
+    if found is None:
+        raise FileNotFoundError(f"no {name} in {POSTGRES_BIN_PATH}")
+    return found
+
+
+def build_libpq_url(url: str) -> str:
+    """The url as `psql` and `pg_dump` take it: without the `+asyncpg` driver."""
+    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 def create_test_database(server: URL) -> Iterator[str]:

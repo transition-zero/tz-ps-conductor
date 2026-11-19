@@ -1,13 +1,13 @@
 import {
 	getGetVersionMockHandler,
 	getGetVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+} from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
@@ -129,20 +129,17 @@ test("Back returns from a form to the menu", async () => {
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-test("Documentation is disabled with a Coming soon tooltip", async () => {
+test("Documentation is disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Help and feedback" }),
 	);
-	const documentation = await screen.findByRole("button", {
-		name: "Documentation",
-	});
-
-	// Act
-	await userEvent.hover(documentation);
 
 	// Assert
-	expect(documentation).toHaveAttribute("aria-disabled", "true");
-	expect(await screen.findByText("Coming soon")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Documentation" }),
+	).toBeDisabled();
 });

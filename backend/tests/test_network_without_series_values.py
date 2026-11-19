@@ -39,9 +39,9 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_composer.errors import SeriesValuesNotReadError
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.errors import SeriesValuesNotReadError
 
 _COUNT = 600
 
@@ -75,9 +75,9 @@ def _build_network() -> NetworkModel:
     ids=lambda kind: kind.value,
 )
 def project(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Project:
-    storage: dict[str, str] = {"warehouse_kind": request.param.value}
+    storage: dict[str, object] = {"warehouse_kind": request.param.value}
     if request.param is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+        storage["warehouse_settings"] = {"url": request.getfixturevalue("postgresql_url")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()
     warehouse = get_warehouse()

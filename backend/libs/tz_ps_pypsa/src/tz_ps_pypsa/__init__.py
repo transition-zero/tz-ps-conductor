@@ -7,14 +7,20 @@ from tz_ps_models import (
     ComponentType,
     ConstraintVocabulary,
     NetworkModel,
+    RunMethod,
     SolveOptions,
     StandardType,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
-from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa._constants import (
+    ENERGY_WEIGHTING_NAME,
+    FRAMEWORK_NAME,
+    SNAPSHOT_WEIGHTING_NAMES,
+)
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
@@ -40,6 +46,18 @@ class PyPSAFramework(Framework):
     @property
     def solve_options(self) -> SolveOptions:
         return PYPSA_SOLVE_OPTIONS
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return PYPSA_METHODS
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        return SNAPSHOT_WEIGHTING_NAMES
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return ENERGY_WEIGHTING_NAME
 
     @property
     def supports_constraints(self) -> bool:

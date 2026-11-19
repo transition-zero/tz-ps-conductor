@@ -1,6 +1,6 @@
 import { PlayIcon } from "@phosphor-icons/react";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	CancelRunButton,
 	CancelRunIconButton,

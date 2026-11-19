@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -32,16 +32,16 @@ test:
 # traceback for that. Serial, not -n auto: interleaved worker output would make
 # the Given/When/Then report unreadable.
 test-bdd:
-	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+	uv run pytest tests/test_features.py tests/acceptance -vv --gherkin-terminal-reporter
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
-	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
+	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto
 
-# The PyPSA coverage ports, which CI leaves out. Run on demand; update
+# The PyPSA coverage notebooks, which CI leaves out. Run on demand; update
 # docs/examples/pypsa/COVERAGE.md only when a gap closes or changes. Its "Run the
 # assessment" says how.
 pypsa-coverage:
@@ -104,6 +104,15 @@ grammar: $(ANTLR_JAR)
 
 grammar-check: $(ANTLR_JAR)
 	uv run --no-project python ci_scripts/generate_grammar.py --jar $(ANTLR_JAR) --check
+
+# Prints the PyPSA reference values of every acceptance template, computed with PyPSA alone.
+template-references:
+	uv run python -m ci_scripts.compute_template_references
+
+# Fails when a value a template records differs from PyPSA's. CI runs the same comparison
+# in tests/test_compute_template_references.py; this target prints each difference.
+template-references-check:
+	uv run python -m ci_scripts.compute_template_references --check
 
 release-manifest:
 	uv run python ci_scripts/generate_release_manifest.py

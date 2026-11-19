@@ -75,13 +75,14 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, '
+        'option "{name}" offers simplex, ipm, ipx, hipo and pdlp, declares no default, '
         'and applies only when "{condition}" is "{value}"'
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "pdlp"], option
+    assert option["allowed_values"] == ["simplex", "ipm", "ipx", "hipo", "pdlp"], option
+    assert option.get("default") is None, option
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
 
@@ -112,6 +113,12 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     expected = [row[0] for row in datatable[1:]]
     assert [option["name"] for option in _body(lifecycle_context)["items"]] == expected
+
+
+@then("the options carry these labels")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    labels = {option["name"]: option["label"] for option in _body(lifecycle_context)["items"]}
+    assert {name: labels[name] for name, _ in datatable[1:]} == dict(datatable[1:]), labels
 
 
 @when(

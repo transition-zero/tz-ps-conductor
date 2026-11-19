@@ -35,6 +35,8 @@ from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 _NAME_KEY = "name"
 _WHERE = "where"
 _RESULT_SUFFIX = "_opt"
+_WEIGHTED = frozenset({"sum", "mean", "count"})
+"""The functions that count the hours each timestep stands for when they collapse time."""
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,9 @@ class _Checked:
     """The first variable the expression holds, by name."""
     names: frozenset[str] | None
     """The components it is aligned over, where it has some and they are known."""
+    hours: int | None = None
+    """How many times it counts the hours each timestep stands for, where it has a time
+    dimension: ``Cells.hours``."""
     is_condition: bool = False
 
 
@@ -79,7 +84,10 @@ def build_derived_shape(expression: Expression, lookup: ExpressionLookup, framew
     It reads results and the measures ``framework`` provides, and multiplies or divides
     anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
     first construct it refuses."""
-    return _build_checked_value(expression, _Rules(lookup, framework)).shape
+    checked = _build_checked_value(expression, _Rules(lookup, framework))
+    if checked.hours not in (None, 0, 1):
+        raise _build_error("hours_result", find_start(expression), expression.end)
+    return checked.shape
 
 
 def _build_checked(node: Expression, rules: _Rules) -> _Checked:
@@ -114,12 +122,16 @@ def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
         raise _build_error("condition_in_constraint", find_start(node), node.end)
     match node:
         case Comparison(left=left, right=right, position=position):
-            checked = _build_combined(
-                _build_checked_value(left, rules),
-                _build_checked_value(right, rules),
+            left_checked = _build_checked_value(left, rules)
+            right_checked = _build_checked_value(right, rules)
+            _validate_same_hours(
+                left_checked,
+                right_checked,
+                "energy_and_power_comparison",
                 position,
                 node.operator_end,
             )
+            checked = _build_combined(left_checked, right_checked, position, node.operator_end)
         case LogicalOperation(operator=operator, left=left, right=right, position=position):
             checked = _build_combined(
                 _build_checked_test(left, rules, operator),
@@ -129,7 +141,7 @@ def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
             )
         case LogicalNot(operand=operand):
             checked = _build_checked_test(operand, rules, "not")
-    return replace(checked, is_condition=True)
+    return replace(checked, is_condition=True, hours=0 if checked.shape.has_time else None)
 
 
 def _build_checked_test(node: Expression, rules: _Rules, word: str) -> _Checked:
@@ -147,7 +159,31 @@ def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
             raise _build_error("product", node.position, node.operator_end)
         if node.operator is Operator.DIVIDE and right.variable:
             raise _build_error("divisor", node.position, node.operator_end, name=right.variable)
-    return _build_combined(left, right, node.position, node.operator_end)
+    if node.operator in (Operator.ADD, Operator.SUBTRACT):
+        _validate_same_hours(left, right, "energy_and_power", node.position, node.operator_end)
+    combined = _build_combined(left, right, node.position, node.operator_end)
+    return replace(combined, hours=calculate_hours(node.operator, left.hours, right.hours))
+
+
+def _validate_same_hours(
+    left: _Checked, right: _Checked, key: str, position: int, end: int
+) -> None:
+    """A side with no time dimension agrees with any other."""
+    if None not in (left.hours, right.hours) and left.hours != right.hours:
+        raise _build_error(key, position, end)
+
+
+def calculate_hours(operator: Operator, left: int | None, right: int | None) -> int | None:
+    """A side with no time dimension counts no hours, so a sum or a difference takes the
+    other side's."""
+    if left is None and right is None:
+        return None
+    match operator:
+        case Operator.MULTIPLY:
+            return (left or 0) + (right or 0)
+        case Operator.DIVIDE:
+            return (left or 0) - (right or 0)
+    return right if left is None else left
 
 
 def _build_combined(left: _Checked, right: _Checked, position: int, end: int) -> _Checked:
@@ -196,8 +232,11 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     if function in list_functions("elementwise"):
         return argument
     shape = argument.shape
+    collapses_time = shape.has_time and node.over != COMPONENTS
+    if collapses_time and function in _WEIGHTED and argument.hours not in (0, 1):
+        raise _build_error("hours", node.position, node.end, function=function)
     if node.over == COMPONENTS:
-        return _Checked(Shape(False, shape.has_time), argument.variable, None)
+        return _Checked(Shape(False, shape.has_time), argument.variable, None, argument.hours)
     if node.over == TIME:
         return _Checked(Shape(shape.has_components, False), argument.variable, argument.names)
     return _Checked(Shape(False, False), argument.variable, None)
@@ -229,11 +268,19 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
     _validate_arity(node)
     condition, *values = node.arguments
     checked = _build_checked_test(condition, rules, _WHERE)
+    condition_hours = checked.hours
+    first: _Checked | None = None
+    hours = None
     for value in values:
-        checked = _build_combined(
-            checked, _build_checked_value(value, rules), node.position, node.end
-        )
-    return checked
+        checked_value = _build_checked_value(value, rules)
+        if first is not None:
+            _validate_same_hours(
+                first, checked_value, "energy_and_power_where", node.position, node.end
+            )
+        first = first or checked_value
+        hours = calculate_hours(Operator.ADD, hours, checked_value.hours)
+        checked = _build_combined(checked, checked_value, node.position, node.end)
+    return replace(checked, hours=condition_hours if hours is None else hours)
 
 
 def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:
@@ -245,11 +292,21 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
         raise _build_over_error("over_function", node, function=function)
     if len(node.arguments) > 1:
         raise _build_error("arguments", node.position, node.end, function=function)
+    hours = 1 if measure.is_over_time else None
     if not node.arguments:
-        return _Checked(Shape(True, measure.is_over_time), None, None)
+        return _Checked(Shape(True, measure.is_over_time), None, None, hours)
     selection = node.arguments[0]
     if not isinstance(selection, Selection):
         raise _build_error("measure_selection", node.position, node.end, function=function)
+    types = measure.component_types
+    if types is not None and selection.component_type not in types:
+        raise _build_error(
+            "measure_type",
+            node.position,
+            node.end,
+            function=function,
+            types=" or ".join(f"`{name}`" for name in sorted(types)),
+        )
     has_components = not is_one_name(selection.filters)
     lookup = rules.lookup
     names = (
@@ -257,7 +314,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
         if has_components and lookup.has_network()
         else None
     )
-    return _Checked(Shape(has_components, measure.is_over_time), None, names)
+    return _Checked(Shape(has_components, measure.is_over_time), None, names, hours)
 
 
 def _get_measure(node: Call, framework: str) -> Measure:
@@ -325,6 +382,7 @@ def _build_checked_quantity(node: Quantity, rules: _Rules) -> _Checked:
         Shape(has_components, facts.is_over_time),
         name if facts.kind is AttributeKind.VARIABLE else None,
         names,
+        0 if facts.is_over_time else None,
     )
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -54,9 +54,10 @@ class WorkflowRunStore(Protocol):
         so a replay of the run writes again only what the store does not hold as ended."""
         ...
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
-        """Each queued or running run whose executor is not in ``live_executor_ids``, or that
-        names no executor, in the order the store created them."""
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
+        """Each queued or running run whose executor has no beat at or after ``since``, or that
+        names no executor, in the order the store created them. The runs and the beats are
+        read in one statement, so a run is never seen without the beat written before it."""
         ...
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
@@ -118,9 +119,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
 
-    async def list_unowned_runs(
-        self, live_executor_ids: Collection[str]
-    ) -> list[WorkflowRunRecord]: ...
+    async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 
     async def record_takeover(
         self, run_id: str, held_by: str | None, executor_id: str

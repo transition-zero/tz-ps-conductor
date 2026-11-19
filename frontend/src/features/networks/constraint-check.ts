@@ -1,16 +1,16 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { QuantityMatchCount } from "@tz-ps-composer/sdk/generated/model/quantityMatchCount";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { QuantityMatchCount } from "@tz-ps-conductor/sdk/generated/model/quantityMatchCount";
 import {
 	checkNetworkConstraints,
 	checkNetworkDerivedValues,
 	getCheckNetworkConstraintsMutationKey,
 	getCheckNetworkDerivedValuesMutationKey,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
 import { nameInUse } from "#/features/forms/names";
 import { formatCount, plural } from "#/lib/format-number";

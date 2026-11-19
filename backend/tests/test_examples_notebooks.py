@@ -31,7 +31,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params() -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
     a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
-    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    still fails it. A PyPSA coverage notebook is marked, and tests/conftest.py skips it unless
     --pypsa-coverage is given."""
     return [
         pytest.param(
@@ -45,6 +45,8 @@ def _list_notebook_params() -> list[Any]:
 
 def _build_marks(notebook: Path) -> tuple[Any, ...]:
     if _is_pypsa_coverage_port(notebook):
+        if notebook.parent.name in _WEIGHTED_PORTS:
+            return (pytest.mark.pypsa_coverage, pytest.mark.pypsa_weightings)
         return (pytest.mark.pypsa_coverage,)
     if _is_calliope_example(notebook):
         return (pytest.mark.calliope,)
@@ -59,6 +61,20 @@ def _is_pypsa_coverage_port(notebook: Path) -> bool:
     # example-3 predates the coverage report and stays in CI.
     parts = notebook.relative_to(_EXAMPLES).parts
     return parts[0] == "pypsa" and parts[1] != "example-3"
+
+
+# The coverage ports whose only gap was snapshot weightings. Each solves with a weighting
+# other than 1, so each fails if a PyPSA solve stops using the weightings. CI's
+# `pypsa-weightings` job runs them; the other ports run on demand only.
+_WEIGHTED_PORTS = (
+    "capacity-expansion-planning-single-node",
+    "islanded-methanol-production",
+    "demand-elasticity",
+    "generation-investment-screening-curve",
+    "modular-expansion",
+    "maintenance-scheduling",
+    "transport-delay",
+)
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -93,6 +109,16 @@ def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
         if notebook.parent.name != "example-3"
     }
     assert len(marked) == 39
+
+
+def test_only_the_weighted_pypsa_ports_are_marked_pypsa_weightings() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params()
+        if any(mark.name == "pypsa_weightings" for mark in param.marks)
+    }
+
+    assert marked == {f"pypsa/{port}" for port in _WEIGHTED_PORTS}
 
 
 @pytest.mark.parametrize("notebook", _list_notebook_params())
@@ -135,7 +161,7 @@ def _reads_objective(cells: list[str]) -> int | None:
     return next((i for i, source in enumerate(cells) if "results.objective" in source), None)
 
 
-def _composer_alone_problems(cells: list[str]) -> list[str]:
+def _conductor_alone_problems(cells: list[str]) -> list[str]:
     reads_objective = _reads_objective(cells)
     if reads_objective is None:
         return ["no cell reads results.objective"]
@@ -166,12 +192,12 @@ def _assert_without_message(source: str) -> list[int]:
     ]
 
 
-def test_the_data_centre_example_builds_with_the_composer_alone() -> None:
-    assert _composer_alone_problems(_read_code_cells(_DATA_CENTRE)) == []
+def test_the_data_centre_example_builds_with_the_conductor_alone() -> None:
+    assert _conductor_alone_problems(_read_code_cells(_DATA_CENTRE)) == []
     assert _DATA_CENTRE.name in _PRE_COMMIT_CONFIG.read_text()
 
 
-def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
+def test_the_conductor_alone_check_flags_a_notebook_that_drifts() -> None:
     cells = _read_code_cells(_DATA_CENTRE)
     comparison = next(
         i
@@ -181,9 +207,9 @@ def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
     without_comparison = [source for i, source in enumerate(cells) if i != comparison]
     with_import = [*cells[:2], "import pypsa", *cells[2:]]
 
-    assert _composer_alone_problems(without_comparison)
-    assert _composer_alone_problems(with_import)
-    assert _composer_alone_problems(["print(1)"]) == ["no cell reads results.objective"]
+    assert _conductor_alone_problems(without_comparison)
+    assert _conductor_alone_problems(with_import)
+    assert _conductor_alone_problems(["print(1)"]) == ["no cell reads results.objective"]
 
 
 def test_every_assertion_after_the_solve_says_what_differs() -> None:
@@ -201,7 +227,7 @@ def test_every_assertion_after_the_solve_says_what_differs() -> None:
 
 _REFERENCE_HEADING = re.compile(r"^## \d+\. The same .+ in PyPSA\b")
 _GAP_HEADING = re.compile(r"^## \d+\. Gap: ")
-# Ports of PyPSA's own examples, which build in the composer and then compare with PyPSA.
+# Ports of PyPSA's own examples, which build in the conductor and then compare with PyPSA.
 # import_a_preconstructed_model reads a file PyPSA wrote, so it imports PyPSA from the start.
 _UPSTREAM_PORTS = sorted(
     notebook
@@ -269,7 +295,7 @@ def _asserts(source: str) -> bool:
 
 
 @pytest.mark.parametrize("notebook", _UPSTREAM_PORTS, ids=lambda path: path.parent.name)
-def test_an_upstream_port_builds_in_the_composer_then_compares_with_pypsa(
+def test_an_upstream_port_builds_in_the_conductor_then_compares_with_pypsa(
     notebook: Path,
 ) -> None:
     cells = nbformat.read(notebook, as_version=4).cells

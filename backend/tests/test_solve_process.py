@@ -7,9 +7,10 @@ import json
 import logging
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+import pypsa
 import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import HandoverKeys, LogLine, ObjectKey
@@ -28,10 +29,10 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import dependencies, solve_process
-from tz_ps_composer.dependencies import ENV_VAR
-from tz_ps_composer.logging_config import LoggingConfig, configure_logging
-from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
+from tz_ps_conductor import dependencies, solve_process
+from tz_ps_conductor.dependencies import ENV_VAR
+from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
+from tz_ps_conductor.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
 _POLL_SECONDS = 0.05
 
@@ -71,6 +72,7 @@ def _record(name: str) -> HandoverKeys:
 
 def _request() -> SolveRequestRecord:
     return SolveRequestRecord(
+        method="optimize",
         framework="pypsa",
         solve_id="run-1",
         params={"time_limit": 60},
@@ -89,7 +91,7 @@ def _build_with(
     loaded: list[str] = []
     registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
-    monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
+    monkeypatch.setattr(solve_process, "load_solve_runtime", loaded.append)
     monkeypatch.setattr(
         solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
     )
@@ -180,7 +182,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-    log_file = {"path": str(tmp_path / "composer.log")}
+    log_file = {"path": str(tmp_path / "conductor.log")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
@@ -201,7 +203,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
         )
 
     # Assert
-    assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
+    assert (applied, (tmp_path / "conductor.log").exists()) == ([], False)
 
 
 def _solve_in_a_solve_process(
@@ -210,8 +212,9 @@ def _solve_in_a_solve_process(
     records: Sequence[tuple[str, int, str]],
     lowered_to_info: Sequence[str] = (),
     log_context: Mapping[str, str] | None = None,
+    first: Callable[[], object] | None = None,
 ) -> str:
-    """Solves through the composer's own preparation under the default config, with the
+    """Solves through the conductor's own preparation under the default config, with the
     parent's logging configured as the API configures it, and answers the parent's file.
 
     The parent solves inside a request of its own, which the solve process does not hold."""
@@ -224,6 +227,7 @@ def _solve_in_a_solve_process(
         functools.partial(solve_process.build_prepared_solve, storage),
         lowered_to_info,
         records,
+        first=first,
     )
     settings = SolveProcessSettings(
         build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
@@ -235,6 +239,7 @@ def _solve_in_a_solve_process(
         _build_handover(store, "input"),
         _build_handover(store, "output"),
         log_context=log_context or {},
+        method="optimize",
     )
     with set_log_context(request="the-parents-request"):
         LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
@@ -290,6 +295,26 @@ def test_a_record_from_a_solve_process_names_the_attempts_run_and_job_in_the_par
     assert "INFO tz_ps_solver_pypsa.solve [run=run-1 job=job-1] solve finished" in text
 
 
+@pytest.mark.slow
+def test_a_solve_process_that_builds_a_network_puts_only_an_unrouted_warning_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch,
+        tmp_path,
+        [
+            ("tz_test_unrouted", logging.INFO, "unrouted detail"),
+            ("tz_test_unrouted", logging.WARNING, "unrouted warning"),
+        ],
+        first=pypsa.Network,
+    )
+
+    assert ("WARNING tz_test_unrouted unrouted warning" in text, "unrouted detail" in text) == (
+        True,
+        False,
+    )
+
+
 def _list_entry_point_names(group: str) -> list[str]:
     return sorted(entry_point.name for entry_point in importlib.metadata.entry_points(group=group))
 
@@ -305,11 +330,11 @@ import sys
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_composer import solve_process
+from tz_ps_conductor import solve_process
 framework, library = sys.argv[1:]
 solver = SolverRegistry(SolverDependencies(InMemoryObjectStore())).get_solver(framework)
 before = library in sys.modules
-solve_process._load_solve_runtime(solver.framework)
+solve_process.load_solve_runtime(solver.framework)
 print(before, library in sys.modules)
 """
 

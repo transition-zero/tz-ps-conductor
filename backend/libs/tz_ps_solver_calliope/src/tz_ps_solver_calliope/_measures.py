@@ -26,7 +26,6 @@ Holder = tuple[str, str]
 _CARRIERS: Final = "carriers"
 _COSTS: Final = "costs"
 _NODES: Final = "nodes"
-_WEIGHTS: Final = "timestep_weights"
 _COST_WEIGHTS: Final = "objective_cost_weights"
 _OUTPUT_FLAGS: Final = ("carrier_out",)
 
@@ -36,13 +35,12 @@ class SolvedOutputs:
     """What a solve placed, read the same way from the solve and from a stored version."""
 
     model: NetworkModel
-    """The network the solve read, for its techs' carriers and its weights."""
+    """The network the solve read, for its techs' carriers and its cost weights."""
     constants: Mapping[Holder, Mapping[str, float]]
     """Each component's constant outputs, by attribute."""
     series: Mapping[tuple[str, str], pd.DataFrame]
     """Each series, inputs and outputs, by component type and attribute: a column per
     component and a row per timestep."""
-    timestep_count: int
 
 
 def read_constants(model: NetworkModel) -> dict[Holder, dict[str, float]]:
@@ -63,14 +61,14 @@ def build_measure_values(
     outputs: SolvedOutputs, names: Collection[str] | None = None
 ) -> pd.DataFrame:
     """One row per measure, component and timestep, and one more per measure and component
-    holding its total over the horizon, in ``RUN_VALUES_COLUMNS``. A per-timestep value is
-    for one timestep; the total weights each by ``timestep_weights``, as Calliope's costs do.
+    holding its total over the horizon, in ``RUN_VALUES_COLUMNS``. Calliope weighs every
+    timestep 1, so the total adds the timesteps.
 
     A component that holds none of what a measure is built from has no rows for it.
     ``names`` keeps the measures named, and every one Calliope provides by default."""
     reader = _OutputReader(outputs)
     frames = [
-        _build_rows(measure, values, reader.weights)
+        _build_rows(measure, values)
         for measure in list_framework_measures(FRAMEWORK_NAME)
         if names is None or measure.name in names
         for values in [_CALCULATIONS[measure.name](reader)]
@@ -96,7 +94,6 @@ class _OutputReader:
             (component.component_type, component.name): component
             for component in outputs.model.components
         }
-        self.weights = self._read_timestep_weights()
         self._cost_weights = self._read_cost_weights()
 
     def iterate_holders(self) -> Iterator[Holder]:
@@ -141,18 +138,6 @@ class _OutputReader:
     def read_cost_weight(self, labels: Mapping[str, str]) -> float:
         return self._cost_weights.get(labels.get(_COSTS, ""), self._cost_weights.get("", 1.0))
 
-    def _read_timestep_weights(self) -> FloatArray:
-        count = self._outputs.timestep_count
-        frame = self._outputs.series.get((GLOBAL, _WEIGHTS))
-        if frame is not None and len(frame.columns):
-            return frame.iloc[:, 0].to_numpy(dtype=np.float64)
-        held = None
-        for (component_type, _), component in self._components.items():
-            if component_type == GLOBAL:
-                held = component.find_value(_WEIGHTS)
-        weight = float(held) if isinstance(held, float) else 1.0
-        return np.full(count, weight)
-
     def _read_cost_weights(self) -> dict[str, float]:
         """By cost class, under ``""`` the weight of every class not named."""
         default = load_registry().entries[_COST_WEIGHTS].default
@@ -187,14 +172,7 @@ def _calculate_withdrawal(reader: _OutputReader) -> _Values:
 
 
 def _calculate_opex(reader: _OutputReader) -> _Values:
-    """Calliope's operating cost of a timestep already holds its weight, which is taken out
-    so that the total weights each timestep once."""
-    summed = reader.calculate_series_sum("cost_operation_variable", reader.read_cost_weight)
-    weights = reader.weights
-    return {
-        holder: np.divide(values, weights, out=np.zeros_like(values), where=weights != 0)
-        for holder, values in summed.items()
-    }
+    return reader.calculate_series_sum("cost_operation_variable", reader.read_cost_weight)
 
 
 def _calculate_capex(reader: _OutputReader) -> _Values:
@@ -231,11 +209,11 @@ _CALCULATIONS: Final[Mapping[str, Callable[[_OutputReader], _Values]]] = {
 }
 
 
-def _build_rows(measure: Measure, values: _Values, weights: FloatArray) -> pd.DataFrame:
+def _build_rows(measure: Measure, values: _Values) -> pd.DataFrame:
     """Built from numpy arrays, so no solved number becomes a Python float."""
     holders = sorted(values)
     grid = np.vstack([values[holder] for holder in holders])
-    totals = grid @ weights if measure.is_over_time else grid[:, 0]
+    totals = grid.sum(axis=1) if measure.is_over_time else grid[:, 0]
     frames = [
         _build_frame(measure.name, holders, pd.array([pd.NA] * len(holders), dtype="Int32"), totals)
     ]

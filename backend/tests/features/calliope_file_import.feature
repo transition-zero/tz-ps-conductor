@@ -4,9 +4,9 @@
 @calliope
 Feature: Importing a Calliope model from a NetCDF file or a model.yaml
 
-  A Calliope model written with to_netcdf() becomes a Composer Network through
+  A Calliope model written with to_netcdf() becomes a Conductor Network through
   load_network_file("calliope", path), with no Calliope code. Each value is placed on
-  Global, Node, Tech or TechNode, and a model Composer cannot represent is refused,
+  Global, Node, Tech or TechNode, and a model Conductor cannot represent is refused,
   naming why. A model.yaml is read by Calliope itself, which the reader's yaml extra
   installs, and becomes the same network as the NetCDF file Calliope writes from it.
 
@@ -25,7 +25,7 @@ Feature: Importing a Calliope model from a NetCDF file or a model.yaml
     And heat_to_power_ratio is unmapped on each component the file indexes it at, and on no other
     And the imported network validates with no problem
 
-  Scenario Outline: A model Composer cannot represent is refused by name
+  Scenario Outline: A model Conductor cannot represent is refused by name
     Given a copy of the Calliope fixture "national_scale.nc" in which <change>
     When the Calliope file is loaded with load_network_file
     Then NetworkLoadError is raised naming <named>

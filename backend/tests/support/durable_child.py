@@ -34,7 +34,7 @@ from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_series_staging_space,
     get_warehouse,
@@ -65,7 +65,7 @@ class BlockingSolver:
 
 
 def _stored() -> NetworkRef:
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.project import Project
 
     warehouse = get_warehouse()
     if not warehouse.projects.exists("acme"):
@@ -102,7 +102,11 @@ def main(state_dir: Path) -> None:
 
     reference = _stored()
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=reference),
+            target=NewVersionTarget(),
+        )
     )
     (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)

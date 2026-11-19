@@ -103,6 +103,7 @@ def _handover(name: str) -> NetworkHandover:
 
 def _request(log: _KeptLog | None = None) -> SolveRequest:
     return SolveRequest(
+        method="optimize",
         solve_id="run-1",
         params={"time_limit": 60},
         input_handover=_handover("input"),

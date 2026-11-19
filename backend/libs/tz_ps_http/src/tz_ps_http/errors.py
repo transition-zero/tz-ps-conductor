@@ -26,8 +26,8 @@ class ComponentTypeNotFoundError(HttpError):
 class UnreportableObjectiveError(HttpError):
     """The run finished, but its objective is not a number the response can carry.
 
-    The contract types the objective as a number, so an absent one and a non-finite one
-    are both refused here rather than reaching the JSON encoder, which raises on them.
+    A non-finite objective is refused here rather than reaching the JSON encoder, which
+    raises on it.
     """
 
     def __init__(self, subject: str, reason: str) -> None:

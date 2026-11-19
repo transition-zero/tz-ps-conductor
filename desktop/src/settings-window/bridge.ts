@@ -20,7 +20,7 @@ export interface StorageView {
 	readonly defaultFolder: string;
 	/** The variable that sets the folder, which then cannot be changed here. */
 	readonly fixedBy?: string;
-	/** Whether the backend finds a git with no `storage.git_path`. */
+	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	readonly gitFound: boolean;
 }
 
@@ -54,7 +54,7 @@ export type SaveResult =
 	| { readonly outcome: "runs unknown" }
 	| { readonly outcome: "invalid"; readonly errors: SettingsErrors }
 	| { readonly outcome: "read-only" }
-	/** Not applied; `message` is a sentence that says why, and what Composer did. */
+	/** Not applied; `message` is a sentence that says why, and what Conductor did. */
 	| {
 			readonly outcome: "rolled back" | "not written" | "not restored";
 			readonly message: string;

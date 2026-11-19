@@ -1,6 +1,6 @@
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import type { Error as Problem } from "@tz-ps-composer/sdk/generated/model/error";
-import type { ErrorErrorsItem } from "@tz-ps-composer/sdk/generated/model/errorErrorsItem";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model/error";
+import type { ErrorErrorsItem } from "@tz-ps-conductor/sdk/generated/model/errorErrorsItem";
 import { toast } from "sonner";
 
 export type { Problem };
@@ -47,6 +47,7 @@ const FIELD_BY_SLUG: Record<string, string> = {
 	"project-exists": "name",
 	"network-exists": "name",
 	"unknown-framework": "framework",
+	"unknown-file-format": "format",
 	"file-too-large": "file",
 };
 

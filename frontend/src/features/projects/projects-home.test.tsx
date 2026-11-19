@@ -1,10 +1,8 @@
-import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { delay, HttpResponse, http } from "msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { failTheListing, tree } from "#/test/explorer";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { project, projectPage } from "#/test/fixtures";
 import {
 	renderWithRouter,
 	screen,
@@ -17,9 +15,6 @@ import { server } from "#/test/server";
 test("the projects grid lists every project, most recently updated first", async () => {
 	// Arrange
 	server.use(
-		getListNetworksMockHandler(
-			networkPage([network("_unassigned", "loose-network")]),
-		),
 		getListProjectsMockHandler(
 			projectPage([
 				project("Iberia 2035", {
@@ -53,10 +48,10 @@ test("the projects grid lists every project, most recently updated first", async
 	).not.toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("_unassigned", "name")),
-	).toHaveTextContent("<No Project>");
+	).toHaveTextContent("_unassigned");
 	expect(
 		screen.getByTestId(gridTestId.cell("_unassigned", "description")),
-	).toHaveTextContent("Networks not in a project");
+	).toHaveTextContent("No description");
 	expect(
 		screen.getByTestId(gridTestId.cell("Sandbox", "description")),
 	).toHaveTextContent("No description");
@@ -70,34 +65,32 @@ test("the projects grid lists every project, most recently updated first", async
 	).toHaveAttribute("href", "/projects/Iberia%202035");
 });
 
-test("<No Project> stays first, as in the tree, whatever the sort", async () => {
+test("projects updated in the same second are listed by name", async () => {
 	// Arrange
+	const second = "2026-09-26T09:00:00Z";
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([
-				project("Iberia 2035", { updated_at: "2026-09-20T09:00:00Z" }),
-				project("_unassigned", { updated_at: "2026-01-01T09:00:00Z" }),
-				project("Sandbox", { updated_at: "2026-08-02T09:00:00Z" }),
+				project("Scratch", { updated_at: second }),
+				project("_unassigned", { updated_at: second }),
+				project("Coal phase-out", { updated_at: second }),
+				project("Iberia 2030", { updated_at: second }),
 			]),
 		),
 	);
-	await renderWithRouter({ initialLocation: "/projects" });
-	const rowIndex = (name: string) =>
-		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex");
-	await screen.findByTestId(gridTestId.rowNode("_unassigned"));
-	const byUpdated = rowIndex("_unassigned");
 
 	// Act
-	const updated = within(
-		screen.getByTestId(gridTestId.headerCell("updated")),
-	).getByText("Updated");
-	await userEvent.click(updated);
-	await userEvent.click(updated);
+	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	expect(byUpdated).toBe("2");
-	await waitFor(() => expect(rowIndex("Sandbox")).toBe("3"));
-	expect(rowIndex("_unassigned")).toBe("2");
+	await screen.findByTestId(gridTestId.rowNode("Scratch"));
+	const order = ["_unassigned", "Coal phase-out", "Iberia 2030", "Scratch"].map(
+		(name) =>
+			screen
+				.getByTestId(gridTestId.rowNode(name))
+				.getAttribute("aria-rowindex"),
+	);
+	expect(order).toEqual(["2", "3", "4", "5"]);
 });
 
 function threeProjects() {
@@ -168,51 +161,9 @@ test("the quick filter does not match the empty-description placeholder", async 
 	);
 });
 
-test("<No Project> is left out while it holds no networks", async () => {
+test("a warehouse with no projects shows the empty state", async () => {
 	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
-	threeProjects();
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.rowNode("_unassigned")),
-		).not.toBeInTheDocument(),
-	);
-	expect(screen.getAllByText("2 projects")).toHaveLength(1);
-});
-
-test("<No Project> is left out while its listing loads", async () => {
-	// Arrange
-	server.use(
-		http.get("*/projects/_unassigned/networks", async () => {
-			await delay("infinite");
-			return HttpResponse.json(networkPage([]));
-		}),
-	);
-	threeProjects();
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
-	expect(
-		screen.queryByTestId(gridTestId.rowNode("_unassigned")),
-	).not.toBeInTheDocument();
-	expect(screen.getAllByText("2 projects")).toHaveLength(1);
-});
-
-test("a warehouse holding only an empty <No Project> shows the empty state", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getListProjectsMockHandler(projectPage([project("_unassigned")])),
-	);
+	server.use(getListProjectsMockHandler(projectPage([])));
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });

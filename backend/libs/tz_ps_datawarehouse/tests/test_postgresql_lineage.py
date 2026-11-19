@@ -16,7 +16,10 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import (
+    DEFAULT_KEYFRAME_INTERVAL,
+    PostgresqlSettings,
+)
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -115,8 +118,7 @@ def _open_warehouse(
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
-            keyframe_interval=keyframe_interval,
+            warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
         )
     )
     try:
@@ -475,7 +477,9 @@ def test_a_listing_counts_the_components_the_current_version_holds(
     save(warehouse)
 
     # Assert
-    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
+    assert [
+        summary.component_counts for summary in warehouse.networks.list_summaries(limit=10).items
+    ] == [counts]
 
 
 def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Warehouse) -> None:
@@ -489,7 +493,9 @@ def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Wareh
     # Assert
     counts = {"Generator": 2, "Load": 1}
     assert warehouse.networks.get_record(KEY).component_counts == counts
-    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
+    assert [
+        summary.component_counts for summary in warehouse.networks.list_summaries(limit=10).items
+    ] == [counts]
 
 
 _KEYFRAMES = """

@@ -1,24 +1,29 @@
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { toast } from "sonner";
 import { runToastId } from "#/features/runs/cancel-run";
+import { ALL_RUNS } from "#/features/runs/repeated-run";
 import {
 	failureWords,
 	formatObjective,
 	formatSolveTime,
 	isInFlight,
+	isPartlyConverged,
+	PARTLY_CONVERGED,
 } from "#/features/runs/run-format";
 import { PreviewedRunPill } from "#/features/runs/run-log-preview";
+import { useRunMethod, writesResults } from "#/features/runs/run-method";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
 import { StatusPill } from "#/ui/components/status";
-import { isNetworkQuery } from "./network-query";
+import { isNetworkQuery, isNetworkRunsQuery } from "./network-query";
 
 export function latestRunQueryOptions(project: string, network: string) {
 	return {
@@ -88,7 +93,14 @@ export function changedSinceRun(
 }
 
 export function RunLink({ run }: { run: Run }) {
-	const label = run.status === "succeeded" ? "View results" : "View log";
+	const method = useRunMethod(run);
+	const succeeded = run.status === "succeeded";
+	const hasResults = succeeded && writesResults(method);
+	const label = hasResults
+		? "View results"
+		: succeeded
+			? "View run"
+			: "View log";
 	const className = "inline-flex items-center gap-1 font-medium text-link";
 	const content = (
 		<>
@@ -96,7 +108,7 @@ export function RunLink({ run }: { run: Run }) {
 			<ArrowRightIcon aria-hidden className="size-3.5" />
 		</>
 	);
-	return run.status === "succeeded" ? (
+	return hasResults ? (
 		<RunResultsLink run={run} className={className}>
 			{content}
 		</RunResultsLink>
@@ -140,7 +152,11 @@ export function LatestRunPill({
 }
 
 // A finished run becomes the network's current version, whatever its outcome, so
-// everything read from the network is stale once it lands.
+// everything read from the network is stale once it lands. A read no page shows is
+// refetched too: a loader serves a cached read at once, so the network page would open,
+// and the Run dialog pin, the version before the run. Never remove one instead: a page
+// that unmounts while its observers fetch a read with no data fails the loader waiting
+// on that fetch with a CancelledError.
 export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
@@ -149,12 +165,16 @@ export function invalidateLanded(
 	return Promise.all([
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
+			refetchType: "all",
 		}),
 		queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),
 		}),
 		queryClient.invalidateQueries({
-			queryKey: runHistoryQueryOptions(project, network).queryKey,
+			predicate: ({ queryKey }) =>
+				isNetworkRunsQuery(queryKey, project, network) &&
+				queryKey[2] !== ALL_RUNS,
+			refetchType: "all",
 		}),
 	]);
 }
@@ -165,6 +185,7 @@ export function announceLanding(
 	project: string,
 	network: string,
 	run: Run,
+	method: RunMethod | undefined,
 ) {
 	void invalidateLanded(queryClient, project, network);
 	const options = {
@@ -172,12 +193,17 @@ export function announceLanding(
 		action: { label: "Open run", onClick: () => openRun(run.id) },
 	};
 	if (run.status === "succeeded") {
-		toast.success(
-			run.objective == null
-				? "Run finished."
-				: `Run finished · objective ${formatObjective(run.objective)}.`,
-			options,
-		);
+		const ran = method?.has_objective === false ? method.label : "Run";
+		if (isPartlyConverged(run)) {
+			toast.warning(`${ran} finished · ${PARTLY_CONVERGED}.`, options);
+		} else {
+			toast.success(
+				run.objective == null
+					? `${ran} finished.`
+					: `${ran} finished · objective ${formatObjective(run.objective)}.`,
+				options,
+			);
+		}
 	} else if (run.status === "failed") {
 		toast.error(
 			run.failure_reason == null

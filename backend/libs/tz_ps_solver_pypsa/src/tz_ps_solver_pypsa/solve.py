@@ -5,7 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,6 +33,7 @@ from tz_ps_solver_pypsa._optimize_call import (
     build_optimize_arguments,
     build_solver_banner,
     describe_optimize_call,
+    find_default_algorithm,
 )
 from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
@@ -45,16 +46,22 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_OPTIMAL_STATUS = "ok"
+_OPTIMAL_CONDITION = "optimal"
 
 
 def solve_handover(
-    request: SolveRequest, limits: SolveLimits | None, log_poll_seconds: float
+    request: SolveRequest,
+    limits: SolveLimits | None,
+    log_poll_seconds: float,
+    highs_algorithms: Collection[str],
 ) -> None:
     read = read_input_handover(request.input_handover, limits)
     compiled = compile_constraints(read.model, read.model.constraints)
     added: list[AddedConstraint] = []
-    arguments = build_optimize_arguments(request.params)
+    arguments = build_optimize_arguments(
+        request.params,
+        default_algorithm=find_default_algorithm(read.network, highs_algorithms),
+    )
     request.log.write(
         [
             LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
@@ -167,7 +174,7 @@ def _optimize(
     finally:
         SPARSE_KIRCHHOFF_CHOSEN.reset(chosen)
         _clear_highs_log_file(pypsa_network.model, arguments.get("solver_name", HIGHS))
-    if status != _OPTIMAL_STATUS:
+    if condition != _OPTIMAL_CONDITION:
         raise SolveError(_as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}")
     return time.monotonic() - started
 

@@ -30,7 +30,7 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 
-from tz_ps_composer.telemetry import TelemetryConfig
+from tz_ps_conductor.telemetry import TelemetryConfig
 
 # Named by the SDK itself when it builds each processor's or reader's thread
 # (checked against opentelemetry-sdk 1.44.0).
@@ -41,7 +41,7 @@ _EXPORT_THREAD_NAMES = frozenset(
         "OtelPeriodicExportingMetricReader",
     }
 )
-_LOG_EXPORT_LOGGER_NAMES = ("tz_ps_composer", "tz_ps_runner", "uvicorn", "pypsa")
+_LOG_EXPORT_LOGGER_NAMES = ("tz_ps_conductor", "tz_ps_runner", "uvicorn", "pypsa")
 _FORWARDED_CONTEXT = {"run": "run-1121", "job": "job-1121"}
 _POLL_SECONDS = 0.05
 
@@ -96,7 +96,7 @@ def _build_handover(store: Any, name: str) -> Any:
 
 
 def _solve_in_a_solve_process(work_directory: Path) -> None:
-    """Solves through the composer's own preparation, as the API does, with a stand-in that
+    """Solves through the conductor's own preparation, as the API does, with a stand-in that
     logs one line in the solve process under the request's run and job."""
     from tz_ps_datawarehouse import StorageConfig
     from tz_ps_ports import SolveRequest
@@ -104,8 +104,8 @@ def _solve_in_a_solve_process(work_directory: Path) -> None:
     from tz_ps_testing import solve_process_stand_ins as stand_ins
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-    from tz_ps_composer import solve_process
-    from tz_ps_composer.dependencies import get_config
+    from tz_ps_conductor import solve_process
+    from tz_ps_conductor.dependencies import get_config
 
     build = functools.partial(
         stand_ins.build_a_solve_that_logs,
@@ -123,6 +123,7 @@ def _solve_in_a_solve_process(work_directory: Path) -> None:
         _build_handover(store, "input"),
         _build_handover(store, "output"),
         log_context=_FORWARDED_CONTEXT,
+        method="optimize",
     )
     LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
 
@@ -135,7 +136,7 @@ def _check_log_export(work_directory: Path) -> dict[str, Any]:
     from tz_ps_http.app import build_app
     from tz_ps_ports import set_log_context
 
-    import tz_ps_composer.telemetry as telemetry_module
+    import tz_ps_conductor.telemetry as telemetry_module
 
     exporter = InMemoryLogRecordExporter()  # type: ignore[no-untyped-call]
     built: list[str] = []
@@ -145,7 +146,7 @@ def _check_log_export(work_directory: Path) -> dict[str, Any]:
         return exporter
 
     setattr(telemetry_module, "OTLPLogExporter", _build_exporter)  # noqa: B010
-    check = logging.getLogger("tz_ps_composer.log_export_check")
+    check = logging.getLogger("tz_ps_conductor.log_export_check")
     result: dict[str, Any] = {}
     with TestClient(build_app()) as client:
         result["instance"] = client.get("/api/projects/no-such-project").json()["instance"]
@@ -182,7 +183,7 @@ def main(manifest_path: Path, result_path: Path) -> None:
         # Fails fast on a harness bug, using the same model the real process validates
         # its config against.
         TelemetryConfig.model_validate(telemetry_section)
-    os.environ["TZ_PS_COMPOSER_CONFIG"] = json.dumps(manifest["config"])
+    os.environ["TZ_PS_CONDUCTOR_CONFIG"] = json.dumps(manifest["config"])
     for key, value in manifest["env"].items():
         os.environ[key] = value
     for signal in manifest["foreign_providers"]:

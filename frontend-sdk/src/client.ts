@@ -10,6 +10,10 @@ export class ApiError<TBody = unknown> extends Error {
 	}
 }
 
+export function apiUrl(path: string): string {
+	return `${BASE_URL}${path}`;
+}
+
 // Orval reads this name off the mutator and types every generated hook's TError
 // with it. Without it they declare the problem document itself, which is what a
 // rejection carries under `body` rather than what it is.
@@ -23,7 +27,7 @@ export async function customFetch<T>(
 	// an entry array, neither of which survives object spread. The generated calls
 	// set their own Content-Type, so adding one here would only override the
 	// boundary fetch picks for FormData.
-	const response = await fetch(`${BASE_URL}${url}`, {
+	const response = await fetch(apiUrl(url), {
 		...init,
 		headers: new Headers(init?.headers),
 	});
@@ -55,4 +59,61 @@ export async function customFetch<T>(
 	}
 
 	return body as T;
+}
+
+const ARRAY_SLICE = 8192;
+
+function* jsonChunks(value: unknown): Generator<string> {
+	if (Array.isArray(value)) {
+		yield "[";
+		for (let start = 0; start < value.length; start += ARRAY_SLICE) {
+			const slice = value.slice(start, start + ARRAY_SLICE);
+			if (slice.every((item) => typeof item !== "object")) {
+				const text = JSON.stringify(slice);
+				yield (start > 0 ? "," : "") + text.slice(1, -1);
+			} else {
+				for (const [index, item] of slice.entries()) {
+					yield start + index > 0 ? "," : "";
+					yield* jsonChunks(item);
+				}
+			}
+		}
+		yield "]";
+		return;
+	}
+	if (typeof value === "object" && value !== null) {
+		yield "{";
+		let first = true;
+		for (const [key, item] of Object.entries(value)) {
+			if (item === undefined) {
+				continue;
+			}
+			yield `${first ? "" : ","}${JSON.stringify(key)}:`;
+			first = false;
+			yield* jsonChunks(item);
+		}
+		yield "}";
+		return;
+	}
+	yield JSON.stringify(value);
+}
+
+// Orval's `override.formData` mutator for `edit_components`. The `series` part is a
+// Blob of many small chunks, so a draft near its cap never exists as one JSON string
+// and the browser can stream it; `batch` stays a string.
+export function customEditComponentsFormData(body: {
+	batch: unknown;
+	series?: unknown;
+}): FormData {
+	const formData = new FormData();
+	formData.append("batch", JSON.stringify(body.batch));
+	if (body.series !== undefined) {
+		formData.append(
+			"series",
+			new Blob(Array.from(jsonChunks(body.series)), {
+				type: "application/json",
+			}),
+		);
+	}
+	return formData;
 }

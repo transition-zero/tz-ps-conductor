@@ -40,9 +40,11 @@ def test_a_run_keeps_its_executor_and_the_version_of_each_step(store: WorkflowRu
 
 
 def test_the_unowned_runs_are_the_live_runs_of_each_executor_that_is_not_live(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
 ) -> None:
     # Arrange
+    heartbeats.record_beat("alive", 100.0)
+    heartbeats.record_beat("dead", 10.0)
     store.create("of-the-live", _REQUEST, executor_id="alive")
     store.create("queued-of-the-dead", _REQUEST, executor_id="dead")
     store.create("running-of-the-dead", _REQUEST, executor_id="dead")
@@ -51,7 +53,7 @@ def test_the_unowned_runs_are_the_live_runs_of_each_executor_that_is_not_live(
     store.record_outcome("ended-of-the-dead", "dead", WorkflowRunStatus.FAILED)
 
     # Act
-    unowned = store.list_unowned_runs({"alive"})
+    unowned = store.list_unowned_runs(since=50.0)
 
     # Assert
     assert [run.run_id for run in unowned] == ["queued-of-the-dead", "running-of-the-dead"]

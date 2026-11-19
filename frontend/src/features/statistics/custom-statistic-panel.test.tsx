@@ -1,24 +1,26 @@
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { DerivedValueResults } from "@tz-ps-composer/sdk/generated/model/derivedValueResults";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
+import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
+import type { DerivedValueResults } from "@tz-ps-conductor/sdk/generated/model/derivedValueResults";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { network, run, runPage, version } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -84,7 +86,7 @@ function arrange({
 	answer?: (
 		sent: NetworkDerivedValues,
 	) => DerivedValueResult | Promise<DerivedValueResult> | Response;
-} = {}): Arranged {
+} = {}): Arranged & { network: Network } {
 	search = solved ? `?run=${ID}` : "";
 	const state: Arranged & { network: Network } = {
 		calculated: [],
@@ -474,6 +476,7 @@ test("Save writes the list, closes the panel and shows the new row", async () =>
 					description: "",
 				},
 			],
+			title: "Add custom statistic Total",
 		},
 	]);
 	await waitFor(() =>
@@ -482,11 +485,68 @@ test("Save writes the list, closes the panel and shows the new row", async () =>
 	expect(await screen.findByRole("region", { name: "Total" })).toBeVisible();
 });
 
+test("a saved statistic's version heads the History of the network page the save returns to", async () => {
+	// Arrange
+	const state = arrange();
+	server.use(
+		getListNetworkVersionsMockHandler(async () => {
+			if (state.network.version_id !== "v-8") {
+				return { items: [version(7, "Earlier edit", { version_id: "v-7" })] };
+			}
+			await delay(500);
+			return {
+				items: [
+					version(8, "Saved custom statistics", { version_id: "v-8" }),
+					version(7, "Earlier edit", { version_id: "v-7" }),
+				],
+			};
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "History" }),
+		).findByText("Earlier edit"),
+	).toBeInTheDocument();
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/statistics",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add custom statistic" }),
+	);
+	const panel = within(
+		await screen.findByRole("dialog", { name: "Add custom statistic" }),
+	);
+
+	// Act
+	await enter(panel, "Name", "Total");
+	await enter(panel, "Expression", "sum(Generator.p_nom_opt)");
+	await userEvent.click(panel.getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Total.");
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+
+	// Assert
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	expect(history.getByText("Saved custom statistics")).toBeVisible();
+	expect(screen.queryByText("Unknown version")).not.toBeInTheDocument();
+});
+
 test("Cancel closes the panel and writes nothing", async () => {
 	// Arrange
 	const state = arrange();
 	const panel = await openEdit("Mean price");
-	await enter(panel, "Expression", "1");
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
@@ -516,7 +576,12 @@ test("Delete in the panel asks first, then writes the list without the statistic
 	expect(
 		await screen.findByText("Deleted custom statistic Mean price."),
 	).toBeVisible();
-	expect(state.written).toEqual([{ derived_values: [FACTOR] }]);
+	expect(state.written).toEqual([
+		{
+			derived_values: [FACTOR],
+			title: "Delete custom statistic Mean price",
+		},
+	]);
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Edit custom statistic" }),
