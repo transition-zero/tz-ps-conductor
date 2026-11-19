@@ -76,6 +76,11 @@ Feature: The default storage root moves to its new name
     When the config is first read
     Then the config sets 3 solves at once
 
+  Scenario: An old root whose config file links through an absolute link inside it to a file inside it still reads
+    Given an old root whose config file links through an absolute link to a file inside it that sets 3 solves at once
+    When the config is first read
+    Then the config sets 3 solves at once
+
   Scenario: A storage root that is an absolute link to another folder inside the old root still reaches its data
     Given an old root whose config file names "~/tz-ps-composer/data" as the storage root and logs under it
     And the old root's data folder is an absolute link to another folder inside it

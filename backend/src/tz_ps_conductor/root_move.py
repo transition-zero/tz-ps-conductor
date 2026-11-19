@@ -206,13 +206,14 @@ def _write_moved_config(path: Path, document: dict[str, object], old: Path) -> b
     target, which is what is rewritten."""
     target = path.resolve()
     if path.is_symlink():
-        # The link as written first: one that reaches an outside file through a link
-        # inside the old root still needs the old root's path rewritten.
+        # The file itself when it lies in the old root, since a link on the way may name
+        # the old root; otherwise the link as written, as one that reaches an outside
+        # file through a link inside the old root still names the old root's path.
         written = Path(os.path.normpath(path.parent / os.readlink(path)))
-        if written.is_relative_to(old):
-            _write_relative_link(path, written, old, path.parent)
-        elif target.is_relative_to(old.resolve()):
+        if target.is_relative_to(old.resolve()):
             _write_relative_link(path, target, old, path.parent.resolve())
+        elif written.is_relative_to(old):
+            _write_relative_link(path, written, old, path.parent)
     changed = False
     for section, key in (("storage", ("root_path",)), ("logging", ("file", "path"))):
         holder: object = document.get(section)
