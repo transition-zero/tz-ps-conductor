@@ -67,12 +67,28 @@ def _write_hooks(hooks_path: Path, *names: str) -> None:
         _write_executable(hooks_path / name, "#!/bin/sh\n")
 
 
-def _run(working_directory: Path, tmp_path: Path, *, with_uv: bool = False) -> _ScriptRun:
+def _write_global_hooks_path(tmp_path: Path, hooks_path: Path) -> Path:
+    """A git config file to pass as GIT_CONFIG_GLOBAL, as a developer's own config is."""
+    configuration = tmp_path / "gitconfig"
+    configuration.write_text(f"[core]\n\thooksPath = {hooks_path}\n", encoding="utf-8")
+    return configuration
+
+
+def _run(
+    working_directory: Path,
+    tmp_path: Path,
+    *,
+    with_uv: bool = False,
+    global_config: Path | None = None,
+) -> _ScriptRun:
     calls = tmp_path / "calls"
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir(exist_ok=True)
     if with_uv:
         _write_executable(fake_bin / "uv", _FAKE_COMMAND)
+    git_configuration = dict(_ISOLATED_GIT)
+    if global_config is not None:
+        git_configuration["GIT_CONFIG_GLOBAL"] = str(global_config)
     completed = subprocess.run(
         ["bash", str(_SCRIPT)],
         cwd=working_directory,
@@ -82,7 +98,7 @@ def _run(working_directory: Path, tmp_path: Path, *, with_uv: bool = False) -> _
         env={
             "PATH": os.pathsep.join([str(fake_bin), "/usr/bin", "/bin"]),
             "FAKE_CALLS": str(calls),
-            **_ISOLATED_GIT,
+            **git_configuration,
         },
     )
     recorded = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
@@ -157,6 +173,28 @@ def test_it_reads_the_hooks_path_the_repository_configures(tmp_path: Path) -> No
     # Assert
     assert run.returncode == 0, run.stderr
     assert run.calls == []
+
+
+def test_it_says_what_to_do_when_a_global_hooks_path_sends_the_hooks_elsewhere(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    checkout = _new_checkout(tmp_path / "checkout")
+    _install_pre_commit(checkout)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    global_config = _write_global_hooks_path(tmp_path, elsewhere)
+
+    # Act
+    run = _run(checkout, tmp_path, global_config=global_config)
+
+    # Assert
+    # pre-commit refuses to install while core.hooksPath is set and exits 1, and a session
+    # of anyone who configures one globally starts by running this script.
+    assert run.returncode == 0, run.stderr
+    assert run.calls == []
+    assert str(elsewhere) in run.stderr
+    assert "git config --unset core.hooksPath" in run.stderr
 
 
 def test_it_reaches_pre_commit_through_uv_when_the_checkout_has_no_environment(

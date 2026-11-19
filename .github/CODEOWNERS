@@ -3,3 +3,8 @@
 # named reviewer. Team membership is managed in the GitHub org, so this file rarely
 # changes.
 * @transition-zero/software-team
+
+# A later rule wins, so this names the same team the catch-all does. It stays because a
+# change to the owners file must always need a maintainer's review, even if the
+# catch-all above is ever narrowed.
+/.github/CODEOWNERS @transition-zero/software-team

@@ -10,8 +10,9 @@
 # names the interpreter that installed it, so installing from a worktree would
 # break every checkout's commits once that worktree is deleted.
 #
-# Never fails a caller that only wanted the hooks in place: with no pre-commit
-# and no uv to reach one, it says what to run and exits 0.
+# Never fails a caller that only wanted the hooks in place. Two states it cannot
+# install from say what to do and exit 0: no pre-commit and no uv to reach one,
+# and a `core.hooksPath` setting, which pre-commit refuses to install with.
 set -euo pipefail
 
 common_dir="$(git rev-parse --git-common-dir)"
@@ -20,10 +21,20 @@ case "$common_dir" in
   *) common_dir="$(git rev-parse --show-toplevel)/${common_dir}" ;;
 esac
 
-hooks_path="$(git config core.hooksPath || true)"
-[ -n "$hooks_path" ] || hooks_path="${common_dir}/hooks"
+configured_hooks_path="$(git config core.hooksPath || true)"
+hooks_path="${configured_hooks_path:-${common_dir}/hooks}"
 
 if [ -f "${hooks_path}/pre-commit" ] && [ -f "${hooks_path}/prepare-commit-msg" ]; then
+  exit 0
+fi
+
+# pre-commit refuses to install while core.hooksPath is set, wherever it is set, so
+# calling it here would fail every session of anyone who configures one globally.
+if [ -n "$configured_hooks_path" ]; then
+  echo "core.hooksPath sends the hooks to ${hooks_path}, and pre-commit refuses to" >&2
+  echo "install while it is set. Write a pre-commit and a prepare-commit-msg hook" >&2
+  echo "there yourself, or run 'git config --unset core.hooksPath' and then" >&2
+  echo "'make -C backend install'." >&2
   exit 0
 fi
 

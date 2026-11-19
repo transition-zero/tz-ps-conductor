@@ -58,8 +58,9 @@ make dev        # the API on :8080, the apps on :3000 and :5173
 
 **Run `make install` from the repository root, even to work on one subproject.** It is the
 backend's half that installs the shared git hooks, and one of those hooks adds the
-sign-off trailer that CI requires. `make -C <subproject> install` sets up one subproject
-alone, and installs no hook.
+sign-off trailer that CI requires. `make -C backend install` installs those hooks too.
+Every other subproject's install target sets up that subproject alone, and installs no
+hook.
 
 The root `Makefile` holds only the targets that span the subprojects. Every other target
 belongs to a subproject, and `make -C <subproject> <target>` runs it:
@@ -176,7 +177,8 @@ Three routes make a commit that the git hook never sees:
 - A clone where nobody ran `make install`.
 - The **Commit suggestion** button in a GitHub review, which commits through the web
   interface.
-- A bot that pushes through the API, such as the Copilot coding agent.
+- A bot that pushes through the API, such as the Copilot coding agent, or CodeRabbit when
+  a reviewer asks it to write docstrings.
 
 No later commit can add a trailer to an earlier one, so the only repair rewrites the
 branch. **This is the one exception to the rule above against rebasing a pull request
