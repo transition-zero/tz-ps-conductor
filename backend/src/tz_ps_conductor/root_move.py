@@ -192,8 +192,7 @@ def _find_configured_root_inside(document: dict[str, object] | None, old: Path) 
     if not isinstance(root_path, str):
         return ()
     root = Path(root_path).expanduser()
-    inside = root.is_relative_to(old) or root.resolve().is_relative_to(old.resolve())
-    if not inside or root.resolve() == old.resolve() or not (root / STATE_DIRECTORY).is_dir():
+    if _find_inner_path(root, old) in (None, ".") or not (root / STATE_DIRECTORY).is_dir():
         return ()
     return (root,)
 

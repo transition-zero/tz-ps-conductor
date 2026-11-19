@@ -228,7 +228,15 @@ def _(root_move_context: RootMoveContext, holder: str) -> None:
 
 @given(parsers.parse("a backend {holder} holds the old root's data folder"))
 def _(root_move_context: RootMoveContext, holder: str) -> None:
-    data = root_move_context.old_root / "data"
+    _hold(root_move_context, holder, root_move_context.old_root / "data")
+
+
+@given(parsers.parse('a backend {holder} holds the folder "{name}" in the home'))
+def _(root_move_context: RootMoveContext, holder: str, name: str) -> None:
+    _hold(root_move_context, holder, root_move_context.home / name)
+
+
+def _hold(root_move_context: RootMoveContext, holder: str, data: Path) -> None:
     child = subprocess.Popen(
         [sys.executable, str(_ROOT_LOCK_CHILD), _HOLDERS[holder], str(data)],
         stdin=subprocess.PIPE,

@@ -44,6 +44,13 @@ Feature: The default storage root moves to its new name
     And the old root's config file still names "~/tz-ps-composer/data" as the storage root
     And no new root exists
 
+  Scenario: An old root moves while a backend holds a root its config spells through it but that lies outside
+    Given an old root whose config file names "~/tz-ps-composer/../elsewhere" as the storage root and logs under it
+    And a backend from before the rename holds the folder "elsewhere" in the home
+    When the config is first read
+    Then the new root holds the old root's files
+    And no old root remains
+
   Scenario: An old root whose config file cannot be read is not moved, and the start is refused
     Given an old root whose config file is not JSON
     When the config is first read
