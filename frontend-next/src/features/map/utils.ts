@@ -334,7 +334,10 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 					label: map.carriers.nice_name[i] || name,
 					// A PyPSA colour may be a matplotlib name, such as `tab:blue`, which a
 					// canvas would paint black.
-					color: color && CSS.supports("color", color) ? color : null,
+					color:
+						color && !color.includes("var(") && CSS.supports("color", color)
+							? color
+							: null,
 				},
 			];
 		}),

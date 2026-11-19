@@ -244,10 +244,6 @@ msgstr "{from}–{to} of {count}"
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
-#: src/features/map/map-view.tsx
-msgid "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
-msgstr "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
-
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -347,6 +343,10 @@ msgstr "{total, plural, one {# input series uses this axis, so it cannot be repl
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
+
+#: src/features/map/map-view.tsx
+msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
+msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx

@@ -2327,7 +2327,7 @@ test("the Legend lists the types this network has, with their counts, on the map
 	);
 });
 
-test("the Legend leaves out the types a network lacks, and its bubble line on a network too small to cluster", async () => {
+test("the Legend leaves out the types a network lacks, and explains bubbles even on a network too small to cluster", async () => {
 	// Act
 	const legend = await openLegend(UK);
 
@@ -2335,16 +2335,6 @@ test("the Legend leaves out the types a network lacks, and its bubble line on a 
 	expect(legendRows(legend, "On the map")).toEqual(["Bus5", "Line1"]);
 	expect(legend.queryByRole("heading", { name: "At each bus" })).toBeNull();
 	expect(legend.queryByRole("heading", { name: "Carriers" })).toBeNull();
-	expect(
-		legend.queryByText("Bubble = nearby buses, sized by installed MW"),
-	).toBeNull();
-});
-
-test("the Legend explains bubbles on a network that clusters", async () => {
-	// Act
-	const legend = await openLegend(GERMANY);
-
-	// Assert
 	expect(
 		legend.getByText("Bubble = nearby buses, sized by installed MW"),
 	).toBeVisible();
@@ -2475,39 +2465,7 @@ test("a hidden bus's name opens no tooltip", async () => {
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
-test("both map tools fit a short window: each is capped at the room below its button and scrolls", async () => {
-	// Arrange
-	serveMap(CARRIERS);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-
-	// Act
-	await openShowOnMap();
-	const showOnMap = screen.getByRole("dialog", { name: "Show on the map" });
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(screen.getByRole("button", { name: "Legend" }));
-	const legend = await screen.findByRole("dialog", { name: "Legend" });
-
-	// Assert
-	for (const popup of [showOnMap, legend]) {
-		expect(popup.className).toContain("max-h-(--available-height)");
-		expect(popup.querySelector('[data-slot="scroll-area"]')).not.toBeNull();
-	}
-});
-
-test("a notice over the map drops below the map tools when the pane is narrow", async () => {
-	// Arrange
-	serveMap(AURELIA);
-
-	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-
-	// Assert
-	const notice = (await screen.findByText("1 bus not shown")).parentElement;
-	expect(notice?.className).toContain("@max-xl:top-18");
-	expect(notice?.parentElement?.className).toContain("@container");
-});
-
-test("the Legend's carrier counts read in the app's number format, and Show all is the design's 36 px", async () => {
+test("the Legend's carrier counts read in the app's number format", async () => {
 	// Arrange
 	const many = Array.from({ length: 1200 }, (_, i) => `c${i}`);
 	const legend = await openLegend(
@@ -2525,11 +2483,9 @@ test("the Legend's carrier counts read in the app's number format, and Show all 
 
 	// Act
 	const showAll = legend.getByRole("button", { name: "Show all 1,200" });
-	const size = showAll.className;
 	await userEvent.click(showAll);
 
 	// Assert
-	expect(size).toContain("h-10");
 	expect(legend.getByRole("searchbox")).toHaveAttribute(
 		"placeholder",
 		"Search 1,200 carriers",

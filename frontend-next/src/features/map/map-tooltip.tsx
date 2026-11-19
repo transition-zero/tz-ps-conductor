@@ -197,7 +197,7 @@ export function MapTooltip({
 	const dot = (color: string) => (
 		<span
 			className="size-2 shrink-0 rounded-full"
-			style={{ background: color }}
+			style={{ backgroundColor: color }}
 		/>
 	);
 
@@ -248,7 +248,7 @@ export function MapTooltip({
 								key={part.carrier}
 								style={{
 									width: `${(part.mw / total) * 100}%`,
-									background: part.color,
+									backgroundColor: part.color,
 								}}
 							/>
 						))}

@@ -1,11 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
-import {
-	LEGEND_CARRIERS,
-	type MapKind,
-	SMALL_NETWORK_BUSES,
-} from "@/features/map/constants";
+import { LEGEND_CARRIERS, type MapKind } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import type { drawNetwork } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -138,7 +134,9 @@ export function MapLegend({
 				<span
 					className="size-2.5 rounded-full bg-muted-foreground"
 					style={
-						carrier.color === null ? undefined : { background: carrier.color }
+						carrier.color === null
+							? undefined
+							: { backgroundColor: carrier.color }
 					}
 				/>
 			</span>
@@ -171,7 +169,7 @@ export function MapLegend({
 				align="start"
 				sideOffset={8}
 				aria-label={t`Legend`}
-				className="max-h-(--available-height) w-62 gap-0 overflow-hidden p-0"
+				className="w-62 gap-0 overflow-hidden p-0"
 			>
 				<ScrollArea className="flex min-h-0 flex-col">
 					{section(t`On the map`, onMap)}
@@ -210,29 +208,29 @@ export function MapLegend({
 							) : (
 								<ul>{items}</ul>
 							)}
-							{carriers.length > LEGEND_CARRIERS && (
-								<Button
-									variant="ghost"
-									size="lg"
-									className="w-full justify-start px-2 font-normal text-muted-foreground"
-									onClick={() => {
-										setAll(!all);
-										setQuery("");
-									}}
-								>
-									{all
-										? t`Show fewer`
-										: t`Show all ${i18n.number(carriers.length)}`}
-								</Button>
-							)}
 						</section>
 					)}
-					{network.buses > SMALL_NETWORK_BUSES && (
-						<p className="border-t px-3 py-2.5 text-xs text-muted-foreground">
-							{t`Bubble = nearby buses, sized by installed MW`}
-						</p>
-					)}
 				</ScrollArea>
+				<div className="shrink-0 border-t px-1 pb-1">
+					{carriers.length > LEGEND_CARRIERS && (
+						<Button
+							variant="ghost"
+							size="lg"
+							className="w-full justify-start px-2 font-normal text-muted-foreground"
+							onClick={() => {
+								setAll(!all);
+								setQuery("");
+							}}
+						>
+							{all
+								? t`Show fewer`
+								: t`Show all ${i18n.number(carriers.length)}`}
+						</Button>
+					)}
+					<p className="px-3 py-2.5 text-xs text-muted-foreground">
+						{t`Bubble = nearby buses, sized by installed MW`}
+					</p>
+				</div>
 			</PopoverContent>
 		</Popover>
 	);

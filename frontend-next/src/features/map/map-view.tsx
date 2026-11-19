@@ -211,7 +211,7 @@ export function MapView({
 		};
 	}, []);
 	const bounds = network.bounds ?? undefined;
-	const hidden = network.hidden;
+	const unplotted = network.hidden;
 
 	return (
 		<section
@@ -369,9 +369,9 @@ export function MapView({
 							</Button>
 						</span>
 					)}
-					{hidden > 0 && (
+					{unplotted > 0 && (
 						<span className={cn(PILL, "px-3.5")}>
-							{t`${plural(hidden, {
+							{t`${plural(unplotted, {
 								one: "# bus not shown",
 								other: "# buses not shown",
 							})}`}
