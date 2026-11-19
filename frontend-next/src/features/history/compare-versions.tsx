@@ -1,36 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import { useId } from "react";
+import {
+	COMPARE_GRID,
+	COMPARE_NAMES,
+	COMPARE_VALUE,
+} from "@/features/history/constants";
 import type { Pair } from "@/features/history/utils";
-import type { VersionHistoryPick } from "@/features/networks/version-history";
+import {
+	type VersionHistoryPick,
+	VersionHistoryToken,
+} from "@/features/networks/version-history";
+import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle } from "@/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
-
-function Token({ pick }: { pick: VersionHistoryPick }) {
-	return (
-		<svg
-			aria-hidden
-			width={18}
-			height={18}
-			viewBox="0 0 18 18"
-			className="block shrink-0"
-		>
-			<circle cx={9} cy={9} r={9} className="fill-brand" />
-			<text
-				x={9}
-				y={9}
-				textAnchor="middle"
-				dominantBaseline="central"
-				fontSize={11.5}
-				fontWeight={600}
-				className="fill-brand-foreground"
-			>
-				{pick}
-			</text>
-		</svg>
-	);
-}
 
 function Readout({
 	project,
@@ -51,7 +36,7 @@ function Readout({
 	const side = pick === "A" ? t`Base` : t`Compare`;
 	const number = version && t`v${i18n.number(version.version_number)}`;
 	return (
-		<fieldset aria-label={side} className="col-span-5 min-w-0">
+		<fieldset aria-label={side} className={COMPARE_VALUE}>
 			<div className="mb-0.5 text-xs font-medium text-muted-foreground">
 				{side}
 			</div>
@@ -62,7 +47,7 @@ function Readout({
 					<span className="text-muted-foreground">{t`Not picked`}</span>
 				) : (
 					<>
-						<Token pick={pick} />
+						<VersionHistoryToken pick={pick} />
 						<Link
 							{...(current
 								? linkOptions({
@@ -73,7 +58,7 @@ function Readout({
 										to: "/projects/$project/networks/$name/versions/$version",
 										params: { project, name, version: version.version_id },
 									}))}
-							aria-label={t`Open ${number}`}
+							aria-label={t`Open ${name} ${number}`}
 							className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 						>
 							<span className="truncate font-normal">{name}</span>
@@ -102,16 +87,19 @@ export function CompareVersions({
 	pair: Pair;
 }) {
 	const { t } = useLingui();
+	const title = useId();
 	const find = (id: string | null) =>
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	return (
-		<Card className="min-h-105 min-w-0 flex-1">
+		<Card aria-labelledby={title} className="min-h-105 min-w-0 flex-1">
 			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
-				<CardTitle className="text-base">{t`Compare versions`}</CardTitle>
+				<CardTitle id={title} className="text-base">
+					{t`Compare versions`}
+				</CardTitle>
 			</CardHeader>
-			<div className="grid grid-cols-20 items-end gap-4 border-b px-5 py-2">
-				<span className="col-span-7" />
+			<div className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
+				<span className={COMPARE_NAMES} />
 				{(["A", "B"] as const).map((pick) => {
 					const id = pick === "A" ? pair.from : pair.to;
 					return (

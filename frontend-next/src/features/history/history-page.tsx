@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { notFound, useNavigate } from "@tanstack/react-router";
+import { notFound, useNavigate, useParams } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { CompareVersions } from "@/features/history/compare-versions";
 import {
 	type HistorySearch,
+	type Pair,
 	pairSearch,
 	pickVersion,
 	resolvePair,
@@ -37,6 +38,25 @@ export function HistoryPage({
 		...order.filter((id) => live.includes(id)),
 	];
 
+	const show = (next: Pair) =>
+		navigate({
+			to: "/projects/$project/networks/$name/versions",
+			params: { project, name },
+			search: pairSearch(next),
+			replace: true,
+			resetScroll: false,
+		});
+	const written = pairSearch(pair);
+	const unpinned =
+		items?.some((item) => item.version_id === current) === true &&
+		(search.from !== written.from ||
+			search.to !== written.to ||
+			search.version !== undefined);
+	// Pins a pair the URL did not name, so a refreshed list cannot move it.
+	useEffect(() => {
+		if (unpinned) void show(pair);
+	});
+
 	const pick = (id: string) => {
 		const next = pickVersion(pair, aged[0] ?? null, id);
 		const kept = [next.from, next.to];
@@ -44,16 +64,11 @@ export function HistoryPage({
 			...aged.filter((each) => each !== id && kept.includes(each)),
 			...(kept.includes(id) ? [id] : []),
 		]);
-		void navigate({
-			to: "/projects/$project/networks/$name/versions",
-			params: { project, name },
-			search: pairSearch(next),
-			replace: true,
-		});
+		void show(next);
 	};
 
 	return (
-		<div className="flex flex-1 flex-col gap-3 p-3 lg:flex-row">
+		<HistoryPageFrame>
 			<VersionPanel
 				items={items}
 				error={versions.error}
@@ -69,6 +84,47 @@ export function HistoryPage({
 				current={current}
 				pair={pair}
 			/>
+		</HistoryPageFrame>
+	);
+}
+
+// From `lg` the page is the viewport below the shell, so the panel scrolls its rows.
+function HistoryPageFrame({ children }: { children: ReactNode }) {
+	return (
+		<div
+			style={
+				{
+					"--history-height": "calc(100svh - var(--shell-height))",
+				} as CSSProperties
+			}
+			className="flex flex-1 flex-col gap-3 p-3 lg:h-(--history-height) lg:flex-none lg:flex-row"
+		>
+			{children}
 		</div>
+	);
+}
+
+const NO_PICKS: Pair = { from: null, to: null };
+
+export function HistoryPageSkeleton() {
+	const { project = "", name = "" } = useParams({ strict: false });
+	return (
+		<HistoryPageFrame>
+			<VersionPanel
+				items={undefined}
+				error={null}
+				onRetry={() => {}}
+				current={undefined}
+				pair={NO_PICKS}
+				onPick={() => {}}
+			/>
+			<CompareVersions
+				project={project}
+				name={name}
+				items={undefined}
+				current={undefined}
+				pair={NO_PICKS}
+			/>
+		</HistoryPageFrame>
 	);
 }

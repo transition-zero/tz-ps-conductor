@@ -76,7 +76,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 ### From History to a version, and back to Current
 
 - **The path:** pick two versions → click a version name beside Base or Compare ("GB zonal **v4**") → that version's page, read-only → **Restore this version…** in the tab bar → Overview at the new Current, as today.
-- **The version name is the link,** drawn in the link colour like Open table →, with an underline on hover and focus. It opens that version's Overview (`versions/$version`), or the network's Overview when the version is Current. Its accessible name is "Open v4".
+- **The version name is the link,** drawn in the link colour like Open table →, with an underline on hover and focus. It opens that version's Overview (`versions/$version`), or the network's Overview when the version is Current. Its accessible name holds its visible text: "Open GB zonal v4".
 - **Rows only pick;** nothing else on History opens a version, and History has no Restore.
 - The other ways to a version stay as they are: an Overview card row and the version switcher.
 - **On History the tab bar shows Solve:** History is a route on the network, and `?version=` only seeds the picks.
@@ -86,7 +86,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 
 | Event | What is refreshed | History |
 | --- | --- | --- |
-| A solve settles (`refreshAfterRun`) | today: projects and all networks; **this epic adds the open network's path** (`invalidatePath` on `getGetNetworkQueryKey(project, name)[0]`), which covers the network and its versions list | rung 1 |
+| A solve settles (`refreshAfterRun`) | projects and all networks; the `/projects` path prefix already covers the open network and its versions list, so nothing is added | unchanged |
 | A restore lands (from a version's page) | the network's path (already in `restore-version.tsx`) | unchanged |
 
 - **Explicit picks never move** when the list refreshes. **The default pair is written to the URL on arrival,** so it does not move either; a new Current shows as a new top row with the Current ring.
@@ -143,7 +143,6 @@ Changes is a real button, so Tab reaches it.
 - `frontend-next/src/routes/_shell/projects/$project/networks/$name/versions/index.tsx`: the History page; `validateSearch` for `from`, `to` (version ids) and `version`; `beforeLoad` redirects without history and writes the arrival pair to the URL.
 - `frontend-next/src/features/history/`: the panel, the lanes, the compare table, the pivot from the API's shape, the change count, the stepper. It sits inside the existing `src/features` layer, so it needs no `biome.json` override.
 - `frontend-next/src/features/networks/version-history.tsx`: `Rail` and `VersionRow` gain a pick mode and A/B tokens, shared with the Overview card; the card gains Changes.
-- `frontend-next/src/features/runs/utils.ts`: `refreshAfterRun` also refreshes the open network's path.
 - `frontend-next/src/features/shell/network-menu.tsx`, `crumbs.tsx`: Compare versions, and Changes on switcher rows.
 - `docs/specs/2026-11-19-network-history-design.md`: the spec.
 - No backend, contract or SDK change.

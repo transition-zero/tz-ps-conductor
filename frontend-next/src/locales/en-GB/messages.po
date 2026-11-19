@@ -231,8 +231,8 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
-msgid "{number} · {0} · {state}"
-msgstr "{number} · {0} · {state}"
+msgid "{number} · {0}"
+msgstr "{number} · {0}"
 
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
@@ -1493,8 +1493,8 @@ msgid "Open"
 msgstr "Open"
 
 #: src/features/history/compare-versions.tsx
-msgid "Open {number}"
-msgstr "Open {number}"
+msgid "Open {name} {number}"
+msgstr "Open {name} {number}"
 
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"

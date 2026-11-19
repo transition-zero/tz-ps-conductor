@@ -18,6 +18,7 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { type ComponentProps, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -64,6 +65,35 @@ function useRailLabel(
 		...(pick === undefined ? [] : [sides[pick]]),
 		...(ring === undefined ? [] : [rings[ring]]),
 	].join(", ");
+}
+
+export function VersionHistoryToken({
+	pick,
+	...props
+}: { pick: VersionHistoryPick } & ComponentProps<"svg">) {
+	return (
+		<svg
+			aria-hidden
+			width={18}
+			height={18}
+			viewBox="0 0 18 18"
+			className="block shrink-0"
+			{...props}
+		>
+			<circle cx={9} cy={9} r={9} className="fill-brand" />
+			<text
+				x={9}
+				y={9}
+				textAnchor="middle"
+				dominantBaseline="central"
+				fontSize={11.5}
+				fontWeight={600}
+				className="fill-brand-foreground"
+			>
+				{pick}
+			</text>
+		</svg>
+	);
 }
 
 function Rail({
@@ -127,17 +157,7 @@ function Rail({
 				</>
 			) : (
 				<>
-					<circle cx={15} cy={18} r={9} className="fill-brand" />
-					<text
-						x={15}
-						y={22.2}
-						textAnchor="middle"
-						fontSize={12}
-						fontWeight={600}
-						className="fill-brand-foreground"
-					>
-						{pick}
-					</text>
+					<VersionHistoryToken pick={pick} x={6} y={9} />
 					{status !== "not_run" && (
 						<>
 							<circle cx={24.5} cy={23.5} r={5} className="fill-card" />
@@ -183,6 +203,7 @@ export function VersionHistoryRow({
 	const pick = "link" in mode ? undefined : mode.pick;
 	const state = useRailLabel(status, ring, pick);
 	const number = t`v${i18n.number(version.version_number)}`;
+	const described = useId();
 	const content = (
 		<>
 			<Rail
@@ -219,15 +240,21 @@ export function VersionHistoryRow({
 					{content}
 				</Link>
 			) : (
-				<button
-					type="button"
-					aria-label={t`${number} · ${version.title} · ${state}`}
-					aria-pressed={pick !== undefined}
-					onClick={mode.onPick}
-					className={ROW}
-				>
-					{content}
-				</button>
+				<>
+					<button
+						type="button"
+						aria-label={t`${number} · ${version.title}`}
+						aria-describedby={described}
+						aria-pressed={pick !== undefined}
+						onClick={mode.onPick}
+						className={ROW}
+					>
+						{content}
+					</button>
+					<span id={described} hidden>
+						{state}
+					</span>
+				</>
 			)}
 		</li>
 	);

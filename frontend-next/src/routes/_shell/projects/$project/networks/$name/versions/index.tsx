@@ -5,7 +5,10 @@ import {
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { HistoryPage } from "@/features/history/history-page";
+import {
+	HistoryPage,
+	HistoryPageSkeleton,
+} from "@/features/history/history-page";
 import {
 	type Pair,
 	pairSearch,
@@ -18,6 +21,7 @@ import { isApiNotFound } from "@/lib/errors";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/",
 )({
+	codeSplitGroupings: [["component", "pendingComponent"]],
 	validateSearch: readHistorySearch,
 	beforeLoad: async ({ context, params, search }) => {
 		const { queryClient } = context;
@@ -43,16 +47,21 @@ export const Route = createFileRoute(
 		let pair: Pair;
 		try {
 			// Fresh reads: a cached Current from before a run landed would write an old pair.
-			const [network, versions] = await Promise.all([
-				queryClient.query({
-					...getGetNetworkQueryOptions(project, name),
-					staleTime: 0,
-				}),
+			const network = await queryClient.query({
+				...getGetNetworkQueryOptions(project, name),
+				staleTime: 0,
+			});
+			const list = () =>
 				queryClient.query({
 					...getListNetworkVersionsQueryOptions(project, name),
 					staleTime: 0,
-				}),
-			]);
+				});
+			let versions = await list();
+			const holdsCurrent = () =>
+				versions.items.some((item) => item.version_id === network.version_id);
+			// A run that landed between the two reads leaves Current out of the list.
+			if (!holdsCurrent()) versions = await list();
+			if (!holdsCurrent()) return;
 			pair = resolvePair(search, versions.items, network.version_id);
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
@@ -65,6 +74,7 @@ export const Route = createFileRoute(
 			replace: true,
 		});
 	},
+	pendingComponent: HistoryPageSkeleton,
 	component: function History() {
 		const { project, name } = Route.useParams();
 		return (

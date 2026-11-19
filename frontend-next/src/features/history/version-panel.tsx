@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import type { Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { VersionHistoryRow } from "@/features/networks/version-history";
@@ -34,6 +34,7 @@ export function VersionPanel({
 	draft?: ReactNode;
 }) {
 	const { t } = useLingui();
+	const title = useId();
 	const rows = [...(items ?? [])].reverse();
 	const at = (id: string | null) =>
 		rows.findIndex((row) => row.version_id === id);
@@ -45,9 +46,14 @@ export function VersionPanel({
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
-		<Card className="w-full shrink-0 lg:w-95">
+		<Card
+			aria-labelledby={title}
+			className="w-full shrink-0 lg:min-h-0 lg:w-95"
+		>
 			<CardHeader className="h-14 justify-start gap-2 px-4">
-				<CardTitle className="text-base">{t`Version history`}</CardTitle>
+				<CardTitle id={title} className="text-base">
+					{t`Version history`}
+				</CardTitle>
 				{items !== undefined && <PickState count={picks} />}
 			</CardHeader>
 			{error ? (
