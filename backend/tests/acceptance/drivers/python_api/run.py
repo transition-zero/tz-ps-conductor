@@ -463,6 +463,27 @@ class PythonRunDriver:
         found, total = self._read_measure(measure, component_type, component)
         confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
 
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        raise NotImplementedError
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        raise NotImplementedError
+
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
 

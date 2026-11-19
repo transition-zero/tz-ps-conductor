@@ -1235,6 +1235,33 @@ class RunDriver(Protocol):
         self, measure: str, component_type: str, component: str
     ) -> None: ...
 
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        """The measure of the components ``filters`` keeps, summed by ``group_by``, has
+        exactly the groups of ``groups``, each with its total over the run. A key of
+        ``filters`` or ``group_by`` is ``component_type``, ``bus`` or ``carrier``."""
+        ...
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        """As ``confirm_measure_groups``, with each group's value at each snapshot."""
+        ...
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        """Asked for its values at each snapshot, every group of the measure holds its
+        total and none."""
+        ...
+
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         """The derived value of ``expression``, worked out from the run, has one row:
         ``values`` holds its value at each snapshot, or its one value where it does not vary
