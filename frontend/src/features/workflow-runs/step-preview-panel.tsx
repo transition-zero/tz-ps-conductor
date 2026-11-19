@@ -91,14 +91,16 @@ function NoPreview({
 }) {
 	const problem = readProblem(error);
 	const reason = problem && NO_PREVIEW[problemSlug(problem)];
+	const detail = nodes.nodes.find((node) => node.step_key === stepKey)?.detail;
 	return (
 		<div className="flex flex-col gap-2">
 			<p className="font-medium text-sm">{stepKey}</p>
 			<p className="text-muted-foreground text-sm">
-				{reason ?? "The output of this step could not be read."}
-			</p>
-			<p className="text-muted-foreground text-sm">
 				This step is {describeStatus(nodes, stepKey)}.
+			</p>
+			{detail != null && <p className="text-destructive text-sm">{detail}</p>}
+			<p className="text-muted-foreground text-sm">
+				{reason ?? "The output of this step could not be read."}
 			</p>
 		</div>
 	);

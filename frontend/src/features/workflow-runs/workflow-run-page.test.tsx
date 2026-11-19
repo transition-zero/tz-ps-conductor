@@ -878,6 +878,36 @@ test("a failed step shows its reason after its arguments, apart from an argument
 	expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
 });
 
+test("a run that failed says why, above the graph", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID, { status: "failed" })),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+	);
+	answerNodes(
+		workflowRunNodes({
+			status: "failed",
+			nodes: [
+				workflowRunNode("load"),
+				workflowRunNode("raise", {
+					step_key: "raise-loop/1/raise",
+					passes: [1],
+					status: "failed",
+					detail: "no component 'gas' of type 'generator'",
+				}),
+			],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const failure = await screen.findByRole("alert");
+	expect(failure).toHaveTextContent("raise failed");
+	expect(failure).toHaveTextContent("no component 'gas' of type 'generator'");
+});
+
 test("while a run is in progress, the running pass is selected, and the body's nodes show its statuses", async () => {
 	// Arrange
 	answerRun();

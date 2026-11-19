@@ -63,6 +63,35 @@ function panel() {
 	return screen.getByRole("region", { name: "Output" });
 }
 
+test("a step that failed says why in the panel", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID, { status: "failed" })),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				status: "failed",
+				nodes: [
+					workflowRunNode("load", {
+						status: "failed",
+						detail: "no component 'gas' of type 'generator'",
+					}),
+				],
+			}),
+		),
+		http.get("*/workflow-runs/:id/preview", () =>
+			problemResponse(404, "step-preview-not-found", "absent"),
+		),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await within(panel()).findByText("no component 'gas' of type 'generator'");
+	expect(panel()).toHaveTextContent("This step is failed.");
+});
+
 test("the output panel asks for a step until one is opened", async () => {
 	// Arrange
 	answerRun();
