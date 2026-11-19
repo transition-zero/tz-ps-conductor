@@ -1,6 +1,7 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
+	ARROW_PX,
 	BADGE_TEXT_PX,
 	BRANCH_PX,
 	BUS_PX,
@@ -8,6 +9,7 @@ import {
 	MAP_GLYPHS,
 	MARKER_PX,
 	PARALLEL_GAP_PX,
+	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import { GLYPHS } from "@/features/networks/constants";
 
@@ -18,6 +20,7 @@ type Collection<G, P> = {
 	features: Feature<G, P>[];
 };
 type Point = { type: "Point"; coordinates: Position };
+type MultiLineString = { type: "MultiLineString"; coordinates: Position[][] };
 type LineString = { type: "LineString"; coordinates: Position[] };
 
 type Marker = {
@@ -26,7 +29,6 @@ type Marker = {
 	color: string | null;
 	outline: boolean;
 	count: number;
-	label: string;
 	size: number;
 	// In icon units, which icon-size scales.
 	offset: Position;
@@ -85,14 +87,52 @@ function feature<G, P>(geometry: G, properties: P): Feature<G, P> {
 	return { type: "Feature", geometry, properties };
 }
 
+type BranchSymbol = { glyph: string; rotate: number; offset: Position };
+
+// Web Mercator, y growing down the screen as MapLibre's pixels do.
+function project([lon, lat]: Position): Position {
+	return [
+		(lon * Math.PI) / 180,
+		-Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
+	];
+}
+
+// A symbol at a leg's midpoint. An arrow turns along the leg, so its offset is along
+// its own y; an upright transformer symbol takes the leg's normal on screen.
+function branchSymbol(
+	glyph: "arrow" | "transformer",
+	from: Position,
+	to: Position,
+	offset: number,
+): Feature<Point, BranchSymbol> {
+	const [x0, y0] = project(from);
+	const [x1, y1] = project(to);
+	const angle = Math.atan2(y1 - y0, x1 - x0);
+	const units = GLYPH_PX / (glyph === "arrow" ? ARROW_PX : TRANSFORMER_PX);
+	const shift: Position =
+		offset === 0
+			? [0, 0]
+			: glyph === "arrow"
+				? [0, offset * units]
+				: [-Math.sin(angle) * offset * units, Math.cos(angle) * offset * units];
+	return feature(
+		{
+			type: "Point",
+			coordinates: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+		},
+		{
+			glyph,
+			rotate: glyph === "arrow" ? (angle * 180) / Math.PI : 0,
+			offset: shift,
+		},
+	);
+}
+
 function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
 
-export function drawNetwork(
-	map: NetworkMap,
-	formatCount: (count: number) => string = String,
-) {
+export function drawNetwork(map: NetworkMap) {
 	const at = new Map<string, Position>();
 	map.buses.name.forEach((name, i) => {
 		const x = map.buses.x[i] ?? null;
@@ -163,24 +203,27 @@ export function drawNetwork(
 					Math.sqrt(Math.max(0, capacity) / maxCapacity)
 			: BRANCH_PX.min;
 
-	// A link's fan is one leg per drawn port, each a feature named for the link.
 	type Leg = { branch: Branch; end: string; from: Position; to: Position };
-	const legs: Leg[] = [];
-	for (const branch of branches) {
+	const legsOf = branches.map((branch) => {
 		const from = at.get(branch.from);
-		if (from === undefined) continue;
+		const legs: Leg[] = [];
+		if (from === undefined) return legs;
 		for (const end of branch.to) {
 			const to = at.get(end);
 			if (to === undefined) continue;
 			if (branch.type === "link" && sameSpot(from, to)) continue;
 			legs.push({ branch, end, from, to });
 		}
-	}
+		return legs;
+	});
 
 	// Lines and transformers are drawn from the earlier-named bus; a link keeps its
-	// direction, so a link drawn the other way takes the opposite offset.
+	// direction, so a link drawn the other way takes the opposite offset. A fan is one
+	// feature, which MapLibre offsets whole, so its legs are not offset.
 	const pairs = new Map<string, Leg[]>();
-	for (const leg of legs) {
+	for (const legs of legsOf) {
+		const [leg] = legs;
+		if (legs.length !== 1 || leg === undefined) continue;
 		const key = [leg.branch.from, leg.end].sort().join("\u0000");
 		const group = pairs.get(key);
 		if (group) group.push(leg);
@@ -204,31 +247,47 @@ export function drawNetwork(
 		}
 	>[] = [];
 	const links: Feature<
-		LineString,
+		LineString | MultiLineString,
 		{ name: string; width: number; offset: number }
 	>[] = [];
-	for (const leg of legs) {
-		const { branch, end, from, to } = leg;
+	const symbols: Feature<Point, BranchSymbol>[] = [];
+	for (const legs of legsOf) {
+		const [first] = legs;
+		if (first === undefined) continue;
+		const { branch } = first;
 		const properties = {
 			name: branch.name,
 			width: width(branch.capacity),
-			offset: offsets.get(leg) ?? 0,
+			offset: offsets.get(first) ?? 0,
 		};
 		if (branch.type === "link") {
 			links.push(
-				feature({ type: "LineString", coordinates: [from, to] }, properties),
+				feature(
+					legs.length === 1
+						? { type: "LineString", coordinates: [first.from, first.to] }
+						: {
+								type: "MultiLineString",
+								coordinates: legs.map(({ from, to }) => [from, to]),
+							},
+					properties,
+				),
 			);
+			for (const leg of legs)
+				symbols.push(
+					branchSymbol("arrow", leg.from, leg.to, offsets.get(leg) ?? 0),
+				);
 			continue;
 		}
+		const ends: [Position, Position] =
+			branch.from > first.end ? [first.to, first.from] : [first.from, first.to];
 		lines.push(
 			feature(
-				{
-					type: "LineString",
-					coordinates: branch.from > end ? [to, from] : [from, to],
-				},
+				{ type: "LineString", coordinates: ends },
 				{ ...properties, type: branch.type },
 			),
 		);
+		if (branch.type === "transformer" && !sameSpot(...ends))
+			symbols.push(branchSymbol("transformer", ...ends, properties.offset));
 	}
 
 	// 2. Markers: one per bus, type and carrier, on an arc above the bus
@@ -240,7 +299,7 @@ export function drawNetwork(
 			return [name, color && CSS.supports("color", color) ? color : null];
 		}),
 	);
-	type Group = Omit<Marker, "size" | "offset" | "badge" | "label"> & {
+	type Group = Omit<Marker, "size" | "offset" | "badge"> & {
 		scale: "power" | "demand" | "energy";
 		value: number;
 	};
@@ -312,7 +371,7 @@ export function drawNetwork(
 							(MARKER_PX.max - MARKER_PX.min) *
 								Math.sqrt(Math.max(0, value) / max)
 						: MARKER_PX.min;
-				return { ...marker, size, label: formatCount(marker.count) };
+				return { ...marker, size };
 			},
 		);
 		const orbit =
@@ -347,6 +406,7 @@ export function drawNetwork(
 		),
 		branches: collection(lines),
 		links: collection(links),
+		symbols: collection(symbols),
 		markers: collection(markers),
 	};
 }

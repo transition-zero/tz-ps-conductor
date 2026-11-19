@@ -21,8 +21,10 @@ export const MARKER_PX = { min: 9, max: 20 };
 export const BRANCH_PX = { min: 1, max: 2.5 };
 export const PARALLEL_GAP_PX = 5;
 export const BADGE_TEXT_PX = 9;
+export const TRANSFORMER_PX = 16;
+export const ARROW_PX = 13;
 
 // Shapes the map draws that no component type has, on ComponentGlyph's 12-unit grid.
 export const MAP_GLYPHS: Record<string, string> = {
-	arrow: "M2.5 2 10.5 6 2.5 10z",
+	arrow: "M0 1.4 12 6 0 10.6z",
 };

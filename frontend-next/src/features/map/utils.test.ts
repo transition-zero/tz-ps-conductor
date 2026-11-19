@@ -114,7 +114,7 @@ describe("drawNetwork", () => {
 		]);
 	});
 
-	test("fans a link with three ports from bus0, one leg to each drawn port, every leg named for the link", () => {
+	test("fans a link with three ports from bus0 as one feature holding a leg to each drawn port", () => {
 		// Act
 		const drawn = drawNetwork(
 			networkMap({
@@ -145,29 +145,34 @@ describe("drawNetwork", () => {
 		expect(
 			drawn.links.features.map((f) => [
 				f.properties.name,
+				f.geometry.type,
 				f.geometry.coordinates,
+				f.properties.offset,
 			]),
 		).toEqual([
 			[
 				"fan",
+				"MultiLineString",
 				[
-					[1, 50],
-					[2, 51],
+					[
+						[1, 50],
+						[2, 51],
+					],
+					[
+						[1, 50],
+						[3, 52],
+					],
 				],
-			],
-			[
-				"fan",
-				[
-					[1, 50],
-					[3, 52],
-				],
+				0,
 			],
 			[
 				"stacked",
+				"LineString",
 				[
 					[1, 50],
 					[2, 51],
 				],
+				0,
 			],
 		]);
 	});
@@ -192,7 +197,11 @@ describe("drawNetwork", () => {
 		// Assert
 		const sides = screenSides([
 			...drawn.branches.features,
-			...drawn.links.features,
+			...drawn.links.features.flatMap((f) =>
+				f.geometry.type === "LineString"
+					? [{ ...f, geometry: f.geometry }]
+					: [],
+			),
 		]);
 		const parallel = ["ab1", "ab2", "ab-link", "ba-link"].map((name) =>
 			sides.get(name),
@@ -202,35 +211,33 @@ describe("drawNetwork", () => {
 		expect(parallel.reduce((sum = 0, side = 0) => sum + side, 0)).toBe(0);
 	});
 
-	test("offsets each drawn leg of a link fan against the branches beside it", () => {
+	test("offsets a link with one drawn leg against the branch beside it, but not a fan's legs", () => {
 		// Act
 		const drawn = drawNetwork(
 			networkMap({
 				buses: FOUR_BUSES,
-				lines: [{ name: "ac", bus0: "a", bus1: "c" }],
+				lines: [
+					{ name: "ab", bus0: "a", bus1: "b" },
+					{ name: "bc", bus0: "b", bus1: "c" },
+				],
 				links: [
 					{ name: "fan", bus0: "a", bus1: "b", bus2: "c" },
-					{ name: "ab", bus0: "a", bus1: "b" },
 					{ name: "half-drawn", bus0: "c", bus1: "b", bus2: "unset" },
 				],
 			}),
 		);
 
 		// Assert
-		const legs = [...drawn.branches.features, ...drawn.links.features].map(
-			(f) => ({
-				name: f.properties.name,
-				ends: f.geometry.coordinates.map(([x]) => x).sort(),
-				side: screenSide(f),
-			}),
+		const offsets = new Map(
+			[...drawn.branches.features, ...drawn.links.features].map((f) => [
+				f.properties.name,
+				f.properties.offset,
+			]),
 		);
-		const between = (x0: number, x1: number) =>
-			legs
-				.filter(({ ends }) => ends[0] === x0 && ends[1] === x1)
-				.map(({ side }) => side);
-		expect(new Set(between(1, 2)).size).toBe(2);
-		expect(new Set(between(1, 3)).size).toBe(2);
-		expect(between(2, 3)).toEqual([0]);
+		expect(offsets.get("fan")).toBe(0);
+		expect(offsets.get("ab")).toBe(0);
+		expect(offsets.get("half-drawn")).not.toBe(0);
+		expect(offsets.get("bc")).not.toBe(0);
 	});
 
 	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
@@ -342,6 +349,107 @@ describe("drawNetwork", () => {
 	});
 });
 
+describe("drawNetwork branch symbols", () => {
+	const symbols = (drawn: ReturnType<typeof drawNetwork>) =>
+		drawn.symbols.features.map(({ geometry, properties }) => ({
+			at: geometry.coordinates,
+			...properties,
+		}));
+
+	test("puts one upright transformer symbol at each transformer's midpoint", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				transformers: [{ name: "t", bus0: "a", bus1: "c" }],
+			}),
+		);
+
+		// Assert
+		expect(symbols(drawn)).toEqual([
+			{ at: [2, 51], glyph: "transformer", rotate: 0, offset: [0, 0] },
+		]);
+	});
+
+	test("draws no symbol for a transformer between buses at one spot", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
+				transformers: [{ name: "t", bus0: "a", bus1: "a-twin" }],
+			}),
+		);
+
+		// Assert
+		expect(drawn.branches.features).toHaveLength(1);
+		expect(drawn.symbols.features).toEqual([]);
+	});
+
+	test("moves the symbols of parallel transformers apart, as their lines are", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				transformers: [
+					{ name: "t1", bus0: "a", bus1: "b" },
+					{ name: "t2", bus0: "b", bus1: "a" },
+				],
+			}),
+		);
+
+		// Assert
+		const [first, second] = symbols(drawn).map(({ offset }) => offset);
+		expect(first).not.toEqual([0, 0]);
+		expect(second?.[0]).toBeCloseTo(-(first?.[0] ?? 0));
+		expect(second?.[1]).toBeCloseTo(-(first?.[1] ?? 0));
+	});
+
+	test("points a link's arrow from bus0 to bus1, beside its line when offset", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				links: [
+					{ name: "east", bus0: "a", bus1: "b" },
+					{ name: "west", bus0: "b", bus1: "a" },
+				],
+			}),
+		);
+
+		// Assert
+		const [east, west] = symbols(drawn);
+		expect(east?.glyph).toBe("arrow");
+		expect(east?.at).toEqual([1.5, 50.5]);
+		expect(east?.rotate).toBeLessThan(0);
+		expect(east?.rotate).toBeGreaterThan(-90);
+		expect(west?.rotate).toBeCloseTo((east?.rotate ?? 0) + 180);
+		expect(east?.offset[1]).not.toBe(0);
+		expect(west?.offset[1]).toBeCloseTo(east?.offset[1] ?? 0);
+	});
+
+	test("gives each leg of a fan its own arrow at the leg's midpoint", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c" }],
+			}),
+		);
+
+		// Assert
+		expect(symbols(drawn).map(({ at, offset }) => [at, offset])).toEqual([
+			[
+				[1.5, 50.5],
+				[0, 0],
+			],
+			[
+				[2, 51],
+				[0, 0],
+			],
+		]);
+	});
+});
+
 describe("drawNetwork markers", () => {
 	test("sizes a bus's loads by their summed demand, a negative load included", () => {
 		// Act
@@ -360,26 +468,6 @@ describe("drawNetwork markers", () => {
 		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
 			20, 20,
 		]);
-	});
-
-	test("labels a marker's count with the formatter it is given", () => {
-		// Act
-		const drawn = drawNetwork(
-			networkMap({
-				buses: FOUR_BUSES,
-				generators: [
-					{ name: "g1", bus: "a", carrier: "gas" },
-					{ name: "g2", bus: "a", carrier: "gas" },
-				],
-			}),
-			(count) => `n=${count}`,
-		);
-
-		// Assert
-		expect(drawn.markers.features[0]?.properties).toMatchObject({
-			count: 2,
-			label: "n=2",
-		});
 	});
 });
 

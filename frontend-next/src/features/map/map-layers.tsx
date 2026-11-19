@@ -1,5 +1,12 @@
+import { useLingui } from "@lingui/react/macro";
 import { Layer, Source } from "@vis.gl/react-maplibre";
-import { BADGE_TEXT_PX, BUS_PX, GLYPH_PX } from "@/features/map/constants";
+import {
+	ARROW_PX,
+	BADGE_TEXT_PX,
+	BUS_PX,
+	GLYPH_PX,
+	TRANSFORMER_PX,
+} from "@/features/map/constants";
 import type { drawNetwork } from "@/features/map/utils";
 
 export type MapInk = {
@@ -23,6 +30,7 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawNetwork>;
 	ink: MapInk;
 }) {
+	const { i18n } = useLingui();
 	const fill = (glyph: string, color: string) =>
 		`${glyph}|${color}|fill|${ink.halo}`;
 	return (
@@ -39,20 +47,8 @@ export function MapLayers({
 						"line-offset": ["get", "offset"],
 					}}
 				/>
-				<Layer
-					id="transformer-symbols"
-					type="symbol"
-					filter={["==", ["get", "type"], "transformer"]}
-					layout={{
-						"symbol-placement": "line-center",
-						"icon-image": fill("transformer", ink.transformer),
-						"icon-size": 16 / GLYPH_PX,
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
-				/>
 			</Source>
-			<Source id="links" type="geojson" data={drawn.links}>
+			<Source id="links" type="geojson" data={drawn.links} promoteId="name">
 				<Layer
 					id="link-lines"
 					type="line"
@@ -64,17 +60,35 @@ export function MapLayers({
 						"line-dasharray": [3, 2.5],
 					}}
 				/>
+			</Source>
+			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
+				<Layer
+					id="transformer-symbols"
+					type="symbol"
+					filter={["==", ["get", "glyph"], "transformer"]}
+					layout={{
+						"icon-image": fill("transformer", ink.transformer),
+						"icon-size": TRANSFORMER_PX / GLYPH_PX,
+						"icon-offset": ["get", "offset"],
+						"icon-rotation-alignment": "viewport",
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+					}}
+				/>
 				<Layer
 					id="link-arrows"
 					type="symbol"
+					filter={["==", ["get", "glyph"], "arrow"]}
 					layout={{
-						"symbol-placement": "line-center",
 						"icon-image": fill("arrow", ink.link),
-						"icon-size": 10 / GLYPH_PX,
+						"icon-size": ARROW_PX / GLYPH_PX,
+						"icon-rotate": ["get", "rotate"],
+						"icon-offset": ["get", "offset"],
 						"icon-rotation-alignment": "map",
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
 					}}
+					paint={{ "icon-opacity": 0.65 }}
 				/>
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
@@ -137,7 +151,11 @@ export function MapLayers({
 					type="symbol"
 					filter={[">", ["get", "count"], 1]}
 					layout={{
-						"text-field": ["get", "label"],
+						"text-field": [
+							"number-format",
+							["get", "count"],
+							{ locale: i18n.locale },
+						],
 						"text-font": FONT,
 						"text-size": BADGE_TEXT_PX,
 						"text-offset": ["get", "badge"],
