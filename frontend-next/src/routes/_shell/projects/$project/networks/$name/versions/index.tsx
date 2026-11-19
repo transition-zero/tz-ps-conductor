@@ -58,17 +58,20 @@ export const Route = createFileRoute(
 		let pair: Pair;
 		try {
 			// Fresh reads: a cached Current or list from before a run landed would write an
-			// old pair, or drop an id the run added.
+			// old pair, or drop an id the run added. No retries: a failing read would hold the
+			// whole page blank, and the page's own reads retry behind its loading state.
 			const list = () =>
 				queryClient.query({
 					...getListNetworkVersionsQueryOptions(project, name),
 					staleTime: 0,
+					retry: false,
 				});
 			let [versions, network] = await Promise.all([
 				list(),
 				queryClient.query({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
+					retry: false,
 				}),
 			]);
 			const holdsCurrent = () =>
