@@ -49,6 +49,15 @@ function rowsOf(queryClient: QueryClient, type: string) {
 	);
 }
 
+// A started request is not enough: a grid that joins one still in flight makes no
+// request of its own.
+function areRowsRead(queryClient: QueryClient, type: string): boolean {
+	const state = queryClient.getQueryState(
+		componentRowsWithOutputsQueryOptions(PROJECT, NAME, type).queryKey,
+	);
+	return state?.status === "success" && state.fetchStatus === "idle";
+}
+
 function fieldsOf(queryClient: QueryClient, type: string) {
 	return queryClient.getQueryData(
 		getGetFrameworkComponentTypeQueryOptions("PyPSA", type).queryKey,
@@ -252,8 +261,12 @@ test("a component type card opens its grid without reading the rows again", asyn
 	// Arrange
 	serveIberiaComponents();
 	const paths = pathsRequested();
-	await renderWithRouter({ initialLocation: NETWORK_PAGE });
-	await waitFor(() => expect(rowsAsked(paths)).toContain("generators"));
+	const { queryClient } = await renderWithRouter({
+		initialLocation: NETWORK_PAGE,
+	});
+	await waitFor(() =>
+		expect(areRowsRead(queryClient, "generators")).toBe(true),
+	);
 	const card = await screen.findByRole("link", { name: /^Generator/ });
 	paths.length = 0;
 
