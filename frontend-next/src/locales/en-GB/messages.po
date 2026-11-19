@@ -21,8 +21,8 @@ msgstr "(empty)"
 
 #. placeholder {0}: rows.length
 #: src/features/history/compare-table.tsx
-msgid "{0, plural, one {# change to {words}} other {# changes to {words}}}"
-msgstr "{0, plural, one {# change to {words}} other {# changes to {words}}}"
+msgid "{0, plural, one {# change to {shownLabel}} other {# changes to {shownLabel}}}"
+msgstr "{0, plural, one {# change to {shownLabel}} other {# changes to {shownLabel}}}"
 
 #. placeholder {0}: group.added.length
 #: src/features/history/compare-table.tsx

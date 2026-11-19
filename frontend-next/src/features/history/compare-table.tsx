@@ -93,14 +93,12 @@ function useShown() {
 	};
 }
 
-// A label that only spells out the field name, such as "P Nom" for `p_nom`, gets no key.
+// A label that only repeats the field name, whatever its case, shows as the key with no chip.
 function fieldTitle(field: string, display: string | undefined) {
 	const label = (display ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim();
-	const spoken = (text: string) => text.replaceAll("_", " ").toLowerCase();
-	if (!label) return { label: field, key: null };
-	return spoken(label) === spoken(field)
-		? { label, key: null }
-		: { label, key: field };
+	return label && label.toLowerCase() !== field.toLowerCase()
+		? { label, key: field }
+		: { label: field, key: null };
 }
 
 function Delta({ from, to }: { from: unknown; to: unknown }) {
@@ -170,7 +168,7 @@ function CompareTableRow({
 						"text-muted-foreground",
 					)}
 				>
-					{count}
+					<span aria-hidden>{count}</span>
 				</span>
 			</button>
 			{open && (
@@ -266,7 +264,11 @@ function CompareTableGroup({
 	];
 	const attributeRow = ({ field, rows }: CompareAttribute) => {
 		const description = fieldOf(field);
-		const { label: words, key } = fieldTitle(field, description?.display_name);
+		const { label: shownLabel, key } = fieldTitle(
+			field,
+			description?.display_name,
+		);
+		const words = key === null ? shownLabel : `${shownLabel} ${key}`;
 		const id = `${token}|field:${field}`;
 		return (
 			<CompareTableRow
@@ -274,8 +276,8 @@ function CompareTableGroup({
 				heading={
 					<>
 						{t`${plural(rows.length, {
-							one: `# change to ${words}`,
-							other: `# changes to ${words}`,
+							one: `# change to ${shownLabel}`,
+							other: `# changes to ${shownLabel}`,
 						})}`}
 						{key !== null && (
 							<>
