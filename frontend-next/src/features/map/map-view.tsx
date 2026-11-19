@@ -35,6 +35,7 @@ import {
 	type drawNetwork,
 	drawZoom,
 	fitPadding,
+	holds,
 } from "@/features/map/utils";
 import {
 	NetworkCrumb,
@@ -98,20 +99,21 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 
 const KEEP_NONE = new Set<string>();
 
-// A drawn stroke, and the wide invisible line it is hovered across.
-const HIT_OF = new Map([
+const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
+const HOVER_AS = new Map([
 	["link-lines", "link-hits"],
 	["branch-lines", "branch-hits"],
 	["merged-lines", "merged-hits"],
+	["transformer-symbols", "branch-hits"],
+	["bus-dot-labels", "bus-dots"],
 ]);
-const HITS = new Set(HIT_OF.values());
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
 	"buses",
 	"bus-dots",
-	...HIT_OF.keys(),
-	...HITS,
+	...HOVER_AS.keys(),
+	...BANDS,
 ];
 const CLICKABLE = new Set(["bubbles"]);
 
@@ -157,21 +159,23 @@ export function MapView({
 		() => drawZoom(network, zoom, index, kindsOff),
 		[network, zoom, index, kindsOff],
 	);
-	// A hover read from an earlier drawing, before a redraw or a new version.
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
-	// Within its 12 px band a line's neighbour may sit on top: a stroke under the
-	// pointer wins over a band.
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
-		const feature =
-			features.find((candidate) => !HITS.has(candidate.layer.id)) ??
-			features[0];
+		const hits = features
+			.map(({ layer, properties }) => ({
+				band: BANDS.has(layer.id),
+				layer: HOVER_AS.get(layer.id) ?? layer.id,
+				properties,
+			}))
+			.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
+		const hit = hits.find(({ band }) => !band) ?? hits[0];
 		setHover(
-			feature === undefined
+			hit === undefined
 				? null
 				: {
-						layer: HIT_OF.get(feature.layer.id) ?? feature.layer.id,
-						properties: feature.properties,
+						layer: hit.layer,
+						properties: hit.properties,
 						x: point.x,
 						y: point.y,
 						width: pane.current?.clientWidth ?? 0,
@@ -267,6 +271,10 @@ export function MapView({
 						else hoverAt(event.point, event.features ?? []);
 					}}
 					onMouseLeave={() => setHover(null)}
+					onMouseDown={() => setHover(null)}
+					onMouseUp={(event) => {
+						pointer.current = event.point;
+					}}
 					onMouseOut={() => {
 						pointer.current = null;
 						setHover(null);

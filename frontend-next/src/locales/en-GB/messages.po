@@ -50,10 +50,10 @@ msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. 
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
 #. placeholder {0}: member.bus
-#. placeholder {1}: unit(member.value)
+#. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
-msgid "{0} · {1}"
-msgstr "{0} · {1}"
+msgid "{0} · {1} avg"
+msgstr "{0} · {1} avg"
 
 #. placeholder {0}: detail?.carrier || "AC"
 #. placeholder {1}: number(detail?.vNom ?? 0)
@@ -65,6 +65,11 @@ msgstr "{0} · {1} kV"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: power(only.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} avg"
+msgstr "{0} avg"
 
 #. placeholder {0}: number(mva / 1000, 1)
 #: src/features/map/map-tooltip.tsx
@@ -136,13 +141,7 @@ msgstr "{0} MVA"
 msgid "{0} MW"
 msgstr "{0} MW"
 
-#. placeholder {0}: number(only.value)
-#: src/features/map/map-tooltip.tsx
-msgid "{0} MW avg"
-msgstr "{0} MW avg"
-
 #. placeholder {0}: number(mwh)
-#. placeholder {0}: number(only.value)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} MWh"
 msgstr "{0} MWh"

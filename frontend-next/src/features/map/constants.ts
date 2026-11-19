@@ -39,10 +39,8 @@ export const BUBBLE_TEXT_PX = 12;
 export const MERGED_PX = { min: 1, max: 4 };
 export const BUBBLE_ZOOM_STEPS = 3;
 
-// The width a line is hovered across, however thin it is drawn.
 export const HIT_PX = 12;
 export const TOOLTIP_GAP_PX = 14;
-// Room kept for the tooltip at the pane's right edge.
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };
 

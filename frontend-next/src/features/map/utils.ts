@@ -98,7 +98,13 @@ function feature<G, P>(geometry: G, properties: P): Feature<G, P> {
 	return { type: "Feature", geometry, properties };
 }
 
-type BranchSymbol = { glyph: string; rotate: number; offset: Position };
+type BranchSymbol = {
+	glyph: string;
+	name: string;
+	type: "link" | "transformer";
+	rotate: number;
+	offset: Position;
+};
 
 // MapLibre draws a latitude past this at this; at ±90 the projection is infinite.
 const MAX_LATITUDE = 85.051129;
@@ -116,6 +122,7 @@ function project([lon, lat]: Position): Position {
 // its own y; an upright transformer symbol takes the leg's normal on screen.
 function branchSymbol(
 	glyph: "arrow" | "transformer",
+	name: string,
 	from: Position,
 	to: Position,
 	offset: number,
@@ -141,6 +148,8 @@ function branchSymbol(
 		},
 		{
 			glyph,
+			name,
+			type: glyph === "arrow" ? "link" : "transformer",
 			rotate: glyph === "arrow" ? (angle * 180) / Math.PI : 0,
 			offset: shift,
 		},
@@ -180,7 +189,6 @@ type BusDetail = {
 	carrier: string | null;
 	vNom: number | null;
 	load: number;
-	// Installed MW by carrier.
 	mix: Map<string, number>;
 };
 
@@ -699,7 +707,13 @@ export function drawZoom(
 			);
 			for (const leg of real)
 				symbols.push(
-					branchSymbol("arrow", leg.from.at, leg.to.at, branch.offset),
+					branchSymbol(
+						"arrow",
+						branch.name,
+						leg.from.at,
+						leg.to.at,
+						branch.offset,
+					),
 				);
 			continue;
 		}
@@ -718,7 +732,9 @@ export function drawZoom(
 			full.has(first.from.id) &&
 			full.has(first.to.id)
 		)
-			symbols.push(branchSymbol("transformer", ...ends, branch.offset));
+			symbols.push(
+				branchSymbol("transformer", branch.name, ...ends, branch.offset),
+			);
 	}
 
 	let maxMerged = 0;
@@ -771,25 +787,40 @@ export function drawZoom(
 	};
 }
 
-// The installed MW by carrier of the buses in a bubble of this index.
 export function bubbleMix(
 	network: Network,
 	index: ReturnType<typeof clusterIndex>,
 	id: number,
 ) {
 	const mix = new Map<string, number>();
-	let leaves: ReturnType<NonNullable<typeof index>["getLeaves"]> = [];
-	try {
-		leaves = index?.getLeaves(id, Number.POSITIVE_INFINITY) ?? [];
-	} catch {
-		// A bubble rendered from an earlier index: its id names no cluster here.
-	}
-	for (const leaf of leaves)
+	for (const leaf of index?.getLeaves(id, Number.POSITIVE_INFINITY) ?? [])
 		for (const name of network.spotById.get(leaf.properties.id)?.names ?? []) {
 			const detail = network.details.get(name);
 			if (detail) addMix(mix, detail.mix);
 		}
 	return mix;
+}
+
+export function holds(
+	network: Network,
+	drawn: ReturnType<typeof drawZoom>,
+	layer: string,
+	properties: Record<string, unknown>,
+) {
+	const name = String(properties.name ?? "");
+	if (layer === "buses" || layer === "bus-dots")
+		return network.spotById.has(name);
+	if (layer === "markers") return network.members.has(String(properties.id));
+	if (layer === "branch-hits")
+		return network.branchOf.has(`${properties.type} ${name}`);
+	if (layer === "link-hits") return network.branchOf.has(`link ${name}`);
+	if (layer === "bubbles")
+		return drawn.bubbles.features.some(
+			(bubble) =>
+				bubble.properties.id === properties.id &&
+				bubble.properties.buses === properties.buses,
+		);
+	return true;
 }
 
 // Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd
