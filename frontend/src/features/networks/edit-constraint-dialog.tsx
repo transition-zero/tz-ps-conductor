@@ -1,14 +1,17 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryOptions,
 	useWriteNetworkConstraints,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { followVersion } from "#/features/components/draft/store";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
@@ -16,7 +19,7 @@ import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
+import { versionTitle } from "#/lib/version-title";
 import {
 	Alert,
 	AlertAction,
@@ -167,11 +170,19 @@ function ConstraintForm({
 			constraints[at] = next;
 			onSubmittingChange(true);
 			try {
+				let written: NetworkVersion;
 				try {
-					await write.mutateAsync({
+					written = await write.mutateAsync({
 						project,
 						name: networkName,
-						data: { constraints },
+						data: {
+							constraints,
+							title: versionTitle(
+								editing === undefined ? "Add" : "Edit",
+								"constraint",
+								next.name,
+							),
+						},
 					});
 				} catch (error) {
 					const problem = readProblem(error);
@@ -216,6 +227,7 @@ function ConstraintForm({
 					return;
 				}
 				track("constraints_saved", { count: constraints.length });
+				await followVersion(project, networkName, base.version, written);
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();

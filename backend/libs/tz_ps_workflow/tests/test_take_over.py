@@ -33,7 +33,7 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._stored_code import write_module_text
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
     get_workflow_run_store,
@@ -181,6 +181,39 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     # Assert
     assert status is WorkflowRunStatus.SUCCEEDED
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
+
+
+def test_a_run_its_stopped_process_enqueues_after_the_take_over_reads_it_is_taken_over_and_runs(
+    install_step_package: Callable[..., None],
+    quick_take_over: float,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    workflow_id = build_run_workflow_id(run_id)
+    read_workflow_status = DBOS.get_workflow_status
+    reads: list[str] = []
+
+    def enqueue_after_the_first_read(read_id: str) -> object:
+        status = read_workflow_status(read_id)
+        if read_id == workflow_id and not reads:
+            reads.append(read_id)
+            queue = build_run_queue_name(_STOPPED)
+            submit_root_workflow(workflow_id, queue, run_workflow_durably, run_id)
+        return status
+
+    monkeypatch.setattr(DBOS, "get_workflow_status", enqueue_after_the_first_read)
+
+    # Act
+    get_runner()
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert reads == [workflow_id]
+    assert status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_cancelled_run_that_is_taken_over_ends_the_step_its_stopped_process_left_running(

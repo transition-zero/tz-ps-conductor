@@ -1,11 +1,11 @@
 openapi: 3.1.0
 
 info:
-  title: TZ Power System Composer — core API
+  title: Conductor — core API
   version: 0.1.0
   summary: Create power system networks, populate them with components, run optimisations, and retrieve results.
   description: |
-    The TZ Power System Composer API provides programmatic access to the
+    The Conductor API provides programmatic access to the
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
@@ -67,6 +67,7 @@ tags:
   - name: registry
   - name: runs
   - name: imports
+  - name: exports
   - name: workflow-runs
   - name: capabilities
 
@@ -87,8 +88,9 @@ components:
       schema: {type: string, minLength: 1}
       description: >-
         Name of the project the network belongs to. `_unassigned` addresses the
-        reserved project that holds networks filed under no project, and every body
-        names that project `_unassigned`.
+        project that holds networks filed under no project, an ordinary project that
+        exists once a network is written into it, and every body names that project
+        `_unassigned`.
     NetworkName:
       name: name
       in: path
@@ -228,6 +230,12 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Opaque id of an import, as returned by import_network.
+    ExportId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Opaque id of an export, as returned by export_network.
     WorkflowRunId:
       name: id
       in: path
@@ -289,6 +297,15 @@ components:
                   Present exactly when `position` is: the offset, in code points,
                   just past the end of what starts at `position`. An operator is
                   marked alone.
+        method:
+          type: string
+          description: On `/problems/method-not-applicable`, the method the run named.
+        reason:
+          allOf:
+            - {$ref: '#/components/schemas/MethodPrecondition'}
+          description: >-
+            On `/problems/method-not-applicable`, the first of the method's
+            preconditions the version does not meet, as list_network_methods names it.
 
     Project:
       type: object
@@ -326,8 +343,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            `_unassigned` is refused (`validation-failed`): it addresses the reserved
-            unassigned project.
+            `_unassigned` is refused (`validation-failed`): it addresses the
+            unassigned project, so no other project may take it.
         description: {type: string}
 
     ProjectUpdate:
@@ -511,6 +528,36 @@ components:
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
 
+    TimestepsSliceWrite:
+      type: object
+      required: [version_id, version_number, title, created_at, warnings]
+      description: A `NetworkVersion`, with what the slice warns about.
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        authoring_run_id: {type: [string, 'null']}
+        restored_from: {type: [string, 'null']}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/CopiedFrom'
+            - type: 'null'
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: |
+            What the version answered holds that a solve may not expect.
+            `part-year-investment`, located at `snapshot_weightings.objective`: the
+            objective weighting sums to less than a year's 8760 hours while a
+            component holds an `overnight_cost`, so a solve charges that cost for
+            those hours only.
+
     NetworkSeriesWrite:
       type: object
       required: [version_id, version_number, title, created_at, created, changed, unchanged]
@@ -560,7 +607,7 @@ components:
       properties:
         project:
           type: string
-          description: The source's project, `_unassigned` for the reserved project.
+          description: The source's project, `_unassigned` for the unassigned project.
         network: {type: string}
         version_id: {type: string}
 
@@ -577,7 +624,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures]
+      required: [network_history, run_measures, network_files]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -597,6 +644,52 @@ components:
             component's supply or capex. When it does not, a solve still
             succeeds, and its measures and per-cell constraint duals cannot be
             read.
+        network_files:
+          $ref: '#/components/schemas/NetworkFilesCapability'
+          description: >-
+            Which network file formats the server can import or export. A format
+            comes from an installed file package, so a server without that
+            package does not list it.
+
+    NetworkFilesCapability:
+      description: >-
+        A capability with the list of choices it offers. It is available when
+        the server can import or export at least one of them.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [formats]
+          properties:
+            formats:
+              type: array
+              items: {$ref: '#/components/schemas/NetworkFileFormat'}
+              description: >-
+                In the order of `format`. Every installed format is listed,
+                including one the server can neither import nor export, so a
+                client can tell a file it refuses from a file nothing reads.
+
+    NetworkFileFormat:
+      type: object
+      required: [format, framework, title, file_extension, can_import, can_export]
+      properties:
+        format:
+          type: string
+          description: The format's slug, such as `pypsa-netcdf`. It never changes, so match on it.
+        framework:
+          type: string
+          description: The framework whose networks the format holds, such as `PyPSA`.
+        title:
+          type: string
+          description: A name a client may show a user, such as `PyPSA NetCDF`.
+        file_extension:
+          type: string
+          description: The file extension, with its leading dot, such as `.nc`.
+        can_import:
+          type: boolean
+          description: Whether the server can import a file of this format that a client uploads.
+        can_export:
+          type: boolean
+          description: Whether the server can write a network to a file of this format.
 
     AppVersion:
       type: object
@@ -609,24 +702,25 @@ components:
         version:
           type: string
           description: >-
-            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
-            nightly, and `0.0.0+dev` for a source checkout.
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.ZrcN` for a release
+            candidate, `X.Y.ZbN` for a beta, `X.Y.Z.devYYYYMMDD` for a nightly, and
+            `0.0.0+dev` for a source checkout.
         channel:
           type: string
-          enum: [stable, nightly, dev]
+          enum: [stable, nightly, rc, beta, dev]
           description: >-
             Which builds this one belongs with, as a fixed slug to match on.
-            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
-            other build, such as a source checkout, which is never offered an
-            update.
+            `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with
+            that label. `dev`: any other build, such as a source checkout, which
+            is never offered an update.
         newer_release:
           oneOf:
             - $ref: '#/components/schemas/NewerRelease'
             - type: 'null'
           description: >-
             The newest release newer than the running version on its channel: a
-            `stable` install is offered releases, a `nightly` install nightlies
-            and releases. Null when there is none, when the build is on the
+            `stable` install is offered releases, and a pre-release install the
+            pre-releases of its own channel and releases. Null when there is none, when the build is on the
             `dev` channel, and when the lookup found nothing or failed, which it
             logs once. It is looked up through the GitHub CLI when that is
             installed and logged in, otherwise through the GitHub REST API, and
@@ -640,10 +734,13 @@ components:
           type: string
           description: >-
             The version in the spelling `version` of the running server uses:
-            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+            `X.Y.Z` for a release, `X.Y.ZrcN`, `X.Y.ZbN` or
+            `X.Y.Z.devYYYYMMDD` for a pre-release.
         tag:
           type: string
-          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+          description: >-
+            The release's git tag, `vX.Y.Z`, `vX.Y.Z-rc.N`, `vX.Y.Z-beta.N` or
+            `vX.Y.Z-nightly.YYYYMMDD`.
         url:
           type: string
           description: The release's page, which holds its notes.
@@ -674,7 +771,16 @@ components:
     NetworkVersionComparison:
       type: object
       required:
-        [from, to, timesteps, description, components, series, constraints, derived_values, summary]
+        - from
+        - to
+        - timesteps
+        - description
+        - components
+        - series
+        - constraints
+        - derived_values
+        - snapshot_weightings
+        - summary
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -696,7 +802,54 @@ components:
         series: {$ref: '#/components/schemas/SeriesComparison'}
         constraints: {$ref: '#/components/schemas/ConstraintComparison'}
         derived_values: {$ref: '#/components/schemas/DerivedValueComparison'}
+        snapshot_weightings: {$ref: '#/components/schemas/SnapshotWeightingsComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
+
+    SnapshotWeightingsComparison:
+      type: object
+      required: [changed, weightings]
+      description: |
+        Every snapshot weighting either version's framework declares, each read as
+        1 at every snapshot where the version holds none. A version saved before
+        snapshot weightings holds none.
+      properties:
+        changed: {type: boolean, description: Whether any weighting changed.}
+        weightings:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedWeighting'}
+
+    ComparedWeighting:
+      type: object
+      required: [name, changed, from, to]
+      properties:
+        name: {type: string}
+        changed:
+          type: boolean
+          description: Whether any value differs, which the summaries may not show.
+        from: {$ref: '#/components/schemas/WeightingSummary'}
+        to: {$ref: '#/components/schemas/WeightingSummary'}
+
+    WeightingSummary:
+      type: object
+      required: [values, other_snapshots]
+      properties:
+        values:
+          type: array
+          maxItems: 5
+          description: >-
+            The distinct values, most common first, each with how many snapshots
+            hold it.
+          items: {$ref: '#/components/schemas/WeightingValue'}
+        other_snapshots:
+          type: integer
+          description: Snapshots holding a value not listed.
+
+    WeightingValue:
+      type: object
+      required: [value, snapshots]
+      properties:
+        value: {type: number}
+        snapshots: {type: integer}
 
     TimestepsComparison:
       type: object
@@ -903,7 +1056,9 @@ components:
         authoring_run_id:
           type: [string, 'null']
           description: The run that wrote them, or null where a person saved the version.
-        objective: {type: number}
+        objective:
+          type: [number, 'null']
+          description: Null for a method that reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -1416,8 +1571,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The project the copy goes into, `_unassigned` for the reserved project.
-            Left out, the source's project.
+            The project the copy goes into, `_unassigned` for the unassigned project, which
+            the copy creates when it does not exist. Left out, the source's project.
         version_id:
           type: string
           minLength: 1
@@ -1462,6 +1617,68 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+        snapshot_weightings:
+          $ref: '#/components/schemas/WeightingValuesByName'
+          description: |
+            The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
+            takes them. Left out, each weighting is 1 at every new snapshot. With
+            the axis the network already holds, they replace its weightings.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace timesteps`.
+
+    WeightingValuesByName:
+      type: object
+      description: |
+        Each snapshot weighting by name, with one value for each snapshot, in axis
+        order. A name the framework declares and this leaves out is 1 at every
+        snapshot. A weighting must be a finite number of 0 or more. The values are
+        `ExtendedFloat` only so that `"NaN"` and `"Infinity"` reach the weightings
+        check, which refuses them with `/problems/invalid-snapshot-weightings`, as
+        it refuses a negative value.
+      additionalProperties:
+        type: array
+        items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    SnapshotWeightings:
+      type: object
+      additionalProperties: false
+      required: [weightings]
+      properties:
+        weightings:
+          $ref: '#/components/schemas/WeightingValuesByName'
+          description: |
+            The network's new snapshot weightings, replacing every one it holds. Each
+            value must be a finite number of 0 or more; `"NaN"` and `"Infinity"` are
+            accepted on the wire only to be refused with the snapshot they are at.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace snapshot weightings`.
+
+    NetworkSnapshotWeightings:
+      type: object
+      required: [version_id, weightings]
+      properties:
+        version_id: {type: string}
+        weightings:
+          type: object
+          description: |
+            Every snapshot weighting the network's framework declares, with one
+            value for each snapshot, in axis order. A weighting the network holds
+            none of is 1 at every snapshot.
+          additionalProperties:
+            type: array
+            items: {type: number}
 
     NetworkConstraints:
       type: object
@@ -1475,6 +1692,14 @@ components:
             The network's new custom constraints, replacing every one it holds, kept
             in the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace constraints`.
 
     NetworkDerivedValues:
       type: object
@@ -1488,6 +1713,14 @@ components:
             The network's new derived values, replacing every one it holds, kept in
             the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace derived values`.
 
     ConstraintCheck:
       type: object
@@ -1625,8 +1858,8 @@ components:
     NetworkSummary:
       type: object
       required:
-        [project, name, framework, created_at, updated_at, version_id,
-         component_counts, snapshot_count]
+        [project, name, framework, created_at, updated_at, version_id, status,
+         unfinished_run_status, component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
         metadata, constraints or derived values.
@@ -1637,6 +1870,20 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         version_id: {type: string}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            What the last solve made of the current version, as `Network.status`.
+            A network saved after a solve reads `not_run`.
+        unfinished_run_status:
+          type: [string, 'null']
+          enum: [queued, running, null]
+          description: >-
+            The status of the network's latest run while it is unfinished, the run
+            `list_runs` with `project`, `network` and `limit=1` answers; null once it
+            ends, or when the network has no run. A client polls that query only for
+            a network where this is not null.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -1845,11 +2092,14 @@ components:
           description: >-
             What the write saved but was warned about. A warning never stops a
             write. Each save checks the references of the whole network: a
-            required reference that names no component refuses the write, and
-            each advisory one, such as a `carrier`, is listed here as
+            required reference that names no component refuses the write. Of
+            the advisory ones, such as a `carrier`, that name nothing, only
+            those the write caused are listed here as
             `unresolved-advisory-reference`, located as
-            `<component_type>.<name>.<attribute>`, whichever component holds
-            it.
+            `<component_type>.<name>.<attribute>`: those of a component the
+            write created, changed or renamed, and those that name a
+            component the write deleted. One an earlier version already held
+            is not listed again.
             A component the write created or changed that sets a capacity or a
             bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
             `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
@@ -1919,6 +2169,16 @@ components:
           description: >-
             The saved version's description. Left out or blank, the description is
             the request's note, `request urn:uuid:<id>`.
+
+    ComponentBatchWithSeries:
+      type: object
+      description: |
+        The form `POST …/components:batch` takes: the batch, and the series it
+        saves with them, named as the batch leaves each component.
+      required: [batch]
+      properties:
+        batch: {$ref: '#/components/schemas/ComponentBatch'}
+        series: {$ref: '#/components/schemas/SeriesPatch'}
 
     ComponentBatchWrite:
       type: object
@@ -2075,7 +2335,7 @@ components:
 
     MeasureDescription:
       type: object
-      required: [name, arguments, description, unit, dimensions]
+      required: [name, arguments, description, unit, dimensions, component_types]
       properties:
         name: {type: string}
         arguments:
@@ -2096,6 +2356,12 @@ components:
             type: string
             enum: [components, time]
           description: Empty for one number for the whole run.
+        component_types:
+          type: [array, 'null']
+          items: {type: string}
+          description: >-
+            The component types the measure has rows for, by the singular name a
+            component body carries, e.g. `Bus`; null when it has rows for every type.
 
     FrameworkPage:
       type: object
@@ -2107,7 +2373,7 @@ components:
 
     ComponentTypeSummary:
       type: object
-      required: [component_type, url_token, field_count]
+      required: [component_type, url_token, field_count, display]
       properties:
         component_type:
           type: string
@@ -2122,6 +2388,7 @@ components:
           type: integer
           minimum: 0
           description: How many fields the component type defines.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
 
     ComponentTypeSummaryPage:
       type: object
@@ -2129,12 +2396,58 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order.
+          description: In `url_token` order. A client lists them by `display.rank`.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
+
+    ComponentTypeDisplay:
+      type: object
+      required: [glyph, rank, visibility]
+      description: How a client draws the type and where it lists it.
+      properties:
+        glyph: {$ref: '#/components/schemas/TypeGlyph'}
+        rank:
+          type: integer
+          description: >-
+            Where the type sits in a list, ascending. Types of equal rank keep
+            `url_token` order.
+        visibility: {$ref: '#/components/schemas/TypeVisibility'}
+
+    TypeGlyph:
+      type: string
+      enum:
+        - node
+        - line
+        - link
+        - transformer
+        - generator
+        - load
+        - storage_unit
+        - store
+        - carrier
+        - constraint
+        - shape
+        - standard_type
+        - shunt
+        - process
+        - technology
+        - generic
+      description: >-
+        Which drawing a client shows for the type. A framework that says nothing
+        gives `generic`, and a client draws `generic` for a value it does not know.
+
+    TypeVisibility:
+      type: string
+      enum: [always, when_present, on_expand]
+      description: >-
+        When a client lists the type before the reader asks for every type:
+        `always`, even when the network holds none; `when_present`, while the
+        network holds one; `on_expand`, not at all. Once the reader asks, every
+        type is listed, at 0 or not. A framework that says nothing gives
+        `always`.
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, fields, port_families, referenced_by]
+      required: [component_type, url_token, display, fields, port_families, referenced_by]
       properties:
         component_type:
           type: string
@@ -2145,6 +2458,7 @@ components:
         description:
           type: string
           description: Present only when the read is sent `descriptions=true`.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
         fields:
           type: array
           description: >-
@@ -2210,6 +2524,11 @@ components:
         name:
           type: string
           description: The key a run's `solve_params` chooses this option under.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the option. Null when the framework declares none,
+            and the client shows `name`.
         value_type: {$ref: '#/components/schemas/SolveOptionType'}
         default:
           description: >-
@@ -2242,6 +2561,92 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
 
+    RunMethodPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In the order the framework declares them, the default method first.
+          items: {$ref: '#/components/schemas/RunMethod'}
+
+    RunMethod:
+      type: object
+      required: [name, label, preconditions, writes, has_objective, options]
+      properties:
+        name:
+          type: string
+          description: The name a run's `method` names this method by.
+        label: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
+        preconditions:
+          type: array
+          items: {$ref: '#/components/schemas/MethodPrecondition'}
+          description: What the version a run solves must hold; empty for a method that needs nothing.
+        writes: {$ref: '#/components/schemas/MethodWrites'}
+        has_objective:
+          type: boolean
+          description: Whether a run of the method reports an objective.
+        options:
+          type: array
+          items: {$ref: '#/components/schemas/SolveOption'}
+          description: >-
+            The options a run of the method may choose in `solve_params`, as
+            list_framework_solve_options lists them.
+
+    MethodPrecondition:
+      type: string
+      enum: [has_results, fixed_capacities, no_cyclic_storage]
+      description: >-
+        What a version must hold for a method to run on it. `has_results`: the
+        version holds the results of a run, or a run against it wrote some.
+        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
+        is cyclic.
+
+    NetworkMethodPage:
+      type: object
+      required: [version_id, items]
+      properties:
+        version_id:
+          type: string
+          description: The version the availability was judged on, the network's latest.
+        items:
+          type: array
+          description: In the order list_framework_methods lists them.
+          items: {$ref: '#/components/schemas/NetworkMethod'}
+
+    NetworkMethod:
+      type: object
+      required: [name, is_available, reason, detail]
+      properties:
+        name:
+          type: string
+          description: The name a run's `method` names this method by.
+        is_available:
+          type: boolean
+          description: Whether a run of the method can start from this version.
+        reason:
+          oneOf:
+            - {$ref: '#/components/schemas/MethodPrecondition'}
+            - {type: 'null'}
+          description: >-
+            Null when the method can run. Otherwise the first of its preconditions the
+            version does not meet, a fixed slug to match on.
+        detail:
+          type: string
+          description: >-
+            A sentence a client may show a user, chiefly as the remedy when the method
+            cannot run. It may be reworded, so do not match on it.
+
+    MethodWrites:
+      type: string
+      enum: [results, inputs]
+      description: >-
+        What the version a run of the method writes holds beside its parent's inputs:
+        `results`, or `inputs` the method changed and no results.
+
     SolveOptionCondition:
       type: object
       required: [option, values]
@@ -2263,6 +2668,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        method:
+          type: [string, 'null']
+          description: >-
+            One of the methods list_framework_methods lists for the network's framework.
+            Null or left out, the run takes the framework's default method; a name the
+            framework does not declare is refused with 422 `unknown-method`.
         solve_params:
           type: object
           additionalProperties: true
@@ -2547,7 +2958,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, solve_params]
+      required: [id, status, submitted_at, method, solve_params, warnings]
       properties:
         id: {type: string}
         status:
@@ -2600,6 +3011,12 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run that reads a handover in place of a stored network.
+        method:
+          type: string
+          description: >-
+            The method the run runs: the one it was submitted with, or the framework's
+            default method. A run submitted before runs named a method reads as its
+            framework's default method.
         solve_params:
           type: object
           additionalProperties: true
@@ -2612,6 +3029,34 @@ components:
             The network version this run wrote its results onto. Follow it to read
             the solved model. Null until the run reaches an outcome, and for a run that
             writes no new version, such as one that writes a handover.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/RunWarning'}
+          description: >-
+            What a run that succeeded reports about its results, such as a power flow's
+            timesteps that did not converge. Empty until the run succeeds, for a run that
+            failed, and for a run that succeeded before runs kept warnings.
+
+    RunWarning:
+      type: object
+      required: [type, detail]
+      properties:
+        type:
+          $ref: '#/components/schemas/RunWarningType'
+        detail:
+          type: string
+          description: >-
+            The warning as a sentence a page may show. It may be reworded; match on
+            `type`.
+
+    RunWarningType:
+      type: string
+      description: >-
+        What a warning is about, which a client matches on. `pf-not-converged`: some
+        timesteps of a power flow did not converge, which `detail` names, and the version
+        the run wrote names every one in its metadata under `pf_not_converged`.
+      enum:
+        - pf-not-converged
 
     FailureReason:
       type: string
@@ -2659,9 +3104,9 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, composer]
+          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `composer` marks a line Composer wrote itself: that the
+            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
             attempt restarted after a recovery, or how many lines the cap dropped.
         text: {type: string}
 
@@ -2710,17 +3155,29 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
+      required: [id, status, project, name, framework, format, file_name, submitted_at, warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
+        phase:
+          oneOf:
+            - $ref: '#/components/schemas/ImportPhase'
+            - type: 'null'
+          description: >-
+            What a running import is doing: `reading` the file, then `saving` the
+            network. Null unless `status` is `running`.
         project:
           type: string
           description: The project the network goes into; `_unassigned` for none.
         name:
           type: string
           description: The name the new network takes.
-        framework: {type: string}
+        framework:
+          type: string
+          description: The framework of the file format.
+        format:
+          type: string
+          description: The file format the import reads, such as `pypsa-netcdf`.
         file_name:
           type: string
           description: The name the file was uploaded under, without any directory.
@@ -2735,8 +3192,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: >-
-            When the import succeeded or failed. Null until it does. An import that
-            failed before it started has this and no `started_at`.
+            When the import succeeded, failed or was cancelled. Null until it does. An
+            import that failed or was cancelled before it started has this and no
+            `started_at`.
         error:
           type: [string, 'null']
           description: >-
@@ -2773,11 +3231,115 @@ components:
             refuses, or a series holding one, is left out of the network and reported
             with type `network-file-value-left-out`, its message naming the value and
             the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed.
+            the import ends; a failed import keeps those raised before it failed. At
+            most 500 are kept, the first in the order the reader logged them; the server
+            log holds every one.
+        dropped_warnings:
+          type: integer
+          minimum: 0
+          description: >-
+            How many warnings beyond the 500 kept in `warnings` the import logged. 0
+            when it kept them all.
 
     ImportStatus:
       type: string
-      enum: [queued, running, succeeded, failed]
+      description: >-
+        `cancelled` is an import `cancel_import` stopped; it saved no network, and any
+        network it had saved is deleted, unless another write added a version to that
+        network after the cancel, which keeps it.
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    ImportPhase:
+      type: string
+      enum: [reading, saving]
+
+    NetworkExport:
+      type: object
+      description: >-
+        One version of a network on its way to one file, or written to one. Download the
+        file from `/exports/{id}/file` once `status` is `succeeded`.
+      required:
+        [id, status, project, name, version_id, framework, format, file_name, has_file,
+         submitted_at]
+      properties:
+        id: {type: string}
+        status: {$ref: '#/components/schemas/ExportStatus'}
+        project:
+          type: string
+          description: The network's project; `_unassigned` for none.
+        name:
+          type: string
+          description: The network's name.
+        version_id:
+          type: string
+          description: >-
+            The version the export writes, fixed when it was submitted: the current
+            version then, unless the request named another.
+        framework:
+          type: string
+          description: The framework of the file format.
+        format:
+          type: string
+          description: The file format the export writes, such as `pypsa-netcdf`.
+        file_name:
+          type: string
+          description: >-
+            The name the download offers: the network's name with the format's file
+            extension.
+        has_file:
+          type: boolean
+          description: >-
+            Whether the file is still there to download. A full download deletes it, and
+            so does a restart of the server, so a succeeded export can have none. Read
+            this before following the download link.
+        submitted_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the export began writing the file. Null until it does.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the export succeeded, failed or was cancelled. Null until it does. An
+            export that failed or was cancelled before it started has this and no
+            `started_at`.
+        error:
+          type: [string, 'null']
+          description: Why the export failed, in words. Null unless `status` is `failed`.
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/ExportFailureReason'
+            - type: 'null'
+          description: Why the export failed, as a category. Null unless `status` is `failed`.
+
+    ExportStatus:
+      type: string
+      description: >-
+        `cancelled` is an export `cancel_export` stopped; it wrote no file, and every
+        object it had written is deleted.
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    ExportFailureReason:
+      type: string
+      description: >-
+        Why an export failed. The not-found names and `unknown-file-format` match the
+        problem slugs a refusal at submit uses, for a project, network, version or format
+        that went away while the export waited. `network-file-unwritable` is a network
+        the format's writer refused, `out-of-memory` a write over the solve memory limit,
+        `dispatch-error` an export nothing would queue, and `unknown` anything else, which
+        the server log explains.
+      enum:
+        - project-not-found
+        - network-not-found
+        - version-not-found
+        - unknown-file-format
+        - network-file-unwritable
+        - out-of-memory
+        - dispatch-error
+        - unknown
 
     ImportFailureReason:
       type: string
@@ -3535,8 +4097,9 @@ components:
       properties:
         run_id: {type: string}
         objective:
-          type: number
-          description: Objective value of the optimisation.
+          type: [number, 'null']
+          description: Objective value of the optimisation; null for a method that
+            reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -3624,7 +4187,18 @@ paths:
         - name: sort
           in: query
           required: false
-          schema: {type: string, enum: [name, -last_updated_at], default: name}
+          schema:
+            type: string
+            enum: [name, -name, network_count, -network_count, last_updated_at, -last_updated_at]
+            default: name
+          description: A leading `-` sorts descending. Names compare without regard to case.
+        - name: search
+          in: query
+          required: false
+          schema: {type: string}
+          description: |
+            Part of a project's name, in any case, every character literal. Trimmed; blank
+            means no search. Applied before paging, so `total` counts the matches.
       responses:
         '200':
           description: One page of projects in `sort` order, ties by name.
@@ -3749,8 +4323,7 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The new name is taken (`project-exists`), or the project is the reserved
-            unassigned project (`reserved-project`).
+            The new name is taken (`project-exists`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3805,8 +4378,7 @@ paths:
         '409':
           description: >-
             The project still holds networks and `cascade` is not true
-            (`project-has-networks`), or is the reserved unassigned project
-            (`reserved-project`), which is refused first.
+            (`project-has-networks`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3908,12 +4480,12 @@ paths:
       operationId: import_network
       summary: Upload a network file to import as a new network.
       description: |
-        The file is the form's one part, named `file`; the network's name,
-        framework, title and description travel in the query. The import is
-        queued and runs as a job: poll the Location until its status is terminal.
+        The file is the form's one part, named `file`; the network's name, file
+        format, title and description travel in the query. The import is queued
+        and runs as a job: poll the Location until its status is terminal.
 
-        A missing project, a name the project already holds, and a framework this
-        deployment cannot read are refused before the file is kept, and so is a
+        A missing project, a name the project already holds, and a format this
+        deployment cannot import are refused before the file is kept, and so is a
         file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
         by default). Each refusal keeps nothing.
       parameters:
@@ -3924,11 +4496,13 @@ paths:
           description: >-
             The new network's name. It must fit in a URL path segment, so `/`, `?`,
             `#`, a control character, `.` and `..` are refused.
-        - name: framework
+        - name: format
           in: query
           required: true
           schema: {type: string, minLength: 1}
-          description: The framework whose reader reads the file, such as `pypsa`.
+          description: >-
+            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            `GET /capabilities` lists with `can_import`.
         - name: title
           in: query
           required: false
@@ -3984,9 +4558,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error, including a form with no `file` part, or a framework
-            this deployment does not register or has no file reader for
-            (`unknown-framework`).
+            Validation error, including a form with no `file` part, a format this
+            deployment cannot import (`unknown-file-format`), or a format whose
+            framework this deployment does not register (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4004,9 +4578,10 @@ paths:
       operationId: get_import
       summary: Get an import's status.
       description: |
-        Poll this until `status` is `succeeded` or `failed`. A succeeded import
+        Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
+        `phase` says whether it reads the file or saves the network. A succeeded import
         carries the network it wrote; a failed one says why. The uploaded file is
-        deleted either way.
+        deleted in every case.
       responses:
         '200':
           description: The import.
@@ -4015,6 +4590,40 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkImport'}
         '404':
           description: Import not found (`import-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /imports/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [imports]
+      operationId: cancel_import
+      summary: Cancel a queued or running import.
+      description: >-
+        The import reads as `cancelled` at once, with no `phase`. A queued import never
+        starts. A running one stops before its next step and deletes any network it
+        saved, so the name is free again, which is why the answer is 202. The uploaded
+        file is deleted. Cancelling a cancelled import changes nothing and answers 202
+        again.
+      responses:
+        '202':
+          description: The import, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Import not found (`import-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The import succeeded or failed, so its outcome stands and nothing was
+            cancelled (`import-finished`). Or the import saved its network and another
+            write has since added a version to it, so nothing was cancelled, the network
+            stays and the import runs on (`import-finished`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4161,6 +4770,160 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}:export:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [exports]
+      operationId: export_network
+      summary: Export one version of a network to one file.
+      description: |
+        The export is queued and runs as a job: poll the Location until its status is
+        terminal, then download the file from `/exports/{id}/file`. The file is the
+        one the network's framework writes for itself, so a network exports only in a
+        format of its own framework.
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            `GET /capabilities` lists with `can_export`, for the network's framework.
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: The version to export. Left out, the current version.
+      responses:
+        '202':
+          description: Accepted. Location header points at the export resource.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: |
+            The project, the network or the version was not found
+            (`project-not-found`, `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error, including a format this deployment cannot export for the
+            network's framework (`unknown-file-format`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    get:
+      tags: [exports]
+      operationId: get_export
+      summary: Get an export's status.
+      description: |
+        Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
+        says why.
+      responses:
+        '200':
+          description: The export.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    post:
+      tags: [exports]
+      operationId: cancel_export
+      summary: Cancel a queued or running export.
+      description: >-
+        The export reads as `cancelled` at once. A queued export never starts. A running
+        one stops the write of its file, which is why the answer is 202. Every object the
+        export left, its file included, is deleted. Cancelling a cancelled export changes
+        nothing and answers 202 again.
+      responses:
+        '202':
+          description: The export, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkExport'}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The export succeeded or failed, so its outcome stands and nothing was
+            cancelled (`export-finished`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /exports/{id}/file:
+    parameters:
+      - $ref: '#/components/parameters/ExportId'
+    get:
+      tags: [exports]
+      operationId: get_export_file
+      summary: Download an export's file.
+      description: |
+        The file, as an attachment named by the export's `file_name`. The media type
+        follows the file extension: `application/x-netcdf` for `.nc`, and
+        `application/octet-stream` for an extension with no known type. The response
+        streams, so a browser writes the file while it arrives.
+
+        A full download deletes the file, and so does a restart of the server. A
+        download that breaks keeps it, so the client can ask again.
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/x-netcdf:
+              schema: {type: string, format: binary}
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '404':
+          description: Export not found (`export-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The export is queued, running, failed or cancelled, so it has no file
+            (`export-not-succeeded`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: |
+            A full download or a restart of the server deleted the file
+            (`export-file-gone`). Export the version again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}:copy:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -4243,6 +5006,11 @@ paths:
         network already holds writes nothing, and the body reports the current
         version, whatever `If-Match` says.
 
+        A new axis weighs each snapshot 1 in every snapshot weighting, unless
+        `snapshot_weightings` names other values. With the axis the network already
+        holds, `snapshot_weightings` replaces its weightings as
+        `PUT …/snapshot-weightings` does, and writes nothing when they are the same.
+
         While any input series is held, every change is refused: extending,
         reordering, relabelling and cutting alike, because each series is aligned to
         the axis by position. Remove the series first.
@@ -4287,8 +5055,128 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error (`validation-failed`): the body names no timesteps, or
-            names another field, a label is blank, not a string or repeated, or the
+            A snapshot weighting cannot be used (`/problems/invalid-snapshot-weightings`),
+            as `PUT …/snapshot-weightings` refuses it. Or a validation error
+            (`validation-failed`): the body names no timesteps, or names another field,
+            a label is blank, not a string or repeated, or the `If-Match` is not one
+            strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/snapshot-weightings:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_snapshot_weightings
+      summary: Read a network's snapshot weightings.
+      description: |
+        Every snapshot weighting the network's framework declares, with one value
+        for each snapshot. A snapshot weighting is the number of hours one snapshot
+        stands for in a solve. A framework that declares none answers none.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+      responses:
+        '200':
+          description: The weightings, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSnapshotWeightings'}
+        '404':
+          description: |
+            The project, the network or the version was not found
+            (`project-not-found`, `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [networks]
+      operationId: write_network_snapshot_weightings
+      summary: Replace a network's snapshot weightings.
+      description: |
+        Saves a new version holding the weightings sent, in place of every one the
+        network held. A weighting the framework declares and the body leaves out is
+        1 at every snapshot. Its results are dropped and the network reports
+        `not_run`, as for any other edit. The weightings the network already holds
+        write nothing, and the body reports the current version, whatever
+        `If-Match` says.
+
+        The weightings change no timestep label, so they can be written while the
+        network holds input series.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SnapshotWeightings'}
+      responses:
+        '200':
+          description: The version holding the weightings.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
+            names is reported this way too, so the client reads the network again
+            first. The weightings the network already holds are not refused, even
+            with a stale `If-Match`: they answer `200` with the current version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A weighting cannot be used (`/problems/invalid-snapshot-weightings`):
+            `errors` holds one entry per problem. A name the framework does not
+            declare, or a count of values that is not the snapshot count, is located
+            at the name, as `objective`; a value that is negative or not finite is
+            located at the name and its 0-based snapshot index, as `objective[3]`.
+            Or a validation error (`validation-failed`): the body names no
+            weightings, or names another field, a value is not a number, or the
             `If-Match` is not one strong entity-tag.
           content:
             application/problem+json:
@@ -4616,6 +5504,10 @@ paths:
         solved again; the results of earlier versions stay readable with `version`.
         Keeping every label writes nothing, and the body reports the current version,
         whatever `If-Match` says. A network holding no series is sliced the same way.
+
+        Each snapshot weighting keeps the value of each kept snapshot. `warnings`
+        says what the version answered holds that a solve may not expect, such as
+        investment costs charged for part of a year (`part-year-investment`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -4625,12 +5517,12 @@ paths:
             schema: {$ref: '#/components/schemas/TimestepsSlice'}
       responses:
         '200':
-          description: The version holding the sliced axis.
+          description: The version holding the sliced axis, with what it warns about.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/TimestepsSliceWrite'}
         '404':
           description: Project or network not found (`project-not-found`, `network-not-found`).
           content:
@@ -5329,8 +6221,9 @@ paths:
       description: |
         What differs from one version to another, whichever derives from which:
         the components added, removed and changed field by field, the time axis,
-        the description, the custom constraints by name, and the input series by
-        identity and length. Each version's results are left out, and no series'
+        the description, the custom constraints by name, the snapshot weightings
+        by name, and the input series by identity and length. Each version's
+        results are left out, and no series'
         values are read, so this is cheap whatever the network's size.
 
         Comparing a version with itself answers no difference. A file-backed
@@ -5612,6 +6505,19 @@ paths:
         operations undo each other, writes nothing, and the body reports the
         current version, whatever `If-Match` names. On a file-backed
         warehouse, which keeps one version, a batch is one write.
+
+        Sent as `multipart/form-data`, the body is a `batch` part, the batch
+        as JSON, then an optional `series` part, a `SeriesPatch`, and the
+        operations and the series are saved as one version. The series part
+        is read as it arrives, never held whole. It names each component as
+        the batch leaves it: by its new name after a rename, and a series of
+        a component the batch creates is written with it; a series of a
+        component the batch deletes, or under a name the batch renames away
+        from, is refused. A refused operation is located as above, and a
+        refused series as `PATCH /projects/{project}/networks/{name}/series`
+        locates it. A form whose operations and series change nothing writes
+        nothing, and the body reports the current version. Each part may be
+        sent as a field or as a file; any other part is skipped.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -5619,6 +6525,11 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/ComponentBatch'}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/ComponentBatchWithSeries'}
+            encoding:
+              batch: {contentType: application/json}
+              series: {contentType: application/json}
       responses:
         '200':
           description: What each operation left, and the version the batch saved.
@@ -5642,7 +6553,8 @@ paths:
             one `errors` entry per referrer, located as
             `<component_type>.<name>.<attribute>`), or another request changed
             the network while this one was being written
-            (`/problems/version-conflict`).
+            (`/problems/version-conflict`), which for a form also covers a
+            network that no longer holds what the batch was applied to.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5670,6 +6582,15 @@ paths:
             an operation wrote is located at `operations[n].<attribute>`, for
             the last operation that wrote it; every other problem keeps its
             own `<component_type>.<name>.<attribute>` location.
+
+            A form with no `batch` part, a `series` part before it, or a
+            `batch` part that is not a batch is `validation-failed`, located
+            at `body.batch` or `body.series`, or at the field under
+            `body.batch.`. A `series` part that is not a series change is
+            `malformed-series-change`, and a series the network cannot take is
+            `invalid-uploaded-series`, with one `errors` entry per series
+            located by its identifier. With a stale `If-Match`, a refused
+            series is answered 412, as a refused operation is.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6280,6 +7201,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             Validation error: the body's `component_type` names a
@@ -6638,7 +7564,7 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
         offers only what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -6657,6 +7583,51 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SolveOptionPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/methods:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_methods
+      summary: List the methods a run of a network on this framework may take.
+      description: |
+        The default method first, which a run that names no `method` takes, then the
+        others in the order the framework declares them. Each says what the version a
+        run solves must hold, what the version it writes holds, whether it reports an
+        objective, and the options it takes in `solve_params`. A choice that depends on
+        the machine offers only what this deployment can solve with, as
+        list_framework_solve_options does, which lists the default method's options.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/Descriptions'
+      responses:
+        '200':
+          description: Every method the framework declares.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: >-
+                A digest of the framework's `revision` and of each method's options as
+                served, quoted, so it moves when either does, and when `descriptions`
+                does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunMethodPage'}
         '304':
           description: The listing named by If-None-Match is still current.
           headers:
@@ -6748,6 +7719,34 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/methods:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [runs]
+      operationId: list_network_methods
+      summary: Say which methods can run on the network's latest version.
+      description: |
+        Each method the network's framework declares, in the order
+        list_framework_methods lists them, with whether a run of it can start from
+        the network's latest version. A method that cannot names, as its `reason`,
+        the first of its preconditions the version does not meet: the same slug
+        create_run refuses a run of that method with (`method-not-applicable`).
+      responses:
+        '200':
+          description: Every method the framework declares.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMethodPage'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/runs:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -6771,9 +7770,11 @@ paths:
         run and starts no further attempt; submit again without the key to run
         the network once more.
 
-        The optional body's `solve_params` chooses how the network is solved, from
-        the options list_framework_solve_options publishes for its framework. Left
-        out, or empty, the run is solved with the framework's defaults.
+        The optional body's `method` names one of the methods list_framework_methods
+        publishes for its framework; left out, the run takes the framework's default
+        method. Its `solve_params` chooses how the network is solved, from that
+        method's options. Left out, or empty, the run is solved with the method's
+        defaults.
 
         Send an `If-Match` naming the version to solve, as the confirmation that
         led to the run showed it. While that version is still the network's
@@ -6803,7 +7804,11 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The Idempotency-Key was already used for a different network.
+          description: |
+            The Idempotency-Key was already used for a different network, or the
+            network's version does not meet a precondition of the `method`
+            (`method-not-applicable`, whose `reason` names the first it does not
+            meet), so no run was queued.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6819,9 +7824,13 @@ paths:
           description: |
             The network is not runnable (e.g. no components), the
             Idempotency-Key was blank, the `If-Match` is not one strong
-            entity-tag, or a solve param is not one the framework
+            entity-tag, the `method` is not one the framework declares
+            (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`).
+            param, located as `body.solve_params.<name>`). An objective weighting of
+            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
+            `errors` entry for each such snapshot, up to 20, located as
+            `objective[<index>]` from 0 and naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6850,7 +7859,7 @@ paths:
           schema: {type: string, minLength: 1}
           description: >-
             Keep only the runs of this project's networks. `_unassigned` names the
-            reserved project that holds networks filed under no project.
+            project that holds networks filed under no project.
         - name: network
           in: query
           required: false
@@ -6902,9 +7911,9 @@ paths:
         '409':
           description: |
             A run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7036,9 +8045,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of five. The run is not in a terminal state yet, so retry after
+            One of six. The run is not in a terminal state yet, so retry after
             polling (`/problems/run-unfinished`). It was cancelled, so it has no
-            results and no retry finds any (`/problems/run-cancelled`). It
+            results and no retry finds any (`/problems/run-cancelled`). Its method
+            changes inputs and writes no results, so no retry finds any
+            (`/problems/run-wrote-no-results`). It
             succeeded and the results it produced cannot be read
             (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
@@ -7076,9 +8087,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7116,9 +8127,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/derived-values` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7164,8 +8175,8 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`.
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

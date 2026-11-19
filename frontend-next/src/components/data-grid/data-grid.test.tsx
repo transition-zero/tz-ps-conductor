@@ -3,17 +3,26 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
+import { createRef } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { gridTheme } from "@/components/data-grid/theme";
 import {
+	act,
 	renderWithQuery as render,
+	// biome-ignore lint/plugin/no-bare-render: the locale test supplies its own I18nProvider.
 	render as renderBare,
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "@/test/render";
-import { DataGrid, type DataGridColumn, gridEdition } from ".";
-import { gridTestId } from "./testing";
-import { gridTheme } from "./theme";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridHandle,
+	gridEdition,
+} from ".";
 
 interface Plant {
 	id: string;
@@ -262,7 +271,7 @@ test("Enter on a cell holding a select moves focus into it", async () => {
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
-test("a sortable header announces its hint in Composer's words", async () => {
+test("a sortable header announces its hint in Conductor's words", async () => {
 	// Arrange
 	render(
 		<DataGrid
@@ -281,7 +290,7 @@ test("a sortable header announces its hint in Composer's words", async () => {
 	expect(await screen.findByText(/Press Enter to sort/)).toBeInTheDocument();
 });
 
-test("an empty table says so in Composer's words", async () => {
+test("an empty table says so in Conductor's words", async () => {
 	// Act
 	render(
 		<DataGrid
@@ -364,7 +373,7 @@ test("under .dark the header and rows take the dark tokens", async () => {
 	expect(row).not.toBeNull();
 	expect(token("--card")).not.toBe(lightCard);
 	expect(getComputedStyle(header as Element).color).toBe(
-		token("--muted-foreground"),
+		token("--foreground-secondary"),
 	);
 	expect(getComputedStyle(row as Element).backgroundColor).toBe(
 		token("--card"),
@@ -425,13 +434,17 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 				: gridTestId.autoGroupCell("row-group-technology-wind"),
 		),
 	).toHaveTextContent("wind");
-	expect(
-		await screen.findByTestId(
-			community
-				? gridTestId.textFilterInstanceInput(technologyFilter)
-				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-		),
-	).toBeInTheDocument();
+	// The filter popup can re-render after it opens, so the input is queried again until
+	// the one in the page is found, not held from a first render.
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(
+				community
+					? gridTestId.textFilterInstanceInput(technologyFilter)
+					: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+			),
+		).toBeInTheDocument(),
+	);
 });
 
 test("a numeric column with a class of its own stays right-aligned", async () => {
@@ -598,4 +611,219 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	);
 	expect(popup).toHaveAttribute("placeholder", "Traduit");
 	expect(document.body).not.toHaveTextContent("Contains");
+});
+
+const SORT_COLUMNS: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name", sortingOrder: ["asc", "desc", null] },
+	{
+		field: "capacity",
+		headerName: "Capacity",
+		sortingOrder: ["desc", "asc", null],
+	},
+];
+
+const rowOrder = () =>
+	screen
+		.getAllByRole("row")
+		.slice(1)
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-rowindex")) -
+				Number(b.getAttribute("aria-rowindex")),
+		)
+		.map((row) => row.getAttribute("row-id"));
+
+test("a controlled sort shows its arrow and leaves the rows in the order given", async () => {
+	// Arrange
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "name", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	expect(name).toHaveAttribute("aria-sort", "descending");
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "capacity", direction: "asc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("columnheader", { name: /^Capacity/ }),
+		).toHaveAttribute("aria-sort", "ascending"),
+	);
+	expect(name).toHaveAttribute("aria-sort", "none");
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+});
+
+test("under a controlled sort, rows that arrive in a new order show in that order", async () => {
+	// Arrange
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "capacity", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={[...PLANTS].reverse()}
+			sort={{ colId: "capacity", direction: "desc" }}
+			onSortChange={() => {}}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(rowOrder()).toEqual(["p3", "p2", "p1"]));
+});
+
+test("a header click asks for the next step of that column's cycle", async () => {
+	// Arrange
+	const onSortChange = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={{ colId: "name", direction: "desc" }}
+			onSortChange={onSortChange}
+		/>,
+	);
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	const capacity = screen.getByRole("columnheader", { name: /^Capacity/ });
+
+	// Act
+	await userEvent.click(within(name).getByText("Name"));
+	await userEvent.click(within(capacity).getByText("Capacity"));
+
+	// Assert
+	expect(onSortChange.mock.calls).toEqual([
+		[null],
+		[{ colId: "capacity", direction: "desc" }],
+	]);
+	expect(name).toHaveAttribute("aria-sort", "descending");
+	expect(capacity).toHaveAttribute("aria-sort", "none");
+	expect(rowOrder()).toEqual(["p1", "p2", "p3"]);
+});
+
+const tick = async (rowId: string) =>
+	userEvent.click(
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox(rowId)),
+	);
+
+const lastTicked = (onSelectionChange: ReturnType<typeof vi.fn>) =>
+	((onSelectionChange.mock.lastCall?.[0] ?? []) as Plant[]).map(plantId).sort();
+
+test("ticked rows are reported, and the header box ticks every row on the page", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	await tick("p1");
+	await tick("p3");
+
+	// Assert
+	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p3"]);
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p2", "p3"]);
+});
+
+test("new rows clear the ticks, and so does deselectAll", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	await tick("p1");
+	await tick("p2");
+
+	// Act
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[...PLANTS].reverse()}
+			onSelectionChange={onSelectionChange}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+	await tick("p3");
+	expect(lastTicked(onSelectionChange)).toEqual(["p3"]);
+	act(() => grid.current?.deselectAll());
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+});
+
+test("a click in the tick column beside the box does not open the row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+			onSelectionChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	const cell = screen
+		.getByTestId(gridTestId.selectionColumnCheckbox("p1"))
+		.closest("[col-id=ag-Grid-SelectionColumn]");
+
+	// Act
+	await userEvent.click(cell as Element);
+
+	// Assert
+	expect(onRowOpen).not.toHaveBeenCalled();
 });

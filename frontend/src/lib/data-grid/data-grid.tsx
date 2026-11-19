@@ -21,6 +21,7 @@ import type {
 import { AgGridReact } from "ag-grid-react";
 import {
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -48,6 +49,7 @@ import {
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
+import { useDoubleClickCaret } from "./double-click-caret";
 import type { EditorContext } from "./editor";
 import { type GridCell, type PastedCell, pastedCells } from "./paste";
 import { gridEdition } from "./register";
@@ -126,6 +128,9 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
 	// own text.
 	onUndo?: () => void;
+	// Space on a range of two or more cells. Answers whether it took the key; if not,
+	// Space goes on to the focused cell as usual.
+	onCellRangeSpace?: (range: CellRange) => boolean;
 	// The selected rectangle, or else the focused cell, after each change to either:
 	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
 	// that takes a range is focused.
@@ -247,6 +252,38 @@ function exportCsv<TRow>(
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
+const SCROLLER = ".ag-body-horizontal-scroll-viewport";
+
+function useMoreToTheRight(area: RefObject<HTMLDivElement | null>) {
+	const [more, setMore] = useState(false);
+	const check = useCallback(() => {
+		const scroller = area.current?.querySelector<HTMLElement>(SCROLLER);
+		setMore(
+			scroller != null &&
+				scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1,
+		);
+	}, [area]);
+	useEffect(() => {
+		const element = area.current;
+		if (element === null) {
+			return;
+		}
+		const onScroll = (event: Event) => {
+			if (event.target instanceof Element && event.target.matches(SCROLLER)) {
+				check();
+			}
+		};
+		element.addEventListener("scroll", onScroll, true);
+		const observer = new ResizeObserver(check);
+		observer.observe(element);
+		return () => {
+			element.removeEventListener("scroll", onScroll, true);
+			observer.disconnect();
+		};
+	}, [area, check]);
+	return { more, check };
+}
+
 export function DataGrid<TRow>({
 	"aria-label": label,
 	columns,
@@ -275,6 +312,7 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onUndo,
+	onCellRangeSpace,
 	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
@@ -285,6 +323,11 @@ export function DataGrid<TRow>({
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
 
+	// AG Grid ends the edit on its own listener before React's bubble phase, so whether
+	// Escape met an open editor is read in the capture phase. The Escape that ends an
+	// edit then stops here instead of closing a sheet or dialog around the grid.
+	const escapeEndsEdit = useRef(false);
+
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
 		api: gridApi,
@@ -293,6 +336,7 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onUndo,
+		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
 	const [menuRange, setMenuRange] = useState<CellRange>();
@@ -300,9 +344,26 @@ export function DataGrid<TRow>({
 		menuItems === undefined || menuRange === undefined
 			? []
 			: menuItems(menuRange);
+	const doubleClick = useDoubleClickCaret();
 	const editorContext = useMemo(
-		(): EditorContext => ({ shownRange: range.shown }),
-		[range.shown],
+		(): EditorContext => ({
+			shownRange: range.shown,
+			caretIn: doubleClick.caretIn,
+		}),
+		[range.shown, doubleClick.caretIn],
+	);
+	const areaElement = useRef<HTMLDivElement>(null);
+	const attach = useCallback(
+		(element: HTMLDivElement | null) => {
+			areaElement.current = element;
+			const detachRange = range.attach(element);
+			const detachClick = doubleClick.attach(element);
+			return () => {
+				detachRange?.();
+				detachClick?.();
+			};
+		},
+		[range.attach, doubleClick.attach],
 	);
 	const defaultColDef = useMemo(
 		() =>
@@ -312,6 +373,8 @@ export function DataGrid<TRow>({
 		[range.cellClassRules],
 	);
 	const box = useRef<HTMLDivElement>(null);
+	const { more: moreToTheRight, check: checkOverflow } =
+		useMoreToTheRight(areaElement);
 	const measured = useRef(onMeasured);
 	const reported = useRef(false);
 	useLayoutEffect(() => {
@@ -428,9 +491,21 @@ export function DataGrid<TRow>({
 		exportName !== undefined;
 
 	const area = (
+		// biome-ignore lint/a11y/noStaticElementInteractions: it watches the keys of the grid's own cells and editors, and takes none itself.
 		<div
-			className={fitRows ? undefined : "min-h-0 flex-1"}
-			ref={range.attach}
+			className={fitRows ? "relative" : "relative min-h-0 flex-1"}
+			ref={attach}
+			onKeyDownCapture={(event) => {
+				escapeEndsEdit.current =
+					event.key === "Escape" &&
+					(grid.current?.api?.getEditingCells().length ?? 0) > 0;
+			}}
+			onKeyDown={(event) => {
+				if (escapeEndsEdit.current) {
+					escapeEndsEdit.current = false;
+					event.stopPropagation();
+				}
+			}}
 			onPaste={
 				onPaste &&
 				((event) => {
@@ -501,6 +576,10 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
+					// A control that marks itself leaves Enter to the grid's own use of it.
+					if (target.querySelector("[data-enter-skips]") !== null) {
+						return;
+					}
 					const control = target.querySelector(OWN_CLICK);
 					if (control instanceof HTMLElement) {
 						if (control.matches("a, button")) {
@@ -528,7 +607,17 @@ export function DataGrid<TRow>({
 				context={editorContext}
 				quickFilterText={quickFilter}
 				domLayout={fitRows ? "autoHeight" : "normal"}
+				onGridSizeChanged={checkOverflow}
+				onDisplayedColumnsChanged={checkOverflow}
+				onColumnResized={checkOverflow}
 			/>
+			{moreToTheRight && (
+				<div
+					aria-hidden
+					data-grid-more-right=""
+					className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-linear-to-l from-foreground/15 to-transparent"
+				/>
+			)}
 		</div>
 	);
 

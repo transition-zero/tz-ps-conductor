@@ -15,7 +15,7 @@ export type RestartableBackend = {
 export type ApplyResult =
 	| { readonly outcome: "applied"; readonly backend: ReadyBackend }
 	/** The previous document is back and the backend starting on it. A `RootInUseError`
-	 * means another Composer holds the folder; a `BackendStartError` has the exit. */
+	 * means another Conductor holds the folder; a `BackendStartError` has the exit. */
 	| { readonly outcome: "rolled back"; readonly error: Error }
 	/** The new document could not be written; the previous one is in the file, and the
 	 * backend starting on it. */

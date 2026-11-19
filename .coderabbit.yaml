@@ -2,6 +2,14 @@
 # Docstrings follow the Comments rules in CLAUDE.md, which ask for as few as possible;
 # a coverage threshold asks for the opposite.
 reviews:
+  # Generated files. Their sources and generators are still reviewed.
+  path_filters:
+    - "!**/*.gen.ts"
+    - "!**/*.gen.json"
+    - "!frontend-sdk/src/generated/**"
+    - "!frontend-sdk/src/expressions/generated/**"
+    - "!backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/**"
+    - "!backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/**"
   pre_merge_checks:
     docstrings:
       mode: "off"

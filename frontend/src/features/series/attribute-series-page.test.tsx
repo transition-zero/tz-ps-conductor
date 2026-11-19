@@ -1,14 +1,14 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -585,7 +585,7 @@ test("Fill down above the grid writes the selected range into the series draft, 
 	);
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0");
 	expect(
-		await screen.findByRole("region", { name: "Series draft" }),
+		await screen.findByRole("region", { name: "Draft" }),
 	).toHaveTextContent("2 series changed");
 	await user.click(
 		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(

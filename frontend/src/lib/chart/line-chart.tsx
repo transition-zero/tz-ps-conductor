@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -333,6 +333,21 @@ function isWhole(values: ArrayLike<number> | undefined): boolean {
 	return seen;
 }
 
+function isoAxisLabels(
+	_u: uPlot,
+	splits: number[],
+	_axisIdx: number,
+	_foundSpace: number,
+	foundIncr: number,
+): string[] {
+	return splits.map((at) => {
+		const iso = new Date(at * 1000).toISOString();
+		return foundIncr >= DAY
+			? iso.slice(0, 10)
+			: `${iso.slice(0, 10)}\n${iso.slice(11, foundIncr < 60 ? 19 : 16)}`;
+	});
+}
+
 // The labels' own width, the tick and the gap, so a long number is not cut.
 function widestLabel(
 	u: uPlot,
@@ -350,6 +365,15 @@ function widestLabel(
 		...values.map((text) => u.ctx.measureText(text).width / uPlot.pxRatio),
 	);
 	return Math.ceil(widest) + (axis.ticks?.size ?? 10) + (axis.gap ?? 5);
+}
+
+// uPlot pads the right by half the y axis, less than half a date label centred on the
+// last tick.
+function halfDateLabel(u: uPlot): number {
+	u.ctx.font = u.axes[0]?.font?.[0] ?? u.ctx.font;
+	return (
+		Math.ceil(u.ctx.measureText("0000-00-00").width / uPlot.pxRatio / 2) + 2
+	);
 }
 
 function drawChart(
@@ -384,6 +408,10 @@ function drawChart(
 			? [xs[0] as number, xs[initialSteps - 1] as number]
 			: undefined;
 	let kept: number[] = [];
+	// The view carries one extra point a step past the last, so the last step has width.
+	let tailed = false;
+	const lastStep =
+		xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1;
 	let dragging = false;
 	let bandBox: HTMLDivElement | undefined;
 
@@ -422,6 +450,9 @@ function drawChart(
 		const to =
 			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
+		if (to === last && kept.length > 0 && kept[kept.length - 1] !== last) {
+			kept.push(last);
+		}
 		if (kept.length > 0) {
 			const first =
 				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));
@@ -431,14 +462,23 @@ function drawChart(
 					: Math.max(first, firstIndexAbove(xs, zoom[1]) - 1);
 			on.onView(first, final);
 		}
+		tailed = kept[kept.length - 1] === last;
+		const x = kept.map((index) => xs[index] as number);
+		if (tailed) {
+			x.push((xs[last] as number) + lastStep);
+		}
 		return [
-			Float64Array.from(kept, (index) => xs[index] as number),
-			...lines.map((ys) =>
-				kept.map((index) => {
+			Float64Array.from(x),
+			...lines.map((ys) => {
+				const values = kept.map((index) => {
 					const value = ys[index] as number;
 					return Number.isNaN(value) ? null : value;
-				}),
-			),
+				});
+				if (tailed) {
+					values.push(isWhole(ys) ? (values[values.length - 1] ?? null) : null);
+				}
+				return values;
+			}),
 		];
 	};
 
@@ -478,12 +518,15 @@ function drawChart(
 					},
 				}),
 			},
-			...(compact && { padding: [2, 2, 2, 2] }),
+			padding: compact
+				? [2, 2, 2, 2]
+				: [null, isDated ? halfDateLabel : null, null, null],
 			axes: compact
 				? [{ show: false }, { show: false }]
 				: [
 						{
 							...axis,
+							...(isDated && { space: 80, values: isoAxisLabels }),
 							...(timestep !== undefined && {
 								incrs: TIME_INCREMENTS.filter((span) => span >= timestep),
 							}),
@@ -534,7 +577,7 @@ function drawChart(
 						on.onHover(
 							dragging || index === null || index === undefined
 								? undefined
-								: kept[index],
+								: (kept[index] ?? (tailed ? last : undefined)),
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},

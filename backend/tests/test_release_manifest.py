@@ -110,17 +110,27 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     project = _committed()["project"]
 
     assert project["scripts"] == {
-        "tz-ps-composer": "tz_ps_app.__main__:main",
+        "tz-ps-conductor": "tz_ps_app.__main__:main",
         "tz-ps-http": "tz_ps_http.__main__:main",
     }
     assert project["entry-points"] == {
-        "tz_ps_composer.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
-        "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
+        "tz_ps_conductor.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
+        "tz_ps_conductor.network_file_formats": {"pypsa-netcdf": "tz_ps_files_pypsa:PyPSANetCDF"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
-        "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
-        "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
+        "tz_ps_conductor.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
+        "tz_ps_conductor.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
         "tz_ps_workflow.steps": {"workflow": "tz_ps_workflow.steps"},
-        "tz_ps_composer.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
+        "tz_ps_conductor.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
+        "tz_ps_datawarehouse.warehouses": {
+            "GIT": "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend",
+            "NON_VERSIONED": (
+                "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends"
+                ":NonVersionedBackend"
+            ),
+            "POSTGRESQL": (
+                "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
+            ),
+        },
     }
 
 
@@ -180,7 +190,7 @@ def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
         if path.parent.name not in _not_released_directories()
     )
 
-    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_composer", *shipped]
+    assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_conductor", *shipped]
     assert hatch["artifacts"] == ["libs/tz_ps_app/src/tz_ps_app/static"]
 
 
@@ -193,7 +203,7 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
     assert {
         "tz-ps-testing",
         "tz-ps-calliope",
-        "tz-ps-reader-calliope",
+        "tz-ps-files-calliope",
         "tz-ps-solver-calliope",
     } == gen._NOT_RELEASED
     assert shipped & _not_released_directories() == set()
@@ -237,7 +247,9 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize(
+    "version", ["1.2.3", "0.1.1.dev20261005", "1.3.0rc1", "1.3.0b12", "0.0.0+pr459.596f3f9"]
+)
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 

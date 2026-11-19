@@ -3,26 +3,31 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import {
-	getGetFrameworkMeasuresQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
-import { useMemo, useState } from "react";
 import {
 	checkConstraint,
 	checkDerived,
 	type FindAttribute,
 	type FindMeasure,
-} from "#/lib/expressions/check";
-import type { Range } from "#/lib/expressions/expression-text";
-import { namedReferences } from "#/lib/expressions/names";
-import { utf16Range } from "#/lib/expressions/position";
-import type { ExpressionMode, SyntaxRefusal } from "#/lib/expressions/syntax";
+} from "@tz-ps-conductor/sdk/expressions/check";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+import {
+	type Range,
+	utf16Range,
+} from "@tz-ps-conductor/sdk/expressions/position";
+import type {
+	ExpressionMode,
+	SyntaxRefusal,
+} from "@tz-ps-conductor/sdk/expressions/syntax";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useMemo, useState } from "react";
 import {
 	fieldOfFilterKey,
 	typeFieldsQueryOptions,
@@ -244,7 +249,10 @@ function factsOf({
 			unsure = true;
 			return undefined;
 		}
-		return { overTime: measure.dimensions.includes("time") };
+		return {
+			overTime: measure.dimensions.includes("time"),
+			componentTypes: measure.component_types ?? undefined,
+		};
 	};
 	return {
 		find,

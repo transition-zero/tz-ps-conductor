@@ -48,7 +48,7 @@ import type {
 const SHOWN_KEYS: readonly OwnedKey[] = [
 	"storage.root_path",
 	"storage.warehouse_kind",
-	"storage.git_path",
+	"storage.warehouse_settings.git_path",
 	"durable.worker_concurrency",
 	"compute.solve_memory_fraction",
 	"compute.solve_memory_limit_bytes",
@@ -66,7 +66,7 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 const SETTING_NAMES: Record<OwnedKey, string> = {
 	"storage.root_path": "Data folder",
 	"storage.warehouse_kind": "Version history",
-	"storage.git_path": "Git program",
+	"storage.warehouse_settings.git_path": "Git program",
 	"durable.worker_concurrency": "Solves at once",
 	"compute.solve_memory_fraction": "Memory for all solves",
 	"compute.solve_memory_limit_bytes": "Memory for all solves",
@@ -88,7 +88,7 @@ export interface SettingsControllerOptions {
 	readonly backend: RestartableBackend;
 	/** Runs queued or running; `undefined` while the backend is down. */
 	countRuns(): Promise<number | undefined>;
-	/** Whether the backend finds a git with no `storage.git_path`. */
+	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	isGitInstalled(): boolean;
 	/** Called as an apply begins, before the backend stops. */
 	onApplying(): void;
@@ -389,7 +389,7 @@ export class SettingsController {
 		}
 		const gitError = this.#checkGit(settings, changes);
 		if (gitError !== undefined) {
-			all["storage.git_path"] = gitError;
+			all["storage.warehouse_settings.git_path"] = gitError;
 		}
 		const checked = new Set([...SHOWN_KEYS, ...keysOf(changes)]);
 		return Object.fromEntries(
@@ -405,11 +405,11 @@ export class SettingsController {
 	): string | undefined {
 		const touched =
 			Object.hasOwn(changes, "storage.warehouse_kind") ||
-			Object.hasOwn(changes, "storage.git_path");
+			Object.hasOwn(changes, "storage.warehouse_settings.git_path");
 		if (!touched || settings["storage.warehouse_kind"] !== "GIT") {
 			return undefined;
 		}
-		const program = settings["storage.git_path"];
+		const program = settings["storage.warehouse_settings.git_path"];
 		if (program === undefined) {
 			return this.#options.isGitInstalled()
 				? undefined
@@ -424,7 +424,7 @@ export class SettingsController {
 }
 
 const POLL_MS = 10_000;
-const ROLLED_BACK = "so Composer went back to the previous settings.";
+const ROLLED_BACK = "so Conductor went back to the previous settings.";
 
 function keysOf(changes: Partial<OwnedSettings>): OwnedKey[] {
 	return Object.keys(changes) as OwnedKey[];
@@ -442,12 +442,12 @@ function describeResult(
 		case "not written":
 			return {
 				outcome: result.outcome,
-				message: `Composer could not write ${file}, so it kept the previous settings.`,
+				message: `Conductor could not write ${file}, so it kept the previous settings.`,
 			};
 		case "not restored":
 			return {
 				outcome: result.outcome,
-				message: `Composer could not put back the previous settings in ${file}.`,
+				message: `Conductor could not put back the previous settings in ${file}.`,
 			};
 		case "rolled back":
 			return {
@@ -459,7 +459,7 @@ function describeResult(
 
 function describeRollback(error: Error, keys: readonly OwnedKey[]): string {
 	if (error instanceof RootInUseError) {
-		return `Another Composer is using that folder, ${ROLLED_BACK}`;
+		return `Another Conductor is using that folder, ${ROLLED_BACK}`;
 	}
 	const names = joinNames([...new Set(keys.map((key) => SETTING_NAMES[key]))]);
 	return error instanceof BackendStartError && isRefusalExit(error.exit)

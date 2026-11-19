@@ -1,6 +1,6 @@
 # Backend
 
-Python backend for the TZ Power System Composer. Managed with **uv** and built
+Python backend for Conductor. Managed with **uv** and built
 with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
 environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
 tests 3.14.
@@ -13,7 +13,7 @@ backend/
   Makefile                # common tasks (see below)
   alembic.ini             # exists for `alembic revision`; nothing reads it at runtime
   src/
-    tz_ps_composer/       # the application package (import as `tz_ps_composer`)
+    tz_ps_conductor/      # the application package (import as `tz_ps_conductor`)
   libs/                   # the workspace members, one package each (tz_ps_models, …)
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
@@ -44,7 +44,7 @@ stays here.
 - `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
-- `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
+- `src/CLAUDE.md` (`tz_ps_conductor`): the component handle's dry run, the by-name
   `Project`/`Network` shape.
 
 ## Commands
@@ -60,7 +60,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
+| `make pypsa-coverage` | Run the PyPSA coverage notebooks. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -68,7 +68,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
 | `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
-| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype (or a parameter's, when it records one), or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
@@ -114,8 +114,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
-  under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
+- **The PyPSA coverage notebooks run on demand, not in CI, except those marked
+  `pypsa_weightings`** (owner, 2026-10-21 and 2026-11-06). The notebooks under
+  `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
@@ -133,6 +134,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
+- **A wrong test-suite setting raises `pytest.UsageError`** (owner, 2026-11-06): an
+  option, an environment variable or a list file such as
+  `tests/postgresql_expected_failures.txt`. The run then stops before any test, with the
+  message and no traceback. Do not add an error type of its own.
 - **The test process never resets or replaces an OpenTelemetry global provider.**
   `ProxyTracer` caches the first real tracer it resolves, so a reset leaves a module-level
   tracer bound to the old provider. A scenario that needs a process with no backend-owned
@@ -148,9 +153,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   feature-specific names (`series_context`), and define shared wording once.
 
   Unit tests, including those under `libs/*/tests/`, stay plain pytest. BDD is for
-  app-level acceptance behaviour, except the HTTP surface, which is covered by scenarios
-  only. HTTP and library scenarios share no driver: an HTTP scenario names the status
-  code, media type and problem slug it expects.
+  app-level acceptance behaviour: a scenario describes behaviour. A check that names a
+  route, status code, media type, JSON body or problem slug is plain pytest under
+  `tests/contract/`, and a scenario in `tests/acceptance/` names none of them. In
+  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario there
+  names the status code, media type and problem slug it expects.
 
   **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
   or `unversioned`, through the `storage_by_backend` fixture. A step that writes its own
@@ -173,7 +180,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   extra is for a driver a contract never imports, so a package that needs only the
   contract does not carry it: `tz-ps-datawarehouse`'s `sqlite` and `postgresql`. A package
   whose own code builds such an adapter depends on the extra, as
-  `tz-ps-composer-backend` does on `sqlite` for `build_run_store`.
+  `tz-ps-conductor-backend` does on `sqlite` for `build_run_store`.
 - **A deployment installs one database, the one `DATABASE` names.** The root package's
   `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
   names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
@@ -187,11 +194,13 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One distribution holds one object store backend, and names it.** An S3 or GCS adapter
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
-- **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
-  point,** and nothing imports it by name.
+- **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
+  point,** and nothing imports it by name. A kind of warehouse does the same under
+  `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
-  `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
-  library's records never reach the file, even at `WARNING`.
+  `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
+  library reaches the file through the root, so when a solver lowers its logger for the
+  run log, its detail fills the process log too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing
@@ -203,15 +212,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `UndeclaredComponentWarning`; building one is refused. A test that needs a framework
   name no package owns uses the `register_stub_framework` fixture in `tests/conftest.py`.
 - **Every registry read discovers first.** `tz_ps_models` loads no entry points, so
-  importing `tz_ps_composer.dependencies` installs discovery through
+  importing `tz_ps_conductor.dependencies` installs discovery through
   `Framework.set_discovery`. The first registry read in a process therefore configures
   logging from the config, and the package loggers stop propagating: a notebook's own
   handlers stop receiving their records. In the test process the autouse
   `registry_without_discovery` turns discovery off, so a test of discovery on a registry
   read runs in a child process, as `tests/test_framework_discovery.py` does.
-- **The first `pypsa.Network()` in a process calls `logging.basicConfig(level=INFO)`.** A
-  logger the composer does not route then prints its INFO records bare on stderr; that is
-  not a routing fault in ours, which stop propagating.
 
 ### Package boundaries
 
@@ -223,8 +229,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
   beside their adapters.
-- **Only `tz_ps_composer.telemetry` configures the OpenTelemetry SDK.** A package below the
-  composer that emits telemetry takes its tracer, meter or logger from `opentelemetry-api`
+- **Only `tz_ps_conductor.telemetry` configures the OpenTelemetry SDK.** A package below the
+  conductor that emits telemetry takes its tracer, meter or logger from `opentelemetry-api`
   (`trace.get_tracer(__name__)`) and declares `opentelemetry-api` in its own
   `pyproject.toml`.
 - **A plain domain model lives in `tz_ps_models`, not in the consumer that first needs
@@ -234,7 +240,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 ### Reaching a dependency
 
-- **`src/tz_ps_composer/dependencies.py` is the composition root.** Everything shared is
+- **`src/tz_ps_conductor/dependencies.py` is the composition root.** Everything shared is
   built there by a `build_x()` and handed out by a `get_x()`, never held as a module-level
   instance (the naming exception is recorded under **The exceptions to every rule
   above**). A `get_x()` memoises its object once per process, except
@@ -242,11 +248,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
-- **One `Persistence` holds the warehouse and every store: runs, imports, workflow runs and
-  heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+- **One `Persistence` holds the warehouse and every store: runs, imports, exports, workflow
+  runs and heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
-  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
@@ -270,8 +276,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One JSON document, one top-level key per package.** A package subclasses `Config`
   (tz_ps_models), declares the `key` it is read from, and reads it with
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
-  refused by name, as the composer refuses `warehouse`.
-- **No environment variable overrides a key,** except `TZ_PS_COMPOSER_CHECK_RELEASES` over
+  refused by name, as the conductor refuses `warehouse`.
+- **No environment variable overrides a key,** except `TZ_PS_CONDUCTOR_CHECK_RELEASES` over
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
@@ -294,13 +300,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
   limit. The one is the measures backfill's process, which runs on a queue of its own
-  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`).
+  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`). An export's
+  process takes the same queue (`EXPORT_QUEUE_NAME`), so the two never run at once.
 
 ### Errors
 
 - **Each package raises its own typed errors, never a bare `ValueError`,** so a
-  transport can map them. The composer's live in `src/tz_ps_composer/errors.py` under
-  `ComposerError`, and `tz_ps_models`' in `libs/tz_ps_models/src/tz_ps_models/errors.py`
+  transport can map them. The conductor's live in `src/tz_ps_conductor/errors.py` under
+  `ConductorError`, and `tz_ps_models`' in `libs/tz_ps_models/src/tz_ps_models/errors.py`
   under `ModelsError`. An exception travels with the contract that documents it as raised
   (`tz_ps_ports` for a plug-in seam, `tz_ps_datawarehouse` for a storage contract);
   otherwise it stays in the library that raises it. How to name one is under **Naming →
@@ -334,8 +341,16 @@ section keeps only what none of them states.
   as `expected_version_id` and wraps the write in `_validate_if_match`. A route compares
   it itself, with `_refuse_a_stale_if_match`, only before a refusal that depends on the
   network's content, or when it writes no version: `POST …/runs` is safe that way because
-  the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
-  no `If-Match`, because its storage takes no guard.
+  the run's `NetworkRef` names the version it loaded. A project `DELETE` takes no
+  `If-Match`, because its storage takes no guard; a network `DELETE` takes none, though
+  `NetworkWarehouse.delete` takes `expected_version_id`.
+- **A `Project` write that decides a warning returns it in its result,** as
+  `Project.slice_timesteps` returns `TimestepsSliceSummary.part_year_investment`, and its
+  route builds the `WriteWarning` from that result. Never catch the Python warning with
+  `warnings.catch_warnings`: on Python 3.13 it changes process-wide state, so two requests
+  at once swap their warnings and can leave every later warning silenced. Never read the
+  version back after the write either: a failed read answers an error for a version that
+  was written.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
@@ -363,10 +378,10 @@ section keeps only what none of them states.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
-  names. The types live in `backend/src/tz_ps_composer/capabilities.py`, not in
+  names. The types live in `backend/src/tz_ps_conductor/capabilities.py`, not in
   `tz_ps_models`, because they describe the server, not the domain. Each capability is
-  `{is_available, reason, detail}`: a new `CapabilityReason` is a contract change, and
-  `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
+  `{is_available, reason, detail}`, and may carry the list of choices it offers: a new
+  `CapabilityReason` is a contract change, and `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
   check a model built without its series, so a framework's lookup must read none.
@@ -451,8 +466,8 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
-  SolveResult | StepSave | TimestepsChange | ConstraintsChange | DerivedValuesChange |
-  ComponentsChange | None`), so each form carries its own facts and no call can pass a
+  SolveResult | StepSave | TimestepsChange | ConstraintsChange | SnapshotWeightingsChange |
+  DerivedValuesChange | ComponentsChange | None`), so each form carries its own facts and no call can pass a
   wrong combination. A series change goes through `write_series` instead. The
   `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
@@ -478,8 +493,9 @@ section keeps only what none of them states.
 - **Choosing a backend:** `StorageConfig.warehouse_kind` defaults to `GIT`. The library
   never infers it from the machine: without git, construction fails with
   `GitNotInstalledError`. Only the composition root falls back to `NON_VERSIONED`, when
-  the document names no kind and no `git_path` and `is_git_installed()` is False; that is
-  the predicate the git adapter's own check uses, so the two cannot disagree.
+  the document names no `warehouse_kind`, its `warehouse_settings` set nothing but their
+  defaults, and `is_git_installed()` is False; that is the predicate the git adapter's own check uses, so the two cannot
+  disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
 
@@ -492,9 +508,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
-  `write_missing_measures_durably`,** a type another package owns included (`ImportOutcome`,
-  `NetworkFileWarning`, `MeasuresWritten`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
+  `export_durably` or `write_missing_measures_durably`,** a type another package owns
+  included (`ImportOutcome`, `NetworkFileWarning`, `ExportOutcome`, `MeasuresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve
@@ -509,14 +525,15 @@ The run and job contracts are the `RunStore` docstrings
   are not yet set where those lines are made.
 - **An entry point that can start a solve guards its start-up with
   `if __name__ == "__main__":`,** because each solve runs in a child started with
-  `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`
+  `spawn`, which imports the parent's `__main__`. `tz-ps-conductor serve` and `uvicorn`
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
-  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
-  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  `build_workflows_url`, which the durable runner calls, takes `find_workflows_url`
+  and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
+  the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
-- **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
+- **The solve process reads its config through the inherited `TZ_PS_CONDUCTOR_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
 - **A cancel is recorded before its workflow is cancelled.** `Runner.cancel` calls
@@ -555,7 +572,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
   `WorkflowRuns` port (`tz_ps_ports`) with a `DbosStepRecorder`.
 - **The composition root reaches the engine through an entry point** (owner, decision 33).
-  `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_composer.workflow_runs` group,
+  `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_conductor.workflow_runs` group,
   and `get_runner()` loads it with `discover_workflow_runs(workflow_run_store, object_store)`
   into `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can
   run a run. The entry point names a callable that takes the two stores, as a solver's takes
@@ -692,7 +709,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
   `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
-  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  `workflow:<run_id>:<step key>`, so a replay gets the same run.
   It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises
@@ -741,7 +758,7 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
 
 - **An import is a durable job of its own, not a run,** with its own port
   (`ImportExecutor` in `tz_ps_ports`), store (`ImportStore`) and workflow
-  (`import_durably`). `NetworkImports` (`tz_ps_composer.network_imports`) holds the
+  (`import_durably`). `NetworkImports` (`tz_ps_conductor.network_imports`) holds the
   steps; the docstrings of `ImportSteps`, `ImportStore` and
   `tz_ps_durable_runner.sweep` state the rest.
 - **No sweep removes a staged file whose request was never recorded** (a process killed
@@ -766,6 +783,21 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   catch a copy of one series at a time, such as a `tolist()` of one column in the reader,
   because the import releases that copy before the next. The memory tests share
   `tz_ps_testing.rss_growth`.
+
+### Network file exports
+
+Design: `docs/specs/2026-11-11-network-file-export-design.md`.
+
+- **An export is a durable job of its own,** with its own port (`ExportExecutor`), store
+  (`ExportStore`) and workflow (`export_durably`). `NetworkExports`
+  (`tz_ps_conductor.network_exports`) holds the steps. The write step puts the version into
+  an input handover under `exports/<id>/` (`ExportSpace`) and runs the format's writer in a
+  solve-sized process (`tz_ps_runner.LocalProcessExporter`, prepared by
+  `tz_ps_conductor.export_process`), so the API process never imports a framework's library.
+- **An export's objects are deleted by an action, never by a clock:** its input when the
+  outcome is recorded, and every object of each ended export by the start-up sweep
+  (`discard_ended_export_objects`), which runs before the durable runtime starts.
+- **A cancel is recorded before its workflow is cancelled,** as a run's is.
 
 ### Results
 
@@ -826,14 +858,14 @@ DuckDB binds that solver alone.
   `SolveOptions.validate_params` refuses an unknown key at submission (`Network.solve`,
   which `POST …/runs` calls). A solver guards again for params that skipped that check:
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
-  the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
+  a key its method does not declare (`tz_ps_calliope.methods`). A new solver does one or
   the other.
 - **Add no memory bound for the whole results response:** a results route answers JSON, so
   it makes a Python object per number by design. `GET …/results?series=false` leaves out
-  each series of more than one value and reads none of them, and `tests/test_series_read_memory.py` bounds it. Below the
+  each series of more than one value and reads none of them, and `tests/contract/test_series_read_memory.py` bounds it. Below the
   whole form, a version's load holds its series as arrays, with no Python object per number.
   `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
-  `tests/test_series_read_memory.py` bounds the input series read.
+  `tests/contract/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 
@@ -913,7 +945,7 @@ test skips it (owner, 2026-10-23).
 
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
-| `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `list_` | Every known member, as a `list`. A `list_` that pages answers a page with `items` and `total` | empty list | a scalar; one member |
 | `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
@@ -947,6 +979,7 @@ test skips it (owner, 2026-10-23).
 | `as_` | The same value in another form | `None` | a conversion whose failure is a fault, which is `parse_` |
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
+| `export_` | Write a domain model out in an external format | raises | a wire or storage shape, which is `serialize_` |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
 | `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
@@ -1020,7 +1053,7 @@ rule above**.
 
 ### An object read and a record read
 
-On `tz_ps_composer`'s Python API, the plain name answers the object a caller acts on, and
+On `tz_ps_conductor`'s Python API, the plain name answers the object a caller acts on, and
 the name that carries `_record` answers the stored value without building the object's
 model. `list_projects()` answers `Project`s and `list_project_records()` answers
 `ProjectRecord`s; `get(name)` and `get_project_record(name)` are the same pair. A
@@ -1032,9 +1065,9 @@ read a model, which has no record form. A route that acts builds its body from t
 the object holds after the action, such as `Project.record`, and does not read again. A
 `Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
-The rule stops at the composer. The warehouse ports keep one set of methods under plain
-names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
-`.list_records`), and must not gain object/record pairs.
+The rule stops at the conductor. The warehouse ports keep one set of methods under plain
+names that answer records or summaries (`ProjectWarehouse.get`, `.list`,
+`NetworkWarehouse.get_record`, `.list_summaries`), and must not gain object/record pairs.
 
 ### One word for a guard
 

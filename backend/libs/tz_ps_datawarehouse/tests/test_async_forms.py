@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import gc
 import inspect
 import threading
+import warnings
 from collections.abc import Callable, Coroutine
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -14,12 +16,14 @@ import pytest
 from tz_ps_datawarehouse import (
     AsyncDurableRunStore,
     AsyncExecutorHeartbeatStore,
+    AsyncExportStore,
     AsyncImportStore,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ExportStore,
     ImportStore,
     NetworkWarehouse,
     PostgresqlLimits,
@@ -35,6 +39,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
 )
@@ -46,12 +51,14 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
+    SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
@@ -59,6 +66,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
@@ -77,6 +85,7 @@ from tz_ps_models import (
 KEY = NetworkKey(project="acme", name="baseline")
 
 _REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
     ),
@@ -117,7 +126,10 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 
@@ -161,7 +173,8 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         """Its connections open on the caller's loop, so no call crosses to a thread."""
         # Arrange
         storage = StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
         )
         before = _count_event_loop_threads()
 
@@ -185,7 +198,9 @@ def _build_storage(
     if kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(root_path=str(root), warehouse_kind=kind)
     url = request.getfixturevalue("postgresql_url")
-    return StorageConfig(root_path=str(root), warehouse_kind=kind, warehouse_url=url)
+    return StorageConfig(
+        root_path=str(root), warehouse_kind=kind, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 class _LoopRecordingProjects:
@@ -510,6 +525,43 @@ class TestTheSyncWrapper:
             # Assert
             assert is_cancelled.wait(timeout=5)
 
+    @pytest.mark.parametrize("is_left_busy", [False, True], ids=["never-entered", "left-busy"])
+    def test_no_event_loop_is_left_for_the_garbage_collector_to_close(
+        self, is_left_busy: bool
+    ) -> None:
+        # Arrange
+        before = set(threading.enumerate())
+        event_loop_thread = EventLoopThread(stop_seconds=0.1)
+        if is_left_busy:
+            blocking, release = threading.Event(), threading.Event()
+
+            async def block_the_loop() -> None:
+                blocking.set()
+                release.wait(timeout=10)
+
+            caller = _build_blocking_caller(event_loop_thread, block_the_loop())
+            with event_loop_thread:
+                loop_threads = set(threading.enumerate()) - before
+                caller.start()
+                assert blocking.wait(timeout=5)
+            release.set()
+            caller.join(timeout=10)
+            for loop_thread in loop_threads:
+                loop_thread.join(timeout=10)
+            assert not caller.is_alive()
+            assert not any(loop_thread.is_alive() for loop_thread in loop_threads)
+
+        # Act
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            del event_loop_thread
+            gc.collect()
+
+        # Assert
+        assert [
+            str(warning.message) for warning in caught if "event loop" in str(warning.message)
+        ] == []
+
 
 class _AnsweringProjects:
     async def exists(self, name: str) -> bool:
@@ -576,6 +628,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
     (ImportStore, AsyncImportStore),
+    (ExportStore, AsyncExportStore),
 ]
 
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
@@ -591,6 +644,9 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncImportStore, ImportStore),
     (ThreadedImportStore, AsyncImportStore),
     (PostgresqlImportStore, AsyncImportStore),
+    (SyncExportStore, ExportStore),
+    (ThreadedExportStore, AsyncExportStore),
+    (PostgresqlExportStore, AsyncExportStore),
     (SyncWorkflowRunStore, WorkflowRunStore),
     (PostgresqlWorkflowRunStore, AsyncWorkflowRunStore),
     (SyncExecutorHeartbeatStore, ExecutorHeartbeatStore),

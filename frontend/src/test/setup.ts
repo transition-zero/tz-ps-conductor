@@ -1,20 +1,29 @@
+import { File as NodeFile } from "node:buffer";
+import { createRequire } from "node:module";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { forgetUnstoredDrafts } from "#/features/components/draft/store";
+import {
+	draftsSettled,
+	forgetLoadedDrafts,
+} from "#/features/components/draft/store";
 import { forgetFolderImports } from "#/features/networks/folder-imports";
 import { closeImportNetworks } from "#/features/networks/import-networks-opener";
-import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
 import { forgetDrawnPaths, installCanvas } from "./canvas";
-import { clearIndexedDb, installIndexedDb } from "./indexed-db";
+import {
+	clearIndexedDb,
+	installIndexedDb,
+	releaseIndexedDbWrites,
+} from "./indexed-db";
 import { server } from "./server";
 
 // jsdom lacks these. The sidebar and the theme provider read matchMedia, the resizable
 // panels and Base UI popups observe sizes, cmdk scrolls its active item into view,
-// and Base UI's ScrollArea polls running animations.
+// Base UI's ScrollArea polls running animations, and sonner captures the pointer on a
+// toast it lets the user swipe away.
 window.matchMedia ??= (query: string) =>
 	({
 		matches: false,
@@ -33,6 +42,8 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
+Element.prototype.setPointerCapture ??= () => {};
+Element.prototype.releasePointerCapture ??= () => {};
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
@@ -44,6 +55,29 @@ globalThis.FormData = (
 		headers: { "content-type": "application/x-www-form-urlencoded" },
 	}).formData()
 ).constructor as typeof FormData;
+// Node's FormData writes jsdom's Blob as "[object Blob]", and a Node Blob must not be
+// assigned to the global, where Vitest's jsdom layer then misreads it. So a jsdom Blob
+// is converted on append, reading its bytes from jsdom's internals as Vitest does.
+const { implForWrapper } = createRequire(import.meta.url)(
+	"jsdom/lib/generated/idl/utils.js",
+) as { implForWrapper: (blob: Blob) => { _bytes: Uint8Array } };
+const nodeAppend = FormData.prototype.append;
+FormData.prototype.append = function append(
+	this: FormData,
+	...args: [string, string | Blob, string?]
+) {
+	const [name, value, ...rest] = args;
+	if (value instanceof window.Blob) {
+		const bytes = implForWrapper(value)._bytes;
+		return nodeAppend.call(
+			this,
+			name,
+			new NodeFile([bytes], "blob", { type: value.type }) as unknown as Blob,
+			...rest,
+		);
+	}
+	return nodeAppend.apply(this, args as Parameters<typeof nodeAppend>);
+};
 // jsdom measures every element as zero, so every pointer lands on the shell's resize
 // handle, which preventDefaults the pointerdown a Base UI menu opens on. Moving the
 // handles' boxes away from the origin keeps pointers off them.
@@ -64,7 +98,7 @@ beforeAll(async () => {
 	server.listen({ onUnhandledFrame: "error" });
 });
 
-afterEach(() => {
+afterEach(async () => {
 	delete window.userpilot;
 	// Sonner keeps its toasts in a module-level store that outlives the Toaster.
 	toast.dismiss();
@@ -72,9 +106,10 @@ afterEach(() => {
 	forgetDrawnPaths();
 	server.resetHandlers();
 	localStorage.clear();
+	releaseIndexedDbWrites();
+	await draftsSettled();
 	clearIndexedDb();
-	forgetLoadedSeriesDrafts();
-	forgetUnstoredDrafts();
+	forgetLoadedDrafts();
 	// Before the close, which would otherwise send a running import to a toast.
 	forgetFolderImports();
 	closeImportNetworks();

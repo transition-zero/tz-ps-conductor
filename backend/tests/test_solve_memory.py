@@ -44,7 +44,7 @@ from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveR
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_conductor.dependencies import build_object_store, get_warehouse
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
@@ -208,7 +208,11 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
     tracemalloc.start()
     try:
         run_id = runner.solve(
-            RunRequest(input=StoredVersionInput(network=stored_year), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=stored_year),
+                target=NewVersionTarget(),
+            )
         )
         peak = tracemalloc.get_traced_memory()[1]
     finally:
@@ -243,7 +247,9 @@ def test_a_year_of_hourly_values_is_solved_into_a_handover_within_the_bound(
     import duckdb  # noqa: F401
 
     request = RunRequest(
-        input=handover_year, target=HandoverTarget(keys=_build_keys("workflow-run/run-1/solve"))
+        method="optimize",
+        input=handover_year,
+        target=HandoverTarget(keys=_build_keys("workflow-run/run-1/solve")),
     )
     tracemalloc.start()
     try:

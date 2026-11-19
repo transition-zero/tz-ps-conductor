@@ -1,20 +1,20 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { CheckedConstraint } from "@tz-ps-conductor/sdk/generated/model/checkedConstraint";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { NetworkConstraints } from "@tz-ps-conductor/sdk/generated/model/networkConstraints";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { colouredText, expressionOf } from "#/test/expression";
@@ -897,7 +897,12 @@ test("warnings show under the expression, and Save still writes it", async () =>
 	expect(
 		await screen.findByText("Saved constraint Gas cap."),
 	).toBeInTheDocument();
-	expect(written).toEqual([{ constraints: [{ ...CAP, description: "" }] }]);
+	expect(written).toEqual([
+		{
+			constraints: [{ ...CAP, description: "" }],
+			title: "Add constraint Gas cap",
+		},
+	]);
 });
 
 test("a refused save underlines the position the API names", async () => {
@@ -1856,3 +1861,29 @@ test("typing fast sends one check and reads each named type's fields once", asyn
 	expect(sent).toEqual(["sum(Generator.p) + sum(Link.p_nom) <= 4000"]);
 	expect([...read].sort()).toEqual(["generators", "links"]);
 });
+
+test.each(["Meta", "Control"])(
+	"%s+Enter in the expression submits the form instead of picking the offered completion",
+	async (modifier) => {
+		// Arrange
+		const written = serveNetwork();
+		const { dialog, box } = await openAddDialog();
+		await userEvent.type(within(dialog).getByLabelText("Name"), "Gas cap");
+		await userEvent.type(box, "sum(Li");
+		expect(optionTexts()).toEqual(["Line", "Link"]);
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written).toEqual([
+			{
+				constraints: [
+					{ name: "Gas cap", expression: "sum(Li)", description: "" },
+				],
+				title: "Add constraint Gas cap",
+			},
+		]);
+	},
+);

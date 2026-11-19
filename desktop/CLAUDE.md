@@ -4,17 +4,18 @@
 
 - **`make smoke` needs `backend/.venv` synced with every package.** `make -C backend
   serve` and the root `make dev` sync only `tz-ps-http` and its extras, which uninstalls
-  `tz-ps-app` and its `tz-ps-composer` script, so `make smoke` then skips every test (and
+  `tz-ps-app` and its `tz-ps-conductor` script, so `make smoke` then skips every test (and
   fails under `CI`). Sync `uv sync --all-packages --all-extras` in `backend/` before
   `make smoke`. That environment holds Calliope, which the payload leaves out, so a run
   from source cannot check that the packaged app offers PyPSA alone; only a packaged one
   does.
-- **`supervisor.ts`, `settings.ts` and `updates.ts` import nothing from Electron,** so
-  the `node` project's tests run them in plain Node. `main.ts` passes in what they need,
-  such as the `PathCache`.
+- **`supervisor.ts`, `settings.ts`, `updates.ts`, `user-data.ts` and `root-move.ts` import
+  nothing from Electron,** so the `node` project's tests run them in plain Node. `main.ts` passes in
+  what they need, such as the `PathCache`.
 - **`productName` in `package.json` is repeated in `electron-builder.yml`.** Change both
-  together. It also names the `userData` folder, so a new name loses every user's
-  preferences, port and cached PATH.
+  together. `main.ts` pins the `userData` folder apart from it, so a rename moves nothing;
+  never change `USER_DATA_FOLDER`, or every user loses their preferences, port and
+  browser storage.
 - **`package.json` keeps the version `0.0.0`.** The release workflows stamp the real one
   at packaging; never commit a version.
 - **electron-updater's `autoInstallOnAppQuit` stays off.** `before-quit` installs an

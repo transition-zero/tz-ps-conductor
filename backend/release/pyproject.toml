@@ -9,8 +9,8 @@ requires = [
 build-backend = "hatchling.build"
 
 [project]
-name = "tz-ps-composer"
-description = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
+name = "tz-ps-conductor"
+description = "Conductor: the app, its API, and the PyPSA framework and solver."
 requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.19.1",
@@ -20,6 +20,8 @@ dependencies = [
     "fastapi>=0.142.2",
     "filelock>=3.13",
     "fsspec>=2024.6",
+    "highspy==1.16.0",
+    "highspy-extras==1.16.0",
     "netcdf4>=1.6",
     "numpy>=2",
     "opentelemetry-api>=1.45.1,<1.46",
@@ -40,33 +42,39 @@ dependencies = [
 postgresql = [
     "alembic>=1.19.1",
     "asyncpg>=0.30",
+    "croniter>=6.2.4,<8",
     "sqlalchemy[asyncio]>=2",
 ]
 
 [project.scripts]
-tz-ps-composer = "tz_ps_app.__main__:main"
+tz-ps-conductor = "tz_ps_app.__main__:main"
 tz-ps-http = "tz_ps_http.__main__:main"
 
-[project.entry-points."tz_ps_composer.frameworks"]
-tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
+[project.entry-points."tz_ps_datawarehouse.warehouses"]
+GIT = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend"
+NON_VERSIONED = "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:NonVersionedBackend"
+POSTGRESQL = "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
 
-[project.entry-points."tz_ps_composer.file_loaders"]
-pypsa = "tz_ps_reader_pypsa.loader:load_pypsa_network"
+[project.entry-points."tz_ps_conductor.network_file_formats"]
+pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
+
+[project.entry-points."tz_ps_conductor.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
+
+[project.entry-points."tz_ps_conductor.frameworks"]
+tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
 
 [project.entry-points."tz_ps_runner.solvers"]
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
-
-[project.entry-points."tz_ps_composer.library_loggers"]
-pypsa = "pypsa"
-linopy = "linopy"
 
 [project.entry-points."tz_ps_workflow.steps"]
 workflow = "tz_ps_workflow.steps"
 
-[project.entry-points."tz_ps_composer.workflow_runs"]
+[project.entry-points."tz_ps_conductor.workflow_runs"]
 engine = "tz_ps_workflow._durable_runs:WorkflowEngine"
 
 [tool.hatch.build]
@@ -76,18 +84,18 @@ artifacts = [
 
 [tool.hatch.build.targets.wheel]
 packages = [
-    "src/tz_ps_composer",
+    "src/tz_ps_conductor",
     "libs/tz_ps_app/src/tz_ps_app",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
     "libs/tz_ps_expressions/src/tz_ps_expressions",
+    "libs/tz_ps_files_pypsa/src/tz_ps_files_pypsa",
     "libs/tz_ps_http/src/tz_ps_http",
     "libs/tz_ps_local_objectstore/src/tz_ps_local_objectstore",
     "libs/tz_ps_models/src/tz_ps_models",
     "libs/tz_ps_ports/src/tz_ps_ports",
     "libs/tz_ps_pypsa/src/tz_ps_pypsa",
-    "libs/tz_ps_reader_pypsa/src/tz_ps_reader_pypsa",
     "libs/tz_ps_reader_support/src/tz_ps_reader_support",
     "libs/tz_ps_runner/src/tz_ps_runner",
     "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa",

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
@@ -20,12 +21,13 @@ from tz_ps_models import (
     build_constraint_value_key,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
+from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints, compile_constraints
 from tz_ps_solver_pypsa.solver import PyPSASolver
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
+from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 requires_pypsa = pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
@@ -58,6 +60,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -356,26 +359,42 @@ _TIE_TRANSFORMER = {
 }
 
 
+def _build_tied_network(tie: dict[str, Any], *constraints: tuple[str, str]) -> NetworkModel:
+    """Without the vic_sa link: once another snapshot pays for its capacity, a snapshot's
+    flow splits between it and the tie at no cost, so the tie's flow has no one optimum."""
+    components = [
+        component for component in build_three_node_components() if component["name"] != "vic_sa"
+    ]
+    return NetworkModel.model_validate(
+        {
+            "name": "three-node",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": list(THREE_NODE_TIMESTEPS),
+            "components": [*components, tie],
+            "constraints": [
+                {"name": name, "expression": expression} for name, expression in constraints
+            ],
+        }
+    )
+
+
 @requires_pypsa
 @pytest.mark.parametrize("tie", [_TIE_LINE, _TIE_TRANSFORMER], ids=["line", "transformer"])
 @pytest.mark.parametrize(
     ("attribute", "bound"), [("p0", "<= 5"), ("p1", ">= -5")], ids=["near end", "far end"]
 )
 def test_a_branch_flow_is_held_at_every_snapshot(
-    build_three_node_network: Callable[..., NetworkModel],
-    tie: dict[str, Any],
-    attribute: str,
-    bound: str,
+    tie: dict[str, Any], attribute: str, bound: str
 ) -> None:
     """The cheaper VIC gas feeds SA through the tie, so unconstrained its flow exceeds 5 at
     some snapshot; p1 is minus p0 on a lossless branch, so both bounds hold p0 to 5."""
     # Arrange
     kind = tie["component_type"]
-    unconstrained = _series_of(_solve(build_three_node_network(extra=(tie,))), kind, "p0", "tie")
+    unconstrained = _series_of(_solve(_build_tied_network(tie)), kind, "p0", "tie")
     flow = ("flow", f'sum({kind}[bus0="VIC"].{attribute}, over=components) {bound}')
 
     # Act
-    written = _solve(build_three_node_network(flow, extra=(tie,)))
+    written = _solve(_build_tied_network(tie, flow))
 
     # Assert
     assert max(unconstrained) > 5.0 + 1e-6
@@ -934,7 +953,7 @@ def _solve_keeping_run_values(model: NetworkModel) -> NetworkHandover:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     return PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output)
+        SolveRequest("run-1", {}, source, output, method="optimize")
     )
 
 

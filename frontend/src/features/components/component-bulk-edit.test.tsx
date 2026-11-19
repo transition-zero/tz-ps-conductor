@@ -1,16 +1,20 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -25,7 +29,7 @@ import {
 import { renderComponentGrid } from "#/test/networks";
 import { act, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-import { draftKey } from "./draft/store";
+import { draftsSettled } from "./draft/store";
 
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -73,7 +77,7 @@ function arrange() {
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "p_nom", "n_mod", "p_max_pu"]),
 	);
 	storeDraft([
@@ -495,7 +499,8 @@ describe("undoing", () => {
 		await waitFor(() => expect(storedDraft()).toBeNull());
 
 		// Act
-		storeDraft([
+		await draftsSettled();
+		storeDraftFromAnotherTab([
 			{
 				op: "update",
 				type: "generators",
@@ -504,13 +509,6 @@ describe("undoing", () => {
 				before: { p_nom: 20 },
 			},
 		]);
-		act(() => {
-			window.dispatchEvent(
-				new StorageEvent("storage", {
-					key: draftKey("Iberia 2035", "iberia-base"),
-				}),
-			);
-		});
 
 		// Assert
 		await waitFor(() =>

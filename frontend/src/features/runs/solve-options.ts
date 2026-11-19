@@ -1,5 +1,5 @@
-import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { RunCreateSolveParams } from "@tz-ps-conductor/sdk/generated/model/runCreateSolveParams";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import {
 	type ProblemMapping,
 	problemSlug,
@@ -50,13 +50,27 @@ export function selectItems(
 		: items;
 }
 
-export function optionLabel(name: string): string {
+export function optionLabel(
+	options: readonly SolveOption[],
+	name: string,
+): string {
+	const option = options.find((each) => each.name === name);
+	if (option?.label != null) {
+		return option.label;
+	}
 	const words = name.replaceAll("_", " ");
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function isMainOption(option: SolveOption): boolean {
-	return option.value_type === "string";
+// A method with at most this many options shows them all; one with more keeps all but
+// its string options under Advanced.
+const SHOWN_WHOLE = 6;
+
+export function isMainOption(
+	option: SolveOption,
+	options: readonly SolveOption[],
+): boolean {
+	return options.length <= SHOWN_WHOLE || option.value_type === "string";
 }
 
 export function shownValue(
@@ -131,7 +145,7 @@ export function blockedBy(
 		const current =
 			other === undefined ? undefined : currentValue(other, choice);
 		if (!condition.values.some((value) => value === current)) {
-			return `Applies only when the ${optionLabel(condition.option).toLowerCase()} is ${condition.values.join(" or ")}.`;
+			return `Applies only when the ${optionLabel(options, condition.option).toLowerCase()} is ${condition.values.join(" or ")}.`;
 		}
 	}
 	return undefined;

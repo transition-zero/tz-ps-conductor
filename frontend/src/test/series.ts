@@ -1,20 +1,20 @@
 import { readFileSync } from "node:fs";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
-import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
-import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
-import type { SeriesRef } from "@tz-ps-composer/sdk/generated/model/seriesRef";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
+import type { NetworkSeriesWrite } from "@tz-ps-conductor/sdk/generated/model/networkSeriesWrite";
+import type { SeriesCsvSelection } from "@tz-ps-conductor/sdk/generated/model/seriesCsvSelection";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
+import type { SeriesRef } from "@tz-ps-conductor/sdk/generated/model/seriesRef";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
@@ -98,7 +98,7 @@ export function arrangeSeries({
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "p_nom", "p_max_pu", "p_set"]),
 	);
 	return reads;
@@ -309,4 +309,84 @@ export function serveSeriesCsv(
 		),
 	);
 	return requests;
+}
+
+// Node's multipart parser fails on a file part under jsdom, so a handler reads the
+// body as text and splits it here.
+export function formParts(body: string) {
+	const parts: Record<
+		string,
+		{
+			filename: string | undefined;
+			contentType: string | undefined;
+			text: string;
+		}
+	> = {};
+	const part =
+		/Content-Disposition: form-data; name="([^"]+)"(?:; filename="([^"]*)")?\r\n(?:Content-Type: ([^\r\n]+)\r\n)?\r\n([\s\S]*?)\r\n--/gi;
+	for (const match of body.matchAll(part)) {
+		parts[match[1] as string] = {
+			filename: match[2],
+			contentType: match[3],
+			text: match[4] as string,
+		};
+	}
+	return parts;
+}
+
+export interface Batch {
+	ifMatch: string | null;
+	form: boolean;
+	batch: unknown;
+	series: unknown;
+}
+
+// A `components:batch` as JSON or as a form of `batch` and `series`. Unless `answer`
+// answers, the server saves it as v-9.
+export function captureBatches(
+	answer?: (batch: Batch) => Response | undefined,
+) {
+	const batches: Batch[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				const ifMatch = request.headers.get("If-Match");
+				const form =
+					request.headers.get("Content-Type")?.startsWith("multipart/") ??
+					false;
+				let sent: Batch;
+				if (form) {
+					const parts = formParts(await request.text());
+					sent = {
+						ifMatch,
+						form,
+						batch: JSON.parse(parts.batch?.text ?? ""),
+						series:
+							parts.series === undefined
+								? undefined
+								: JSON.parse(parts.series.text),
+					};
+				} else {
+					sent = {
+						ifMatch,
+						form,
+						batch: await request.json(),
+						series: undefined,
+					};
+				}
+				batches.push(sent);
+				return (
+					answer?.(sent) ??
+					HttpResponse.json({
+						version_id: "v-9",
+						components: [],
+						warnings: [],
+						removed: [],
+					})
+				);
+			},
+		),
+	);
+	return batches;
 }

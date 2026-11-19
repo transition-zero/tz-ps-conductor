@@ -18,7 +18,7 @@ from tz_ps_testing.rss_growth import (
 )
 
 from tests.support.import_memory_child import TIMESTEP_COUNT
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_conductor.dependencies import ENV_VAR
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

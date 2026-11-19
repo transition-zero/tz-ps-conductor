@@ -30,13 +30,13 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
       | a product of variables   | TechNode.flow_cap * TechNode.flow_cap <= 5              | 18       | 19       | Two variables can't be multiplied                      |
       | sides sharing nothing    | TechNode.flow_cap <= Tech.flow_cap                      | 18       | 20       | The two sides share no component.                      |
 
-  Scenario: A save refuses a Global math holding the maths name Composer keeps for the constraints
+  Scenario: A save refuses a Global math holding the maths name Conductor keeps for the constraints
     Given the notebook network with its demand as a series, as the two-region notebook builds it
     And the network's current version is remembered
-    When the Global's math is set to "composer_constraints: {constraints: {}}"
+    When the Global's math is set to "conductor_constraints: {constraints: {}}"
     Then the API answers 422
     And the problem is a "invalid-network-values"
-    And the refusal says "Composer applies the network's custom constraints under that name"
+    And the refusal says "Conductor applies the network's custom constraints under that name"
     And the network is still at the version that was remembered
 
   Scenario: A check counts the components each Calliope quantity matches

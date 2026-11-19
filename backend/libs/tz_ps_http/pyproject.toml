@@ -2,9 +2,9 @@
 name = "tz-ps-http"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
-# FastAPI/uvicorn live only here, so the composer stays usable without a web dependency.
+# FastAPI/uvicorn live only here, so the conductor stays usable without a web dependency.
 dependencies = [
-    "tz-ps-composer-backend",
+    "tz-ps-conductor-backend",
     "tz-ps-expressions",
     "tz-ps-models",
     "tz-ps-datawarehouse",
@@ -25,10 +25,10 @@ dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra <database>`,
 # with `--extra calliope` for Calliope.
 [project.optional-dependencies]
-pypsa = ["tz-ps-composer-backend[pypsa]"]
-calliope = ["tz-ps-composer-backend[calliope]"]
-git = ["tz-ps-composer-backend[git]"]
-postgresql = ["tz-ps-composer-backend[postgresql]"]
+pypsa = ["tz-ps-conductor-backend[pypsa]"]
+calliope = ["tz-ps-conductor-backend[calliope]"]
+git = ["tz-ps-conductor-backend[git]"]
+postgresql = ["tz-ps-conductor-backend[postgresql]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"
@@ -42,7 +42,7 @@ packages = ["src/tz_ps_http"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
-tz-ps-composer-backend = { workspace = true }
+tz-ps-conductor-backend = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }

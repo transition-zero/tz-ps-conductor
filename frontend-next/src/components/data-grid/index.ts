@@ -1,3 +1,13 @@
-export type { DataGridCellProps, DataGridColumn } from "./columns";
-export { DataGrid } from "./data-grid";
-export { gridEdition, registerGridModules } from "./register";
+export type {
+	DataGridCellProps,
+	DataGridColumn,
+} from "@/components/data-grid/columns";
+export {
+	DataGrid,
+	type DataGridHandle,
+	type DataGridSort,
+} from "@/components/data-grid/data-grid";
+export {
+	gridEdition,
+	registerGridModules,
+} from "@/components/data-grid/register";

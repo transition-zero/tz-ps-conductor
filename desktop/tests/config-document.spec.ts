@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -14,9 +15,11 @@ import {
 	calculateSolveMemory,
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
+	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
 	readOwnedSettings,
+	saveMovedConfigFile,
 	validateSettings,
 	writeConfigDocument,
 } from "../src/config-document.ts";
@@ -41,7 +44,7 @@ test.afterEach(() => {
 });
 
 function defaultFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeDefaultConfig(text: string) {
@@ -113,15 +116,243 @@ test("writes version history turned on as GIT, from which the backend does not f
 	expect(written).toEqual({ storage: { warehouse_kind: "GIT" } });
 });
 
-test("removes the git path when version history is turned off", () => {
+test("removes the warehouse settings when version history is turned off", () => {
 	// Act
 	const written = saved(
-		{ storage: { git_path: "/opt/git/bin/git" } },
+		{
+			storage: {
+				warehouse_kind: "GIT",
+				warehouse_settings: { git_path: "/opt/git/bin/git" },
+			},
+		},
 		{ "storage.warehouse_kind": "NON_VERSIONED" },
 	);
 
 	// Assert
 	expect(written).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("leaves no empty warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_settings: { git_path: "/opt/git/bin/git" } } },
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({});
+});
+
+test("keeps the other warehouse settings when the git path returns to the default", () => {
+	// Act
+	const written = saved(
+		{
+			storage: {
+				warehouse_settings: { git_path: "/opt/git/bin/git", other: 1 },
+			},
+		},
+		{ "storage.warehouse_settings.git_path": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_settings: { other: 1 } } });
+});
+
+test("moves an old git path into the warehouse settings", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", root_path: "/r" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the other warehouse settings when it moves the git path", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/opt/git", warehouse_settings: { other: 1 } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { other: 1, git_path: "/opt/git" } },
+	});
+});
+
+test("keeps the new git path when the document holds both", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { git_path: "/old", warehouse_settings: { git_path: "/new" } },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: { warehouse_settings: { git_path: "/new" } },
+	});
+});
+
+test("drops a null git path instead of moving it", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "NON_VERSIONED", git_path: null },
+	});
+
+	// Assert
+	expect(moved).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("saves the file with its old git path moved", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readWritten()).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("leaves a file that holds no old key as it was written", () => {
+	// Arrange
+	const text = '{"storage": {"root_path": "/r"}}';
+	writeDefaultConfig(text);
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readFileSync(defaultFile(), "utf8")).toBe(text);
+});
+
+test("writes no file for an inline document with an old git path", () => {
+	// Arrange
+	const env = {
+		[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+	};
+
+	// Act
+	saveMovedConfigFile(env, home);
+
+	// Assert
+	expect(existsSync(defaultFile())).toBe(false);
+});
+
+test("leaves the git path of a kind other than GIT for the backend to report", () => {
+	// Arrange
+	const document = {
+		storage: { warehouse_kind: "POSTGRESQL", git_path: "/opt/git" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("moves the git path of a GIT warehouse", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "GIT", git_path: "/opt/git" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git" },
+		},
+	});
+});
+
+test("leaves warehouse settings that are not an object as they are", () => {
+	// Arrange
+	const document = {
+		storage: { git_path: "/opt/git", warehouse_settings: "x" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("leaves a document with no old git path as it is", () => {
+	// Arrange
+	const document = { storage: { root_path: "/r" }, other: 1 };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual({ storage: { root_path: "/r" }, other: 1 });
+});
+
+test("does not change the document it is given", () => {
+	// Arrange
+	const document = { storage: { git_path: "/opt/git" } };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).not.toBe(document);
+	expect(document).toEqual({ storage: { git_path: "/opt/git" } });
+});
+
+test("reads a file with an old git path as the new shape", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	const source = readConfigSource({}, home);
+
+	// Assert
+	if (source.kind !== "file") {
+		throw new Error(`the document was ${source.kind}`);
+	}
+	expect(source.document).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+	expect(readOwnedSettings(source.document)).toMatchObject({
+		"storage.warehouse_settings.git_path": "/opt/git",
+	});
+});
+
+test("reads an inline document with an old git path as the new shape", () => {
+	// Act
+	const source = readConfigSource(
+		{
+			[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+		},
+		home,
+	);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "inline",
+		document: { storage: { warehouse_settings: { git_path: "/opt/git" } } },
+	});
+});
+
+test("writes the new shape on the next save", () => {
+	// Act
+	const written = saved(
+		{ storage: { git_path: "/opt/git", root_path: "/r" } },
+		{ "durable.worker_concurrency": 3 },
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/r", warehouse_settings: { git_path: "/opt/git" } },
+		durable: { worker_concurrency: 3 },
+	});
 });
 
 test("removes a hand-set solve limit when asked to use a share of memory", () => {
@@ -181,7 +412,7 @@ test("reads the owned keys from the document, and the default for each it leaves
 	writeDefaultConfig(
 		JSON.stringify({
 			durable: { worker_concurrency: 4 },
-			logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 		}),
 	);
 	const source = readConfigSource({}, home);
@@ -358,14 +589,14 @@ test("refuses usage data with no endpoint, and a git path without version histor
 			...DEFAULT_SETTINGS,
 			"telemetry.enabled": true,
 			"storage.warehouse_kind": "NON_VERSIONED",
-			"storage.git_path": "/opt/git/bin/git",
+			"storage.warehouse_settings.git_path": "/opt/git/bin/git",
 		},
 		A_32_GIB_MACHINE,
 	);
 
 	// Assert
 	expect(Object.keys(errors).sort()).toEqual([
-		"storage.git_path",
+		"storage.warehouse_settings.git_path",
 		"telemetry.enabled",
 	]);
 });

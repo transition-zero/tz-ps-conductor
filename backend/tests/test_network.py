@@ -33,18 +33,19 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tests.conftest import StubFramework
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _example_1() -> Network:
@@ -266,6 +267,22 @@ class TestFramework:
     def test_load_network_file_refuses_an_unregistered_name(self, tmp_path: Path) -> None:
         with pytest.raises(UnknownFrameworkError, match="'pypssa'"):
             Network.load_network_file("pypssa", tmp_path / "x.nc")
+
+    def test_load_network_file_reports_a_directory_as_not_a_file(self, tmp_path: Path) -> None:
+        # The path has no file extension, so the reader search would refuse it for that.
+        directory = tmp_path / "network"
+        directory.mkdir()
+
+        with pytest.raises(NetworkLoadError) as refused:
+            Network.load_network_file("pypsa", directory)
+
+        assert refused.value.reason is LoadFailureReason.NOT_A_FILE
+
+    def test_load_network_file_reports_a_missing_path_as_not_found(self, tmp_path: Path) -> None:
+        with pytest.raises(NetworkLoadError) as refused:
+            Network.load_network_file("pypsa", tmp_path / "network")
+
+        assert refused.value.reason is LoadFailureReason.FILE_NOT_FOUND
 
     @pytest.mark.parametrize("value", [None, 5])
     def test_framework_name_setter_refuses_a_non_string(self, value: object) -> None:
@@ -506,6 +523,18 @@ class TestSlicingTheTimesteps:
         assert network.timesteps == ("t0", "t2")
         np.testing.assert_array_equal(load.p_set, [30.0, 10.0])
         network.model.validate_values()
+
+    def test_each_snapshot_weighting_keeps_the_values_at_the_kept_labels(self) -> None:
+        # Arrange
+        network = self._with_series()
+        network.snapshot_weightings = {"objective": [1.0, 2.0, 3.0]}
+
+        # Act
+        network.slice_timesteps(["t0", "t2"])
+
+        # Assert
+        assert network.snapshot_weightings["objective"] == (1.0, 3.0)
+        network.validate()
 
     def test_a_slice_drops_the_results(self) -> None:
         # Arrange

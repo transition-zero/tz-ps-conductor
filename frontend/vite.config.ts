@@ -40,7 +40,7 @@ const config = defineConfig(({ mode }) => ({
 						{ name: "ag-grid", test: /node_modules[\\/]ag-grid-/ },
 						{
 							name: "antlr",
-							test: /node_modules[\\/]antlr4(ng|-c3)[\\/]|src[\\/]lib[\\/]expressions[\\/]generated[\\/]/,
+							test: /node_modules[\\/](antlr4(ng|-c3)|@tz-ps-conductor[\\/]sdk[\\/]src[\\/]expressions[\\/]generated)[\\/]/,
 						},
 					],
 				},
@@ -60,11 +60,7 @@ const config = defineConfig(({ mode }) => ({
 		coverage: {
 			provider: "v8",
 			include: ["src/**"],
-			exclude: [
-				"src/lib/expressions/generated/**",
-				"src/routeTree.gen.ts",
-				"src/test/**",
-			],
+			exclude: ["src/routeTree.gen.ts", "src/test/**"],
 		},
 	},
 }));

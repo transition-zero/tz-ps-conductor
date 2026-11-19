@@ -1,5 +1,5 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
 	"vcs": {
 		"enabled": false,
 		"clientKind": "git",
@@ -11,7 +11,8 @@
 			"**/src/**/*",
 			"**/scripts/**/*",
 			"**/orval.config.ts",
-			"!**/src/generated"
+			"!**/src/generated",
+			"!**/src/expressions/generated"
 		]
 	},
 	"formatter": {
@@ -44,6 +45,38 @@
 			}
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["**/src/expressions/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; customFetch is the one request path."
+									},
+									{
+										"group": [
+											"react",
+											"react/**",
+											"react-dom",
+											"react-dom/**",
+											"@tanstack/**"
+										],
+										"message": "The expressions hold no React; an app draws them itself."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"

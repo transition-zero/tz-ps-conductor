@@ -44,7 +44,6 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     ProjectModel,
-    ProjectRecord,
     SeriesIdentity,
     VersionId,
 )
@@ -61,6 +60,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     encode_project_segment,
@@ -113,7 +113,7 @@ _AUTHORING_STEP_TRAILER = "Authoring-Step"
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
-"""Empty for the reserved unassigned project. Written with the two below, on a copy's
+"""Empty for the unassigned project. Written with the two below, on a copy's
 first commit alone."""
 
 _COPIED_FROM_NETWORK_TRAILER = "Copied-From-Network"
@@ -195,10 +195,14 @@ def create_repository_if_absent(
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
+    "core.packedrefstimeout": "10000",
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
 allow; git enforces that limit itself unless told not to.
+
+``core.packedrefstimeout``: a ref delete and the scheduled ``pack-refs`` both take
+``packed-refs.lock``, and git gives up on it after 1 s by default.
 
 Each key is in lower case, as git answers it, or it is written again on every start."""
 
@@ -321,6 +325,76 @@ def delete_refs(root: Path, refs: list[str]) -> None:
     _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
 
 
+def write_packed_refs(root: Path) -> None:
+    """A scan of loose refs opens one file for each ref, and git reads a loose ref before
+    its packed copy, so a later save needs no pack of its own."""
+    _run_git(["pack-refs", "--all"], cwd=root)
+
+
+class CurrentRef(NamedTuple):
+    sha: str
+    updated_at: datetime
+    """The author date of the commit the ref names."""
+
+    status: str
+    """The ``Status`` trailer of that commit, or ``not_run`` where it has none."""
+
+
+_EVERY_CURRENT_REF = f"{REF_ROOT}/networks/*/*/current"
+_CURRENT_REF_FIELDS = ("%(refname)", "%(objectname)", "%(authordate:unix)", "%(contents)")
+_CURRENT_REF_FORMAT = "".join(f"{field}%00" for field in _CURRENT_REF_FIELDS)
+"""The status is parsed from the whole message, not with ``%(trailers)``: git reads the
+trailers of a migrated commit, whose title is empty, as its title."""
+
+
+def read_current_refs(
+    root: Path, refs: Sequence[str] = (_EVERY_CURRENT_REF,)
+) -> dict[tuple[str, str], CurrentRef]:
+    """Every network's ``current`` ref, or only ``refs``, keyed by its (project, name) path
+    segments, in one ``for-each-ref``. A ref git does not hold is left out."""
+    if not refs:
+        return {}
+    output = _run_git(["for-each-ref", f"--format={_CURRENT_REF_FORMAT}", *refs], cwd=root).decode(
+        "utf-8"
+    )
+    fields = output.split("\0")
+    held: dict[tuple[str, str], CurrentRef] = {}
+    for start in range(0, len(fields) - 1, len(_CURRENT_REF_FIELDS)):
+        ref, sha, seconds, message = fields[start : start + len(_CURRENT_REF_FIELDS)]
+        parts = ref.strip().removeprefix(f"{REF_ROOT}/networks/").split("/")
+        if len(parts) == 3 and parts[2] == _CURRENT_REF and seconds:
+            updated_at = datetime.fromtimestamp(int(seconds), UTC)
+            held[parts[0], parts[1]] = CurrentRef(sha, updated_at, _parse_status(message))
+    return held
+
+
+def _parse_status(message: str) -> str:
+    trailers = _parse_trailers(message.rstrip("\n").split("\n"))[1]
+    return trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
+
+
+def read_blobs_at_paths(root: Path, entries: Sequence[tuple[str, str]]) -> list[bytes | None]:
+    """The blob each (commit, path) names, in the order given, in one ``cat-file --batch``.
+    None for an entry git cannot find."""
+    if not entries:
+        return []
+    payload = "".join(f"{commit_sha}:{path}\n" for commit_sha, path in entries)
+    output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
+    blobs: list[bytes | None] = []
+    position = 0
+    for _ in entries:
+        end_of_header = output.index(b"\n", position)
+        header = output[position:end_of_header].split(b" ")
+        position = end_of_header + 1
+        if len(header) != 3:
+            blobs.append(None)
+            continue
+        size = int(header[2])
+        blobs.append(output[position : position + size])
+        position += size + 1
+    return blobs
+
+
 def _run_git(
     args: list[str],
     *,
@@ -414,7 +488,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
 
     logger.debug("falling back to bot commit identity")
 
-    _BOT_NAME = "TZ PS Composer"
+    _BOT_NAME = "TZ PS Conductor"
     _BOT_EMAIL = "warehouse@transitionzero.org"
     return CommitIdentity(_BOT_NAME, _BOT_EMAIL)
 
@@ -1134,8 +1208,8 @@ class CachedReads:
         return self._identity()
 
 
-def read_project_record(reads: CachedReads, segment: str, commit_sha: str) -> ProjectRecord:
-    return ProjectRecord(
+def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:
+    return StoredProject(
         project=ProjectModel.model_validate_json(
             reads.read_blob_at_path(commit_sha, f"{segment}.json")
         ),
@@ -1159,6 +1233,10 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
         return
     stdin = "".join(f"{command}\n" for command in commands)
     _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
+
+
+def build_network_current_ref(project_segment: str, name_segment: str) -> str:
+    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/{_CURRENT_REF}"
 
 
 def build_network_mirror_ref(project_segment: str, name_segment: str) -> str:
@@ -1650,17 +1728,17 @@ def _migrate_project_file(
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(raw, dict) and "project" in raw:
-                record = ProjectRecord.model_validate(raw)
+                stored = StoredProject.model_validate(raw)
             else:
                 stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-                record = ProjectRecord(
+                stored = StoredProject(
                     project=ProjectModel.model_validate(raw),
                     created_at=stamped,
                     updated_at=stamped,
                 )
         except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
             raise CorruptRecordError(path) from unreadable
-        project = record.project
+        project = stored.project
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = build_project_mirror_ref(segment)
@@ -1672,7 +1750,7 @@ def _migrate_project_file(
             logger.debug("project %r is already imported", project.name)
             return False
 
-        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, project):
+        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, stored):
             # See _migrate_network_file: only the marker publish failed on an
             # otherwise-successful write. Refresh it rather than committing a
             # duplicate of what git already holds.
@@ -1688,9 +1766,9 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=record.created_at,
+                author_date=stored.created_at,
             )
-            if _whole_second(record.updated_at) != _whole_second(record.created_at):
+            if _whole_second(stored.updated_at) != _whole_second(stored.created_at):
                 commit_sha = _commit_project(
                     root,
                     segment,
@@ -1698,7 +1776,7 @@ def _migrate_project_file(
                     parent_sha=commit_sha,
                     title=_GENERIC_PROJECT_TITLE,
                     version_number=_MIGRATED_VERSION_NUMBER + 1,
-                    author_date=record.updated_at,
+                    author_date=stored.updated_at,
                 )
             logger.info("imported project %r", project.name)
         else:
@@ -1710,7 +1788,7 @@ def _migrate_project_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
-                author_date=record.updated_at,
+                author_date=stored.updated_at,
             )
             logger.info(
                 "imported an update made outside git to project %r as version %d",
@@ -1725,11 +1803,14 @@ def _migrate_project_file(
 
 
 def _is_project_at_git_tip(
-    root: Path, segment: str, commit_sha: str, project: ProjectModel
+    root: Path, segment: str, commit_sha: str, stored: StoredProject
 ) -> bool:
-    """See `_network_matches_git_tip`."""
+    """See `_is_network_at_git_tip`. The tip's author date is the project's ``updated_at``,
+    so a stamp the tip does not hold is an edit too."""
     content = read_blob_at_path(root, commit_sha, f"{segment}.json")
-    return ProjectModel.model_validate_json(content) == project
+    committed_at = read_commit_metadata(root, commit_sha).created_at
+    is_same_project = ProjectModel.model_validate_json(content) == stored.project
+    return is_same_project and _whole_second(committed_at) == _whole_second(stored.updated_at)
 
 
 def _commit_project(

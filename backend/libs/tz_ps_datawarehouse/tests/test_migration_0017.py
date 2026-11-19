@@ -1,4 +1,5 @@
-"""Revision 0017 keeps the run values key of a run's input and target handovers."""
+"""Revision 0017 records the method a run runs. A run from before ran its framework's
+default method."""
 
 from __future__ import annotations
 
@@ -8,26 +9,19 @@ from sqlalchemy import create_engine, inspect, text
 from tz_ps_datawarehouse import RunRequest
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import HandoverInput, HandoverKeys, HandoverTarget, ObjectKey
+from tz_ps_models import NetworkRef, NewVersionTarget, StoredVersionInput, VersionId
 
-_REVISION_BEFORE_THE_RUN_VALUES = "0016"
+_REVISION_BEFORE_THE_METHOD = "0016"
 
-_RUN = "run-before"
+_RECORDED_AT = "2020-01-01T00:00:00+00:00"
 
-_INPUT_KEYS = HandoverKeys(
-    topology=ObjectKey("load/topology.json"), series=ObjectKey("load/series.parquet")
-)
+_BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 
-_TARGET_KEYS = HandoverKeys(
-    topology=ObjectKey("solve/topology.json"), series=ObjectKey("solve/series.parquet")
-)
+_STORED = "run-stored-version"
 
-_REQUEST_BEFORE = RunRequest(
-    input=HandoverInput(framework="pypsa", keys=_INPUT_KEYS),
-    target=HandoverTarget(keys=_TARGET_KEYS),
-)
+_CALLIOPE_HANDOVER = "run-calliope-handover"
 
-_RUN_VALUES_COLUMNS = {"input_run_values_key", "target_run_values_key"}
+_PYPSA_HANDOVER = "run-pypsa-handover"
 
 
 def _configuration(database_url: str) -> Config:
@@ -36,72 +30,102 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_run_at_0016(database_url: str) -> None:
-    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_RUN_VALUES)
+def _insert_stored_version_run_at_0016(
+    database_url: str, run_id: str, idempotency_key: str | None = None
+) -> None:
+    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_METHOD)
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (run_id, input_kind, network_project, network_name, "
+                "network_version_id, target_kind, solve_params_json, created_at, "
+                "idempotency_key) VALUES (:run_id, 'stored-version', :project, :name, "
+                ":version_id, 'new-version', '{}', :created_at, :idempotency_key)"
+            ),
+            {
+                "run_id": run_id,
+                "project": _BASELINE.project,
+                "name": _BASELINE.name,
+                "version_id": _BASELINE.version_id,
+                "created_at": _RECORDED_AT,
+                "idempotency_key": idempotency_key,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO jobs (job_id, run_id, status, created_at) "
+                "VALUES (:job_id, :run_id, 'submitted', :created_at)"
+            ),
+            {"job_id": f"job-{run_id}", "run_id": run_id, "created_at": _RECORDED_AT},
+        )
+
+
+def _insert_handover_run_at_0016(database_url: str, run_id: str, framework: str) -> None:
+    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_METHOD)
     with create_engine(database_url).begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
                 "input_series_key, target_kind, target_topology_key, target_series_key, "
-                "solve_params_json, created_at, idempotency_key) VALUES (:run_id, 'handover', "
-                "'pypsa', 'load/topology.json', 'load/series.parquet', 'handover', "
-                "'solve/topology.json', 'solve/series.parquet', '{}', "
-                "'2020-01-01T00:00:00+00:00', 'retry-me')"
+                "solve_params_json, created_at) VALUES (:run_id, 'handover', :framework, "
+                "'in/topology.json', 'in/series.parquet', 'handover', 'out/topology.json', "
+                "'out/series.parquet', '{}', :created_at)"
             ),
-            {"run_id": _RUN},
-        )
-        connection.execute(
-            text(
-                "INSERT INTO jobs (job_id, run_id, status, created_at) "
-                "VALUES ('job-before', :run_id, 'submitted', '2020-01-01T00:00:00+00:00')"
-            ),
-            {"run_id": _RUN},
+            {"run_id": run_id, "framework": framework, "created_at": _RECORDED_AT},
         )
 
 
-def test_a_run_from_before_reads_back_with_handovers_that_name_no_run_values(
-    database_url: str,
-) -> None:
+def test_a_run_from_before_reads_as_optimize(database_url: str) -> None:
     # Arrange
-    _insert_run_at_0016(database_url)
+    _insert_stored_version_run_at_0016(database_url, _STORED)
 
     # Act
-    run = SqliteRunStore(database_url).get(_RUN)
+    run = SqliteRunStore(database_url).get(_STORED)
 
     # Assert
-    assert (run.input, run.target) == (_REQUEST_BEFORE.input, _REQUEST_BEFORE.target)
+    assert run.method == "optimize"
+
+
+def test_a_calliope_handover_run_from_before_reads_as_plan(database_url: str) -> None:
+    # Arrange
+    _insert_handover_run_at_0016(database_url, _CALLIOPE_HANDOVER, "Calliope")
+    _insert_handover_run_at_0016(database_url, _PYPSA_HANDOVER, "PyPSA")
+
+    # Act
+    store = SqliteRunStore(database_url)
+
+    # Assert
+    assert (store.get(_CALLIOPE_HANDOVER).method, store.get(_PYPSA_HANDOVER).method) == (
+        "plan",
+        "optimize",
+    )
 
 
 def test_a_replayed_key_of_a_run_from_before_answers_with_that_run(database_url: str) -> None:
     # Arrange
-    _insert_run_at_0016(database_url)
+    _insert_stored_version_run_at_0016(database_url, _STORED, idempotency_key="retry-me")
+    request = RunRequest(
+        input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget(), method="optimize"
+    )
 
     # Act
-    submission = SqliteRunStore(database_url).submit(_REQUEST_BEFORE, idempotency_key="retry-me")
+    submission = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
 
     # Assert
-    assert (submission.run_id, submission.is_new) == (_RUN, False)
+    assert (submission.run_id, submission.is_new) == (_STORED, False)
 
 
-def test_the_downgrade_removes_the_run_values_keys_and_keeps_the_runs(database_url: str) -> None:
+def test_the_downgrade_removes_the_method_and_keeps_the_runs(database_url: str) -> None:
     # Arrange
-    _insert_run_at_0016(database_url)
-    named = RunRequest(
-        input=_REQUEST_BEFORE.input,
-        target=HandoverTarget(
-            keys=_TARGET_KEYS.model_copy(
-                update={"run_values": ObjectKey("solve/run_values.parquet")}
-            )
-        ),
-    )
-    named_run = SqliteRunStore(database_url).submit(named).run_id
+    _insert_stored_version_run_at_0016(database_url, _STORED)
+    SqliteRunStore(database_url)
 
     # Act
-    command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_RUN_VALUES)
+    command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_METHOD)
 
     # Assert
     columns = inspect(create_engine(database_url)).get_columns("runs")
-    assert not _RUN_VALUES_COLUMNS & {column["name"] for column in columns}
+    assert "method" not in {column["name"] for column in columns}
     with create_engine(database_url).connect() as connection:
         run_ids = connection.execute(text("SELECT run_id FROM runs")).scalars().all()
-    assert sorted(run_ids) == sorted([_RUN, named_run])
+    assert run_ids == [_STORED]

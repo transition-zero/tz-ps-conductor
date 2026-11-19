@@ -26,6 +26,10 @@ export default defineConfig({
 				fetch: {
 					includeHttpResponseReturnType: false,
 				},
+				// One function for both bodies of an operation would send JSON with no
+				// Content-Type, so each body gets a function of its own, as
+				// editComponentsWithJson and editComponentsWithFormData.
+				splitByContentType: true,
 				query: {
 					useSuspenseQuery: true,
 				},
@@ -53,6 +57,17 @@ export default defineConfig({
 					},
 					get_network_series_item: {
 						mock: { properties: { values: [1.5, "Infinity", "NaN"] } },
+					},
+					// Split, Orval declares the mock of a `components` item once per
+					// function under one name, which does not compile.
+					edit_components: {
+						mock: { properties: { components: [] } },
+						formData: {
+							mutator: {
+								path: "./src/client.ts",
+								name: "customEditComponentsFormData",
+							},
+						},
 					},
 					get_run_log: {
 						query: { useInfinite: true, useInfiniteQueryParam: "after" },

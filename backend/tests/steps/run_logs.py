@@ -31,7 +31,7 @@ from tests.steps.api_lifecycle import (
     _object_store,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_warehouse
 
 _WAIT_SECONDS = 10
 
@@ -264,10 +264,10 @@ def _(lifecycle_context: LifecycleContext, quoted: str) -> None:
     _assert_lines(_page(lifecycle_context), [("solver", text) for text in _texts(quoted)])
 
 
-@then(parsers.parse('the log holds a restart note from composer, then "{text}" from the solver'))
+@then(parsers.parse('the log holds a restart note from conductor, then "{text}" from the solver'))
 def _(lifecycle_context: LifecycleContext, text: str) -> None:
     page = _page(lifecycle_context)
-    _assert_lines(page, [("composer", page["lines"][0]["text"]), ("solver", text)])
+    _assert_lines(page, [("conductor", page["lines"][0]["text"]), ("solver", text)])
 
 
 @then("the log holds no line")

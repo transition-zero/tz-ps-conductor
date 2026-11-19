@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Capability } from "@tz-ps-composer/sdk/generated/model/capability";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Capability } from "@tz-ps-conductor/sdk/generated/model/capability";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { cn } from "cn";
 import type { ReactNode } from "react";
 import { HistoryNote } from "#/features/capabilities/history-note";
 import type { VersionRef } from "#/features/versions/version-body";
@@ -17,6 +19,7 @@ import {
 	formatSolveTime,
 	fullObjective,
 } from "./run-format";
+import { writesResults } from "./run-method";
 import { REPLACED_NOTE } from "./solved";
 
 function versionOrId(
@@ -50,28 +53,41 @@ function ResultCard({
 
 export function RunCards({
 	run,
-	solved,
+	method,
+	written,
 	history,
 	replaced,
 }: {
 	run: Run;
-	solved: VersionRef | undefined;
+	method: RunMethod | undefined;
+	written: VersionRef | undefined;
 	history: Capability;
 	replaced: boolean;
 }) {
 	const keepsHistory = history.is_available;
+	const hasObjective = method?.has_objective !== false;
+	const hasResults = !replaced && writesResults(method);
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(
-			solved?.project ?? "",
-			solved?.network ?? "",
+			written?.project ?? "",
+			written?.network ?? "",
 		),
-		enabled: solved !== undefined,
+		enabled: written !== undefined,
 	});
 	return (
 		<>
-			<div className="grid gap-4 @3xl/main:grid-cols-[1fr_1fr_2fr]">
+			<div
+				className={cn(
+					"grid gap-4",
+					hasObjective
+						? "@3xl/main:grid-cols-[1fr_1fr_2fr]"
+						: "@3xl/main:grid-cols-[1fr_3fr]",
+				)}
+			>
 				<ResultCard label="Objective">
-					{run.objective == null ? (
+					{!hasObjective ? (
+						<span className="text-muted-foreground">None for this method</span>
+					) : run.objective == null ? (
 						<span className="text-3xl">—</span>
 					) : (
 						<>
@@ -84,15 +100,17 @@ export function RunCards({
 						</>
 					)}
 				</ResultCard>
-				<ResultCard label="Solve time">
-					<span className="font-medium text-3xl tabular-nums">
-						{run.solve_seconds == null
-							? "—"
-							: formatSolveTime(run.solve_seconds)}
-					</span>
-				</ResultCard>
+				{hasObjective && (
+					<ResultCard label="Solve time">
+						<span className="font-medium text-3xl tabular-nums">
+							{run.solve_seconds == null
+								? "—"
+								: formatSolveTime(run.solve_seconds)}
+						</span>
+					</ResultCard>
+				)}
 				<ResultCard label="Output version">
-					{solved === undefined ? (
+					{written === undefined ? (
 						<span className="text-muted-foreground">Not stored</span>
 					) : (
 						<>
@@ -101,24 +119,24 @@ export function RunCards({
 									A later edit replaced this version.
 								</span>
 							) : keepsHistory ? (
-								<VersionLink version={solved}>
-									{versionOrId(versions.data?.items, solved.version, true)}
+								<VersionLink version={written}>
+									{versionOrId(versions.data?.items, written.version, true)}
 								</VersionLink>
 							) : (
 								<Link
 									to="/projects/$project/networks/$name"
-									params={{ project: solved.project, name: solved.network }}
+									params={{ project: written.project, name: written.network }}
 									className="text-link"
 								>
-									{versionOrId(versions.data?.items, solved.version, false)}
+									{versionOrId(versions.data?.items, written.version, false)}
 								</Link>
 							)}
 							{!replaced && (
-								<VersionComponentsLink version={solved}>
+								<VersionComponentsLink version={written}>
 									Components
 								</VersionComponentsLink>
 							)}
-							{!replaced && run.network != null && (
+							{hasResults && run.network != null && (
 								<Link
 									to="/projects/$project/networks/$name/statistics"
 									params={{
@@ -131,13 +149,13 @@ export function RunCards({
 									Statistics for this run
 								</Link>
 							)}
-							{!replaced &&
+							{hasResults &&
 								(keepsHistory ? (
-									<VersionLink version={solved}>Constraints</VersionLink>
+									<VersionLink version={written}>Constraints</VersionLink>
 								) : (
 									<Link
 										to="/projects/$project/networks/$name"
-										params={{ project: solved.project, name: solved.network }}
+										params={{ project: written.project, name: written.network }}
 										className="text-link"
 									>
 										Constraints
@@ -148,7 +166,7 @@ export function RunCards({
 									Solved from{" "}
 									{keepsHistory ? (
 										<VersionLink
-											version={{ ...solved, version: run.network.version_id }}
+											version={{ ...written, version: run.network.version_id }}
 										>
 											{versionOrId(
 												versions.data?.items,
