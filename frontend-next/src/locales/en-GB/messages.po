@@ -103,6 +103,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
+#: src/features/map/map-page.tsx
+msgid "{count, plural, one {# bus} other {# buses}}"
+msgstr "{count, plural, one {# bus} other {# buses}}"
+
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"

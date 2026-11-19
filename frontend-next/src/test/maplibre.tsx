@@ -27,7 +27,10 @@ function drawing() {
 const Drawing = createContext(drawing());
 
 function createDouble() {
+	// The zoom MapLibre reports, as fitted when the map is built.
+	const camera = { zoom: 0 };
 	const instance = {
+		getZoom: () => camera.zoom,
 		setMissingStyleImageResolver: vi.fn(),
 		addImage: vi.fn(),
 		keyboard: { disableRotation: vi.fn() },
@@ -38,11 +41,13 @@ function createDouble() {
 		// The props the mounted map was built with, as MapLibre reads initialViewState.
 		built: undefined as MapProps | undefined,
 		mounts: 0,
+		camera,
 		...drawing(),
 		ref: {
 			zoomIn: vi.fn(),
 			zoomOut: vi.fn(),
 			fitBounds: vi.fn(),
+			getZoom: () => camera.zoom,
 			getMap: () => instance,
 		},
 		instance,

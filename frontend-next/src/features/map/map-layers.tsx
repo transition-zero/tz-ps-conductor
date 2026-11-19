@@ -2,15 +2,19 @@ import { Layer, Source } from "@vis.gl/react-maplibre";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
+	BUBBLE_TEXT_PX,
 	BUS_PX,
+	DOT_PX,
 	GLYPH_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
-import type { drawNetwork } from "@/features/map/utils";
+import type { drawZoom } from "@/features/map/utils";
 
 export type MapInk = {
 	foreground: string;
 	halo: string;
+	muted: string;
+	border: string;
 	bus: string;
 	link: string;
 	transformer: string;
@@ -26,13 +30,25 @@ export function MapLayers({
 	drawn,
 	ink,
 }: {
-	drawn: ReturnType<typeof drawNetwork>;
+	drawn: ReturnType<typeof drawZoom>;
 	ink: MapInk;
 }) {
 	const fill = (glyph: string, color: string) =>
 		`${glyph}|${color}|fill|${ink.halo}`;
 	return (
 		<>
+			<Source id="merged" type="geojson" data={drawn.merged}>
+				<Layer
+					id="merged-lines"
+					type="line"
+					layout={{ "line-cap": "round" }}
+					paint={{
+						"line-color": ink.muted,
+						"line-opacity": 0.4,
+						"line-width": ["get", "width"],
+					}}
+				/>
+			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
 					id="branch-lines"
@@ -91,14 +107,26 @@ export function MapLayers({
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
 				<Layer
+					id="bus-dots"
+					type="circle"
+					filter={["!", ["get", "full"]]}
+					paint={{
+						"circle-radius": DOT_PX / 2,
+						"circle-color": ink.muted,
+						"circle-stroke-color": ink.halo,
+						"circle-stroke-width": DOT_PX * 0.175,
+					}}
+				/>
+				<Layer
 					id="buses"
 					type="symbol"
+					filter={["get", "full"]}
 					layout={{
 						"icon-image": fill("node", ink.bus),
 						"icon-size": BUS_PX / GLYPH_PX,
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
-						"text-field": ["get", "name"],
+						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": 11,
 						"text-anchor": "top",
@@ -161,6 +189,30 @@ export function MapLayers({
 						"text-halo-color": ink.foreground,
 						"text-halo-width": 2.2,
 					}}
+				/>
+			</Source>
+			<Source id="bubbles" type="geojson" data={drawn.bubbles}>
+				<Layer
+					id="bubbles"
+					type="circle"
+					paint={{
+						"circle-radius": ["/", ["get", "size"], 2],
+						"circle-color": ink.halo,
+						"circle-stroke-color": ink.border,
+						"circle-stroke-width": 1,
+					}}
+				/>
+				<Layer
+					id="bubble-counts"
+					type="symbol"
+					layout={{
+						"text-field": ["get", "label"],
+						"text-font": FONT,
+						"text-size": BUBBLE_TEXT_PX,
+						"text-allow-overlap": true,
+						"text-ignore-placement": true,
+					}}
+					paint={{ "text-color": ink.foreground }}
 				/>
 			</Source>
 		</>

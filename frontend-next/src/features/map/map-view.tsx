@@ -8,17 +8,26 @@ import {
 	type KeyboardEvent,
 	type RefObject,
 	useCallback,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
+	BUBBLE_FIT_PADDING,
+	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
-import { drawGlyph, type drawNetwork, fitPadding } from "@/features/map/utils";
+import {
+	clusterIndex,
+	drawGlyph,
+	type drawNetwork,
+	drawZoom,
+	fitPadding,
+} from "@/features/map/utils";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
@@ -48,6 +57,8 @@ function readInk(): MapInk {
 	return {
 		foreground: value("foreground"),
 		halo: value("card"),
+		muted: value("muted-foreground"),
+		border: value("border-strong"),
 		bus: value("color-type-node"),
 		link: value("color-type-link"),
 		transformer: value("color-type-transformer"),
@@ -77,15 +88,17 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 	}
 }
 
+const KEEP_NONE = new Set<string>();
+
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 
 export function MapView({
-	drawn,
+	network,
 	project,
 	name,
 }: {
-	drawn: ReturnType<typeof drawNetwork>;
+	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
 }) {
@@ -108,18 +121,27 @@ export function MapView({
 		trigger.current?.focus();
 	};
 	const map = useRef<MapRef | null>(null);
+	const [zoom, setZoom] = useState(0);
+	const [cursor, setCursor] = useState<string>();
+	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
+	const drawn = useMemo(
+		() => drawZoom(network, zoom, index),
+		[network, zoom, index],
+	);
 	const pane = useRef<HTMLDivElement | null>(null);
-	const fitOptions = () => ({
-		padding: fitPadding(
-			pane.current?.clientWidth ?? 0,
-			pane.current?.clientHeight ?? 0,
-		),
-		maxZoom: FIT_MAX_ZOOM,
+	const paneSize = () => ({
+		width: pane.current?.clientWidth ?? 0,
+		height: pane.current?.clientHeight ?? 0,
 	});
+	const fitOptions = () => {
+		const { width, height } = paneSize();
+		return { padding: fitPadding(width, height), maxZoom: FIT_MAX_ZOOM };
+	};
 	const attach = useCallback((ref: MapRef | null) => {
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
+		setZoom(Math.floor(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
 		instance.setMissingStyleImageResolver((id) => {
@@ -132,8 +154,8 @@ export function MapView({
 			instance.setMissingStyleImageResolver(null);
 		};
 	}, []);
-	const bounds = drawn.bounds ?? undefined;
-	const hidden = drawn.hidden;
+	const bounds = network.bounds ?? undefined;
+	const hidden = network.hidden;
 
 	return (
 		<section
@@ -187,6 +209,28 @@ export function MapView({
 					touchPitch={false}
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
+					interactiveLayerIds={["bubbles"]}
+					cursor={cursor}
+					onMouseEnter={() => setCursor("pointer")}
+					onMouseLeave={() => setCursor(undefined)}
+					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
+					onClick={(event) => {
+						const bubble = event.features?.find(
+							(feature) => feature.layer.id === "bubbles",
+						)?.properties;
+						if (bubble === undefined || map.current === null) return;
+						const size = paneSize();
+						map.current.fitBounds(
+							[
+								[bubble.west, bubble.south],
+								[bubble.east, bubble.north],
+							],
+							{
+								padding: BUBBLE_FIT_PADDING * Math.min(size.width, size.height),
+								maxZoom: map.current.getZoom() + BUBBLE_ZOOM_STEPS,
+							},
+						);
+					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
 					onError={() =>
 						setBasemap((was) =>

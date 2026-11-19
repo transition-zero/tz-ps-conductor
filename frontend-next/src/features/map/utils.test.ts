@@ -1,6 +1,23 @@
+import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
-import { drawNetwork, isPlausible } from "@/features/map/utils";
+import { CLUSTER_MAX_ZOOM, MAX_ZOOM } from "@/features/map/constants";
+import {
+	clusterIndex,
+	drawNetwork,
+	drawZoom,
+	isPlausible,
+} from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
+
+const FORMAT = {
+	count: (count: number) => String(count),
+	buses: (count: number) => `${count} buses`,
+};
+
+// Drawn zoomed right in, where nothing clusters.
+function draw(map: NetworkMap, format = FORMAT) {
+	return drawZoom(drawNetwork(map, format), MAX_ZOOM, null);
+}
 
 describe("isPlausible", () => {
 	test.each([
@@ -52,9 +69,11 @@ const FOUR_BUSES = [
 describe("drawNetwork", () => {
 	test("draws only plausible buses, counts the rest and fits to the drawn ones", () => {
 		// Act
-		const drawn = drawNetwork(
+		const network = drawNetwork(
 			networkMap({ buses: [...FOUR_BUSES, { name: "far", x: 200, y: 10 }] }),
+			FORMAT,
 		);
+		const drawn = drawZoom(network, MAX_ZOOM, null);
 
 		// Assert
 		expect(drawn.buses.features.map((f) => f.properties.name)).toEqual([
@@ -63,8 +82,8 @@ describe("drawNetwork", () => {
 			"c",
 		]);
 		expect(drawn.buses.features[0]?.geometry.coordinates).toEqual([1, 50]);
-		expect(drawn.hidden).toBe(2);
-		expect(drawn.bounds).toEqual([
+		expect(network.hidden).toBe(2);
+		expect(network.bounds).toEqual([
 			[1, 50],
 			[3, 52],
 		]);
@@ -72,7 +91,10 @@ describe("drawNetwork", () => {
 
 	test("has no bounds when no bus is plausible", () => {
 		// Act
-		const drawn = drawNetwork(networkMap({ buses: [{ name: "unset" }] }));
+		const drawn = drawNetwork(
+			networkMap({ buses: [{ name: "unset" }] }),
+			FORMAT,
+		);
 
 		// Assert
 		expect(drawn.bounds).toBeNull();
@@ -81,7 +103,7 @@ describe("drawNetwork", () => {
 
 	test("draws a line or transformer only when both its buses are drawn", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -111,7 +133,7 @@ describe("drawNetwork", () => {
 
 	test("fans a link with three ports from bus0 as one feature holding a leg to each drawn port", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 				links: [
@@ -174,7 +196,7 @@ describe("drawNetwork", () => {
 
 	test("offsets parallel branches between the same two buses to distinct sides, whichever way they run", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -208,7 +230,7 @@ describe("drawNetwork", () => {
 
 	test("offsets a link with one drawn leg against the branch beside it, but not a fan's legs", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -237,7 +259,7 @@ describe("drawNetwork", () => {
 
 	test("scales branch widths to the largest branch it draws, not one it cannot", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -255,7 +277,7 @@ describe("drawNetwork", () => {
 
 	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -274,7 +296,7 @@ describe("drawNetwork", () => {
 
 	test("groups a bus's markers by type and carrier, coloured by the carrier", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				carriers: [
@@ -319,7 +341,7 @@ describe("drawNetwork", () => {
 
 	test("sizes markers 9 to 20 px by the square root of their share of the largest", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				generators: [
@@ -339,7 +361,7 @@ describe("drawNetwork", () => {
 
 	test("spreads a bus's markers on an arc above it, centred over the bus", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				generators: [
@@ -363,7 +385,7 @@ describe("drawNetwork", () => {
 });
 
 describe("drawNetwork branch symbols", () => {
-	const symbols = (drawn: ReturnType<typeof drawNetwork>) =>
+	const symbols = (drawn: ReturnType<typeof draw>) =>
 		drawn.symbols.features.map(({ geometry, properties }) => ({
 			at: geometry.coordinates,
 			...properties,
@@ -371,7 +393,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("puts one upright transformer symbol at each transformer's midpoint", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				transformers: [{ name: "t", bus0: "a", bus1: "c" }],
@@ -386,7 +408,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("puts a symbol on its leg as MapLibre draws it, straight on the Mercator map", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [
 					{ name: "south-west", x: 5, y: 47 },
@@ -407,9 +429,9 @@ describe("drawNetwork branch symbols", () => {
 		expect(at?.[1]).not.toBeCloseTo(51);
 	});
 
-	test("draws no symbol for a transformer between buses at one spot", () => {
+	test("draws nothing for a transformer between buses at one spot", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 				transformers: [{ name: "t", bus0: "a", bus1: "a-twin" }],
@@ -417,13 +439,13 @@ describe("drawNetwork branch symbols", () => {
 		);
 
 		// Assert
-		expect(drawn.branches.features).toHaveLength(1);
+		expect(drawn.branches.features).toEqual([]);
 		expect(drawn.symbols.features).toEqual([]);
 	});
 
 	test("moves the symbols of parallel transformers apart, as their lines are", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				transformers: [
@@ -442,7 +464,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("points a link's arrow from bus0 to bus1, beside its line when offset", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				links: [
@@ -464,7 +486,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("gives each leg of a fan its own arrow at the leg's midpoint", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c" }],
@@ -482,7 +504,7 @@ describe("drawNetwork branch symbols", () => {
 describe("drawNetwork markers", () => {
 	test("labels a marker's count with the formatter it is given", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				generators: [
@@ -490,7 +512,7 @@ describe("drawNetwork markers", () => {
 					{ name: "g2", bus: "a", carrier: "gas" },
 				],
 			}),
-			(count) => `n=${count}`,
+			{ ...FORMAT, count: (count) => `n=${count}` },
 		);
 
 		// Assert
@@ -502,7 +524,7 @@ describe("drawNetwork markers", () => {
 
 	test("sizes a bus's loads by their summed demand, a negative load included", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				loads: [
@@ -541,9 +563,356 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	};
 
 	// Act
-	const drawn = drawNetwork(map);
+	const network = drawNetwork(map, FORMAT);
+	const drawn = drawZoom(network, MAX_ZOOM, null);
+	const clustered = drawZoom(network, 5, clusterIndex(network, new Set()));
 
 	// Assert
-	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
+	expect(network.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
+	expect(clustered.bubbles.features).not.toEqual([]);
+});
+
+const NONE = new Set<string>();
+
+// `count` buses `step` degrees apart in rows of ten from `from`, named in payload order.
+function grid(
+	prefix: string,
+	count: number,
+	step: number,
+	[x, y]: [number, number] = [6, 47.5],
+) {
+	return Array.from({ length: count }, (_, i) => ({
+		name: `${prefix}${String(i).padStart(3, "0")}`,
+		x: x + (i % 10) * step,
+		y: y + Math.floor(i / 10) * step,
+	}));
+}
+
+function drawAt(
+	map: NetworkMap,
+	zoom: number,
+	keep: ReadonlySet<string> = NONE,
+) {
+	const network = drawNetwork(map, FORMAT);
+	return drawZoom(network, zoom, clusterIndex(network, keep));
+}
+
+const busNames = (drawn: ReturnType<typeof drawAt>) =>
+	drawn.buses.features.map((f) => f.properties.name);
+
+const busCount = (drawn: ReturnType<typeof drawAt>) =>
+	[...drawn.buses.features, ...drawn.bubbles.features].reduce(
+		(sum, f) => sum + f.properties.buses,
+		0,
+	);
+
+describe("clustering", () => {
+	test("a network of 60 buses or fewer never clusters, and draws every bus in full", () => {
+		// Arrange
+		const small = drawNetwork(
+			networkMap({ buses: grid("b", 60, 0.001) }),
+			FORMAT,
+		);
+
+		// Act
+		const index = clusterIndex(small, NONE);
+		const drawn = drawZoom(small, 0, index);
+
+		// Assert
+		expect(index).toBeNull();
+		expect(drawn.bubbles.features).toEqual([]);
+		expect(drawn.buses.features).toHaveLength(60);
+		expect(drawn.buses.features.every((f) => f.properties.full)).toBe(true);
+		expect(
+			drawAt(networkMap({ buses: grid("b", 61, 0.001) }), 0).bubbles.features,
+		).toHaveLength(1);
+	});
+
+	test("gathers buses by their distance on screen at the current zoom", () => {
+		// Arrange
+		const wide = networkMap({ buses: grid("b", 100, 1) });
+		const tight = networkMap({ buses: grid("b", 100, 0.5) });
+
+		// Act / Assert
+		expect(drawAt(wide, 5).bubbles.features).not.toEqual([]);
+		expect(drawAt(wide, 6).bubbles.features).toEqual([]);
+		expect(busNames(drawAt(wide, 6))).toHaveLength(100);
+		expect(drawAt(tight, 6).bubbles.features).not.toEqual([]);
+		expect(drawAt(tight, 7).bubbles.features).toEqual([]);
+	});
+
+	test("stops gathering buses past one fixed zoom", () => {
+		// Arrange
+		const map = networkMap({ buses: grid("b", 100, 0.0001) });
+
+		// Act / Assert
+		expect(drawAt(map, CLUSTER_MAX_ZOOM).bubbles.features).toHaveLength(1);
+		expect(drawAt(map, CLUSTER_MAX_ZOOM + 1).bubbles.features).toEqual([]);
+	});
+
+	test("gathers buses on the world's edges too, and accounts for every bus at every zoom", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("b", 64, 1),
+				{ name: "east", x: 180, y: 10 },
+				{ name: "east2", x: 179.999, y: 10 },
+				{ name: "west", x: -180, y: -10 },
+				{ name: "west2", x: -179.999, y: -10 },
+				{ name: "north", x: 30, y: 90 },
+				{ name: "south", x: -30, y: -90 },
+			],
+		});
+
+		// Act / Assert
+		expect(busNames(drawAt(map, 3))).not.toEqual(
+			expect.arrayContaining(["east"]),
+		);
+		expect(busNames(drawAt(map, 3))).not.toEqual(
+			expect.arrayContaining(["west"]),
+		);
+		for (let zoom = 0; zoom <= MAX_ZOOM; zoom += 1)
+			expect(busCount(drawAt(map, zoom))).toBe(70);
+	});
+
+	test("a bubble counts its buses, sized 22 to 64 px by the square root of its share of the largest installed MW", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			generators: [
+				{ name: "g1", bus: "w000", p_nom: 300 },
+				{ name: "g2", bus: "e000", p_nom: 100 },
+			],
+			storage_units: [{ name: "s1", bus: "w001", p_nom: 100 }],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(
+			drawn.bubbles.features
+				.map((f) => f.properties)
+				.sort((a, b) => b.size - a.size),
+		).toEqual([
+			expect.objectContaining({ buses: 40, label: "40", size: 64 }),
+			expect.objectContaining({ buses: 40, label: "40", size: 43 }),
+		]);
+	});
+
+	test("a bubble without installed MW is sized by its share of the buses", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 10, 0.001, [12, 50]),
+				...grid("n", 10, 0.001, [12, 55]),
+				...grid("s", 10, 0.001, [12, 45]),
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.bubbles.features.map((f) => f.properties.size).sort()).toEqual(
+			[43, 43, 43, 64],
+		);
+	});
+
+	test("buses at identical coordinates show as one bus, labelled with their count, at every zoom", () => {
+		// Arrange
+		const twins = [
+			{ name: "b000-hydrogen", x: 6, y: 47.5 },
+			{ name: "b000-heat", x: 6, y: 47.5 },
+		];
+		const small = networkMap({ buses: [...FOUR_BUSES, ...twins] });
+		const large = networkMap({ buses: [...grid("b", 70, 1), ...twins] });
+
+		// Act
+		const drawn = draw(
+			networkMap({
+				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
+			}),
+		);
+
+		// Assert
+		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({ name: "a", label: "2 buses", buses: 2 }),
+			expect.objectContaining({ name: "b", label: "b", buses: 1 }),
+			expect.objectContaining({ name: "c", label: "c", buses: 1 }),
+		]);
+		expect(busNames(drawAt(small, 0))).toHaveLength(4);
+		for (let zoom = 0; zoom <= MAX_ZOOM; zoom += 1) {
+			const names = busNames(drawAt(large, zoom));
+			expect(names).not.toContain("b000-hydrogen");
+			expect(names).not.toContain("b000-heat");
+		}
+	});
+
+	test("hides lines inside a bubble and merges the rest between two ends, thickened 1 to 4 px by summed capacity", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+				{ name: "solo", x: 9, y: 54 },
+			],
+			lines: [
+				{ name: "inside", bus0: "w000", bus1: "w001", s_nom: 1000 },
+				{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 },
+				{ name: "to-solo", bus0: "solo", bus1: "e005", s_nom: 200 },
+			],
+			transformers: [{ name: "t", bus0: "w002", bus1: "e001", s_nom: 100 }],
+			links: [{ name: "dc", bus0: "e002", bus1: "w003", p_nom: 400 }],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.branches.features).toEqual([]);
+		expect(drawn.links.features).toEqual([]);
+		const merged = drawn.merged.features.sort(
+			(a, b) => a.properties.width - b.properties.width,
+		);
+		expect(merged.map((f) => f.properties.width)).toEqual([2.5, 4]);
+		expect(merged[0]?.geometry.coordinates).toContainEqual([9, 54]);
+	});
+
+	test("draws no merged line when every bus is in a bubble", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			lines: [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 }],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.bubbles.features).toHaveLength(2);
+		expect(drawn.merged.features).toEqual([]);
+	});
+
+	test("draws a fan's leg between two lone buses as the link, and merges its leg into a bubble", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 60, 0.001, [6, 50]),
+				{ name: "solo", x: 9, y: 54 },
+				{ name: "solo2", x: 14, y: 56 },
+			],
+			links: [
+				{ name: "fan", bus0: "solo", bus1: "solo2", bus2: "w000", p_nom: 100 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.links.features).toEqual([
+			expect.objectContaining({
+				geometry: {
+					type: "LineString",
+					coordinates: [
+						[9, 54],
+						[14, 56],
+					],
+				},
+			}),
+		]);
+		expect(drawn.symbols.features).toHaveLength(1);
+		expect(drawn.merged.features).toHaveLength(1);
+		expect(drawn.merged.features[0]?.geometry.coordinates).toContainEqual([
+			9, 54,
+		]);
+	});
+
+	test("draws a bus in full only when nothing else is within 64 px, and its markers only then", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("f", 60, 1, [-100, 30]),
+				{ name: "near", x: 10, y: 50 },
+				{ name: "near2", x: 10.02, y: 50 },
+				{ name: "alone", x: 11, y: 50 },
+				{ name: "far", x: 12, y: 50 },
+			],
+			generators: [
+				{ name: "g1", bus: "near", p_nom: 10 },
+				{ name: "g2", bus: "alone", p_nom: 10 },
+			],
+			transformers: [
+				{ name: "dot-to-full", bus0: "near", bus1: "alone" },
+				{ name: "full-to-full", bus0: "alone", bus1: "far" },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, CLUSTER_MAX_ZOOM + 1);
+
+		// Assert
+		const full = new Map(
+			drawn.buses.features.map((f) => [f.properties.name, f.properties.full]),
+		);
+		expect([full.get("near"), full.get("near2"), full.get("alone")]).toEqual([
+			false,
+			false,
+			true,
+		]);
+		expect(drawn.markers.features.map((f) => f.properties.bus)).toEqual([
+			"alone",
+		]);
+		expect(drawn.branches.features).toHaveLength(2);
+		expect(drawn.symbols.features).toHaveLength(1);
+		expect(drawn.symbols.features[0]?.geometry.coordinates[0]).toBeCloseTo(
+			11.5,
+		);
+	});
+
+	test("draws a lone bus beside a bubble as a dot", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 70, 0.001, [6, 50]),
+				{ name: "beside", x: 7.32, y: 50.0045 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.bubbles.features).toHaveLength(1);
+		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({ name: "beside", full: false }),
+		]);
+	});
+
+	test("keeps the given buses out of bubbles, so a selected line's buses are drawn with it", () => {
+		// Arrange
+		const map = networkMap({
+			buses: grid("w", 70, 0.001, [6, 50]),
+			lines: [{ name: "selected", bus0: "w000", bus1: "w001" }],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5, new Set(["w000", "w001"]));
+
+		// Assert
+		expect(busNames(drawn)).toEqual(["w000", "w001"]);
+		expect(drawn.branches.features.map((f) => f.properties.name)).toEqual([
+			"selected",
+		]);
+		expect(drawn.bubbles.features.map((f) => f.properties.buses)).toEqual([68]);
+	});
 });

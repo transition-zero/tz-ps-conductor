@@ -28,3 +28,15 @@ export const ARROW_PX = 13;
 export const MAP_GLYPHS: Record<string, string> = {
 	arrow: "M0 1.4 12 6 0 10.6z",
 };
+
+export const SMALL_NETWORK_BUSES = 60;
+export const CLUSTER_RADIUS_PX = 52;
+export const CLUSTER_MAX_ZOOM = 9;
+export const FULL_SPACING_PX = 64;
+export const DOT_PX = 10;
+export const BUBBLE_PX = { min: 22, max: 64 };
+export const BUBBLE_TEXT_PX = 12;
+export const MERGED_PX = { min: 1, max: 4 };
+// A share of the pane's shorter side.
+export const BUBBLE_FIT_PADDING = 0.28;
+export const BUBBLE_ZOOM_STEPS = 3;

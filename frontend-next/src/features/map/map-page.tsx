@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -39,8 +40,12 @@ export function MapPage({
 		() =>
 			map.data === undefined
 				? null
-				: drawNetwork(map.data, (count) => i18n.number(count)),
-		[map.data, i18n],
+				: drawNetwork(map.data, {
+						count: (count) => i18n.number(count),
+						buses: (count) =>
+							t`${plural(count, { one: "# bus", other: "# buses" })}`,
+					}),
+		[map.data, i18n, t],
 	);
 	if (isApiNotFound(map.error)) throw notFound();
 	if (version === undefined && network.data === undefined) {
@@ -68,7 +73,7 @@ export function MapPage({
 	return (
 		<MapView
 			key={`${project}/${name}/${version ?? ""}`}
-			drawn={drawn}
+			network={drawn}
 			project={project}
 			name={name}
 		/>

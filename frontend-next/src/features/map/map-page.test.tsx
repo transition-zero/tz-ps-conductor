@@ -862,3 +862,148 @@ test("a marker's count badge reads the count in the app's number format", async 
 	};
 	expect(counts.layout["text-field"]).toEqual(["get", "label"]);
 });
+
+const UK = networkMap({
+	buses: [
+		{ name: "Birmingham", x: -1.9, y: 52.48 },
+		{ name: "Cardiff", x: -3.18, y: 51.48 },
+		{ name: "Glasgow", x: -4.25, y: 55.86 },
+		{ name: "London", x: -0.13, y: 51.51 },
+		{ name: "Manchester", x: -2.24, y: 53.48 },
+	],
+	lines: [{ name: "l1", bus0: "Birmingham", bus1: "Manchester" }],
+});
+
+// A hundred buses a degree apart over Germany, as dense as SciGRID-DE at country zoom.
+const GERMANY = networkMap({
+	buses: Array.from({ length: 100 }, (_, i) => ({
+		name: `b${String(i).padStart(3, "0")}`,
+		x: 6 + (i % 10),
+		y: 47.5 + Math.floor(i / 10),
+	})),
+});
+
+function features(id: string) {
+	const { data } = mapDouble.sources.get(id) as unknown as {
+		data: {
+			features: {
+				geometry: { coordinates: number[] };
+				properties: Record<string, unknown>;
+			}[];
+		};
+	};
+	return data.features;
+}
+
+test("a five-bus UK network draws every bus and no bubble at country zoom", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5.4;
+	serveMap(UK);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(features("bubbles")).toEqual([]);
+	expect(sourceNames("buses")).toHaveLength(5);
+	expect(sourceNames("branches")).toEqual(["l1"]);
+});
+
+test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and gathers them into bubbles at country zoom", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 6.2;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	expect(features("bubbles")).toEqual([]);
+	expect(sourceNames("buses")).toHaveLength(100);
+
+	// Act
+	act(() => {
+		fireMapEvent("onZoom", { viewState: { zoom: 5.4 } });
+	});
+
+	// Assert
+	expect(features("bubbles")).not.toEqual([]);
+	expect(sourceNames("buses").length).toBeLessThan(100);
+});
+
+test("clicking a bubble fits its buses, at most three levels closer", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", {
+			features: [{ layer: { id: "bubbles" }, properties: bubble?.properties }],
+		});
+	});
+
+	// Assert
+	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledWith(
+		[
+			[6, 47.5],
+			[15, 56.5],
+		],
+		{ padding: expect.closeTo(224), maxZoom: 4.5 },
+	);
+});
+
+test("a bubble takes the pointer cursor while hovered", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseEnter", {});
+	});
+	const hovered = mapDouble.props?.cursor;
+	act(() => {
+		fireMapEvent("onMouseLeave", {});
+	});
+
+	// Assert
+	expect(hovered).toBe("pointer");
+	expect(mapDouble.props?.cursor).toBeUndefined();
+});
+
+test("buses at identical coordinates show as one bus named for their count", async () => {
+	// Arrange
+	serveMap(
+		networkMap({
+			buses: [
+				{ name: "Frankfurt", x: 8.68, y: 50.11 },
+				{ name: "Frankfurt DC", x: 8.68, y: 50.11 },
+				{ name: "London", x: -0.13, y: 51.51 },
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(features("buses").map((f) => f.properties.label)).toEqual([
+		"2 buses",
+		"London",
+	]);
+	const buses = mapDouble.layers.get("buses") as {
+		layout: Record<string, unknown>;
+	};
+	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
+});
