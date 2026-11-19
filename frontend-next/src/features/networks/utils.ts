@@ -8,6 +8,7 @@ import type {
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { validateProjectsSearch } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
@@ -310,6 +311,9 @@ export function validateNetworksSearch(
 		sort: Object.values(ListAllNetworksSort).find(
 			(value) => value === search.sort,
 		),
-		page,
+		page:
+			page && Number.isSafeInteger((page - 1) * NETWORKS_PAGE_SIZE)
+				? page
+				: undefined,
 	};
 }

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import {
 	keepPreviousData,
+	useIsMutating,
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
+	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
 	getListAllNetworksQueryOptions,
@@ -72,9 +74,12 @@ export function NetworksPage() {
 	const navigate = routeApi.useNavigate();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
-	const { data, error, isPlaceholderData, refetch } = useQuery(
+	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery(
 		networksQueryOptions(params),
 	);
+	const deleting = useIsMutating({
+		mutationKey: getDeleteNetworkMutationKey(),
+	});
 	const searchBox = useRef<HTMLInputElement>(null);
 	const grid = useRef<DataGridHandle>(null);
 	const queryClient = useQueryClient();
@@ -173,8 +178,8 @@ export function NetworksPage() {
 	} else if (
 		!data ||
 		(data.items.length === 0 &&
-			isPlaceholderData &&
-			(data.total > 0 || !search))
+			((isPlaceholderData && (data.total > 0 || !search)) ||
+				(data.total > 0 && (deleting > 0 || fetchStatus !== "idle"))))
 	) {
 		body = table(
 			[],
@@ -263,7 +268,7 @@ export function NetworksPage() {
 			</PageHeader>
 			<div className="mx-auto max-w-310 px-4 pb-28">{body}</div>
 			<SelectionBar
-				count={ticked.length}
+				count={isPlaceholderData ? 0 : ticked.length}
 				onClear={() => grid.current?.deselectAll()}
 			>
 				<SelectionBarAction

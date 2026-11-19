@@ -341,7 +341,7 @@ const bar = () => screen.queryByRole("toolbar", { name: "Selected" });
 async function confirmDelete(count: number) {
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 	const dialog = await screen.findByRole("dialog", {
-		name: `Delete ${count} networks`,
+		name: count === 1 ? "Delete 1 network" : `Delete ${count} networks`,
 	});
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 }
@@ -432,6 +432,100 @@ test("ticking two and moving to page 2 leaves none ticked", async () => {
 	expect(
 		await screen.findByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
 	).not.toBeChecked();
+});
+
+test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/networks", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("offset") === "50") await held;
+		}),
+	);
+	onTestFinished(release);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	expect(bar()).toHaveTextContent("1 selected");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+
+	// Assert
+	expect(await screen.findByText("51–100 of 120")).toBeVisible();
+	expect(rowNames()).toContain("gb/n001");
+	expect(bar()).toBeNull();
+});
+
+test("deleting every row of page 1 shows placeholder rows, not No networks found, until the deletes settle", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	onTestFinished(release);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+
+	// Act
+	await confirmDelete(50);
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(0));
+	expect(screen.queryByText("No networks found")).toBeNull();
+	release();
+	await waitFor(() =>
+		expect(rowNames()).toEqual(
+			networks.slice(0, 50).map((n) => `${n.project}/${n.name}`),
+		),
+	);
+	expect(screen.getByText("1–50 of 70")).toBeVisible();
+});
+
+test("a refused delete of the only network on the last page stays on that page", async () => {
+	// Arrange
+	networks = networks.slice(0, 51);
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			throw problem(409, "A run of this network is still solving.");
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/networks?page=2",
+	});
+	await screen.findByText("51–51 of 51");
+	await tickRow("n051");
+
+	// Act
+	await confirmDelete(1);
+
+	// Assert
+	expect(await screen.findByText("Could not delete n051")).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["gb/n051"]));
+	expect(router.state.location.search).toEqual({ page: 2 });
+});
+
+test("a page too large to make an offset opens page 1", async () => {
+	// Act
+	await renderWithRouter({
+		initialLocation: "/networks?page=200000000000000000",
+	});
+
+	// Assert
+	expect(await screen.findByText("1–50 of 120")).toBeVisible();
+	expect(requests.at(-1)?.get("offset")).toBe("0");
 });
 
 test("Esc on a ticked row clears the ticks", async () => {
