@@ -496,6 +496,7 @@ export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
 
 type Bubble = {
 	id: number;
+	drawing: number;
 	buses: number;
 	mw: number;
 	label: string;
@@ -505,12 +506,16 @@ type Bubble = {
 
 type End = { key: string; at: Position };
 
+let drawings = 0;
+
 export function drawZoom(
 	network: Network,
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
 ) {
 	const level = Math.floor(zoom);
+	drawings += 1;
+	const drawing = drawings;
 
 	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
@@ -530,6 +535,7 @@ export function drawZoom(
 				{ type: "Point", coordinates: at },
 				{
 					id: properties.cluster_id,
+					drawing,
 					buses: properties.buses,
 					mw: properties.mw,
 					label: network.format.count(properties.buses),
@@ -709,6 +715,7 @@ export function drawZoom(
 		feature(
 			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
 			{
+				drawing,
 				lines: by.lines.count,
 				lineCapacity: by.lines.capacity,
 				transformers: by.transformers.count,
@@ -725,6 +732,7 @@ export function drawZoom(
 	);
 
 	return {
+		drawing,
 		bubbles: collection(bubbles),
 		buses: collection(
 			lone.map((spot) =>
@@ -776,12 +784,8 @@ export function holds(
 	if (layer === "branch-hits")
 		return network.branchOf.has(`${properties.type} ${name}`);
 	if (layer === "link-hits") return network.branchOf.has(`link ${name}`);
-	if (layer === "bubbles")
-		return drawn.bubbles.features.some(
-			(bubble) =>
-				bubble.properties.id === properties.id &&
-				bubble.properties.buses === properties.buses,
-		);
+	if (layer === "bubbles" || layer === "merged-hits")
+		return properties.drawing === drawn.drawing;
 	return true;
 }
 

@@ -1511,6 +1511,9 @@ test("hovering a merged line splits its counts and capacity by type, and keeps t
 				bus1: east[i]?.name,
 				s_nom: 350,
 			})),
+			transformers: [
+				{ name: "t", bus0: west[12]?.name, bus1: east[12]?.name, s_nom: 100 },
+			],
 			links: Array.from({ length: 3 }, (_, i) => ({
 				name: `k${i}`,
 				bus0: east[i]?.name,
@@ -1527,7 +1530,9 @@ test("hovering a merged line splits its counts and capacity by type, and keeps t
 
 	// Assert
 	expect(
-		tooltip().getByText("12 lines · 4.2 GVA, 3 links · 1.4 GW"),
+		tooltip().getByText(
+			"12 lines · 4.2 GVA, 1 transformer · 100 MVA, 3 links · 1.4 GW",
+		),
 	).toBeVisible();
 	expect(mapDouble.props?.cursor).toBeUndefined();
 	expect(mapDouble.props?.interactiveLayerIds).toContain("merged-hits");
@@ -1583,6 +1588,23 @@ test("the tooltip sits below the pointer in the map's top half and above it in t
 	expect(below).toEqual({ top: "114px", bottom: "", left: "114px" });
 	const { style } = screen.getByRole("tooltip");
 	expect([style.top, style.bottom, style.left]).toEqual(["", "114px", "760px"]);
+});
+
+test("in a pane narrower than the tooltip, the tooltip is no wider than the pane", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+	await openTips();
+
+	// Act
+	hover("buses", named("buses", "North"), { x: 100, y: 100 });
+
+	// Assert
+	const { style } = screen.getByRole("tooltip");
+	expect([style.left, style.maxWidth]).toEqual(["0px", "200px"]);
 });
 
 test("the tooltip goes when the pointer moves off, presses to drag, or the map moves", async () => {
@@ -1710,6 +1732,67 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
+test("a bubble or merged line still drawn from the last version shows no tooltip until the new one is drawn", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5;
+	const west = grid("w", 40, 0.001, [6, 50]);
+	const east = grid("e", 40, 0.001, [12, 50]);
+	const at = (version: "v2" | "v3") =>
+		networkMap({
+			buses: [...west, ...east],
+			lines:
+				version === "v2"
+					? [{ name: "l", bus0: "w000", bus1: "e000", s_nom: 350 }]
+					: [],
+			generators: [
+				{
+					name: "g",
+					bus: "w000",
+					carrier: "wind",
+					p_nom: version === "v2" ? 100 : 200,
+				},
+			],
+		});
+	let version = "v2";
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
+		),
+		getGetNetworkMapMockHandler(({ request }) =>
+			at(
+				new URL(request.url).searchParams.get("version") === "v3" ? "v3" : "v2",
+			),
+		),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	const westOf = (id: string) =>
+		features(id).find((f) => Number(f.geometry.coordinates[0]) < 9);
+	const oldBubble = westOf("bubbles");
+	const [oldMerged] = features("merged");
+	version = "v3";
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await vi.waitFor(() => expect(features("merged")).toEqual([]));
+
+	// Act
+	hover("bubbles", oldBubble);
+	const bubble = screen.queryByRole("tooltip");
+	hover("merged-hits", oldMerged);
+	const merged = screen.queryByRole("tooltip");
+	hover("bubbles", westOf("bubbles"));
+
+	// Assert
+	expect(bubble).toBeNull();
+	expect(merged).toBeNull();
+	expect(tooltip().getByText("40 buses · 200 MW installed")).toBeVisible();
+});
+
 test("the tooltip goes when the pointer leaves the map for a control over it", async () => {
 	// Arrange
 	await openTips();
@@ -1829,6 +1912,10 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 
 test("the tooltip is no wider than the room its placement keeps", async () => {
 	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
 	mapDouble.camera.zoom = 5;
 	serveMap(
 		networkMap({
@@ -1944,12 +2031,12 @@ test("a bubble from an earlier drawing opens no tooltip", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const [bubble] = features("bubbles");
+	act(() => {
+		fireMapEvent("onZoom", { viewState: { zoom: 2.5 } });
+	});
 
 	// Act
-	hover("bubbles", {
-		...bubble,
-		properties: { ...bubble?.properties, buses: 999 },
-	} as DrawnFeature);
+	hover("bubbles", bubble);
 
 	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
