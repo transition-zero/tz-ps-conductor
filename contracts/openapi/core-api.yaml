@@ -3255,7 +3255,8 @@ components:
         One version of a network on its way to one file, or written to one. Download the
         file from `/exports/{id}/file` once `status` is `succeeded`.
       required:
-        [id, status, project, name, version_id, framework, format, file_name, submitted_at]
+        [id, status, project, name, version_id, framework, format, file_name, has_file,
+         submitted_at]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ExportStatus'}
@@ -3281,6 +3282,12 @@ components:
           description: >-
             The name the download offers: the network's name with the format's file
             extension.
+        has_file:
+          type: boolean
+          description: >-
+            Whether the file is still there to download. A full download deletes it, and
+            so does a restart of the server, so a succeeded export can have none. Read
+            this before following the download link.
         submitted_at:
           type: string
           format: date-time
