@@ -124,6 +124,9 @@ class _ThreadedExecutor:
     def join(self) -> None:
         for thread in self._threads:
             thread.join(timeout=TIMEOUT_SECONDS)
+        running = [thread.name for thread in self._threads if thread.is_alive()]
+        if running:
+            raise AssertionError(f"the solve threads {running} were still running at teardown")
 
 
 @dataclass(frozen=True)
