@@ -21,10 +21,12 @@ PROJECT_SORT_NAME = "project_sort_name"
 SNAPSHOT_COUNT = "snapshot_count"
 
 
-def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
+def build_summary_page_query(
+    order: NetworkOrder, *, search: str, limit: int, offset: int
+) -> Select[Any]:
     """The page is picked from ``network`` and ``project`` alone, so only its rows join
     their current version and count their components."""
-    page = _build_page_query(order, limit=limit, offset=offset).subquery("page")
+    page = _build_page_query(order, search=search, limit=limit, offset=offset).subquery("page")
     return (
         select(
             page.c[PROJECT_NAME],
@@ -51,18 +53,18 @@ def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) ->
     )
 
 
-def _build_page_query(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
+def _build_page_query(order: NetworkOrder, *, search: str, limit: int, offset: int) -> Select[Any]:
+    every_network = select(
+        NETWORK.c.network_id,
+        NETWORK.c.current_version_number,
+        NETWORK.c.current_created_at,
+        PROJECT.c.name.label(PROJECT_NAME),
+        build_project_sort_name().label(PROJECT_SORT_NAME),
+        NETWORK.c.name,
+        NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+    ).join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
     return (
-        select(
-            NETWORK.c.network_id,
-            NETWORK.c.current_version_number,
-            NETWORK.c.current_created_at,
-            PROJECT.c.name.label(PROJECT_NAME),
-            build_project_sort_name().label(PROJECT_SORT_NAME),
-            NETWORK.c.name,
-            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
-        )
-        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+        _build_searched_query(every_network, search)
         .order_by(
             *_build_sort_keys(
                 order, build_project_sort_name(), NETWORK.c.name, NETWORK.c.current_created_at
@@ -79,18 +81,32 @@ def _build_sort_keys(
     network_name: ColumnElement[str],
     current_created_at: ColumnElement[Any],
 ) -> tuple[ColumnElement[Any], ...]:
-    names = (project_sort_name.collate(BYTE_ORDER), network_name.collate(BYTE_ORDER))
-    if order is NetworkOrder.LAST_UPDATED_FIRST:
-        return (current_created_at.desc(), *names)
-    return names
+    project = project_sort_name.collate(BYTE_ORDER)
+    name_in_any_case = func.lower(network_name).collate(BYTE_ORDER)
+    first: ColumnElement[Any] = {
+        NetworkOrder.NAME: name_in_any_case,
+        NetworkOrder.NAME_DESCENDING: name_in_any_case.desc(),
+        NetworkOrder.PROJECT: project,
+        NetworkOrder.PROJECT_DESCENDING: project.desc(),
+        NetworkOrder.LAST_UPDATED_LAST: current_created_at,
+        NetworkOrder.LAST_UPDATED_FIRST: current_created_at.desc(),
+    }[order]
+    return (first, project, network_name.collate(BYTE_ORDER))
 
 
-def build_summary_total_query() -> Select[Any]:
-    return (
+def build_summary_total_query(search: str) -> Select[Any]:
+    return _build_searched_query(
         select(func.count())
         .select_from(NETWORK)
-        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id),
+        search,
     )
+
+
+def _build_searched_query(query: Select[Any], search: str) -> Select[Any]:
+    if not search:
+        return query
+    return query.where(func.strpos(func.lower(NETWORK.c.name), func.lower(search)) > 0)
 
 
 def build_network_summary(row: Row[Any]) -> NetworkSummary:

@@ -6,7 +6,7 @@ from typing import Any, NoReturn
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
-from tz_ps_datawarehouse.adapters.outbound._summaries import build_summary_sort_key
+from tz_ps_datawarehouse.adapters.outbound._summaries import list_summaries_in_order
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     INDEX_FILE_NAME,
     SCHEMA_VERSION,
@@ -106,7 +106,9 @@ def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrd
     # Act
     listed = index.read_summary_page(order, limit=100, offset=0)[0]
     # Assert
-    expected = sorted(saved, key=lambda item: build_summary_sort_key(order)(item.summary))
+    by_key = {item.summary.key: item for item in saved}
+    in_order = list_summaries_in_order([item.summary for item in saved], order)
+    expected = [by_key[summary.key] for summary in in_order]
     assert listed == expected
 
 
