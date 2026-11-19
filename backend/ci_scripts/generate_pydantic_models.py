@@ -881,10 +881,10 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_expressions import AttributeKind",
         "from tz_ps_models import ComponentModel, ComponentType, ComponentTypeDisplay"
         + (", PortFamily" if "PortFamily(" in emitted else "")
         + ", TypeGlyph, TypeVisibility",
+        "from tz_ps_models.expressions import AttributeKind",
         _parameter_import_line(emitted),
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",

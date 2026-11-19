@@ -161,6 +161,7 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
@@ -547,7 +548,7 @@ def create_network(
         network.timesteps = body.timesteps
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-        network.model.validate_constraints()
+        validate_constraints(network.model)
         owner.save_network(
             network, title="create network", description=_build_request_note(request)
         )

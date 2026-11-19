@@ -12,7 +12,6 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
@@ -30,6 +29,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
