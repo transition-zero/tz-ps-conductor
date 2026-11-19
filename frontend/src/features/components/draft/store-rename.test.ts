@@ -137,3 +137,26 @@ test("a failed copy does not lose the draft saved before the rename", async () =
 	// Assert
 	expect(draft).toEqual({ baseVersion: "v-8", entries: ENTRIES });
 });
+
+test("a failed clear after the copy still opens the drafts, and the next load clears the old database", async () => {
+	// Arrange
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: ENTRIES,
+		series: {},
+	});
+	const stopAborting = abortIndexedDbCommits("composer");
+	forgetLoadedDrafts();
+
+	// Act
+	const draft = await loadDraft("p", "n");
+	stopAborting();
+	const left = storedInIndexedDb("composer", "drafts", "p/n");
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+
+	// Assert
+	expect(draft).toEqual({ baseVersion: "v-8", entries: ENTRIES });
+	expect(left).toBeDefined();
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeUndefined();
+});

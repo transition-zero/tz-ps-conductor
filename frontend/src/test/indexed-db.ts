@@ -18,17 +18,23 @@ interface Named {
 	connections: Set<Connection>;
 	// Upgrades waiting for the open connections to close.
 	closing: (() => void)[];
+	// The upgrades waiting for another tab to close its connection.
+	held: (() => void)[] | undefined;
 }
 // A test may switch to fake timers; a request queued under them would never answer once
 // real timers are back, and draftsSettled would wait for ever.
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 
 const databases = new Map<string, Named>();
-const writes = { refuse: false, abort: false, refused: 0, reads: 0 };
+// `abort` names the database whose commits abort, or `true` for every database.
+const writes: {
+	refuse: boolean;
+	abort: boolean | string;
+	refused: number;
+	reads: number;
+} = { refuse: false, abort: false, refused: 0, reads: 0 };
 // A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
-// The upgrades waiting for another tab to close its connection.
-let held: (() => void)[] | undefined;
 // While set, a read answers only after it resolves.
 let readGate: Promise<void> | undefined;
 // While set, a put or delete answers only after it resolves.
@@ -156,8 +162,9 @@ function indexing(indexes: Indexes, name: string) {
 	};
 }
 
-function connect(named: Named) {
+function connect(name: string, named: Named) {
 	const { stores, indexes } = named;
+	const aborts = () => writes.abort === true || writes.abort === name;
 	const connection = {
 		onversionchange: null as (() => void) | null,
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
@@ -211,7 +218,7 @@ function connect(named: Named) {
 												store.clear();
 											}
 										},
-										writes.abort,
+										aborts(),
 										writeGate,
 									),
 						index: (index: string) => {
@@ -247,7 +254,7 @@ function connect(named: Named) {
 											}
 											return key;
 										},
-										writes.abort,
+										aborts(),
 										writeGate,
 									),
 						delete: (key: IDBValidKey) =>
@@ -261,7 +268,7 @@ function connect(named: Named) {
 												store.delete(key);
 											}
 										},
-										writes.abort,
+										aborts(),
 										writeGate,
 									),
 					};
@@ -289,6 +296,7 @@ function databaseNamed(name: string): Named {
 		indexes: new Map(),
 		connections: new Set(),
 		closing: [],
+		held: undefined,
 	};
 	databases.set(name, held);
 	return held;
@@ -318,11 +326,12 @@ export function storedInIndexedDb(
 // As a tab from an earlier build does, which never closes its connection for an
 // upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {
-	databaseNamed(name).version = version;
+	const named = databaseNamed(name);
+	named.version = version;
 	const waiting: (() => void)[] = [];
-	held = waiting;
+	named.held = waiting;
 	return () => {
-		held = undefined;
+		named.held = undefined;
 		for (const upgrade of waiting) {
 			upgrade();
 		}
@@ -355,7 +364,7 @@ export function installIndexedDb(): void {
 			const opening: FakeRequest<ReturnType<typeof connect>> & {
 				transaction: { objectStore: (name: string) => unknown };
 			} = {
-				result: connect(named),
+				result: connect(name, named),
 				error: null,
 				onsuccess: null,
 				onerror: null,
@@ -371,7 +380,7 @@ export function installIndexedDb(): void {
 				}
 				opening.onsuccess?.();
 			};
-			const blocking = upgrade ? held : undefined;
+			const blocking = upgrade ? named.held : undefined;
 			realTimeout(() => {
 				if (upgrade) {
 					for (const other of others) {
@@ -429,8 +438,8 @@ export function refuseIndexedDbWrites(): void {
 // As a browser over its quota usually does: the request succeeds and the
 // transaction aborts at commit.
 // Returns the stop.
-export function abortIndexedDbCommits(): () => void {
-	writes.abort = true;
+export function abortIndexedDbCommits(name?: string): () => void {
+	writes.abort = name ?? true;
 	return () => {
 		writes.abort = false;
 	};
@@ -447,7 +456,9 @@ export function indexedDbReads(): number {
 
 export function clearIndexedDb(): void {
 	epoch += 1;
-	held = undefined;
+	for (const named of databases.values()) {
+		named.held = undefined;
+	}
 	readGate = undefined;
 	writes.refuse = false;
 	writes.abort = false;

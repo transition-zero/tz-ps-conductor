@@ -20,7 +20,7 @@ import {
 } from "./record";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
-// past localStorage's few megabytes. Version 1 held only the series drafts.
+// past localStorage's few megabytes.
 const DATABASE = "conductor";
 const VERSION = 4;
 // Earlier builds kept the drafts here at version 3. Opening it at 4 closes their
@@ -127,7 +127,8 @@ function transact(
 
 // Empties the old database rather than deleting it: once deleted, an old tab creates
 // it afresh at version 3 and writes drafts this build never reads. A failed copy leaves
-// it as it was, and the next load copies it again.
+// it as it was, and the next load copies it again. A failed clear after the copy is not
+// an error: MOVED stops the next load copying again, and that load clears it.
 async function moveOldDrafts(db: IDBDatabase): Promise<void> {
 	const old = await open(OLD_DATABASE, OLD_VERSION, (request) =>
 		createStores(request),
@@ -173,7 +174,7 @@ async function moveOldDrafts(db: IDBDatabase): Promise<void> {
 			for (const name of STORES) {
 				transaction.objectStore(name).clear();
 			}
-		});
+		}).catch(() => undefined);
 	} finally {
 		old.close();
 	}
