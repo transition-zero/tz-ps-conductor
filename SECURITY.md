@@ -2,15 +2,19 @@
 
 ## Reporting a vulnerability
 
-Do not open a public issue or a discussion for a security problem. Email
-<security@transitionzero.org> instead.
+Do not open a public issue or a discussion for a security problem. Use GitHub private
+vulnerability reporting instead:
+[**Report a vulnerability**](https://github.com/transition-zero/tz-ps-composer/security/advisories/new),
+which is also the button on the repository's **Security** tab. The report stays private
+between you and the maintainers until we publish an advisory, and we take no report by
+email.
 
 Tell us what you found, which version or commit you found it on, and how to reproduce it.
 A proof of concept helps, but do not run one against anyone else's system.
 
 We aim to acknowledge a report in three working days, and to tell you what we plan to do
-in ten. We will keep you up to date while we work on a fix. We will credit you in the
-advisory unless you would rather we did not.
+in ten. We will keep you up to date in that private thread while we work on a fix. We will
+credit you in the advisory unless you would rather we did not.
 
 ## Supported versions
 

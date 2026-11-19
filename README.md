@@ -401,7 +401,7 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
   adds for you.
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — the Contributor Covenant, and where to
   report a problem.
-- [`SECURITY.md`](SECURITY.md) — where to send a vulnerability, and what is in scope.
+- [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
 
 ## Continuous integration

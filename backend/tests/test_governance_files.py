@@ -79,6 +79,17 @@ def test_the_readme_links_the_guide_the_conduct_and_the_security_policy() -> Non
     assert {"CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md"} <= links
 
 
+def test_the_security_policy_takes_a_report_through_github_and_not_by_email() -> None:
+    # Act
+    text = (REPOSITORY / "SECURITY.md").read_text(encoding="utf-8")
+
+    # Assert
+    # GitHub private vulnerability reporting opens a private advisory thread for each
+    # report, so the policy names no mailbox for anyone to own (owner, 2026-11-19).
+    assert "security/advisories/new" in text
+    assert re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", text) == []
+
+
 def test_every_pull_request_goes_to_a_maintainer_team() -> None:
     # Act
     rules = [
