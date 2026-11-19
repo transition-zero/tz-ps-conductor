@@ -50,6 +50,7 @@ from tz_ps_models import (
     build_group_order,
 )
 from tz_ps_pypsa.registry import attribute_groups
+from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 from tz_ps_pypsa.registry.vocabulary import (
     SERIES_CAPABLE_TYPES,
     UNSET,
@@ -794,6 +795,20 @@ def _port_family_literal(stem: str, family: dict[str, Any], expansion: dict[str,
     return f"        PortFamily({', '.join(arguments)}),"
 
 
+def _display_literal(stem: str, list_name: str) -> str:
+    display = DISPLAY_BY_URL_TOKEN.get(list_name)
+    if display is None:
+        raise ValueError(
+            f"{stem}: no display for {list_name!r}; add it to tz_ps_pypsa/registry/type_display.py."
+        )
+    return (
+        "ComponentTypeDisplay("
+        f"glyph=TypeGlyph.{display.glyph.name}, "
+        f"rank={display.rank}, "
+        f"visibility=TypeVisibility.{display.visibility.name})"
+    )
+
+
 def _component_type_literal(
     stem: str,
     list_name: str,
@@ -808,6 +823,7 @@ def _component_type_literal(
         "    framework_name=FRAMEWORK_NAME,",
         f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
+        f"    display={_display_literal(stem, list_name)},",
     ]
     if expansion is not None:
         lines.append("    port_families=(")
@@ -866,8 +882,9 @@ def _init_module(
         "",
         "from pydantic import Field, TypeAdapter",
         "from tz_ps_expressions import AttributeKind",
-        "from tz_ps_models import ComponentModel, ComponentType"
-        + (", PortFamily" if "PortFamily(" in emitted else ""),
+        "from tz_ps_models import ComponentModel, ComponentType, ComponentTypeDisplay"
+        + (", PortFamily" if "PortFamily(" in emitted else "")
+        + ", TypeGlyph, TypeVisibility",
         _parameter_import_line(emitted),
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",

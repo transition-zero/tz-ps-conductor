@@ -2,6 +2,7 @@ import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/ca
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
+	ComponentTypeSummary,
 	Constraint,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -77,8 +78,13 @@ function field(name: string, value: string | number | null) {
 	};
 }
 
-function typeSummary(url_token: string) {
-	return { component_type: url_token, url_token, field_count: 1 };
+function typeSummary(url_token: string): ComponentTypeSummary {
+	return {
+		component_type: url_token,
+		url_token,
+		field_count: 1,
+		display: { glyph: "generic", rank: 0, visibility: "always" },
+	};
 }
 
 beforeEach(() => {
@@ -109,6 +115,7 @@ beforeEach(() => {
 			fields: Object.entries(defaults).map(([name, value]) =>
 				field(name, value),
 			),
+			display: { glyph: "generic", rank: 0, visibility: "always" },
 			port_families: [],
 			referenced_by: [],
 		})),
