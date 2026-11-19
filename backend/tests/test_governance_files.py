@@ -26,6 +26,11 @@ def _anchors(path: Path) -> set[str]:
     return {_anchor(heading) for heading in _HEADING.findall(path.read_text(encoding="utf-8"))}
 
 
+def _page(document: Path, target: str) -> Path:
+    """An empty target is a link inside the document itself, as `[a heading](#it)` is."""
+    return REPOSITORY / target if target else document
+
+
 def _relative_links(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     return [link for link in _LINK.findall(text) if not re.match(r"^(https?:|mailto:)", link)]
@@ -62,11 +67,13 @@ def test_every_heading_a_link_names_exists(name: str) -> None:
         if "#" in link
     ]
 
+    pages = [(_page(document, target), target, fragment) for target, fragment in fragments]
+
     # Assert
     broken = [
         f"{name} -> {target}#{fragment}"
-        for target, fragment in fragments
-        if (REPOSITORY / target).is_file() and fragment not in _anchors(REPOSITORY / target)
+        for page, target, fragment in pages
+        if page.is_file() and fragment not in _anchors(page)
     ]
     assert broken == []
 

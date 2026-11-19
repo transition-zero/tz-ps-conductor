@@ -182,15 +182,23 @@ Three routes make a commit that the git hook never sees:
 
 No later commit can add a trailer to an earlier one, so the only repair rewrites the
 branch. **This is the one exception to the rule above against rebasing a pull request
-under review.** Sign the branch off without moving it onto newer `main`, then push:
+under review.** Sign the branch off without moving it onto newer `main`, check that the
+rebase changed no file, then push:
 
 ```bash
 git rebase --signoff "$(git merge-base HEAD origin/main)"
+git diff --stat ORIG_HEAD
 git push --force-with-lease
 ```
 
-`scripts/check_dco.sh` prints that command when it fails. Where the branch is a rung of a
-stack, cascade the branches above it afterwards.
+The rebase replays your own commits and drops the merge commits, so a conflict you
+resolved inside a merge of `main` is not replayed with them. `git diff --stat ORIG_HEAD`
+prints nothing when the rebase kept every change. Where it names a file, that file holds a
+change that lived only in a merge commit: apply that change again as a new commit, and
+sign that one off too.
+
+`scripts/check_dco.sh` prints the rebase command when it fails. Where the branch is a rung
+of a stack, cascade the branches above it afterwards.
 
 ### Commit messages
 
@@ -306,8 +314,10 @@ The backend's suite is organised by what a test is about:
 | `backend/tests/acceptance/` | The scenarios' step definitions and their driver. |
 | `backend/tests/contract/` | Route, status code, media type and problem slug checks. |
 
-A scenario describes behaviour and names no route, status code or JSON body. A check that
-names one of those is plain pytest under `tests/contract/`. Star-import each new steps
+A scenario describes behaviour and names no route or JSON body. A check that names one of
+those is plain pytest under `tests/contract/`. An HTTP scenario in `tests/features/` is
+the one exception: it names the status code, media type and problem slug it expects.
+Star-import each new steps
 module in `backend/tests/test_features.py`; every step module shares one namespace, so
 give a state fixture a feature-specific name.
 

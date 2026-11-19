@@ -87,10 +87,9 @@ explain_missing_sign_off() {
   author_email="$(git show -s --format='%ae' "$sha")"
   author_name="$(git show -s --format='%an' "$sha")"
 
-  # A trailer only counts on its own line, so pick out the sign-off lines
-  # before looking at who they name.
-  sign_offs="$(git show -s --format='%B' "$sha" \
-    | grep -iE '^[[:space:]]*Signed-off-by:[[:space:]]*.*<[^<>]+>[[:space:]]*$' || true)"
+  # git's own trailer parser, so a line that only looks like a trailer does not
+  # count: a trailer lives in the last paragraph of the message.
+  sign_offs="$(git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")"
 
   # GitHub names a bot account `<something>[bot]`, and gives it an address of
   # the form `<id>+<something>[bot]@users.noreply.github.com`.
@@ -109,6 +108,11 @@ explain_missing_sign_off() {
   fi
 }
 
+# List the commits before reading them. `while ... < <(git rev-list)` runs the list in a
+# subshell whose failure neither `set -e` nor the loop sees, so a range that cannot be
+# listed would read as a range with no commit in it.
+commits="$(git rev-list --no-merges "$range")"
+
 status=0
 while IFS= read -r sha; do
   [ -z "$sha" ] && continue
@@ -119,7 +123,7 @@ while IFS= read -r sha; do
   echo "::error::Commit ${sha} ${reason}." >&2
   echo "MISSING SIGN-OFF  ${sha:0:12}  $(git show -s --format='%s' "$sha")" >&2
   status=1
-done < <(git rev-list --no-merges "$range")
+done <<< "$commits"
 
 if [ "$status" -ne 0 ]; then
   echo "" >&2

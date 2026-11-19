@@ -33,8 +33,10 @@ fi
 if [ -n "$configured_hooks_path" ]; then
   echo "core.hooksPath sends the hooks to ${hooks_path}, and pre-commit refuses to" >&2
   echo "install while it is set. Write a pre-commit and a prepare-commit-msg hook" >&2
-  echo "there yourself, or run 'git config --unset core.hooksPath' and then" >&2
-  echo "'make -C backend install'." >&2
+  echo "there yourself, or remove the setting from wherever it comes from and run" >&2
+  echo "'make -C backend install':" >&2
+  echo "  git config --show-origin --get core.hooksPath" >&2
+  echo "  git config --global --unset-all core.hooksPath   # --local for a repository's own" >&2
   exit 0
 fi
 
@@ -50,5 +52,11 @@ else
   exit 0
 fi
 
+# Name both hook types rather than take the config's `default_install_hook_types`: the
+# config is the main checkout's, which may be on a revision that declares only one.
 echo "Installing the git hooks into ${hooks_path}."
-"${pre_commit[@]}" install --config "${checkout}/.pre-commit-config.yaml"
+if ! "${pre_commit[@]}" install --config "${checkout}/.pre-commit-config.yaml" \
+  --hook-type pre-commit --hook-type prepare-commit-msg; then
+  echo "pre-commit could not install the hooks: run 'make -C backend install' by hand." >&2
+  exit 0
+fi

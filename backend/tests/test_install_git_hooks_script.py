@@ -22,6 +22,11 @@ pytestmark = pytest.mark.skipif(
 # per call.
 _FAKE_COMMAND = '#!/bin/sh\necho "$0 $*" >> "$FAKE_CALLS"\n'
 
+# A pre-commit that cannot install: records the call as the fake above does, then fails.
+_FAILING_COMMAND = (
+    '#!/bin/sh\necho "$0 $*" >> "$FAKE_CALLS"\necho "broken environment" >&2\nexit 1\n'
+)
+
 _ISOLATED_GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 
 
@@ -132,7 +137,8 @@ def test_it_installs_when_the_sign_off_hook_type_is_missing(tmp_path: Path) -> N
     assert run.returncode == 0, run.stderr
     assert run.calls == [
         f"{checkout}/backend/.venv/bin/pre-commit install "
-        f"--config {checkout}/.pre-commit-config.yaml"
+        f"--config {checkout}/.pre-commit-config.yaml "
+        f"--hook-type pre-commit --hook-type prepare-commit-msg"
     ]
 
 
@@ -155,7 +161,8 @@ def test_it_installs_from_the_main_checkout_when_it_runs_in_a_worktree(tmp_path:
     assert run.returncode == 0, run.stderr
     assert run.calls == [
         f"{checkout}/backend/.venv/bin/pre-commit install "
-        f"--config {checkout}/.pre-commit-config.yaml"
+        f"--config {checkout}/.pre-commit-config.yaml "
+        f"--hook-type pre-commit --hook-type prepare-commit-msg"
     ]
 
 
@@ -194,7 +201,10 @@ def test_it_says_what_to_do_when_a_global_hooks_path_sends_the_hooks_elsewhere(
     assert run.returncode == 0, run.stderr
     assert run.calls == []
     assert str(elsewhere) in run.stderr
-    assert "git config --unset core.hooksPath" in run.stderr
+    # The setting is global here, and `git config --unset` writes the local file, so the
+    # message has to name the scope rather than a command that silently changes nothing.
+    assert "git config --show-origin --get core.hooksPath" in run.stderr
+    assert "git config --global --unset-all core.hooksPath" in run.stderr
 
 
 def test_it_reaches_pre_commit_through_uv_when_the_checkout_has_no_environment(
@@ -210,7 +220,8 @@ def test_it_reaches_pre_commit_through_uv_when_the_checkout_has_no_environment(
     assert run.returncode == 0, run.stderr
     assert run.calls == [
         f"{tmp_path}/fake-bin/uv run --project {checkout}/backend pre-commit install "
-        f"--config {checkout}/.pre-commit-config.yaml"
+        f"--config {checkout}/.pre-commit-config.yaml "
+        f"--hook-type pre-commit --hook-type prepare-commit-msg"
     ]
 
 
@@ -225,6 +236,24 @@ def test_it_says_what_to_run_when_it_can_reach_no_pre_commit(tmp_path: Path) -> 
     assert run.returncode == 0
     assert "make -C backend install" in run.stderr
     assert run.calls == []
+
+
+def test_an_install_that_fails_says_what_to_run_and_does_not_fail_the_session(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    checkout = _new_checkout(tmp_path / "checkout")
+    _write_executable(checkout / "backend" / ".venv" / "bin" / "pre-commit", _FAILING_COMMAND)
+
+    # Act
+    run = _run(checkout, tmp_path)
+
+    # Assert
+    # A session start runs this script, and an environment pre-commit cannot prepare must
+    # not make that session start with a failure.
+    assert run.returncode == 0, run.stderr
+    assert "make -C backend install" in run.stderr
+    assert len(run.calls) == 1
 
 
 def test_a_claude_session_installs_the_git_hooks() -> None:

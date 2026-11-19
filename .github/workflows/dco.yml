@@ -18,9 +18,13 @@ name: DCO
 # from here would be the author's to choose. The repository variable below is the one
 # value this file has to pass, and a pull request that raised it to exempt itself would
 # show that edit in its own diff, where a reviewer sees it.
+#
+# `edited` is in `types:` because a pull request that changes its base moves the merge
+# base, so commits enter the checked range with no new head. GitHub reports that as
+# `edited`, never as `synchronize`.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
   contents: read

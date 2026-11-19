@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ class _Commit:
     author: str = _JANE
     authored_at: str = "2026-11-18T12:00:00+00:00"
     sign_off: str | None = None
+    # A paragraph after the sign-off, which pushes it out of the message's trailer block.
+    closing_paragraph: str | None = None
 
 
 def _git(repository: Path, *arguments: str, environment: dict[str, str] | None = None) -> str:
@@ -64,9 +67,12 @@ def _new_repository(path: Path) -> Path:
 
 
 def _message(commit: _Commit) -> str:
-    if commit.sign_off is None:
-        return commit.subject
-    return f"{commit.subject}\n\nSigned-off-by: {commit.sign_off}"
+    paragraphs = [commit.subject]
+    if commit.sign_off is not None:
+        paragraphs.append(f"Signed-off-by: {commit.sign_off}")
+    if commit.closing_paragraph is not None:
+        paragraphs.append(commit.closing_paragraph)
+    return "\n\n".join(paragraphs)
 
 
 def _commit(repository: Path, commit: _Commit) -> str:
@@ -94,10 +100,13 @@ def _check(
     pull_request: str | None = None,
     github_ref: str | None = None,
     required_from: str | None = str(_REQUIRED_FROM),
+    first_on_path: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Runs the checker, with `required_from=None` for a repository that set no variable."""
     arguments = [base, head] if pull_request is None else [base, head, pull_request]
     environment = {**os.environ, **_ISOLATED_GIT}
+    if first_on_path is not None:
+        environment["PATH"] = os.pathsep.join([str(first_on_path), environment["PATH"]])
     # The checker prefers the runner's GITHUB_REF over its argument, and this suite runs in
     # CI, where that names CI's own pull request. A test that names no ref must not inherit
     # one, or every case that passes a number tests the wrong number. The variable goes the
@@ -124,6 +133,25 @@ def repository(tmp_path: Path) -> Path:
     path = _new_repository(tmp_path / "repository")
     _commit(path, _Commit("the base branch's own commit", sign_off=_JANE))
     return path
+
+
+def _git_that_cannot_list_commits(directory: Path) -> Path:
+    """A git that fails `rev-list` alone, and is the real git for every other command."""
+    directory.mkdir(parents=True)
+    stub = directory / "git"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'for argument in "$@"; do\n'
+        '  if [ "$argument" = "rev-list" ]; then\n'
+        '    echo "fatal: bad revision" >&2\n'
+        "    exit 128\n"
+        "  fi\n"
+        "done\n"
+        f'exec {shutil.which("git")} "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return directory
 
 
 def _branch(repository: Path, *commits: _Commit) -> None:
@@ -335,6 +363,21 @@ def test_a_commit_the_base_branch_already_holds_is_not_read(tmp_path: Path) -> N
     assert completed.returncode == 0, completed.stderr
 
 
+def test_a_range_whose_commits_cannot_be_listed_fails(repository: Path, tmp_path: Path) -> None:
+    # Arrange
+    _branch(repository, _Commit("unsigned work"))
+    git = _git_that_cannot_list_commits(tmp_path / "broken-git")
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED), first_on_path=git)
+
+    # Assert
+    # A range the checker cannot list must not read as a range with no commit in it, which
+    # would report success over commits nobody looked at.
+    assert completed.returncode != 0
+    assert "MISSING SIGN-OFF" not in completed.stderr
+
+
 def test_a_merge_commit_needs_no_sign_off(repository: Path) -> None:
     # Arrange
     _branch(repository, _Commit("signed work", sign_off=_JANE))
@@ -387,6 +430,27 @@ def test_a_sign_off_that_is_not_on_its_own_line_does_not_count(repository: Path)
 
     # Assert
     assert completed.returncode == 1
+
+
+def test_a_sign_off_outside_the_trailer_block_does_not_count(repository: Path) -> None:
+    # Arrange
+    # A message that quotes the trailer format and then goes on in prose. git reads a
+    # trailer in the last paragraph of a message alone, and so does the checker.
+    _branch(
+        repository,
+        _Commit(
+            "work",
+            sign_off=_JANE,
+            closing_paragraph="The line above is the format, not my own sign-off.",
+        ),
+    )
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED))
+
+    # Assert
+    assert completed.returncode == 1
+    assert "is not signed off by its author" in completed.stderr
 
 
 def test_a_bot_signs_off_from_another_address(repository: Path) -> None:
@@ -476,6 +540,16 @@ def test_the_workflow_passes_no_pull_request_number_of_its_own() -> None:
     # This file is the pull request's own copy, so a number passed from it would be the
     # author's to choose. The checker reads the runner's GITHUB_REF instead.
     assert not passing
+
+
+def test_the_workflow_runs_again_when_a_pull_request_changes_its_base() -> None:
+    # Act
+    triggers = _triggers()
+
+    # Assert
+    # Moving a rung of a stack onto main moves the merge base, so commits enter the
+    # checked range with no new head. GitHub reports that as `edited`.
+    assert "edited" in triggers["pull_request"]["types"]
 
 
 def test_the_workflow_can_become_a_required_check() -> None:
