@@ -25,6 +25,8 @@ export default defineConfig({
 				"updates.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
+				"user-data.spec.ts",
+				"nsis-guid.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

@@ -25,10 +25,21 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   the backend stops unexpectedly or fails to start.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
-  `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
-  `~/Library/Application Support/TZ Power System Composer` on macOS,
-  `%APPDATA%\TZ Power System Composer` on Windows and `~/.config/TZ Power System Composer`
-  on Linux.
+  `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which
+  another app could share: `~/Library/Application Support/tz-ps-conductor` on macOS,
+  `%APPDATA%\tz-ps-conductor` on Windows and `~/.config/tz-ps-conductor` on Linux.
+- The app was TZ Power System Composer, whose folder was "TZ Power System Composer" beside
+  that one. On its first launch, when `tz-ps-conductor` is empty, the app copies the old
+  folder into it, leaving out Chromium's `Singleton*` lock files and its caches, so the
+  port, the preferences and the web app's browser storage carry over. The browser storage
+  belongs to the web app's address, port included, so it shows only if the old port is free
+  at that launch; if another program holds it, the app takes a new port and the web app
+  starts with empty browser storage. While the old app is
+  open its profile is in use: the app waits a few seconds for it to quit, then says "Quit
+  TZ Power System Composer, then open Conductor again" and quits without copying. If the
+  copy fails, the app quits and tries again at the next launch, or, if you choose **Start
+  without the old settings**, starts empty and never copies. The old folder is left in
+  place.
 
 ### Product tips and surveys
 
@@ -114,8 +125,7 @@ not resolve.
 `TZ_PS_CONDUCTOR_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
 `~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
 says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
-"TZ Power System Composer" (`productName` in `package.json`, with the icon in
-`build/icon.png`).
+"Conductor" (`productName` in `package.json`, with the icon in `build/icon.png`).
 
 `make package` first runs `make payload`, which builds the standalone Python in `payload/`
 for this OS: it downloads python-build-standalone, installs the locked environment and

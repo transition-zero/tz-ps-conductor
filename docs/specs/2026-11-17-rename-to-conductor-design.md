@@ -114,10 +114,17 @@ little. Where a break would lose a user's data, the design migrates it.
 | The desktop copies old userData, skipping `Singleton*`, and keeps its port | `desktop/tests` against a fake appData folder, including an interrupted copy |
 | The desktop refuses to copy while the old app runs | A `desktop/tests` case with a live old single-instance lock |
 | A packaged app keeps the old app's drafts and remembered columns | The packaged desktop check in `desktop.yml`, seeded with an old profile |
-| A Windows install upgrades the old app in place | A packaged upgrade check in `desktop.yml` |
+| A Windows install upgrades the old app in place | A `desktop/tests` check that `nsis.guid` is the GUID electron-builder derived from the old appId (owner, 2026-11-18: no packaged test) |
 | Stored run log lines with source `composer` read back as `conductor` | A run store contract test on SQLite and PostgreSQL |
 | An `.nc` file exported before the rename keeps its constraints and timestep flag on import | An import test with a fixture file carrying the `composer` meta key, and one carrying both keys |
 | A new backend and an old one cannot both hold one root, whichever starts first | Child-process tests: an old-style holder of `composer.lock` refuses a new start; a new holder refuses an old-style start; a failed second lock releases the first |
 | Drafts saved in the `composer` database are offered after the rename, and the old database is emptied and closed to old builds | Frontend tests: a seeded old database at versions 1–3 with both stores; an old tab open during the migration; two new tabs migrating at once; a copy that aborts part way; the e2e draft journey |
 | Remembered columns and costs survive the first load after the rename | A frontend test that seeds `composer.*` keys and reads them through the column chooser and the cost calculator |
 | No `composer` remains outside the allowed places | A grep check in CI, added by the last rung, listing what may keep the old name: `docs/specs/`; the `composer.draft.*` read; the read-old aliases and their test fixtures; the old lock file (decision 10); the old drafts database (decision 14); the old userData and root folder names the migrations read; and the repository URLs and Pages path, until the repository is renamed |
+
+## Left for later
+
+- **A packaged Windows upgrade test.** The in-place upgrade is pinned by the GUID only:
+  sub-issue 6 (#2227) tests that `nsis.guid` is the one electron-builder derived from the
+  old appId, and no packaged test installs the renamed app over the old one, by hand or
+  through electron-updater (owner, 2026-11-18).
