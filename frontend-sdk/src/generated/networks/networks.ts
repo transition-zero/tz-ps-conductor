@@ -85,6 +85,7 @@ import type {
   ExpressionPreview,
   ExpressionPreviewRequest,
   GetNetworkDerivedValueResultsParams,
+  GetNetworkMapParams,
   GetNetworkOutputSeriesIndexParams,
   GetNetworkOutputSeriesItemParams,
   GetNetworkOutputSeriesParams,
@@ -101,6 +102,7 @@ import type {
   NetworkCopy,
   NetworkCreate,
   NetworkDerivedValues,
+  NetworkMap,
   NetworkPage,
   NetworkResults,
   NetworkSeries,
@@ -5744,6 +5746,309 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesItemSuspenseQueryOptions(project,name,type,attribute,componentName,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkMapUrl = (project: string,
+    name: string,
+    params?: GetNetworkMapParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/map?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/map`
+}
+
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export const getNetworkMap = async (project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkMap> => {
+
+  return customFetch<NetworkMap>(getGetNetworkMapUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNetworkMapQueryKey = (project: string,
+    name: string,
+    params?: GetNetworkMapParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/map`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetNetworkMapQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkMapQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkMap>>> = ({ signal }) => getNetworkMap(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkMapQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkMap>>>
+export type GetNetworkMapQueryError = ErrorType<void | Error>
+
+
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkMapParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkMap>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkMap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkMap>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkMap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkMapQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkMapSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkMapQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkMap>>> = ({ signal }) => getNetworkMap(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetNetworkMapSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkMap>>>
+export type GetNetworkMapSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkMapParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every bus, line, transformer, link, generator, load, storage unit, store and
+ * carrier, with the attributes a map draws and hovers, in one read. Each section
+ * is keyed by url token, as in `Network.component_counts`, and holds one column
+ * per attribute, named as the attributes of
+ * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+ * component, by name in code-point order. A missing value is null, and a type the
+ * network holds none of has empty columns.
+ *
+ * A load's `p_set` held as a series answers the series' mean over every
+ * timestep. A network whose framework has no map answers 422
+ * `map-not-supported`; only PyPSA networks have one.
+ * @summary Read what a geographic map of the network draws.
+ */
+export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNetworkMap>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkMapParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkMapSuspenseQueryOptions(project,name,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

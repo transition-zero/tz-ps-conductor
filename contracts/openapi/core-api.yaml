@@ -1994,6 +1994,133 @@ components:
           minLength: 1
           description: A name other than the component's own renames it. A `null` is refused.
 
+    MapNumbers:
+      type: array
+      items: {type: [number, 'null']}
+      description: >-
+        One number per component; null where the value is unset or not a finite
+        number.
+
+    MapTexts:
+      type: array
+      items: {type: [string, 'null']}
+      description: One text per component; null where the value is unset.
+
+    MapNames:
+      type: array
+      items: {type: string}
+
+    MapBuses:
+      type: object
+      required: [name, x, y, carrier, v_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        x:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Longitude.
+        y:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Latitude.
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        v_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLines:
+      type: object
+      required: [name, bus0, bus1, s_nom, length]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+        length: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapTransformers:
+      type: object
+      required: [name, bus0, bus1, s_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLinks:
+      type: object
+      description: >-
+        Each port beyond `bus1` that any link connects is a further column, `bus2`
+        and on, null for a link that does not connect it.
+      required: [name, bus0, bus1, carrier, p_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+      additionalProperties: {$ref: '#/components/schemas/MapTexts'}
+
+    MapUnits:
+      type: object
+      description: Generators or storage units.
+      required: [name, bus, carrier, p_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLoads:
+      type: object
+      required: [name, bus, p_set]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        p_set:
+          $ref: '#/components/schemas/MapNumbers'
+          description: The mean of the load's `p_set` series, or its static value.
+
+    MapStores:
+      type: object
+      required: [name, bus, carrier, e_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        e_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapCarriers:
+      type: object
+      required: [name, color, nice_name]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        color: {$ref: '#/components/schemas/MapTexts'}
+        nice_name: {$ref: '#/components/schemas/MapTexts'}
+
+    NetworkMap:
+      type: object
+      required:
+        - version_id
+        - buses
+        - lines
+        - transformers
+        - links
+        - generators
+        - loads
+        - storage_units
+        - stores
+        - carriers
+      properties:
+        version_id:
+          type: string
+          description: The version the map was read from.
+        buses: {$ref: '#/components/schemas/MapBuses'}
+        lines: {$ref: '#/components/schemas/MapLines'}
+        transformers: {$ref: '#/components/schemas/MapTransformers'}
+        links: {$ref: '#/components/schemas/MapLinks'}
+        generators: {$ref: '#/components/schemas/MapUnits'}
+        loads: {$ref: '#/components/schemas/MapLoads'}
+        storage_units: {$ref: '#/components/schemas/MapUnits'}
+        stores: {$ref: '#/components/schemas/MapStores'}
+        carriers: {$ref: '#/components/schemas/MapCarriers'}
+
     ComponentPage:
       type: object
       required: [version_id, items, total, limit, offset]
@@ -7045,6 +7172,67 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/map:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_map
+      summary: Read what a geographic map of the network draws.
+      description: |
+        Every bus, line, transformer, link, generator, load, storage unit, store and
+        carrier, with the attributes a map draws and hovers, in one read. Each section
+        is keyed by url token, as in `Network.component_counts`, and holds one column
+        per attribute, named as the attributes of
+        `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+        component, by name in code-point order. A missing value is null, and a type the
+        network holds none of has empty columns.
+
+        A load's `p_set` held as a series answers the series' mean over every
+        timestep. A network whose framework has no map answers 422
+        `map-not-supported`; only PyPSA networks have one.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The map's columns. The ETag is the version id.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMap'}
+        '304':
+          description: The map named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network's framework has no map (`map-not-supported`), or is not
+            registered in this deployment.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

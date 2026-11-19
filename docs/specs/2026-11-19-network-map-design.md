@@ -1,0 +1,271 @@
+# Network map: see a PyPSA network on a geographic map, read-only
+
+Epic: #2344. Its `## Decisions` section holds the settled decisions this design cites by number.
+
+## Goal and scope
+
+In `frontend-next/`, a PyPSA network's **Map** tab stops being a "Coming soon" placeholder. It lives at `/projects/$project/networks/$name/map`, and at `versions/$version/map` for an earlier version. A modeller sees their network on a geographic map, read-only:
+
+- an OpenFreeMap basemap;
+- the network drawn on it:
+  - every bus with plausible coordinates;
+  - lines, transformers and links between buses;
+  - generator, load, storage-unit and store markers at each bus;
+- nearby buses gathered into bubbles when zoomed out;
+- a tooltip on hover for every feature;
+- a read-only inspector on click;
+- a Split view that docks a component table under the map, synced with it;
+- right-click menus, Show on map, Legend, Full view and the zoom controls.
+
+The design is the design prototype's Map tab. It is read for look and behaviour only. Nothing is ported from it: its drawing and clustering were not built for production, and decision 1 replaces them. `frontend/` has no map.
+
+**Out of scope:**
+
+- **Editing.** No editing, Duplicate or Delete. A follow-up epic makes the inspector and the table editable.
+- **Building on the map.** No Add tools, bus dragging or lasso.
+- **Results.** No results, timeline strip or weather panel.
+- **The schematic view.**
+- **Region bubbles** grouped by bus `location`. The design has them switched off.
+- **Line shading by voltage** (decision 13).
+- **Calliope.** The endpoint answers `map-not-supported` (decision 6).
+- **Offline basemap tiles for the desktop app.**
+
+## What the user sees
+
+### Opening the tab
+
+The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
+
+- **Top left:** a Map | Split switch, then three tools: Show on map, Legend and Full view.
+- **Top right:** Zoom in, Zoom out and Fit to network.
+- **Along the bottom:** a strip of type tabs, each with its count. It is the closed table.
+- **Basemap:** OpenFreeMap's light Positron-like style, or its dark style in dark mode.
+- **Attribution:** OpenStreetMap and OpenMapTiles sit bottom right, as the style declares.
+
+### Buses, lines and markers
+
+- **A bus** is drawn in one of two ways:
+  - **Full:** a hexagon with its name and its markers on an arc above it. A bus is full when it is unclustered and nothing else sits within about 64 px.
+  - **Dot:** otherwise.
+
+  A network of 60 buses or fewer draws every bus in full.
+- **A line** is a solid line in one colour. Once zoomed in, its thickness follows `s_nom`.
+- **Parallel lines** between the same two buses are offset so each shows.
+- **A transformer** is a short line with a transformer symbol at its midpoint. The symbol only shows when the transformer's two buses are both drawn in full.
+- **A link** is dashed, with arrows from `bus0`.
+  - A link with three or more ports fans out from `bus0`, one leg to each other port.
+  - The legs are one feature, so hovering or clicking any leg selects the whole link (decision 10).
+  - A leg between buses at identical coordinates has no length and is not drawn.
+- **Markers:**
+  - **Generator:** a house shape in the carrier's colour.
+  - **Load:** a shield.
+  - **Storage unit:** a filled pill.
+  - **Store:** an outlined pill.
+
+  A bus draws one marker per type and carrier, sized by summed MW. Several components behind one marker show a count badge.
+- **Bus names** collide through MapLibre's label placement, so an overlapping name hides instead of piling up.
+
+### Clustering
+
+Nearby buses are gathered by on-screen distance at the current zoom, not by the zoom number (decision 9):
+
+- A five-bus UK network does not cluster at country zoom. SciGRID-DE does.
+- A **bubble** shows its bus count and is sized by installed MW. It has no carrier ring.
+- Clustering stops at one fixed zoom. The build tunes it on SciGRID-DE and PyPSA-Eur.
+- **Lines inside one bubble** are hidden.
+- **Lines between two ends** are drawn as one merged line, where an end is a bubble or a lone bus:
+  - Its thickness (1–4 px) follows the summed `s_nom` of its lines and transformers plus the summed `p_nom` of its links.
+  - It is hoverable but not clickable, and the cursor stays the default arrow.
+- **A selected component's buses** never join a bubble, so the selection is always drawn.
+- **Buses at identical coordinates** merge into one marker reading "3 buses" at every zoom. A click lists them. The build prototypes its look and shows it to the owner.
+- **Clicking a bubble** zooms in at most 3 levels, enough to split it.
+
+### Hover
+
+A tooltip sits under the pointer in the map's top half, above it in the bottom half.
+
+| Feature | Tooltip |
+| --- | --- |
+| Bus | Name; carrier and `v_nom` kV; average load MW (hidden when zero); MW installed; the carrier mix bar and its top five carriers |
+| Line | Name; rating (`s_nom` MVA); length km |
+| Transformer | Name; rating (`s_nom` MVA) |
+| Link | Name; carrier (DC when unset); `p_nom` MW |
+| Generator or storage-unit marker | Name, carrier, `p_nom` MW; for several, the count and the largest six |
+| Store marker | Name, carrier, `e_nom` MWh |
+| Load marker | Name, bus, average MW |
+| Bubble | "35 buses · 9.7 GW installed" and its top three carriers |
+| Merged line | "12 lines · 4.2 GVA, 3 links · 1.4 GW" |
+
+Average load is the mean of the load's `p_set` series, or its static `p_set` when it has none.
+
+### Selection and the inspector
+
+The selected component lives in the URL search as `?selected=<url token>/<name>`. Back restores the previous selection, and a shared link opens on it.
+
+**In Map view:**
+- Clicking a bus, line, link, transformer or marker selects it and opens the **inspector**.
+- The inspector is a floating right-hand panel showing:
+  - the type icon, name and type;
+  - the attributes grouped (Basics, Electrical and so on), each field labelled with its PyPSA name;
+  - a "Show all N fields" toggle.
+- Every field is read-only, and there is no Delete.
+- Clicking the selection again, or pressing Esc, closes it.
+
+**In Split view,** a map click does not open the inspector. It switches the table to that type and highlights and scrolls to the row.
+
+**The inspector is generic.** It is mounted once in `_shell.tsx` and opened through a Zustand store, so the Components table and the editing epic reuse it (decision 8).
+
+### Split view
+
+Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
+
+- **Resizing:** drag the handle between 56 px and 75% of the window. Releasing below 180 px closes it back to Map, and a double-click resets the height.
+- **Rows:** the grid shows every attribute of one type, read-only.
+- **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
+- **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
+- **Dimming:** choosing a tab dims buses that have none of that type.
+- **The filter chip:** filtering to a bus narrows every tab and dims the rest of the map. The chip reads "<bus> bus · Clear" on the map and in the table header, and a line counts if either end is in the filter.
+- **Header buttons:** Columns, Open in Components and Close table, as the design has them.
+
+### Right-click
+
+- **On a bus:**
+  - Open in inspector;
+  - Select bus, which selects without opening the inspector;
+  - Show in table, which opens Split filtered to the bus;
+  - Open row in Components, which links to `…/components/$type` and shows that tab's placeholder until it exists.
+- **On a line, link, transformer or marker:** the same, without Show in table.
+- **On a bubble:** Zoom here.
+
+### Map tools
+
+- **Show on map:** one toggle per type, in the table's tab order, then Bus names. Every type starts on, and hovering a toggle reveals an **Only** button. **Reset** appears once anything differs from the default. There is no Geographic | Schematic switch, and nothing is remembered between visits.
+- **Legend:** lists only the types the network has, with counts:
+  - on the map: Bus, Line, Link and Transformer;
+  - at each bus: Generator, Load, Storage unit and Store;
+  - the carriers by capacity, with the first six shown and a "Show all" that adds search;
+  - one line: "Bubble = nearby buses, sized by installed MW".
+- **Full view:** the map fills the window under a slim bar with the breadcrumb and Exit. Esc also exits.
+- **Zoom in and Zoom out** move one level. Manual zoom is capped at 14. There is no zoom-to-selection button.
+
+### What is remembered
+
+- **Map | Split and the table height:** a persisted Zustand store in localStorage, like `frontend-next/src/features/projects/use-projects-view.ts`. They are per browser and follow the user across networks and versions.
+- **Not remembered:** the Show on map toggles and the camera.
+
+## Design changes
+
+These are the states and behaviours the design does not draw, or draws differently, as the epic decided them:
+
+- **Stores are drawn** as an outlined storage pill, with their own legend row and a Show on map toggle (decision 9).
+- **Every type has a Show on map toggle,** in the table's tab order. The design has none for buses, transformers or stores.
+- **Clustering follows on-screen density at the current zoom.** In the design, the same zoom looked different depending on where the map opened.
+- **Lines take one colour.** The design's voltage shading is dropped (decision 13).
+- **Merged lines are hoverable,** with counts split by type. In the design they are inert.
+- **Bus names:** label collision applies on every network. The design skips it on small networks, so names pile up.
+- **A selected line keeps its buses out of bubbles.** The design only does this for a selected bus.
+- **Only the name cell flies the map;** the other cells are read-only. In the design, the other cells start editing.
+- **The row ⋯ menu's label follows that row's inspector.** The design's label can stick on "Close inspector".
+- **The bubble right-click menu opens,** with Zoom here. The design's falls through to the empty-map menu.
+- **The inspector is read-only:** no edit controls and no Delete.
+- **Empty and failure states** use frontend-next's `Empty` component (`frontend-next/src/ui/empty.tsx`), in the design's spacing:
+  - **No buses:** "This network has no buses". Read-only wording; no Add bus.
+  - **No plausible coordinates:** "This network's buses have no coordinates".
+  - **Some buses missing coordinates:** a "n buses not shown" notice over the map.
+  - **Tiles fail:** after the style or its tiles fail, the network draws on a plain background with a "Map tiles didn't load · Retry" pill.
+- **Zoom limits:** manual zoom is capped at 14. The design allows 22.
+- **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
+
+## Coordinates
+
+A bus's coordinates are plausible when:
+
+- `x` is in [-180, 180];
+- `y` is in [-90, 90];
+- they are not both 0. PyPSA defaults both to 0, so (0, 0) means "never set".
+
+Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as they are, since they are already in range.
+
+## The map payload
+
+`GET /projects/{project}/networks/{name}/map?version=<version_id>` returns `200` with `NetworkMap`:
+
+```json
+{
+  "version_id": "…",
+  "buses":         { "name": [], "x": [], "y": [], "carrier": [], "v_nom": [] },
+  "lines":         { "name": [], "bus0": [], "bus1": [], "s_nom": [], "length": [] },
+  "transformers":  { "name": [], "bus0": [], "bus1": [], "s_nom": [] },
+  "links":         { "name": [], "bus0": [], "bus1": [], "bus2": [], "carrier": [], "p_nom": [] },
+  "generators":    { "name": [], "bus": [], "carrier": [], "p_nom": [] },
+  "loads":         { "name": [], "bus": [], "p_set": [] },
+  "storage_units": { "name": [], "bus": [], "carrier": [], "p_nom": [] },
+  "stores":        { "name": [], "bus": [], "carrier": [], "e_nom": [] },
+  "carriers":      { "name": [], "color": [], "nice_name": [] }
+}
+```
+
+- **Keys** are url tokens, as `Network.component_counts` uses.
+- **Columns** are named as the attributes in `GET /frameworks/pypsa/component-types/{type}`.
+- **Every array in a section** has one entry per component.
+- **Values:**
+  - a missing value is `null`;
+  - a type the network holds none of has empty arrays;
+  - each section is sorted by name in code-point order, as `list_components` is.
+- **`links`** carries one `busN` column for each extra port any link uses, with `null` where a link has no such port.
+- **`loads.p_set`** is the mean of the load's `p_set` series when it has one, and its static value otherwise.
+- **`ETag`** is the `version_id`. A matching `If-None-Match` answers `304`.
+- **Problems:**
+  - a network whose framework has no map description answers `422` with `map-not-supported`;
+  - a missing network or version answers `404`, as other network reads do.
+
+The PyPSA framework package supplies the map description through a new optional method on the `Framework` protocol (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:63`). The description lists the types and attributes the map reads and marks Bus `x`/`y` as coordinates. A framework without the method has no map. This settles option C of decision 8 in `docs/specs/2026-10-01-framework-description-design.md` for PyPSA only. Generic `role` and `topology` metadata stays deferred, with this map as its first user.
+
+On SciGRID-DE the payload is 144 KB raw and 42 KB gzipped, against 758 KB and 96 KB for one `list_components` per type.
+
+## Data in the browser
+
+| Query | When it loads | Feeds |
+| --- | --- | --- |
+| `GET …/map?version=` | When the tab opens; cached for good per `version_id` | Drawing, clustering, hover and the Legend |
+| `list_components` for one type, at the map's `version_id` | When the inspector opens on that type, or the table shows its tab | The inspector and the Split table, from one shared cache entry |
+
+The network layout's query already gives the `version_id`. When the network moves on, the existing stale reload rereads at the new version (`frontend-next/src/features/networks/use-stale-reload.ts`).
+
+## Performance
+
+**Target:** a cold Map tab on a 1,000-bus network is interactive in under 2 s on local HTTP, aiming lower. A revisit within a version is instant from the cache. It is a target, not a gate.
+
+Sub-issue 1 records the endpoint's size and time on SciGRID-DE and on a full-year network of about 1,000 buses and 10k generators, including the load-series mean. If the mean breaks the target, `loads.p_set` falls back to the static value.
+
+Benchmarks for `supercluster` 9.1.0: indexing 10k points takes about 30 ms, and a viewport query about 0.2 ms.
+
+## Refusals and failures
+
+| What happens | What the user sees |
+| --- | --- |
+| `422 map-not-supported` | The tab's `Empty` state: "Maps are available for PyPSA networks". The problem's `detail` is shown as received. |
+| `404` on the network or version | The shell's not-found page, through `isApiNotFound` |
+| The map request fails otherwise | The page's error state, with Retry |
+| The style or tiles fail to load | The network on a plain background, with the "Map tiles didn't load · Retry" pill |
+| A `list_components` read for the inspector or table fails | That panel's error state, with Retry; the map stays usable |
+
+## Testing
+
+- **Pure functions with unit tests:**
+  - the coordinate rule;
+  - payload to GeoJSON, including the port fan;
+  - clustering with identical-coordinate merging;
+  - the line merge.
+- **Page tests** render the map with `@vis.gl/react-maplibre` replaced by a test double. The double records the sources and layers, and lets a test fire hover, click and right-click on a feature (decision 16).
+- **The look** is proved by the PR side-by-side screenshots that `frontend-next/CLAUDE.md` requires.
+
+## Left to later
+
+- **Editing** in the inspector and the table, with Duplicate and Delete.
+- **Server-side paging** for a type with tens of thousands of rows, in the Components tab epic.
+- **A single-component GET**, if the first inspector open on a large type proves slow.
+- **Line colour by voltage,** with a legend, as its own issue if wanted.
+- **Region bubbles** by bus `location`.
+- **Offline or self-hosted tiles** (Protomaps) for the desktop app.
+- **Generic geospatial roles** for other frameworks.

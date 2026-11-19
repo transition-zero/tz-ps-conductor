@@ -60,5 +60,48 @@ class ComponentSelection:
         return ComponentKeyPage(tuple(matched[self.offset : end]), len(matched))
 
 
+def _is_port_number(text: str) -> bool:
+    return text.isascii() and text.isdecimal()
+
+
 def _normalise_type(component_type: str) -> str:
     return NamedModel.normalise_name(component_type, _TYPE_LABEL)
+
+
+@dataclass(frozen=True)
+class TypeColumns:
+    """The attributes of one type a ``ColumnSelection`` keeps. Each name in ``numbered``
+    also keeps every attribute that is the name followed by digits, as ``bus`` keeps
+    ``bus2`` and ``bus10``."""
+
+    component_type: str
+    attributes: frozenset[str]
+    numbered: frozenset[str] = frozenset()
+
+    def is_attribute_selected(self, attribute: str) -> bool:
+        if attribute in self.attributes:
+            return True
+        return any(
+            attribute.startswith(prefix) and _is_port_number(attribute[len(prefix) :])
+            for prefix in self.numbered
+        )
+
+
+@dataclass(frozen=True)
+class ColumnSelection:
+    """Every component of each type in ``types``, by name in code-point order, holding only
+    the attributes its ``TypeColumns`` keeps. The type matches after
+    ``NamedModel.normalise_name``, and an attribute exactly."""
+
+    types: tuple[TypeColumns, ...]
+
+    def find_type_columns(self, component_type: str) -> TypeColumns | None:
+        wanted = _normalise_type(component_type)
+        return next(
+            (
+                columns
+                for columns in self.types
+                if _normalise_type(columns.component_type) == wanted
+            ),
+            None,
+        )

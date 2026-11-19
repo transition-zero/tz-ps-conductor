@@ -4,11 +4,12 @@ parquet the warehouse staged, so no number becomes a Python float on the way out
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_models import NetworkRecord, SeriesSelection, VersionId
+from tz_ps_models import NetworkRecord, SeriesIdentity, SeriesSelection, VersionId
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
@@ -122,17 +123,46 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def read_means(self) -> dict[SeriesIdentity, float | None]:
+        """The mean of each series over its whole length, whatever the window, and None
+        for one whose mean is not a finite number."""
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        try:
+            with duckdb.connect() as connection:
+                _open_staged_series(connection, self)
+                rows = connection.execute(
+                    f"""
+                    SELECT component_type, component_name, attribute, avg(value)
+                    FROM read_parquet('{SERIES_URL}')
+                    GROUP BY ALL
+                    """
+                ).fetchall()
+        finally:
+            self.discard()
+        return {
+            SeriesIdentity(component_type, name, attribute): (
+                mean if mean is not None and math.isfinite(mean) else None
+            )
+            for component_type, name, attribute, mean in rows
+        }
+
     def discard(self) -> None:
         self.staging.discard()
 
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
+    _open_staged_series(connection, read)
+    return connection.execute(_build_series_query(), [read.start, read.stop])
+
+
+def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)
     _create_type_lookup_table(connection, read.staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
-    return connection.execute(_build_series_query(), [read.start, read.stop])
 
 
 def _read_first_values_json(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> str:

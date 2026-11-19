@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import Any
+
+import pytest
+import tz_ps_pypsa  # noqa: F401  Registers the framework the networks are built on.
+from fastapi.testclient import TestClient
+from tz_ps_testing.paths import BACKEND
+
+from tests.steps.api_client import (
+    build_client_on,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+)
+from tz_ps_conductor import Network, Project
+
+_SCIGRID = BACKEND / "tests" / "fixtures" / "pypsa_examples" / "scigrid_de.nc"
+_COLUMNS = {
+    "buses": ("name", "x", "y", "carrier", "v_nom"),
+    "lines": ("name", "bus0", "bus1", "s_nom", "length"),
+    "transformers": ("name", "bus0", "bus1", "s_nom"),
+    "links": ("name", "bus0", "bus1", "carrier", "p_nom"),
+    "generators": ("name", "bus", "carrier", "p_nom"),
+    "loads": ("name", "bus", "p_set"),
+    "storage_units": ("name", "bus", "carrier", "p_nom"),
+    "stores": ("name", "bus", "carrier", "e_nom"),
+    "carriers": ("name", "color", "nice_name"),
+}
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, default_storage)
+
+
+def _map_url(version: str | None = None) -> str:
+    return f"{network_url()}/map" + ("" if version is None else f"?version={version}")
+
+
+def _save(network: Network) -> None:
+    network.name = "baseline"
+    Project.create("acme").save_network(network, title="v1")
+
+
+def test_the_map_of_scigrid_holds_what_list_components_answers_column_for_column(
+    client: TestClient,
+) -> None:
+    # Arrange
+    _save(Network.load_network_file("pypsa", _SCIGRID))
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body.keys() == {"version_id", *_COLUMNS}
+    for url_token, columns in _COLUMNS.items():
+        items = get(client, components_url(url_token)).json()["items"]
+        section = body[url_token]
+        assert tuple(section) == columns, url_token
+        for column in columns:
+            if (url_token, column) == ("loads", "p_set"):
+                assert len(section[column]) == len(items)
+                continue
+            assert section[column] == [item.get(column) for item in items], (url_token, column)
+    assert len(body["buses"]["name"]) == 585
+
+
+def test_a_load_answers_the_mean_of_its_series_or_its_static_value(client: TestClient) -> None:
+    # Arrange
+    network = Network(name="baseline", framework="pypsa")
+    network.timesteps = [f"t{index}" for index in range(600)]
+    network.add_component("Bus", "north")
+    network.add_component("Load", "varying", bus="north", p_set=[1.0, 2.0, 3.0, 6.0] * 150)
+    network.add_component("Load", "steady", bus="north", p_set=40.0)
+    network.add_component("Load", "unset", bus="north")
+    _save(network)
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    loads = response.json()["loads"]
+    assert loads["name"] == ["steady", "unset", "varying"]
+    assert loads["p_set"] == [40.0, None, 3.0]
+
+
+def test_each_extra_port_a_link_uses_is_a_column_with_null_where_a_link_lacks_it(
+    client: TestClient,
+) -> None:
+    # Arrange
+    network = Network(name="baseline", framework="pypsa")
+    for bus in ("elec", "h2", "heat"):
+        network.add_component("Bus", bus)
+    network.add_component("Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat")
+    network.add_component("Link", "interconnector", bus0="elec", bus1="h2")
+    _save(network)
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    links = response.json()["links"]
+    assert set(links) == {"name", "bus0", "bus1", "bus2", "carrier", "p_nom"}
+    assert links["name"] == ["electrolyser", "interconnector"]
+    assert links["bus2"] == ["heat", None]
+
+
+def test_a_type_the_network_holds_none_of_answers_empty_columns(client: TestClient) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client)
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["stores"] == {"name": [], "bus": [], "carrier": [], "e_nom": []}
+
+
+def test_the_etag_is_the_version_id_and_a_matching_if_none_match_answers_304(
+    client: TestClient,
+) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client)
+    first = get(client, _map_url())
+
+    # Act
+    second = client.get(_map_url(), headers={"If-None-Match": first.headers["ETag"]})
+
+    # Assert
+    assert first.status_code == 200, first.text
+    assert first.headers["ETag"] == f'"{first.json()["version_id"]}"'
+    assert second.status_code == 304
+    assert second.headers["ETag"] == first.headers["ETag"]
+
+
+@pytest.mark.parametrize(
+    ("url", "slug"),
+    [
+        (f"{network_url(network='missing')}/map", "network-not-found"),
+        (_map_url(version="missing"), "version-not-found"),
+    ],
+    ids=["network", "version"],
+)
+def test_a_missing_network_or_version_answers_404(client: TestClient, url: str, slug: str) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client)
+
+    # Act
+    response = get(client, url)
+
+    # Assert
+    assert response.status_code == 404
+    assert response.json()["type"] == f"/problems/{slug}"
+
+
+@pytest.mark.calliope
+def test_a_calliope_network_answers_422_map_not_supported(client: TestClient) -> None:
+    # Arrange
+    create_project(client)
+    create_network(client, framework="calliope")
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 422, response.text
+    problem: dict[str, Any] = response.json()
+    assert problem["type"] == "/problems/map-not-supported"

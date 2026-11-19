@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
@@ -8,6 +9,7 @@ from typing import Annotated, Any
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -55,6 +57,7 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
@@ -641,6 +644,90 @@ class ComponentPage(BaseModel):
     outputs: Annotated[
         ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
     ] = None
+
+
+def _as_finite_or_none(value: object) -> object:
+    number = normalise_metadata_value(value)
+    return None if isinstance(number, float) and not math.isfinite(number) else number
+
+
+MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
+MapTexts = list[str | None]
+
+
+class MapBuses(BaseModel):
+    name: list[str]
+    x: MapNumbers
+    y: MapNumbers
+    carrier: MapTexts
+    v_nom: MapNumbers
+
+
+class MapLines(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+    length: MapNumbers
+
+
+class MapTransformers(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+
+
+class MapLinks(BaseModel):
+    """Each further port a link connects, ``bus2`` and on, is a column of its own."""
+
+    model_config = ConfigDict(extra="allow")
+    __pydantic_extra__: dict[str, MapTexts] = Field(init=False)
+
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+
+
+class MapUnits(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+
+
+class MapLoads(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    p_set: MapNumbers
+
+
+class MapStores(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    e_nom: MapNumbers
+
+
+class MapCarriers(BaseModel):
+    name: list[str]
+    color: MapTexts
+    nice_name: MapTexts
+
+
+class NetworkMap(BaseModel):
+    version_id: str
+    buses: MapBuses
+    lines: MapLines
+    transformers: MapTransformers
+    links: MapLinks
+    generators: MapUnits
+    loads: MapLoads
+    storage_units: MapUnits
+    stores: MapStores
+    carriers: MapCarriers
 
 
 class WriteWarning(BaseModel):

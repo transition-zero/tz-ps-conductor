@@ -29,6 +29,7 @@ from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -749,7 +750,7 @@ class NetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         """One stored version's document as written, with that version's record and the
         input series it holds, read in one step.
@@ -762,6 +763,9 @@ class NetworkWarehouse(Protocol):
         its order, and only their parameter entries; ``series`` lists only their series,
         ``component_total`` counts what the selection matched, and the record is unchanged. A
         backend that stores components as rows must not read the other components' rows.
+        A ``ColumnSelection`` also keeps, of each component and of its parameter entries,
+        only the attributes it selects, and a backend that stores values as rows must not
+        read the other attributes' rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -1103,7 +1107,7 @@ class AsyncNetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument: ...
 
     async def get_version(

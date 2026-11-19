@@ -3,7 +3,8 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+import re
+from collections.abc import Mapping, Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
@@ -21,6 +22,7 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    or_,
     select,
     union_all,
 )
@@ -28,7 +30,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import TableValuedAlias
 from sqlalchemy.types import NullType
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, TypeColumns
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
@@ -191,10 +193,12 @@ def build_component_values_without_series_query(
 
 class ValueSelection(NamedTuple):
     """The value rows of the components of ``component_types``, of ``components`` among them,
-    or of every component when either is None."""
+    or of every component when either is None. ``columns`` keeps, of each type as stored,
+    the rows of the attributes its ``TypeColumns`` selects."""
 
     component_types: Set[str] | None = None
     components: Sequence[ComponentKey] | None = None
+    columns: Mapping[str, TypeColumns] | None = None
 
 
 SCALAR_COLUMNS = (
@@ -244,6 +248,8 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
         selected = selected.where(
             in_version.c.component_type == any_(_build_text_array(selection.component_types))
         )
+    if selection.columns:
+        selected = selected.where(_build_columns_condition(in_version, selection.columns))
     if selection.components is not None:
         requested = _build_component_table(selection.components)
         selected = selected.join(
@@ -254,6 +260,27 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
             ),
         )
     return selected.subquery("selected_values")
+
+
+def _build_columns_condition(
+    in_version: Subquery, columns: Mapping[str, TypeColumns]
+) -> ColumnElement[bool]:
+    attribute = in_version.c.attribute
+    return or_(
+        *(
+            and_(
+                in_version.c.component_type == component_type,
+                or_(
+                    attribute == any_(_build_text_array(selected.attributes)),
+                    *(
+                        attribute.regexp_match(f"^{re.escape(prefix)}[0-9]+$")
+                        for prefix in selected.numbered
+                    ),
+                ),
+            )
+            for component_type, selected in columns.items()
+        )
+    )
 
 
 def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:

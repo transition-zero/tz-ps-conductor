@@ -39,6 +39,7 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -60,6 +61,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesIdentity,
     SeriesSupport,
+    TypeColumns,
     ValueKind,
     ValueType,
     VersionId,
@@ -1568,6 +1570,105 @@ def _without_components(document: Mapping[str, Any]) -> dict[str, Any]:
         for field, value in document.items()
         if field not in ("components", "parameters")
     }
+
+
+_COLUMNS = ColumnSelection(
+    (
+        TypeColumns("Bus", frozenset({"x", "y"})),
+        TypeColumns(" load ", frozenset({"p_set"})),
+        TypeColumns("Link", frozenset({"carrier"}), numbered=frozenset({"bus"})),
+    )
+)
+
+
+def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]], list[Any]]:
+    """The whole read's components and parameter entries that ``_COLUMNS`` keeps, worked
+    out without its code."""
+    kept: dict[str, Callable[[str], bool]] = {
+        "bus": lambda attribute: attribute in ("x", "y"),
+        "load": lambda attribute: attribute == "p_set",
+        "link": lambda attribute: (
+            attribute == "carrier" or (attribute.startswith("bus") and attribute[3:].isdigit())
+        ),
+    }
+    components = sorted(
+        (
+            {
+                field: value
+                for field, value in component.items()
+                if field in ("name", "component_type") or kept[component_type](field)
+            }
+            for component in whole.document["components"]
+            if (component_type := component["component_type"].strip().lower()) in kept
+        ),
+        key=lambda component: (component["name"], component["component_type"]),
+    )
+    parameters = [
+        parameter
+        for parameter in whole.document.get("parameters", [])
+        if (component_type := parameter["component_type"].strip().lower()) in kept
+        and kept[component_type](parameter["attribute"])
+    ]
+    return components, parameters
+
+
+class TestGetDocumentWithColumns:
+    """The map reads a few attributes of several types in one read, and must answer what
+    the whole read holds of them, and nothing else."""
+
+    def _with_columns_to_read(self) -> NetworkModel:
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        network = _with_an_input_series(length)
+        bodies: list[dict[str, Any]] = [
+            {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1, "v_nom": 380.0},
+            {"name": "east", "component_type": "Bus", "x": 13.4},
+            {"name": "demand", "component_type": "Load", "bus": "north"},
+            {"name": "base", "component_type": "load", "bus": "east", "p_set": 40.0},
+            {"name": "chp", "component_type": "Link", "bus0": "north", "bus1": "east"},
+            {"name": "electrolyser", "component_type": "Link", "bus0": "north", "bus2": "east"},
+            {"name": "hvdc", "component_type": "Link", "bus10": "east", "busbar": "north"},
+        ]
+        for body in bodies:
+            network.add_or_replace(ComponentModel(**body))
+        demand = network.find_component(ComponentKey(component_type="Load", name="demand"))
+        assert demand is not None
+        for attribute in ("p_set", "q_set"):
+            demand.set_parameter(
+                Parameter(attribute=attribute, values=tuple(float(i) for i in range(length))),
+                check_capability=False,
+            )
+        return network
+
+    def test_it_answers_the_whole_read_cut_to_the_columns(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, self._with_columns_to_read(), "add the columns to read")
+        whole = stored.get_document(KEY)
+        components, parameters = _cut_columns_in_python(whole)
+
+        # Act
+        selected = stored.get_document(KEY, components=_COLUMNS)
+
+        # Assert
+        assert selected.record == whole.record
+        assert selected.component_total == len(components)
+        assert list(selected.document["components"]) == components
+        assert sorted(selected.document.get("parameters", []), key=json.dumps) == sorted(
+            parameters, key=json.dumps
+        )
+        assert selected.series == (
+            HeldSeries(
+                SeriesIdentity("Load", "demand", "p_set"), DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+            ),
+        )
+        assert _without_components(selected.document) == _without_components(whole.document)
+
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(KEY, version_id=VersionId("nope"), components=_COLUMNS)
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY, components=_COLUMNS)
 
 
 class TestNetworkNoSeries:

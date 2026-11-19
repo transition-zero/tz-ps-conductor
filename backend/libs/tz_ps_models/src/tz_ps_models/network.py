@@ -40,7 +40,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.component_selection import ComponentKeyPage
+from tz_ps_models.component_selection import ColumnSelection, ComponentKeyPage
 from tz_ps_models.constraints import (
     ConstraintCheck,
     ConstraintProblem,
@@ -1545,6 +1545,34 @@ def build_component_page_document(
             in held
         ],
     }
+
+
+def build_column_document(
+    document: Mapping[str, Any], columns: ColumnSelection
+) -> tuple[dict[str, Any], int]:
+    """The stored document with only the components and attributes ``columns`` keeps, and
+    their parameter entries, and how many components it kept."""
+    kept: list[dict[str, Any]] = []
+    for component in document.get("components") or []:
+        found = columns.find_type_columns(str(component.get("component_type", "")))
+        if found is not None:
+            kept.append(
+                {
+                    field: value
+                    for field, value in component.items()
+                    if field in _KEY_FIELDS or found.is_attribute_selected(field)
+                }
+            )
+    kept.sort(key=lambda component: ComponentKey(component["name"], component["component_type"]))
+    parameters = []
+    for parameter in _parameters_of(document):
+        found = columns.find_type_columns(str(parameter["component_type"]))
+        if found is not None and found.is_attribute_selected(str(parameter["attribute"])):
+            parameters.append(parameter)
+    return {**document, "components": kept, "parameters": parameters}, len(kept)
+
+
+_KEY_FIELDS = ("name", "component_type")
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:

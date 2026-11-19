@@ -40,6 +40,7 @@ from typing import Any, NamedTuple, TypeVar
 from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -1398,14 +1399,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         read = self._read_document(key, version_id, components)
         logger.debug("read the document of network %r (project %r)", key.name, key.project)
         return read
 
     def _read_document(
-        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection | None
+        self,
+        key: NetworkKey,
+        version_id: VersionId | None,
+        components: ComponentSelection | ColumnSelection | None,
     ) -> NetworkDocument:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
