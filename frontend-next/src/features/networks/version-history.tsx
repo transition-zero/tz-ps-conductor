@@ -18,13 +18,17 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
 import {
 	Card,
 	CardAction,
@@ -106,13 +110,35 @@ export function VersionHistoryToken({
 	);
 }
 
+export interface RailLanes {
+	lane: number;
+	count: number;
+	above: number[];
+	below: number[];
+	joining: number[];
+}
+
+function singleLane(top: boolean, bottom: boolean): RailLanes {
+	return {
+		lane: 0,
+		count: 1,
+		above: top ? [0] : [],
+		below: bottom ? [0] : [],
+		joining: [],
+	};
+}
+
+const LANE_WIDTH = 20;
+
+const laneX = (lane: number) => 15 + lane * LANE_WIDTH;
+
 function Rail({
 	status,
 	label,
 	ring,
 	pick,
-	top,
-	bottom,
+	lanes,
+	height,
 	accentTop = false,
 	accentBottom = false,
 }: {
@@ -120,12 +146,14 @@ function Rail({
 	label: string;
 	ring?: VersionHistoryRing;
 	pick?: VersionHistoryPick;
-	top: boolean;
-	bottom: boolean;
+	lanes: RailLanes;
+	height: number;
 	accentTop?: boolean;
 	accentBottom?: boolean;
 }) {
 	const cut = pick !== undefined ? 9 : ring !== undefined ? 8 : 0;
+	const middle = height / 2;
+	const own = laneX(lanes.lane);
 	const line = (accent: boolean) =>
 		accent
 			? { className: "stroke-brand", strokeWidth: 2 }
@@ -134,30 +162,66 @@ function Rail({
 		<svg
 			role="img"
 			aria-label={label}
-			width={30}
-			height={36}
-			viewBox="0 0 30 36"
+			data-lane={lanes.lane}
+			width={30 + (lanes.count - 1) * LANE_WIDTH}
+			height={height}
+			viewBox={`0 0 ${30 + (lanes.count - 1) * LANE_WIDTH} ${height}`}
 			className="block shrink-0 overflow-visible"
 		>
-			{top && (
-				<line x1={15} y1={0} x2={15} y2={18 - cut} {...line(accentTop)} />
-			)}
-			{bottom && (
-				<line x1={15} y1={18 + cut} x2={15} y2={36} {...line(accentBottom)} />
-			)}
+			{lanes.above.map((lane) => (
+				<line
+					key={`a${lane}`}
+					data-line="above"
+					data-lane={lane}
+					x1={laneX(lane)}
+					y1={0}
+					x2={laneX(lane)}
+					y2={lane === lanes.lane ? middle - cut : middle}
+					{...line(lane === lanes.lane && accentTop)}
+				/>
+			))}
+			{lanes.below.map((lane) => (
+				<line
+					key={`b${lane}`}
+					data-line="below"
+					data-lane={lane}
+					x1={laneX(lane)}
+					y1={lane === lanes.lane ? middle + cut : middle}
+					x2={laneX(lane)}
+					y2={height}
+					{...line(lane === lanes.lane && accentBottom)}
+				/>
+			))}
+			{lanes.joining.map((lane) => {
+				const reach = Math.hypot(own - laneX(lane), middle);
+				const stop = (cut / reach) * (own - laneX(lane));
+				const drop = (cut / reach) * middle;
+				return (
+					<line
+						key={`j${lane}`}
+						data-line="join"
+						data-lane={lane}
+						x1={laneX(lane)}
+						y1={0}
+						x2={own - stop}
+						y2={middle - drop}
+						{...line(false)}
+					/>
+				);
+			})}
 			{pick === undefined ? (
 				<>
 					<circle
-						cx={15}
-						cy={18}
+						cx={own}
+						cy={middle}
 						r={status === "not_run" ? 3 : 3.5}
 						strokeWidth={1.25}
 						className={MARK[status]}
 					/>
 					{ring !== undefined && (
 						<circle
-							cx={15}
-							cy={18}
+							cx={own}
+							cy={middle}
 							r={6.5}
 							fill="none"
 							strokeWidth={1.5}
@@ -166,9 +230,12 @@ function Rail({
 					)}
 				</>
 			) : (
-				<>
-					<VersionHistoryToken pick={pick} status={status} x={6} y={9} />
-				</>
+				<VersionHistoryToken
+					pick={pick}
+					status={status}
+					x={own - 9}
+					y={middle - 9}
+				/>
 			)}
 		</svg>
 	);
@@ -179,21 +246,21 @@ function isToday(date: Date) {
 }
 
 const ROW =
-	"flex h-9 w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors hover:bg-foreground/6";
+	"flex w-full items-center gap-1.5 ps-2 pe-3.5 text-start transition-colors group-hover/row:bg-foreground/6";
 
 export function VersionHistoryRow({
 	version,
 	ring,
-	top,
-	bottom,
+	lanes,
+	note,
 	...mode
 }: {
 	version: NetworkVersion;
 	ring?: VersionHistoryRing;
-	top: boolean;
-	bottom: boolean;
+	lanes: RailLanes;
+	note?: string;
 } & (
-	| { link: LinkOptions }
+	| { link: LinkOptions; action?: ReactNode }
 	| {
 			pick?: VersionHistoryPick;
 			accentTop: boolean;
@@ -221,15 +288,21 @@ export function VersionHistoryRow({
 			: current
 				? t`${word}, ${side}, current version, ${date}`
 				: t`${word}, ${side}, ${date}`;
+	const rowHeight = note === undefined ? "h-9" : "h-12";
 	const described = useId();
+	const place = i18n.number(lanes.lane + 1);
+	const lane = lanes.lane === 0 ? undefined : t`lane ${place}`;
+	const noted = [description, note, lane]
+		.filter((part) => part !== undefined)
+		.join(", ");
 	const content = (
 		<>
 			<Rail
 				status={status}
 				label={state}
 				ring={ring}
-				top={top}
-				bottom={bottom}
+				lanes={lanes}
+				height={note === undefined ? 36 : 48}
 				{...("link" in mode
 					? {}
 					: {
@@ -241,20 +314,40 @@ export function VersionHistoryRow({
 			<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
 				{number}
 			</span>
-			<span className="min-w-0 flex-1 truncate text-sm text-foreground">
-				{version.title}
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate text-sm text-foreground">
+					{version.title}
+				</span>
+				{note !== undefined && (
+					<span className="truncate text-xs text-muted-foreground">{note}</span>
+				)}
 			</span>
+			{"link" in mode && mode.action !== undefined && (
+				<span aria-hidden className={CHANGES_SLOT} />
+			)}
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
 				{date}
 			</span>
 		</>
 	);
 	return (
-		<li>
+		<li className="group/row relative">
 			{"link" in mode ? (
-				<Link {...mode.link} className={ROW}>
-					{content}
-				</Link>
+				<>
+					<Link {...mode.link} className={cn(ROW, rowHeight)}>
+						{content}
+					</Link>
+					{mode.action !== undefined && (
+						<div
+							className={cn(
+								"absolute end-18 top-1/2 -translate-y-1/2",
+								CHANGES_REVEAL,
+							)}
+						>
+							{mode.action}
+						</div>
+					)}
+				</>
 			) : (
 				<>
 					<button
@@ -263,12 +356,12 @@ export function VersionHistoryRow({
 						aria-describedby={described}
 						aria-pressed={pick !== undefined}
 						onClick={mode.onPick}
-						className={ROW}
+						className={cn(ROW, rowHeight)}
 					>
 						{content}
 					</button>
 					<span id={described} hidden>
-						{description}
+						{noted}
 					</span>
 				</>
 			)}
@@ -322,7 +415,7 @@ export function VersionHistory({
 	network: Network;
 	version?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name } = network;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const versions = useNetworkVersions(project, name);
@@ -383,6 +476,11 @@ export function VersionHistory({
 					>
 						{rows.map((row, index) => {
 							const current = row.version_id === latest.data?.version_id;
+							const changes = current
+								? null
+								: changesPair(items, row.version_id);
+							const number = i18n.number(row.version_number);
+							const title = row.title;
 							return (
 								<VersionHistoryRow
 									key={row.version_id}
@@ -396,8 +494,24 @@ export function VersionHistory({
 											? "shown"
 											: undefined
 									}
-									top={index > 0 || newerHidden}
-									bottom={index < rows.length - 1 || olderHidden}
+									lanes={singleLane(
+										index > 0 || newerHidden,
+										index < rows.length - 1 || olderHidden,
+									)}
+									action={
+										changes === null ? undefined : (
+											<Link
+												{...changesLink(project, name, changes)}
+												aria-label={t`Changes in v${number}, ${title}`}
+												className={buttonVariants({
+													variant: "outline",
+													size: "xs",
+												})}
+											>
+												{t`Changes`}
+											</Link>
+										)
+									}
 									link={
 										current
 											? linkOptions({

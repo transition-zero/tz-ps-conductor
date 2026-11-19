@@ -6,6 +6,7 @@ import type {
 	Run,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCompareNetworkVersionsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -91,6 +92,23 @@ beforeEach(() => {
 			version_id: String(params.versionId),
 		})),
 		getListNetworkVersionsMockHandler(() => ({ items: versions })),
+		getCompareNetworkVersionsMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const span = { count: 0, first: null, last: null };
+			const none = { added: [], removed: [], changed: [] };
+			return {
+				from: { ...version(1), version_id: String(asked.get("from")) },
+				to: { ...version(2), version_id: String(asked.get("to")) },
+				timesteps: { changed: false, from: span, to: span },
+				description: { changed: false, from: "", to: "" },
+				components: {},
+				series: none,
+				constraints: none,
+				derived_values: none,
+				snapshot_weightings: { changed: false, weightings: [] },
+				summary: { added: 0, removed: 0, changed: 0 },
+			};
+		}),
 		getListFrameworkComponentTypesMockHandler({ items: [] }),
 		getGetNetworkSnapshotWeightingsMockHandler({
 			version_id: "v7",
@@ -405,6 +423,7 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 	await expectPair("v3", "v5");
 	expect(await row(3)).toHaveAttribute("aria-pressed", "true");
 	expect(panel().getByText("2 picked")).toBeVisible();
+	expect(await screen.findByText("No differences")).toBeVisible();
 });
 
 test("a page cleared by clicking both picks stays cleared on reload", async () => {
@@ -522,8 +541,9 @@ test("picking a row keeps its name and changes its description", async () => {
 
 test("the panel lists every version, newest first, whatever their numbers", async () => {
 	// Arrange
-	versions = [1, 3, 2, 5, 4].map((number, index) => ({
+	versions = [1, 3, 2, 5, 4].map((number, index, order) => ({
 		...version(number),
+		parent_version_id: index > 0 ? `v${order[index - 1]}` : null,
 		created_at: new Date(2026, 10, index + 1, 12).toISOString(),
 	}));
 	current = { ...current, version_id: "v4" };
@@ -930,4 +950,605 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 	).not.toBeInTheDocument();
 	release();
 	await expectPair("v6", "v7");
+});
+
+const RUN_ID = "1e0f38df-6c1e-4a3b-9a55-0a1b2c3d4e5f";
+
+function mockupSeven(): NetworkVersion[] {
+	const at = (day: string) => `2026-${day}T10:00:00Z`;
+	const save = (
+		id: string,
+		number: number,
+		title: string,
+		parent: string | null,
+		day: string,
+		extra: Partial<NetworkVersion> = {},
+	): NetworkVersion => ({
+		version_id: id,
+		version_number: number,
+		title,
+		created_at: at(day),
+		copied_from: null,
+		parent_version_id: parent,
+		status: "not_run",
+		...extra,
+	});
+	return [
+		save("v3", 3, "Solve results", null, "10-28", { status: "failed" }),
+		save("v4", 4, "Add carriers", "v3", "10-29"),
+		save("v5", 5, "Solve results", "v4", "10-30", { status: "succeeded" }),
+		save("run-v6", 6, "Solve results", "v5", "11-12", {
+			status: "succeeded",
+			authoring_run_id: RUN_ID,
+		}),
+		save("person-v6", 6, "Tighten Z1_4", "v5", "11-12", {
+			created_at: "2026-11-12T12:00:00Z",
+		}),
+		save("v7", 7, "Solve results", "person-v6", "11-17", {
+			status: "succeeded",
+			authoring_run_id: "0badc0de-0000-4000-8000-000000000000",
+		}),
+		save("v8", 8, "Restore v5", "v7", "11-18", { restored_from: "v5" }),
+	];
+}
+
+function lanesList() {
+	return screen.getByRole("list", { name: "Versions" });
+}
+
+function accentLines() {
+	return lanesList().querySelectorAll("line.stroke-brand");
+}
+
+function railOf(button: HTMLElement) {
+	return within(button).getByRole("img");
+}
+
+function laneOf(button: HTMLElement) {
+	return railOf(button).getAttribute("data-lane");
+}
+
+function accentedOf(button: HTMLElement) {
+	return [...railOf(button).querySelectorAll("line.stroke-brand")].map((line) =>
+		line.getAttribute("data-line"),
+	);
+}
+
+function joinsOf(button: HTMLElement) {
+	return [...railOf(button).querySelectorAll('line[data-line="join"]')].map(
+		(line) => line.getAttribute("data-lane"),
+	);
+}
+
+async function recordedRow(name: string) {
+	return within(
+		await screen.findByRole("list", { name: "Versions" }),
+	).getByRole("button", { name });
+}
+
+test("two versions with one number sit on their own lanes and are picked by id", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=&to=`,
+	});
+
+	// Act
+	const run = await recordedRow("v6, Solve results");
+	const person = await recordedRow("v6, Tighten Z1_4");
+	await userEvent.click(run);
+	await userEvent.click(person);
+
+	// Assert
+	expect(laneOf(run)).not.toBe(laneOf(person));
+	expect(searchOf(router)).toEqual({ from: "run-v6", to: "person-v6" });
+});
+
+test("a version off the line the rest follow sits on a second lane", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(laneOf(await recordedRow("v6, Tighten Z1_4"))).toBe("0");
+	expect(laneOf(await recordedRow("v6, Solve results"))).toBe("1");
+	expect(laneOf(await recordedRow("v7, Solve results"))).toBe("0");
+});
+
+test("a run off the current line reads overtaken even on the first lane, and a run on it does not", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	versions = [
+		{ ...version(1), created_at: at(1) },
+		{ ...version(2), created_at: at(2) },
+		{
+			...version(3),
+			created_at: at(3),
+			authoring_run_id: "0badc0de-0000-4000-8000-000000000000",
+		},
+		{
+			...version(3),
+			version_id: "later-run",
+			parent_version_id: "v2",
+			created_at: at(4),
+			authoring_run_id: RUN_ID,
+		},
+	];
+	current = { ...current, version_id: "v3" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const overtaken = (await rows())[0] as HTMLElement;
+	const onTheLine = (await rows())[1] as HTMLElement;
+	expect(laneOf(overtaken)).toBe("0");
+	expect(within(overtaken).getByText("overtaken")).toBeVisible();
+	expect(within(onTheLine).queryByText("overtaken")).not.toBeInTheDocument();
+});
+
+test("a run's version shows no run id", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	await recordedRow("v6, Solve results");
+	expect(screen.queryByText(/1e0f38df|run 1e/)).not.toBeInTheDocument();
+});
+
+test("a restore reads restored from the vN it copied, or from a short id when that version is not listed", async () => {
+	// Arrange
+	versions = mockupSeven();
+	versions.push({
+		...version(9),
+		version_id: "v9",
+		parent_version_id: "v8",
+		restored_from: "deadbeef-0000-4000-8000-000000000000",
+	});
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(
+		within(await recordedRow("v8, Restore v5")).getByText("restored from v5"),
+	).toBeVisible();
+	expect(
+		within(await recordedRow("v9, Edit 9")).getByText("restored from deadbeef"),
+	).toBeVisible();
+});
+
+test("the accent line joins two picks on one lane and the rows between them, and nothing else", async () => {
+	// Arrange
+	versions = upTo(6);
+	current = { ...current, version_id: "v6" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+
+	// Assert
+	const accented = (await rows()).map(accentedOf);
+	expect(accented).toEqual([
+		[],
+		["below"],
+		["above", "below"],
+		["above", "below"],
+		["above"],
+		[],
+	]);
+});
+
+test("the accent line joins adjacent picks on the first lane of a recorded list", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=v8` });
+
+	// Assert
+	expect(accentedOf(await recordedRow("v8, Restore v5"))).toEqual(["below"]);
+	expect(accentedOf(await recordedRow("v7, Solve results"))).toEqual(["above"]);
+	expect(accentLines()).toHaveLength(2);
+});
+
+test("a join ends in its version's node from the lane that waited for it", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	expect(joinsOf(await recordedRow("v5, Solve results"))).toEqual(["1"]);
+	expect(joinsOf(await recordedRow("v6, Solve results"))).toEqual([]);
+});
+
+test("a join stops outside the ring of a current version", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v5" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const rail = railOf(await recordedRow("v5, Solve results"));
+	const join = rail.querySelector('line[data-line="join"]') as Element;
+	const ring = rail.querySelector("circle[r='6.5']") as Element;
+	const [x, y] = ["x2", "y2"].map((end) => Number(join.getAttribute(end)));
+	const [cx, cy] = ["cx", "cy"].map((end) => Number(ring.getAttribute(end)));
+	expect(
+		Math.hypot((x as number) - (cx as number), (y as number) - (cy as number)),
+	).toBeCloseTo(8);
+});
+
+test("a join stops outside the token of a picked version", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
+
+	// Assert
+	const rail = railOf(await recordedRow("v5, Solve results"));
+	const join = rail.querySelector('line[data-line="join"]') as Element;
+	const token = rail.querySelector("svg") as SVGElement;
+	const [x, y] = ["x2", "y2"].map((end) => Number(join.getAttribute(end)));
+	const cx = Number(token.getAttribute("x")) + 9;
+	const cy = Number(token.getAttribute("y")) + 9;
+	expect(Math.hypot((x as number) - cx, (y as number) - cy)).toBeCloseTo(9);
+});
+
+test("two overtaken siblings with one number are told apart by their lane", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	const sibling = (id: string, day: number) => ({
+		...version(3),
+		version_id: id,
+		parent_version_id: "v2",
+		created_at: at(day),
+		authoring_run_id: RUN_ID,
+		status: "succeeded" as const,
+	});
+	versions = [
+		{ ...version(1), created_at: at(1) },
+		{ ...version(2), created_at: at(2) },
+		sibling("first", 3),
+		sibling("second", 4),
+		{
+			...version(4),
+			version_id: "tip",
+			parent_version_id: "v2",
+			created_at: at(5),
+		},
+	];
+	current = { ...current, version_id: "tip" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const shown = await rows();
+	const descriptions = shown.map((each) =>
+		each.getAttribute("aria-describedby"),
+	);
+	expect(new Set(descriptions).size).toBe(shown.length);
+	const [, second, first] = shown as HTMLElement[];
+	expect(second).toHaveAccessibleDescription(
+		"Succeeded, 4 Nov, overtaken, lane 2",
+	);
+	expect(first).toHaveAccessibleDescription(
+		"Succeeded, 3 Nov, overtaken, lane 3",
+	);
+});
+
+test("the accent line is left out when the picks sit on different lanes", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
+	});
+
+	// Assert
+	await recordedRow("v7, Solve results");
+	expect(accentLines()).toHaveLength(0);
+});
+
+test("the accent line is left out when a row on another lane sits between the picks", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
+
+	// Assert
+	await recordedRow("v7, Solve results");
+	expect(accentLines()).toHaveLength(0);
+});
+
+test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
+	});
+
+	// Assert
+	const shown = await rows();
+	expect(shown.map((each) => each.getAttribute("aria-label"))).toEqual([
+		"v8, Restore v5",
+		"v7, Solve results",
+		"v6, Tighten Z1_4",
+		"v6, Solve results",
+		"v5, Solve results",
+		"v4, Add carriers",
+		"v3, Solve results",
+	]);
+	expect(shown[3]).toHaveAccessibleDescription(
+		"Succeeded, Base, 12 Nov, overtaken, lane 2",
+	);
+	expect(shown[2]).toHaveAccessibleDescription("Not run, Compare, 12 Nov");
+	expect(railOf(shown[3] as HTMLElement)).toHaveTextContent("A");
+	expect(laneOf(shown[3] as HTMLElement)).toBe("1");
+	expect(railOf(shown[2] as HTMLElement)).toHaveTextContent("B");
+	expect(laneOf(shown[2] as HTMLElement)).toBe("0");
+	expect(joinsOf(shown[4] as HTMLElement)).toEqual(["1"]);
+	expect(
+		within(shown[0] as HTMLElement).getByText("restored from v5"),
+	).toBeVisible();
+	const laneX = (row: HTMLElement, lane: number) =>
+		Number(
+			railOf(row)
+				.querySelector(`line[data-line="below"][data-lane="${lane}"]`)
+				?.getAttribute("x1"),
+		);
+	const token = (row: HTMLElement) =>
+		railOf(row).querySelector("svg") as SVGElement;
+	expect(Number(token(shown[3] as HTMLElement).getAttribute("x")) + 9).toBe(
+		laneX(shown[3] as HTMLElement, 1),
+	);
+	expect(Number(token(shown[2] as HTMLElement).getAttribute("x")) + 9).toBe(
+		laneX(shown[2] as HTMLElement, 0),
+	);
+	const join = railOf(shown[4] as HTMLElement).querySelector(
+		'line[data-line="join"]',
+	) as Element;
+	expect(Number(join.getAttribute("x1"))).toBe(
+		laneX(shown[3] as HTMLElement, 1),
+	);
+	expect(Number(join.getAttribute("x2"))).toBeLessThan(
+		laneX(shown[3] as HTMLElement, 1),
+	);
+});
+
+// Swap and the stepper
+
+test("Swap puts Base in Compare and Compare in Base, and writes the pair to the URL", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=v6`,
+	});
+	await expectPair("v5", "v6");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	// Assert
+	await expectPair("v6", "v5");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v5" });
+});
+
+test("Swap with one version picked moves it to the other side, and with none picked is off", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=`,
+	});
+	await expectPair("v5", null);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	// Assert
+	await expectPair(null, "v5");
+	expect(searchOf(router)).toEqual({ from: "", to: "v5" });
+	await userEvent.click(await row(5));
+	await expectPair(null, null);
+	expect(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	).toBeDisabled();
+});
+
+test("a third pick after a Swap still replaces the pick made longest ago", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+	await expectPair("v5", "v2");
+
+	// Act
+	await userEvent.click(await row(4));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v4" });
+});
+
+test("the stepper moves Compare to the next version in the panel's order, and says which", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+	expect(screen.getByText("Compare · v5")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await expectPair("v2", "v6");
+	expect(searchOf(router)).toEqual({ from: "v2", to: "v6" });
+	expect(screen.getByText("Compare · v6")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v2", "v4");
+});
+
+test("the stepper steps over Base's version", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v5", "v4");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await expectPair("v5", "v7");
+});
+
+test("Newer is off at the top row and Older at the bottom row", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v7` });
+	await expectPair("v2", "v7");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Older version" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(await row(7));
+	await userEvent.click(await row(1));
+
+	// Assert
+	await expectPair("v2", "v1");
+	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
+});
+
+test("the stepper reaches a run newer than Current, by its id, and the run's own number is shared", async () => {
+	// Arrange
+	versions = [
+		...upTo(7).map((each, index) => ({
+			...each,
+			created_at: `2026-11-0${index + 1}T10:00:00Z`,
+		})),
+		{
+			...version(7),
+			version_id: "later-run",
+			parent_version_id: "v6",
+			created_at: "2026-11-09T10:00:00Z",
+			authoring_run_id: RUN_ID,
+		},
+	];
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v6&to=v7`,
+	});
+	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
+	);
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
+	);
+});
+
+test("without a Compare there is no stepper", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=` });
+	await expectPair("v5", null);
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Newer version" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Older version" })).toBeNull();
+});
+
+test("Swap and the stepper do not read the versions again", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			return { items: versions };
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+	await expectPair("v2", "v5");
+	const before = reads;
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+	await expectPair("v5", "v2");
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await expectPair("v5", "v1");
+
+	// Assert
+	expect(reads).toBe(before);
+});
+
+test("History opened from its tab has no Back or Close", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+});
+
+test("History loaded directly with an explicit from and to has no Back or Close", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
+	await expectPair("v2", "v5");
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 });
