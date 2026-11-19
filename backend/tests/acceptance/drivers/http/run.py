@@ -424,7 +424,12 @@ class HttpRunDriver(HttpDriver):
         )
 
     def confirm_results_name_run(self) -> None:
-        raise NotImplementedError
+        expected = self._get_run()["id"]
+        response = self._send("GET", self._network_path)
+        expect(response, httpx.codes.OK)
+        found = response.json()["results_run_id"]
+        if found != expected:
+            raise AssertionError(f"expected the network to name run {expected!r}, found {found!r}")
 
     def _query_groups(
         self,

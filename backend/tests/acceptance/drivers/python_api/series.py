@@ -12,6 +12,7 @@ from tests.acceptance.drivers.python_api.project import get_project
 from tz_ps_composer import (
     ComponentNotFoundError,
     NetworkNotFoundError,
+    NetworkNotSolvedError,
     SeriesNotFoundError,
     VersionNotFoundError,
 )
@@ -35,6 +36,7 @@ _REFUSALS: Mapping[SeriesRefusal, type[Exception]] = {
     "network": NetworkNotFoundError,
     "series": SeriesNotFoundError,
     "component": ComponentNotFoundError,
+    "results": NetworkNotSolvedError,
 }
 _CAUGHT = tuple(_REFUSALS.values())
 _TITLE = "change series"
@@ -70,13 +72,12 @@ class PythonSeriesDriver:
         *,
         of_outputs: bool = False,
     ) -> None:
-        if of_outputs:
-            raise NotImplementedError
         self._hold(project, network)
 
         def read_body() -> dict[str, Any]:
             offset, limit = window or (0, None)
-            read = self._get_project().read_series(
+            held = self._get_project()
+            read = (held.read_output_series if of_outputs else held.read_series)(
                 network,
                 version_id=self._find_version(version),
                 url_tokens=[self._find_url_token(kind) for kind in narrowing.component_types],
@@ -100,14 +101,13 @@ class PythonSeriesDriver:
         *,
         of_outputs: bool = False,
     ) -> None:
-        if of_outputs:
-            raise NotImplementedError
         self._hold(project, network)
         component_type, name, attribute = key
 
         def read_body() -> dict[str, Any]:
             offset, limit = window or (0, None)
-            read = self._get_project().read_series_item(
+            held = self._get_project()
+            read = (held.read_output_series_item if of_outputs else held.read_series_item)(
                 network,
                 SeriesItem(self._find_url_token(component_type), attribute, name),
                 version_id=self._find_version(version),

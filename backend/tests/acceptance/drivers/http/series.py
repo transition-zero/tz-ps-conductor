@@ -24,7 +24,9 @@ _PROBLEMS: Mapping[SeriesRefusal, str] = {
     "network": "/problems/network-not-found",
     "series": "/problems/series-not-found",
     "component": "/problems/component-not-found",
+    "results": "/problems/network-not-solved",
 }
+_STATUSES: Mapping[SeriesRefusal, int] = {"results": httpx.codes.CONFLICT}
 
 
 _REFUSED_CHANGE = "/problems/invalid-uploaded-series"
@@ -54,11 +56,9 @@ class HttpSeriesDriver(HttpDriver):
         *,
         of_outputs: bool = False,
     ) -> None:
-        if of_outputs:
-            raise NotImplementedError
         path = self._find_path(project, network)
         params = self._build_narrowing(path, narrowing) | self._build_window(window)
-        self._send_read(f"{path}/series", path, version, params)
+        self._send_read(f"{_build_series_path(path, of_outputs)}", path, version, params)
 
     def read_one(
         self,
@@ -70,11 +70,10 @@ class HttpSeriesDriver(HttpDriver):
         *,
         of_outputs: bool = False,
     ) -> None:
-        if of_outputs:
-            raise NotImplementedError
         path = self._find_path(project, network)
         component_type, name, attribute = key
-        item = f"{path}/series/{self._find_url_token(path, component_type)}/{attribute}/{name}"
+        token = self._find_url_token(path, component_type)
+        item = f"{_build_series_path(path, of_outputs)}/{token}/{attribute}/{name}"
         self._send_read(item, path, version, self._build_window(window))
 
     def list_series(
@@ -138,7 +137,7 @@ class HttpSeriesDriver(HttpDriver):
             raise AssertionError(f"expected the answer of version {expected!r}, found {found}")
 
     def confirm_refused(self, refusal: SeriesRefusal) -> None:
-        answer = self._get_answer(httpx.codes.NOT_FOUND)
+        answer = self._get_answer(_STATUSES.get(refusal, httpx.codes.NOT_FOUND))
         found = answer.json().get("type")
         if found != _PROBLEMS[refusal]:
             raise AssertionError(f"expected a refusal of {_PROBLEMS[refusal]}, found {found}")
@@ -317,6 +316,10 @@ class HttpSeriesDriver(HttpDriver):
         if not answer.headers.get("content-type", "").startswith("text/csv"):
             raise AssertionError(f"expected a CSV sheet, found {answer.headers}")
         return answer.text
+
+
+def _build_series_path(path: str, of_outputs: bool) -> str:
+    return f"{path}/results/series" if of_outputs else f"{path}/series"
 
 
 def _spell(values: Sequence[float]) -> list[float | str] | None:
