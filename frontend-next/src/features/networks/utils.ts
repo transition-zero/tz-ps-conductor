@@ -5,7 +5,11 @@ import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
+import { validateProjectsSearch } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 
@@ -276,4 +280,36 @@ export function calmColour(colour: string): string {
 				.padStart(2, "0"),
 		)
 		.join("")}`;
+}
+
+export const networkRow = (network: Network): NetworkSummary => ({
+	project: network.project,
+	name: network.name,
+	framework: network.framework,
+	created_at: network.created_at,
+	updated_at: network.updated_at,
+	version_id: network.version_id ?? "",
+	status: network.status ?? "not_run",
+	unfinished_run_status: null,
+	component_counts: network.component_counts ?? {},
+	snapshot_count: network.timesteps?.length ?? 0,
+});
+
+export type NetworksSearch = {
+	search?: string;
+	sort?: ListAllNetworksSort;
+	page?: number;
+};
+
+export function validateNetworksSearch(
+	search: Record<string, unknown>,
+): NetworksSearch {
+	const { search: text, page } = validateProjectsSearch(search);
+	return {
+		search: text,
+		sort: Object.values(ListAllNetworksSort).find(
+			(value) => value === search.sort,
+		),
+		page,
+	};
 }

@@ -1,19 +1,30 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { useMemo } from "react";
+import { type ReactNode, type Ref, useMemo } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
+	type DataGridHandle,
+	type DataGridSort,
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
+import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
+import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
 const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
+type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
+const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
+const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
@@ -72,16 +83,39 @@ function UpdatedCell({ value }: Cell<string>) {
 	) : null;
 }
 
-export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
+export function NetworksTable({
+	networks,
+	showProject = true,
+	sort,
+	onSortChange,
+	serverSort = false,
+	noRows,
+	onSelectionChange,
+	ref,
+}: {
+	networks: NetworkSummary[];
+	showProject?: boolean;
+	sort?: DataGridSort | null;
+	onSortChange?: (sort: DataGridSort | null) => void;
+	serverSort?: boolean;
+	noRows?: ReactNode;
+	onSelectionChange?: (networks: NetworkSummary[]) => void;
+	ref?: Ref<DataGridHandle>;
+}) {
 	const { t, i18n } = useLingui();
+	const words = useLastSolveWords();
 	const navigate = useNavigate();
+	const sortable = onSortChange !== undefined;
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
-		const count = (type: string, headerName: string) => ({
+		const sorts = { sortable: sortable && !serverSort, ...SORTS };
+		const count = (type: string, headerName: string, width: number) => ({
 			...PLAIN,
+			...sorts,
 			colId: type,
 			headerName,
 			numeric: true,
-			width: 110,
+			width,
+			minWidth: width,
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
 			cellRenderer: CountCell,
@@ -89,42 +123,54 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 		return [
 			{
 				...PLAIN,
+				sortable,
+				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				flex: 2,
+				flex: 1,
+				comparator: byName,
 				cellRenderer: NameCell,
 			},
 			{
 				...PLAIN,
+				sortable: sortable && serverSort,
+				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				flex: 1,
+				width: 236,
+				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
-			count("buses", t`Buses`),
-			count("lines", t`Lines`),
-			count("generators", t`Generators`),
+			count("buses", t`Buses`, 90),
+			count("lines", t`Lines`, 90),
+			count("generators", t`Generators`, 120),
 			{
 				...PLAIN,
+				...sorts,
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				width: 110,
+				width: 116,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
 				...PLAIN,
-				colId: "last-solve",
+				...sorts,
+				colId: "last_solve",
 				headerName: t`Last solve`,
-				width: 140,
+				width: 130,
 				valueGetter: ({ data }) => data,
+				comparator: (a: NetworkSummary, b: NetworkSummary) =>
+					words[a.status].localeCompare(words[b.status]),
 				cellRenderer: LastSolveCell,
 			},
 			{
 				...PLAIN,
+				...(serverSort ? { sortable, ...FIRST_DOWN } : sorts),
 				field: "updated_at",
+				comparator: byTime,
 				headerName: t`Updated`,
-				width: 150,
+				width: 120,
 				cellRenderer: UpdatedCell,
 			},
 			{
@@ -137,15 +183,21 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 				cellRenderer: ActionsCell,
 			},
 		];
-	}, [t, i18n]);
+	}, [t, i18n, words, showProject, sortable, serverSort]);
 
 	return (
 		<DataGrid
+			ref={ref}
+			onSelectionChange={onSelectionChange}
 			aria-label={t`Networks`}
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
 			fitRows
+			sort={sort}
+			sortOnClient={!serverSort}
+			onSortChange={onSortChange}
+			noRows={noRows}
 			onRowOpen={(network) =>
 				void navigate({
 					to: "/projects/$project/networks/$name",
@@ -153,5 +205,28 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 				})
 			}
 		/>
+	);
+}
+
+const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `network-${i}`);
+
+export function NetworksTableSkeleton({
+	rows = PLACEHOLDERS.length,
+	className,
+}: {
+	rows?: number;
+	className?: string;
+}) {
+	return (
+		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+			{PLACEHOLDERS.slice(0, rows).map((key) => (
+				<div
+					key={key}
+					className="flex h-12 items-center border-b px-3 last:border-b-0"
+				>
+					<Skeleton className="h-4 w-full" />
+				</div>
+			))}
+		</div>
 	);
 }

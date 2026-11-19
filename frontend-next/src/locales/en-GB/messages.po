@@ -7,6 +7,12 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#. placeholder {0}: relative(lastUpdated.updated_at)
+#: src/features/projects/project-details.tsx
+msgctxt "Last solve, after its status"
+msgid " · {0}"
+msgstr " · {0}"
+
 #: src/features/home/start-cards.tsx
 msgid ".nc file"
 msgstr ".nc file"
@@ -307,6 +313,10 @@ msgstr "Actions for {0}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
+#: src/features/projects/project-details.tsx
+msgid "Add a description"
+msgstr "Add a description"
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Add description"
 msgstr "Add description"
@@ -352,6 +362,7 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 msgid "AND"
 msgstr "AND"
 
+#: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
@@ -424,6 +435,7 @@ msgstr "Buses"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/delete-networks-dialog.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-dialog.tsx
@@ -488,6 +500,7 @@ msgid "Clear selection"
 msgstr "Clear selection"
 
 #: src/features/networks/import-network-dialog.tsx
+#: src/features/projects/project-details.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
@@ -590,9 +603,18 @@ msgstr "Could not create the network. Try again."
 msgid "Could not create the project. Try again."
 msgstr "Could not create the project. Try again."
 
+#: src/features/networks/networks-page.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
+
+#: src/features/projects/project-page.tsx
+msgid "Could not delete {name}: {detail}"
+msgstr "Could not delete {name}: {detail}"
+
+#: src/features/projects/project-page.tsx
+msgid "Could not delete {name}. Try again."
+msgstr "Could not delete {name}. Try again."
 
 #: src/features/projects/projects-table.tsx
 msgid "Could not delete {project}: {detail}"
@@ -624,6 +646,7 @@ msgid "Could not load projects"
 msgstr "Could not load projects"
 
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
 
@@ -642,6 +665,10 @@ msgstr "Could not load this."
 #: src/features/networks/use-network-destination.ts
 msgid "Could not load what this needs. Try again."
 msgstr "Could not load what this needs. Try again."
+
+#: src/features/networks/networks-page.tsx
+msgid "Could not load your networks"
+msgstr "Could not load your networks"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not make the copy. Try again."
@@ -662,6 +689,7 @@ msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
 #: src/features/projects/project-menu.tsx
+#: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
@@ -670,6 +698,7 @@ msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
 #: src/features/networks/overview-header.tsx
+#: src/features/projects/project-details.tsx
 msgid "Could not save the description. Try again."
 msgstr "Could not save the description. Try again."
 
@@ -696,6 +725,10 @@ msgstr "Create network"
 #: src/features/projects/new-project-dialog.tsx
 msgid "Create project"
 msgstr "Create project"
+
+#: src/features/projects/project-details.tsx
+msgid "Created"
+msgstr "Created"
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -735,9 +768,14 @@ msgid "Define"
 msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
+#: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
 msgstr "Delete"
+
+#: src/features/networks/delete-networks-dialog.tsx
+msgid "Delete {count, plural, one {# network} other {# networks}}"
+msgstr "Delete {count, plural, one {# network} other {# networks}}"
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete {count, plural, one {# project} other {# projects}}"
@@ -752,10 +790,16 @@ msgid "Delete project…"
 msgstr "Delete project…"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/networks/networks-page.tsx
+#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
+
+#: src/features/projects/project-page.tsx
+msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
+msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
@@ -766,6 +810,7 @@ msgstr "Deleted {name}"
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
@@ -805,6 +850,10 @@ msgstr "Drop a .nc file here"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/networks/delete-networks-dialog.tsx
+msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
+msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
@@ -914,6 +963,7 @@ msgstr "Export netCDF"
 msgid "Facts"
 msgstr "Facts"
 
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
@@ -1081,6 +1131,7 @@ msgstr "Importing {name}"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
@@ -1097,6 +1148,7 @@ msgstr "Installed capacity by carrier"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
@@ -1136,10 +1188,12 @@ msgstr "Last snapshot"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/project-details.tsx
 msgid "Last solve"
 msgstr "Last solve"
 
 #: src/features/networks/network-facts.tsx
+#: src/features/projects/project-details.tsx
 msgid "Last updated"
 msgstr "Last updated"
 
@@ -1294,14 +1348,21 @@ msgstr "Network renamed"
 
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/networks-page.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
+#: src/features/shell/workspace-tabs.tsx
 msgid "Networks"
 msgstr "Networks"
 
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
 msgstr "Networks in this project"
+
+#: src/features/networks/networks-page.tsx
+msgid "Networks you create or import appear here."
+msgstr "Networks you create or import appear here."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
@@ -1351,12 +1412,21 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
+#: src/features/networks/networks-page.tsx
+#: src/features/projects/project-page.tsx
+msgid "No networks found"
+msgstr "No networks found"
+
 #. placeholder {0}: query.trim()
 #. placeholder {0}: search.trim()
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
+
+#: src/features/networks/networks-page.tsx
+msgid "No networks yet"
+msgstr "No networks yet"
 
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"
@@ -1408,7 +1478,9 @@ msgstr "Not a snapshot on this axis."
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/projects/project-details.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -1550,7 +1622,12 @@ msgstr "Project"
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
 
+#: src/features/projects/project-details.tsx
+msgid "Project details"
+msgstr "Project details"
+
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/projects/project-page.tsx
 msgid "Project name"
 msgstr "Project name"
 
@@ -1572,7 +1649,7 @@ msgid "Quarterly"
 msgstr "Quarterly"
 
 #: src/features/networks/import-network-dialog.tsx
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
 msgstr "Queued"
@@ -1642,6 +1719,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -1677,7 +1755,7 @@ msgstr "Row {number}: a quoted value is not closed."
 msgid "Run {0} already solved this version with these options."
 msgstr "Run {0} already solved this version with these options."
 
-#: src/features/networks/last-solve.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Running"
@@ -1700,12 +1778,13 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
+#: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
 
-#: src/features/projects/projects-page.tsx
+#: src/components/search-box.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
@@ -1799,6 +1878,7 @@ msgctxt "snapshot weighting"
 msgid "Stores"
 msgstr "Stores"
 
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
@@ -1963,10 +2043,16 @@ msgstr "Transformers"
 msgid "Try a different name, or start a new project."
 msgstr "Try a different name, or start a new project."
 
+#: src/features/networks/networks-page.tsx
+#: src/features/projects/project-page.tsx
+msgid "Try a different name."
+msgstr "Try a different name."
+
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"
 
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."
@@ -1992,6 +2078,10 @@ msgstr "Up to {0} rows"
 #: src/features/projects/projects-table.tsx
 msgid "Updated"
 msgstr "Updated"
+
+#: src/features/networks/delete-networks-dialog.tsx
+msgid "Updated {updated}"
+msgstr "Updated {updated}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Upload CSV"
@@ -2068,6 +2158,7 @@ msgstr "Versions"
 msgid "View"
 msgstr "View"
 
+#: src/features/home/recent-networks.tsx
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
