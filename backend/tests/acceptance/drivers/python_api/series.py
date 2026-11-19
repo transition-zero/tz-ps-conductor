@@ -67,7 +67,11 @@ class PythonSeriesDriver:
         narrowing: SeriesNarrowing,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
+        if of_outputs:
+            raise NotImplementedError
         self._hold(project, network)
 
         def read_body() -> dict[str, Any]:
@@ -93,7 +97,11 @@ class PythonSeriesDriver:
         key: SeriesKey,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
+        if of_outputs:
+            raise NotImplementedError
         self._hold(project, network)
         component_type, name, attribute = key
 

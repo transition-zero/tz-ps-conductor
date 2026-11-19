@@ -51,7 +51,11 @@ class HttpSeriesDriver(HttpDriver):
         narrowing: SeriesNarrowing,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
+        if of_outputs:
+            raise NotImplementedError
         path = self._find_path(project, network)
         params = self._build_narrowing(path, narrowing) | self._build_window(window)
         self._send_read(f"{path}/series", path, version, params)
@@ -63,7 +67,11 @@ class HttpSeriesDriver(HttpDriver):
         key: SeriesKey,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
+        if of_outputs:
+            raise NotImplementedError
         path = self._find_path(project, network)
         component_type, name, attribute = key
         item = f"{path}/series/{self._find_url_token(path, component_type)}/{attribute}/{name}"

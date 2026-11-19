@@ -203,6 +203,9 @@ class HttpNetworkDriver(HttpDriver):
     def note_version(self) -> None:
         self._noted = self._choose_version("current")
 
+    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
+        raise NotImplementedError
+
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
         self._comparison = None
@@ -362,6 +365,9 @@ class HttpNetworkDriver(HttpDriver):
         found = self._read_network(self._name)["status"]
         if found != "not_run":
             raise AssertionError(f"expected the network not run, found {found!r}")
+
+    def confirm_results_name_no_run(self) -> None:
+        raise NotImplementedError
 
     def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
         response = self._read_results(version)

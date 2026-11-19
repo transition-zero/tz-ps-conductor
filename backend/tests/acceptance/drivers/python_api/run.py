@@ -497,6 +497,9 @@ class PythonRunDriver:
         table = self._query_groups(measure, {}, (), over_time=True)
         confirm_no_values_per_snapshot(measure, {held.group: held.values for held in table.groups})
 
+    def confirm_results_name_run(self) -> None:
+        raise NotImplementedError
+
     def _query_groups(
         self,
         measure: str,

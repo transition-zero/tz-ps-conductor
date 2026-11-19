@@ -423,6 +423,9 @@ class HttpRunDriver(HttpDriver):
             measure, {group: row["values"] for group, row in rows.items()}
         )
 
+    def confirm_results_name_run(self) -> None:
+        raise NotImplementedError
+
     def _query_groups(
         self,
         measure: str,
