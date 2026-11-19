@@ -489,10 +489,7 @@ class PythonRunDriver:
         table = self._query_groups(measure, filters, group_by, over_time=True)
         confirm_groups(
             f"{measure} by {list(group_by)} at each snapshot",
-            {
-                held.group: [value for value in held.values or () if value is not None]
-                for held in table.groups
-            },
+            {held.group: list(held.values or ()) for held in table.groups},
             groups,
         )
 

@@ -44,6 +44,15 @@ def test_a_group_with_another_value_fails_naming_both_values() -> None:
     assert "39.0" in str(failed.value)
 
 
+def test_a_group_missing_a_snapshot_fails_naming_the_gap() -> None:
+    # Act
+    with pytest.raises(AssertionError) as failed:
+        confirm_groups("supply", {("gas",): [20.0, None, 20.0]}, {("gas",): [20.0, 0.0, 20.0]})
+
+    # Assert
+    assert "None" in str(failed.value)
+
+
 def test_a_group_with_values_per_snapshot_fails_a_measure_that_does_not_vary() -> None:
     with pytest.raises(AssertionError, match="no value at each snapshot"):
         confirm_no_values_per_snapshot("installed_capacity", {(): [20.0, 20.0]})
