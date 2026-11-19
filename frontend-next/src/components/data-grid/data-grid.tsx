@@ -178,6 +178,7 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
 					(({ api }: SelectionChangedEvent<TRow>) =>

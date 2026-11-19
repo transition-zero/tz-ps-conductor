@@ -54,7 +54,13 @@ _CREATE_STATEMENTS = (
     "CREATE INDEX network_summary_by_update "
     "ON network_summary (updated_at DESC, project_sort, name)",
     "CREATE INDEX network_summary_by_name ON network_summary (project_sort, name)",
+    "CREATE INDEX network_summary_by_update_ascending "
+    "ON network_summary (updated_at, project_sort, name)",
     "CREATE INDEX network_summary_by_name_sort ON network_summary (name_sort, project_sort, name)",
+    "CREATE INDEX network_summary_by_name_sort_descending "
+    "ON network_summary (name_sort DESC, project_sort, name)",
+    "CREATE INDEX network_summary_by_project_descending "
+    "ON network_summary (project_sort DESC, name)",
     "CREATE INDEX network_summary_by_project ON network_summary (project, updated_at)",
 )
 

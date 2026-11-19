@@ -2762,10 +2762,11 @@ def test_list_summaries_orders_by_name_or_project_either_way(
 
 def test_list_summaries_orders_by_update_either_way(tools: _Tools) -> None:
     # Arrange
-    created = []
+    created: list[NetworkKey] = []
     for project, name in [("zeta", "first"), ("acme", "second"), ("acme", "third")]:
+        if created:
+            time.sleep(1.1)  # git dates a commit to the whole second
         created.append(_add_network(tools, project, name))
-        time.sleep(1.1)  # git dates a commit to the whole second
 
     # Act
     oldest_first = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_LAST, limit=100)

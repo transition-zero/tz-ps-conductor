@@ -185,12 +185,16 @@ export function NetworksPage() {
 		(data.items.length === 0 &&
 			((isPlaceholderData && (data.total > 0 || !search)) || removing))
 	) {
-		body = table(
-			[],
-			<NetworksTableSkeleton
-				rows={5}
-				className="w-full self-start rounded-none border-0"
-			/>,
+		body = (
+			<div className="flex flex-col gap-4">
+				{table(
+					[],
+					<NetworksTableSkeleton
+						rows={5}
+						className="w-full self-start rounded-none border-0"
+					/>,
+				)}
+			</div>
 		);
 	} else if (
 		data.items.length === 0 &&

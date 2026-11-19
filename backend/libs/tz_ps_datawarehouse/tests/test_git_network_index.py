@@ -8,6 +8,8 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 from tz_ps_datawarehouse.adapters.outbound._summaries import list_summaries_in_order
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
+    _ORDER_CLAUSES,
+    _SELECT_SUMMARY,
     INDEX_FILE_NAME,
     SCHEMA_VERSION,
     IndexedNetwork,
@@ -48,6 +50,23 @@ def build_indexed(
 def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]:
     page = index.read_summary_page(order, limit=100, offset=0)[0]
     return [(item.summary.key.project, item.summary.key.name) for item in page]
+
+
+@pytest.mark.parametrize("order", list(NetworkOrder))
+def test_every_order_reads_a_page_from_an_index_without_sorting_the_table(
+    tmp_path: Path, order: NetworkOrder
+) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    NetworkIndex(path).save_networks([build_indexed("acme", "a")])
+    statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT 50 OFFSET 0"
+
+    # Act
+    with sqlite3.connect(path) as connection:
+        plan = connection.execute(f"EXPLAIN QUERY PLAN {statement}").fetchall()
+
+    # Assert
+    assert not [step for step in plan if "TEMP B-TREE" in step[-1]]
 
 
 def test_a_saved_network_lists_by_name_and_newest_first(tmp_path: Path) -> None:

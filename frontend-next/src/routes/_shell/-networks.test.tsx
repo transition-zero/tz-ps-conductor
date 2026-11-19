@@ -512,6 +512,59 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 	expect(bar()).toBeNull();
 });
 
+test("going back to page 1 after page 2 fails to load leaves nothing selected", async () => {
+	// Arrange
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			if (new URL(request.url).searchParams.get("offset") === "50")
+				return problem(400, "The page could not be read.");
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+	await screen.findByText("The page could not be read.");
+
+	// Act
+	router.history.back();
+
+	// Assert
+	expect(await screen.findByText("1–50 of 120")).toBeVisible();
+	expect(
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
+	).not.toBeChecked();
+	expect(bar()).toBeNull();
+});
+
+test("deleting the only network keeps the search box and placeholder rows until the server answers", async () => {
+	// Arrange
+	networks = networks.slice(0, 1);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	onTestFinished(release);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await tickRow("n001");
+
+	// Act
+	await confirmDelete(1);
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(0));
+	expect(screen.queryByText("No networks yet")).toBeNull();
+	expect(screen.getByRole("searchbox")).toBeVisible();
+	release();
+	expect(await screen.findByText("No networks yet")).toBeVisible();
+});
+
 test("deleting the last match shows placeholder rows, not No networks found, and a refused one comes back", async () => {
 	// Arrange
 	let release = () => {};
