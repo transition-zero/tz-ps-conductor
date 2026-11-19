@@ -83,7 +83,7 @@ function sourceNames(id: string) {
 	return data.features.map((f) => f.properties.name ?? f.properties.bus);
 }
 
-test("the map draws every plausible bus", async () => {
+test("the map draws every plausible bus with its lines, links, transformers and markers", async () => {
 	// Arrange
 	serveMap(AURELIA);
 
@@ -93,6 +93,14 @@ test("the map draws every plausible bus", async () => {
 	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
+	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
+	expect(sourceNames("links")).toEqual(["hvdc"]);
+	expect(sourceNames("markers")).toEqual([
+		"North",
+		"Capital",
+		"South",
+		"South",
+	]);
 	expect(requested.map((url) => url.searchParams.get("version"))).toEqual([
 		"v2",
 	]);

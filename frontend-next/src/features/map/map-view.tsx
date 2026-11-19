@@ -43,6 +43,12 @@ function readInk(): MapInk {
 		foreground: value("foreground"),
 		halo: value("card"),
 		bus: value("color-type-node"),
+		link: value("color-type-link"),
+		transformer: value("color-type-transformer"),
+		generator: value("color-type-generator"),
+		load: value("color-type-load"),
+		storageUnit: value("color-type-storage-unit"),
+		store: value("color-type-store"),
 	};
 }
 

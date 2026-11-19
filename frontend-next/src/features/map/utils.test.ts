@@ -59,4 +59,228 @@ describe("drawNetwork", () => {
 		expect(drawn.bounds).toBeNull();
 		expect(drawn.hidden).toBe(1);
 	});
+
+	test("draws a line or transformer only when both its buses are drawn", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				lines: [
+					{ name: "ab", bus0: "a", bus1: "b", s_nom: 100 },
+					{ name: "a-unset", bus0: "a", bus1: "unset", s_nom: 100 },
+					{ name: "a-missing", bus0: "a", bus1: "", s_nom: 100 },
+				],
+				transformers: [{ name: "bc", bus0: "b", bus1: "c", s_nom: 50 }],
+			}),
+		);
+
+		// Assert
+		expect(
+			drawn.branches.features.map((f) => [
+				f.properties.name,
+				f.properties.type,
+			]),
+		).toEqual([
+			["ab", "line"],
+			["bc", "transformer"],
+		]);
+		expect(drawn.branches.features[0]?.geometry.coordinates).toEqual([
+			[1, 50],
+			[2, 51],
+		]);
+	});
+
+	test("fans a link with three ports from bus0 into one feature with a leg to each port", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
+				links: [
+					{
+						name: "fan",
+						bus0: "a",
+						bus1: "b",
+						bus2: "c",
+						bus3: null,
+						p_nom: 10,
+					},
+					{
+						name: "stacked",
+						bus0: "a",
+						bus1: "a-twin",
+						bus2: "b",
+						bus3: "",
+						p_nom: 10,
+					},
+					{ name: "nowhere", bus0: "a", bus1: "a-twin", p_nom: 10 },
+				],
+			}),
+		);
+
+		// Assert
+		expect(
+			drawn.links.features.map((f) => [
+				f.properties.name,
+				f.geometry.coordinates,
+			]),
+		).toEqual([
+			[
+				"fan",
+				[
+					[
+						[1, 50],
+						[2, 51],
+					],
+					[
+						[1, 50],
+						[3, 52],
+					],
+				],
+			],
+			[
+				"stacked",
+				[
+					[
+						[1, 50],
+						[2, 51],
+					],
+				],
+			],
+		]);
+	});
+
+	test("offsets parallel branches between the same two buses, whichever way they run", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				lines: [
+					{ name: "ab1", bus0: "a", bus1: "b" },
+					{ name: "ab2", bus0: "b", bus1: "a" },
+					{ name: "bc", bus0: "b", bus1: "c" },
+				],
+				links: [{ name: "ab-link", bus0: "a", bus1: "b" }],
+			}),
+		);
+
+		// Assert
+		const offsets = new Map(
+			[...drawn.branches.features, ...drawn.links.features].map((f) => [
+				f.properties.name,
+				f.properties.offset,
+			]),
+		);
+		const parallel = ["ab1", "ab2", "ab-link"].map((name) => offsets.get(name));
+		expect(offsets.get("bc")).toBe(0);
+		expect(new Set(parallel).size).toBe(3);
+		expect(parallel.reduce((sum = 0, offset = 0) => sum + offset, 0)).toBe(0);
+		expect(drawn.branches.features[1]?.geometry.coordinates).toEqual([
+			[1, 50],
+			[2, 51],
+		]);
+	});
+
+	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				lines: [
+					{ name: "big", bus0: "a", bus1: "b", s_nom: 400 },
+					{ name: "quarter", bus0: "b", bus1: "c", s_nom: 100 },
+					{ name: "unrated", bus0: "a", bus1: "c" },
+				],
+			}),
+		);
+
+		// Assert
+		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
+			2.5, 1.75, 1,
+		]);
+	});
+
+	test("groups a bus's markers by type and carrier, coloured by the carrier", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				carriers: [{ name: "wind", color: "#3b82f6" }],
+				generators: [
+					{ name: "w1", bus: "a", carrier: "wind", p_nom: 30 },
+					{ name: "w2", bus: "a", carrier: "wind", p_nom: 70 },
+					{ name: "gas", bus: "a", carrier: "gas", p_nom: 25 },
+					{ name: "lost", bus: "unset", carrier: "gas", p_nom: 25 },
+				],
+				loads: [
+					{ name: "l1", bus: "a", p_set: 4 },
+					{ name: "l2", bus: "a", p_set: 6 },
+				],
+				storage_units: [{ name: "battery", bus: "a", p_nom: 5 }],
+				stores: [{ name: "tank", bus: "a", carrier: "H2", e_nom: 9 }],
+			}),
+		);
+
+		// Assert
+		expect(
+			drawn.markers.features.map(({ properties: p }) => [
+				p.glyph,
+				p.color,
+				p.outline,
+				p.count,
+			]),
+		).toEqual([
+			["generator", "#3b82f6", false, 2],
+			["generator", null, false, 1],
+			["load", null, false, 2],
+			["storage_unit", null, false, 1],
+			["storage_unit", null, true, 1],
+		]);
+		expect(
+			new Set(drawn.markers.features.map((f) => f.properties.bus)),
+		).toEqual(new Set(["a"]));
+	});
+
+	test("sizes markers 9 to 20 px by the square root of their share of the largest", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				generators: [
+					{ name: "big", bus: "a", carrier: "gas", p_nom: 400 },
+					{ name: "quarter", bus: "b", carrier: "gas", p_nom: 100 },
+					{ name: "unrated", bus: "c", carrier: "gas" },
+				],
+				loads: [{ name: "only-load", bus: "a", p_set: 1 }],
+			}),
+		);
+
+		// Assert
+		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
+			20, 20, 14.5, 9,
+		]);
+	});
+
+	test("spreads a bus's markers on an arc above it, centred over the bus", () => {
+		// Act
+		const drawn = drawNetwork(
+			networkMap({
+				buses: FOUR_BUSES,
+				generators: [
+					{ name: "g", bus: "a", carrier: "gas", p_nom: 1 },
+					{ name: "s", bus: "b", carrier: "solar", p_nom: 1 },
+				],
+				loads: [{ name: "l", bus: "a", p_set: 1 }],
+			}),
+		);
+
+		// Assert
+		const [left = [0, 0], right = [0, 0], alone = [0, 0]] =
+			drawn.markers.features.map((f) => f.properties.offset);
+		expect(left[0]).toBeLessThan(0);
+		expect(right[0]).toBeCloseTo(-left[0]);
+		expect(left[1]).toBeLessThan(0);
+		expect(right[1]).toBeCloseTo(left[1]);
+		expect(alone[0]).toBeCloseTo(0);
+		expect(alone[1]).toBeLessThan(0);
+	});
 });

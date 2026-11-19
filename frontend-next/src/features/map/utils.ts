@@ -1,5 +1,13 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
-import { GLYPH_PX } from "@/features/map/constants";
+import {
+	BADGE_TEXT_PX,
+	BRANCH_PX,
+	BUS_PX,
+	GLYPH_PX,
+	MAP_GLYPHS,
+	MARKER_PX,
+	PARALLEL_GAP_PX,
+} from "@/features/map/constants";
 import { GLYPHS } from "@/features/networks/constants";
 
 type Position = [number, number];
@@ -9,6 +17,21 @@ type Collection<G, P> = {
 	features: Feature<G, P>[];
 };
 type Point = { type: "Point"; coordinates: Position };
+type LineString = { type: "LineString"; coordinates: Position[] };
+type MultiLineString = { type: "MultiLineString"; coordinates: Position[][] };
+
+type Marker = {
+	bus: string;
+	glyph: string;
+	color: string | null;
+	outline: boolean;
+	count: number;
+	size: number;
+	// In icon units, which icon-size scales.
+	offset: Position;
+	// In ems of the count badge's text.
+	badge: Position;
+};
 
 // PyPSA defaults x and y to 0, so an unset coordinate is 0 and (0, 0) means never set.
 export function isPlausible(x: number | null, y: number | null) {
@@ -29,6 +52,10 @@ function collection<G, P>(features: Feature<G, P>[]): Collection<G, P> {
 
 function feature<G, P>(geometry: G, properties: P): Feature<G, P> {
 	return { type: "Feature", geometry, properties };
+}
+
+function sameSpot(a: Position, b: Position) {
+	return a[0] === b[0] && a[1] === b[1];
 }
 
 export function drawNetwork(map: NetworkMap) {
@@ -53,25 +80,232 @@ export function drawNetwork(map: NetworkMap) {
 					],
 				];
 
+	// 1. Branches: lines and transformers, then links fanned from bus0
+	type Branch = {
+		name: string;
+		type: "line" | "transformer" | "link";
+		from: string;
+		to: string[];
+		capacity: number;
+	};
+	const branches: Branch[] = [
+		...map.lines.name.map((name, i) => ({
+			name,
+			type: "line" as const,
+			from: map.lines.bus0[i] ?? "",
+			to: [map.lines.bus1[i] ?? ""],
+			capacity: map.lines.s_nom[i] ?? 0,
+		})),
+		...map.transformers.name.map((name, i) => ({
+			name,
+			type: "transformer" as const,
+			from: map.transformers.bus0[i] ?? "",
+			to: [map.transformers.bus1[i] ?? ""],
+			capacity: map.transformers.s_nom[i] ?? 0,
+		})),
+		...map.links.name.map((name, i) => ({
+			name,
+			type: "link" as const,
+			from: map.links.bus0[i] ?? "",
+			to: Object.keys(map.links)
+				.filter((key) => /^bus[1-9]\d*$/.test(key))
+				.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)))
+				.map((key) => {
+					const column = map.links[key];
+					const value = Array.isArray(column) ? column[i] : null;
+					return typeof value === "string" ? value : "";
+				})
+				.filter((end, port) => port === 0 || end !== ""),
+			capacity: map.links.p_nom[i] ?? 0,
+		})),
+	];
+	const maxCapacity = Math.max(0, ...branches.map((b) => b.capacity));
+	const width = (capacity: number) =>
+		maxCapacity > 0
+			? BRANCH_PX.min +
+				(BRANCH_PX.max - BRANCH_PX.min) *
+					Math.sqrt(Math.max(0, capacity) / maxCapacity)
+			: BRANCH_PX.min;
+
+	const pairs = new Map<string, Branch[]>();
+	for (const branch of branches) {
+		const [to] = branch.to;
+		if (branch.to.length !== 1 || !branch.from || !to) continue;
+		const key = [branch.from, to].sort().join("\u0000");
+		pairs.set(key, [...(pairs.get(key) ?? []), branch]);
+	}
+	const offsets = new Map<Branch, number>();
+	for (const group of pairs.values()) {
+		group.forEach((branch, i) => {
+			const slot = (i - (group.length - 1) / 2) * PARALLEL_GAP_PX;
+			const reversed = branch.from > (branch.to[0] ?? "");
+			offsets.set(branch, reversed && branch.type === "link" ? -slot : slot);
+		});
+	}
+
+	const lines: Feature<
+		LineString,
+		{
+			name: string;
+			type: "line" | "transformer";
+			width: number;
+			offset: number;
+		}
+	>[] = [];
+	const links: Feature<
+		MultiLineString,
+		{ name: string; width: number; offset: number }
+	>[] = [];
+	for (const branch of branches) {
+		const from = at.get(branch.from);
+		if (from === undefined) continue;
+		const properties = {
+			name: branch.name,
+			width: width(branch.capacity),
+			offset: offsets.get(branch) ?? 0,
+		};
+		if (branch.type === "link") {
+			const legs = branch.to
+				.map((end) => at.get(end))
+				.filter((to): to is Position => to !== undefined && !sameSpot(from, to))
+				.map((to) => [from, to]);
+			if (legs.length > 0)
+				links.push(
+					feature({ type: "MultiLineString", coordinates: legs }, properties),
+				);
+			continue;
+		}
+		const end = branch.to[0] ?? "";
+		const to = at.get(end);
+		if (to === undefined) continue;
+		const ordered = branch.from > end ? [to, from] : [from, to];
+		lines.push(
+			feature(
+				{ type: "LineString", coordinates: ordered },
+				{ ...properties, type: branch.type },
+			),
+		);
+	}
+
+	// 2. Markers: one per bus, type and carrier, on an arc above the bus
+	const colors = new Map(
+		map.carriers.name.map((name, i) => [name, map.carriers.color[i] ?? null]),
+	);
+	type Group = Omit<Marker, "size" | "offset" | "badge"> & {
+		scale: "power" | "demand" | "energy";
+		value: number;
+	};
+	const groups = new Map<string, Map<string, Group>>();
+	const add = (
+		buses: (string | null)[],
+		glyph: string,
+		scale: Group["scale"],
+		values: (number | null)[],
+		carriers: (string | null)[] | null,
+	) => {
+		buses.forEach((bus, i) => {
+			if (bus === null || !at.has(bus)) return;
+			const carrier = carriers?.[i] ?? null;
+			const key = `${glyph}:${scale}:${carrier ?? ""}`;
+			const byBus = groups.get(bus) ?? new Map<string, Group>();
+			groups.set(bus, byBus);
+			const seen = byBus.get(key);
+			const value = Math.max(0, values[i] ?? 0);
+			if (seen) {
+				seen.count += 1;
+				seen.value += value;
+				return;
+			}
+			byBus.set(key, {
+				bus,
+				glyph,
+				scale,
+				value,
+				count: 1,
+				outline: scale === "energy",
+				color: carrier === null ? null : (colors.get(carrier) ?? null),
+			});
+		});
+	};
+	const { generators, loads, storage_units, stores } = map;
+	add(
+		generators.bus,
+		"generator",
+		"power",
+		generators.p_nom,
+		generators.carrier,
+	);
+	add(loads.bus, "load", "demand", loads.p_set, null);
+	add(
+		storage_units.bus,
+		"storage_unit",
+		"power",
+		storage_units.p_nom,
+		storage_units.carrier,
+	);
+	add(stores.bus, "storage_unit", "energy", stores.e_nom, stores.carrier);
+
+	const all = [...groups.values()].flatMap((byBus) => [...byBus.values()]);
+	const largest = new Map<Group["scale"], number>();
+	for (const group of all)
+		largest.set(
+			group.scale,
+			Math.max(largest.get(group.scale) ?? 0, group.value),
+		);
+	const markers: Feature<Point, Marker>[] = [];
+	for (const [name, spot] of at) {
+		const sized = [...(groups.get(name)?.values() ?? [])].map(
+			({ scale, value, ...marker }) => {
+				const max = largest.get(scale) ?? 0;
+				const size =
+					max > 0
+						? MARKER_PX.min +
+							(MARKER_PX.max - MARKER_PX.min) * Math.sqrt(value / max)
+						: MARKER_PX.min;
+				return { ...marker, size };
+			},
+		);
+		const orbit =
+			BUS_PX / 2.3 + Math.max(0, ...sized.map((m) => m.size)) / 2 + 7;
+		const step = Math.min(0.7, (Math.PI * 1.4) / Math.max(sized.length, 1));
+		sized.forEach((marker, i) => {
+			const angle = -Math.PI / 2 + (i - (sized.length - 1) / 2) * step;
+			const x = Math.cos(angle) * orbit;
+			const y = Math.sin(angle) * orbit;
+			const units = GLYPH_PX / marker.size;
+			const corner = marker.size * 0.4;
+			markers.push(
+				feature(
+					{ type: "Point", coordinates: spot },
+					{
+						...marker,
+						offset: [x * units, y * units],
+						badge: [(x + corner) / BADGE_TEXT_PX, (y - corner) / BADGE_TEXT_PX],
+					},
+				),
+			);
+		});
+	}
+
 	return {
 		bounds,
 		hidden: map.buses.name.length - at.size,
 		buses: collection(
 			[...at].map(([name, coordinates]) =>
-				feature<Point, { name: string }>(
-					{ type: "Point", coordinates },
-					{ name },
-				),
+				feature({ type: "Point" as const, coordinates }, { name }),
 			),
 		),
+		branches: collection(lines),
+		links: collection(links),
+		markers: collection(markers),
 	};
 }
 
 // Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd
-// `<glyph>|<colour>|fill`, with a halo so it reads on any basemap.
+// `<glyph>|<colour>|<fill or outline>`, with a halo so it reads on any basemap.
 export function drawGlyph(id: string, halo: string) {
-	const [glyph = "", color = ""] = id.split("|");
-	const d = GLYPHS.get(glyph)?.d;
+	const [glyph = "", color = "", mode] = id.split("|");
+	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
 	const box = GLYPH_PX + 4;
@@ -85,11 +319,20 @@ export function drawGlyph(id: string, halo: string) {
 	context.scale(GLYPH_PX / 12, GLYPH_PX / 12);
 	const path = new Path2D(d);
 	context.lineJoin = "round";
-	context.lineWidth = 1.4;
-	context.strokeStyle = halo;
-	context.stroke(path);
-	context.fillStyle = color;
-	context.fill(path);
+	if (mode === "outline") {
+		context.lineWidth = 2.6;
+		context.strokeStyle = halo;
+		context.stroke(path);
+		context.lineWidth = 1.3;
+		context.strokeStyle = color;
+		context.stroke(path);
+	} else {
+		context.lineWidth = 1.4;
+		context.strokeStyle = halo;
+		context.stroke(path);
+		context.fillStyle = color;
+		context.fill(path);
+	}
 	return {
 		image: context.getImageData(0, 0, canvas.width, canvas.height),
 		pixelRatio: ratio,

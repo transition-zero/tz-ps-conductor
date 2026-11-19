@@ -1,11 +1,17 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
-import { BUS_PX, GLYPH_PX } from "@/features/map/constants";
+import { BADGE_TEXT_PX, BUS_PX, GLYPH_PX } from "@/features/map/constants";
 import type { drawNetwork } from "@/features/map/utils";
 
 export type MapInk = {
 	foreground: string;
 	halo: string;
 	bus: string;
+	link: string;
+	transformer: string;
+	generator: string;
+	load: string;
+	storageUnit: string;
+	store: string;
 };
 
 const FONT = ["Noto Sans Bold"];
@@ -17,29 +23,132 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawNetwork>;
 	ink: MapInk;
 }) {
+	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
 	return (
-		<Source id="buses" type="geojson" data={drawn.buses}>
-			<Layer
-				id="buses"
-				type="symbol"
-				layout={{
-					"icon-image": `node|${ink.bus}|fill`,
-					"icon-size": BUS_PX / GLYPH_PX,
-					"icon-allow-overlap": true,
-					"icon-ignore-placement": true,
-					"text-field": ["get", "name"],
-					"text-font": FONT,
-					"text-size": 11,
-					"text-anchor": "top",
-					"text-offset": [0, 0.9],
-					"text-optional": true,
-				}}
-				paint={{
-					"text-color": ink.foreground,
-					"text-halo-color": ink.halo,
-					"text-halo-width": 1.5,
-				}}
-			/>
-		</Source>
+		<>
+			<Source id="branches" type="geojson" data={drawn.branches}>
+				<Layer
+					id="branch-lines"
+					type="line"
+					layout={{ "line-cap": "round", "line-join": "round" }}
+					paint={{
+						"line-color": ink.foreground,
+						"line-opacity": 0.32,
+						"line-width": ["get", "width"],
+						"line-offset": ["get", "offset"],
+					}}
+				/>
+				<Layer
+					id="transformer-symbols"
+					type="symbol"
+					filter={["==", ["get", "type"], "transformer"]}
+					layout={{
+						"symbol-placement": "line-center",
+						"icon-image": fill("transformer", ink.transformer),
+						"icon-size": 16 / GLYPH_PX,
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+					}}
+				/>
+			</Source>
+			<Source id="links" type="geojson" data={drawn.links}>
+				<Layer
+					id="link-lines"
+					type="line"
+					paint={{
+						"line-color": ink.link,
+						"line-opacity": 0.65,
+						"line-width": ["get", "width"],
+						"line-offset": ["get", "offset"],
+						"line-dasharray": [3, 2.5],
+					}}
+				/>
+				<Layer
+					id="link-arrows"
+					type="symbol"
+					layout={{
+						"symbol-placement": "line-center",
+						"icon-image": fill("arrow", ink.link),
+						"icon-size": 10 / GLYPH_PX,
+						"icon-rotation-alignment": "map",
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+					}}
+				/>
+			</Source>
+			<Source id="buses" type="geojson" data={drawn.buses}>
+				<Layer
+					id="buses"
+					type="symbol"
+					layout={{
+						"icon-image": fill("node", ink.bus),
+						"icon-size": BUS_PX / GLYPH_PX,
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+						"text-field": ["get", "name"],
+						"text-font": FONT,
+						"text-size": 11,
+						"text-anchor": "top",
+						"text-offset": [0, 0.9],
+						"text-optional": true,
+					}}
+					paint={{
+						"text-color": ink.foreground,
+						"text-halo-color": ink.halo,
+						"text-halo-width": 1.5,
+					}}
+				/>
+			</Source>
+			<Source id="markers" type="geojson" data={drawn.markers}>
+				<Layer
+					id="markers"
+					type="symbol"
+					layout={{
+						"icon-image": [
+							"concat",
+							["get", "glyph"],
+							"|",
+							[
+								"coalesce",
+								["get", "color"],
+								[
+									"match",
+									["get", "glyph"],
+									"generator",
+									ink.generator,
+									"load",
+									ink.load,
+									["case", ["get", "outline"], ink.store, ink.storageUnit],
+								],
+							],
+							"|",
+							["case", ["get", "outline"], "outline", "fill"],
+						],
+						"icon-size": ["/", ["get", "size"], GLYPH_PX],
+						"icon-offset": ["get", "offset"],
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+					}}
+				/>
+				<Layer
+					id="marker-counts"
+					type="symbol"
+					filter={[">", ["get", "count"], 1]}
+					layout={{
+						"text-field": ["to-string", ["get", "count"]],
+						"text-font": FONT,
+						"text-size": BADGE_TEXT_PX,
+						"text-offset": ["get", "badge"],
+						"text-allow-overlap": true,
+						"text-ignore-placement": true,
+					}}
+					paint={{
+						"text-color": ink.halo,
+						"text-halo-color": ink.foreground,
+						"text-halo-width": 2.2,
+					}}
+				/>
+			</Source>
+		</>
 	);
 }
