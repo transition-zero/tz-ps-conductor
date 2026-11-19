@@ -78,7 +78,7 @@ export function HelpPopover({
 						</code>
 					)}
 				</div>
-				<PopoverDescription className="text-sm">
+				<PopoverDescription className="text-sm wrap-anywhere">
 					<DescriptionText text={description} />
 				</PopoverDescription>
 			</PopoverContent>
