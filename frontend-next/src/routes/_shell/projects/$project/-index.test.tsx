@@ -38,6 +38,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -602,7 +603,7 @@ test("a refusal that answers after another project opened leaves that project's 
 			throw problem(409, "A project of that name already exists.");
 		}),
 	);
-	const { router } = await openPage();
+	const { router, queryClient } = await openPage();
 	await retitle("Aurelia v2");
 	await act(() =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
@@ -610,10 +611,8 @@ test("a refusal that answers after another project opened leaves that project's 
 	await screen.findByRole("button", { name: "Import a network" });
 
 	// Act
-	await act(async () => {
-		answer();
-		await answered;
-	});
+	answer();
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
 	// Assert
 	expect(
@@ -693,14 +692,10 @@ test("Delete project… goes to the Projects overview and says so", async () => 
 test("a delete that lands after the person has left leaves them where they went", async () => {
 	// Arrange
 	let release = () => {};
-	server.use(
-		getDeleteProjectMockHandler(
-			() =>
-				new Promise<void>((resolve) => {
-					release = resolve;
-				}),
-		),
-	);
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(getDeleteProjectMockHandler(() => held));
 	const { router } = await openPage();
 	await userEvent.click(await confirmDelete());
 	await act(() => router.navigate({ to: "/" }));
@@ -716,17 +711,15 @@ test("a delete that lands after the person has left leaves them where they went"
 test("a delete that lands while another project opens leaves the person going there", async () => {
 	// Arrange
 	let releaseDelete = () => {};
+	const deleteHeld = new Promise<void>((resolve) => {
+		releaseDelete = resolve;
+	});
 	let releaseTaken = () => {};
 	const takenHeld = new Promise<void>((resolve) => {
 		releaseTaken = resolve;
 	});
 	server.use(
-		getDeleteProjectMockHandler(
-			() =>
-				new Promise<void>((resolve) => {
-					releaseDelete = resolve;
-				}),
-		),
+		getDeleteProjectMockHandler(() => deleteHeld),
 		getGetProjectMockHandler(async ({ params }) => {
 			if (params.project === "Taken") await takenHeld;
 			const found = projects.find((p) => p.name === params.project);
@@ -1232,16 +1225,25 @@ test("typing in the search clears the ticks before the search lands", async () =
 	// Arrange
 	const { router } = await openPage();
 	await tickRow("A");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
 
 	// Act
-	await userEvent.type(
-		screen.getByRole("searchbox", { name: "Search networks" }),
-		"A",
-	);
+	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
+		target: { value: "A" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(100));
 
 	// Assert
 	expect(bar()).toBeNull();
 	expect(router.state.location.search).toEqual({});
+	await act(() => vi.advanceTimersByTimeAsync(50));
+	vi.useRealTimers();
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ search: "A" }),
+	);
 });
 
 test("a header click clears the ticks", async () => {
@@ -1679,11 +1681,12 @@ test("a refused network comes back without dropping a network that arrived durin
 		).getByRole("button", { name: "Delete" }),
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
-	networks = [...networks, network("New", 0)];
+	networks = [...networks.filter((n) => n.name !== "A"), network("New", 0)];
 	await act(() =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
 	await waitFor(() => expect(rowNames()).toContain("New"));
+	expect(rowNames()).not.toContain("A");
 
 	// Act
 	release();
@@ -1694,6 +1697,50 @@ test("a refused network comes back without dropping a network that arrived durin
 	).toBeVisible();
 	await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
 	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
+});
+
+test("a deleted network a read brought back stays gone when the refresh after the delete fails", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let listFails = false;
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			listFails = true;
+			if (params.name === "B") throw problem(500, "B is busy.");
+		}),
+		getListNetworksMockHandler(() => {
+			if (listFails) throw problem(503, "Down.");
+			return { ...empty, items: networks, total: networks.length };
+		}),
+	);
+	const { queryClient } = await openPage();
+	await tickRow("A");
+	await tickRow("B");
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Delete 2 networks" }),
+		).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(rowNames()).toEqual(["C"]));
+	await act(() =>
+		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
+	);
+	await waitFor(() => expect(rowNames()).toContain("A"));
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not delete B: B is busy."),
+	).toBeVisible();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+	expect(rowNames().sort()).toEqual(["B", "C"]);
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {

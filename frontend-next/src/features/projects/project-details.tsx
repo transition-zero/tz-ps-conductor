@@ -48,10 +48,11 @@ export function ProjectDetails({
 	const relative = useRelativeTime();
 	const [open, setOpen] = useState(false);
 	const [renaming, setRenaming] = useState(false);
+	const [saving, setSaving] = useState(false);
 
 	return (
 		<Drawer
-			open={open}
+			open={open || saving}
 			onOpenChange={(next, { reason, event }) => {
 				if (reason === "escape-key" && event.defaultPrevented) return;
 				setOpen(next);
@@ -94,7 +95,11 @@ export function ProjectDetails({
 						<p className="px-1.5 text-lg font-semibold wrap-anywhere">
 							{project.name}
 						</p>
-						<ProjectDescription project={project} />
+						<ProjectDescription
+							project={project}
+							onSaving={setSaving}
+							onRefused={() => setOpen(true)}
+						/>
 						<dl className="mt-3.5 rounded-xl bg-background py-1">
 							<Fact icon={<WaypointsIcon />} label={t`Networks`}>
 								{i18n.number(project.network_count)}
@@ -129,7 +134,15 @@ export function ProjectDetails({
 	);
 }
 
-function ProjectDescription({ project }: { project: Project }) {
+function ProjectDescription({
+	project,
+	onSaving,
+	onRefused,
+}: {
+	project: Project;
+	onSaving: (saving: boolean) => void;
+	onRefused: () => void;
+}) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const updateProject = useUpdateProject();
@@ -141,6 +154,7 @@ function ProjectDescription({ project }: { project: Project }) {
 		const key = getGetProjectQueryKey(project.name);
 		const cache = queryClient.getQueryCache();
 		const cached = cache.find({ queryKey: key, exact: true });
+		onSaving(true);
 		try {
 			const updated = await updateProject.mutateAsync({
 				project: project.name,
@@ -153,21 +167,28 @@ function ProjectDescription({ project }: { project: Project }) {
 				queryClient.setQueryData<Project>(
 					key,
 					(now) =>
-						now && {
-							...now,
-							description: updated.description,
-							last_updated_at: updated.last_updated_at,
-						},
+						now &&
+						(Date.parse(now.last_updated_at) >
+						Date.parse(updated.last_updated_at)
+							? now
+							: {
+									...now,
+									description: updated.description,
+									last_updated_at: updated.last_updated_at,
+								}),
 				);
 				if (interrupted)
 					void queryClient.invalidateQueries({ queryKey: key, exact: true });
 			}
 		} catch (error) {
+			onRefused();
 			setRefusal(
 				problemOf(error)?.detail ??
 					t`Could not save the description. Try again.`,
 			);
 			throw error;
+		} finally {
+			onSaving(false);
 		}
 		void queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() });
 	};

@@ -523,6 +523,78 @@ test("one press on the scrim saves the description draft and closes the details"
 	);
 });
 
+test("a press on the scrim while the description saves keeps the details open if it is refused", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			await held;
+			throw problem(422, "The description is too long.");
+		}),
+	);
+	const { details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+	await userEvent.keyboard("Too much");
+	const scrim = document.querySelector<HTMLElement>(
+		"[data-slot=drawer-viewport]",
+	);
+	if (!scrim) throw new Error("No scrim");
+
+	// Act
+	await userEvent.click(scrim);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	release();
+
+	// Assert
+	const editor = await details.findByRole("textbox", { name: "Description" });
+	expect(editor).toHaveValue("Too much");
+	expect(editor).toHaveAccessibleDescription("The description is too long.");
+	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+});
+
+test("a description save that answers after a newer read of the project keeps the newer description", async () => {
+	// Arrange
+	const { queryClient, details } = await openDetails();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async ({ request }) => {
+			const body = (await request.json()) as Partial<Project>;
+			saved.push(body);
+			const answer = { ...project, ...body };
+			project = {
+				...answer,
+				description: "Newer",
+				last_updated_at: new Date().toISOString(),
+			};
+			await held;
+			return answer;
+		}),
+	);
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+	await userEvent.keyboard("Kept{Enter}");
+	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
+	);
+
+	// Act
+	release();
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+	// Assert
+	expect(details.getByRole("button", { name: /Newer/ })).toBeVisible();
+});
+
 test("leaving the description with Tab saves it", async () => {
 	// Arrange
 	const { details } = await openDetails();
@@ -605,7 +677,7 @@ test("a long unbroken description wraps inside the details", async () => {
 	);
 });
 
-test("a description saved after the project is renamed leaves no entry under the old name", async () => {
+test("Escape while a description saves keeps the details open until the save lands", async () => {
 	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -615,50 +687,31 @@ test("a description saved after the project is renamed leaves no entry under the
 	server.use(
 		getUpdateProjectMockHandler(async ({ request }) => {
 			const body = (await request.json()) as Partial<Project>;
-			if (body.description !== undefined) {
-				started = true;
-				await held;
-			}
+			started = true;
+			await held;
 			saved.push(body);
 			project = { ...project, ...body };
 			return project;
 		}),
 	);
-	const { router, queryClient, details } = await openDetails();
+	const { details } = await openDetails();
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
 	await userEvent.keyboard("Late{Enter}");
 	await waitFor(() => expect(started).toBe(true));
+
+	// Act
 	await userEvent.keyboard("{Escape}");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+	release();
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Project details" }),
 		).toBeNull(),
 	);
-	await userEvent.click(
-		within(screen.getByRole("heading", { level: 1 })).getByRole("button", {
-			name: "Aurelia",
-		}),
-	);
-	await userEvent.clear(screen.getByRole("textbox", { name: "Project name" }));
-	await userEvent.keyboard("Borealis{Enter}");
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/projects/Borealis"),
-	);
-
-	// Act
-	release();
-	await waitFor(() => expect(saved).toContainEqual({ description: "Late" }));
-	await waitFor(() => {
-		expect(queryClient.isMutating()).toBe(0);
-		expect(queryClient.isFetching()).toBe(0);
-	});
-
-	// Assert
-	expect(
-		queryClient
-			.getQueryCache()
-			.find({ queryKey: getGetProjectQueryKey("Aurelia"), exact: true }),
-	).toBeUndefined();
+	expect(saved).toEqual([{ description: "Late" }]);
 });

@@ -294,6 +294,12 @@ function ProjectNetworks({
 			),
 		);
 		const refused = chosen.filter((_, i) => settled[i]?.status === "rejected");
+		removeListItems<Network>(queryClient, path, (item) =>
+			chosen.some(
+				(network, i) =>
+					network.name === item.name && settled[i]?.status === "fulfilled",
+			),
+		);
 		for (const [key, page] of before) {
 			const back =
 				page?.items.filter((item) =>
