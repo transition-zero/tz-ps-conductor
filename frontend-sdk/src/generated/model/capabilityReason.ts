@@ -54,7 +54,7 @@
  */
 
 /**
- * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. `workflow-engine-not-installed`: no installed package announces a workflow engine, so the server neither shows a workflow run nor starts one. `free-plan`: this server is on the free plan, which keeps only the latest run of each workflow. `paid-plan`: this server is on a paid plan, which keeps the earlier runs of each workflow.
+ * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. `workflow-engine-not-installed`: no installed package announces a workflow engine, so the server neither shows a workflow run nor starts one. `latest-run-only`: this server keeps only the latest run of each workflow. `every-run`: this server keeps the earlier runs of each workflow.
  */
 export type CapabilityReason = typeof CapabilityReason[keyof typeof CapabilityReason];
 
@@ -64,6 +64,6 @@ export const CapabilityReason = {
   'git-not-installed': 'git-not-installed',
   'storage-keeps-no-measures': 'storage-keeps-no-measures',
   'workflow-engine-not-installed': 'workflow-engine-not-installed',
-  'free-plan': 'free-plan',
-  'paid-plan': 'paid-plan',
+  'latest-run-only': 'latest-run-only',
+  'every-run': 'every-run',
 } as const;

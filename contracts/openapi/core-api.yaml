@@ -791,11 +791,10 @@ components:
         run_history:
           $ref: '#/components/schemas/Capability'
           description: >-
-            Whether this server's plan keeps the earlier runs of a workflow.
-            The free plan (`free-plan`) keeps only the latest run of each
-            workflow; a paid plan (`paid-plan`) keeps the earlier runs. Either
-            way the server keeps a run for a fixed number of days, which the
-            `detail` gives.
+            Whether this server keeps the earlier runs of a workflow.
+            `latest-run-only` keeps only the latest run of each workflow;
+            `every-run` keeps the earlier runs. Either way the server keeps a
+            run for a fixed number of days, which the `detail` gives.
 
     AppVersion:
       type: object
@@ -859,8 +858,8 @@ components:
             - git-not-installed
             - storage-keeps-no-measures
             - workflow-engine-not-installed
-            - free-plan
-            - paid-plan
+            - latest-run-only
+            - every-run
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -870,9 +869,8 @@ components:
             nowhere to keep a run's measures yet.
             `workflow-engine-not-installed`: no installed package announces a
             workflow engine, so the server neither shows a workflow run nor
-            starts one. `free-plan`: this server is on
-            the free plan, which keeps only the latest run of each workflow.
-            `paid-plan`: this server is on a paid plan, which keeps the earlier
+            starts one. `latest-run-only`: this server keeps only the latest
+            run of each workflow. `every-run`: this server keeps the earlier
             runs of each workflow.
         detail:
           type: string
@@ -3343,9 +3341,9 @@ components:
           format: date-time
           description: >-
             When this server deletes the run for its age. Null until the run ends,
-            because a run that has not ended never ages. On the free plan, which
-            `GET /capabilities` reports as `run_history`, a later run of the same
-            workflow deletes this one before then.
+            because a run that has not ended never ages. When
+            `GET /capabilities` reports `run_history` as `latest-run-only`, a later
+            run of the same workflow deletes this one before then.
 
     WorkflowRunCreate:
       type: object
