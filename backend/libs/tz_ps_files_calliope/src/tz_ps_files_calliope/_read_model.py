@@ -122,8 +122,8 @@ def _log_constraints_math_left_out() -> None:
 
 def _log_old_constraints_math_left_out() -> None:
     logger.warning(
-        "The file holds the `%s` maths of a build from before the rename, so the maths and "
-        "its constraints are left out.",
+        "The file holds the `%s` maths of a build from before Composer was renamed "
+        "Conductor, so the maths and its constraints are left out.",
         _OLD_CONSTRAINTS_MATH_NAME,
         extra=NetworkFileWarning.build_log_extra("constraints"),
     )

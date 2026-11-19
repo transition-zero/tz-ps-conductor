@@ -323,9 +323,10 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
     with `meta`. The import reads the text, and leaves out the `conductor_constraints`
-    maths and its `conductor_*` lookup inputs. A file from before the rename's
-    `composer_constraints` maths and `composer_*` lookups are left out with a warning. It reads the constraints only while the file
-    still applies that maths, because the attribute outlives an edit that removes it.
+    maths and its `conductor_*` lookup inputs. It reads the constraints only while the file
+    still applies that maths, because the attribute outlives an edit that removes it. The
+    `composer_constraints` maths and `composer_*` lookups of a file from before the rename
+    are left out with a warning.
 - The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
   such as `2005-01-01T00:00:00` comes back from a date as `2005-01-01 00:00:00`; the import
   takes the labels the attribute kept while each one still names the date the file holds.
