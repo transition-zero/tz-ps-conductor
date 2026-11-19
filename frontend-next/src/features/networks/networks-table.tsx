@@ -229,13 +229,11 @@ export function NetworksTable({
 					})
 				}
 			/>
-			{look && (
-				<QuickLook
-					network={look.network}
-					open={look.open}
-					onOpenChange={(open) => setLook({ ...look, open })}
-				/>
-			)}
+			<QuickLook
+				network={look?.network}
+				open={look?.open ?? false}
+				onOpenChange={(open) => look && setLook({ ...look, open })}
+			/>
 		</>
 	);
 }
