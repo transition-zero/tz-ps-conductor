@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useSaveWorkflowRunStepOutput } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useSaveWorkflowRunStepOutput } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";

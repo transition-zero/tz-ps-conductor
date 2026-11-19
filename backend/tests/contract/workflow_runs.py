@@ -30,7 +30,7 @@ from tests.steps.api_client import (
     get,
     post,
 )
-from tz_ps_composer.dependencies import get_persistence, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
 
 _PROJECT = "Demo"
 _NAME = "load-base"
@@ -277,7 +277,7 @@ def test_the_run_listing_filtered_by_workflow_holds_only_that_workflows_runs(
 
 
 _OTHER_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

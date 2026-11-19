@@ -1,6 +1,6 @@
 """A port attribute stays series-capable when capability is resolved elsewhere.
 
-The composer resolves capability through the framework before attaching a
+The conductor resolves capability through the framework before attaching a
 parameter, and hands the resulting set to ``set_parameter``. That set cannot
 name ``efficiency2``: the family is unbounded, so no enumerable set contains it.
 A resolved set is therefore *incomplete* for an expandable type, not a denial -

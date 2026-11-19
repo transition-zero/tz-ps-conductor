@@ -15,10 +15,10 @@ from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import load, save
 
-from tz_ps_composer import Network, NetworkSaveRefusedError, Project
+from tz_ps_conductor import Network, NetworkSaveRefusedError, Project
 
 _SAVING_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

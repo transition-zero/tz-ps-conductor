@@ -28,7 +28,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow.steps import Scale, load, solve, update_component
 
 _ITEM_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Recovery, step
 

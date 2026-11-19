@@ -113,7 +113,7 @@ _AUTHORING_STEP_TRAILER = "Authoring-Step"
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
-"""Empty for the reserved unassigned project. Written with the two below, on a copy's
+"""Empty for the unassigned project. Written with the two below, on a copy's
 first commit alone."""
 
 _COPIED_FROM_NETWORK_TRAILER = "Copied-From-Network"
@@ -488,7 +488,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
 
     logger.debug("falling back to bot commit identity")
 
-    _BOT_NAME = "TZ PS Composer"
+    _BOT_NAME = "TZ PS Conductor"
     _BOT_EMAIL = "warehouse@transitionzero.org"
     return CommitIdentity(_BOT_NAME, _BOT_EMAIL)
 

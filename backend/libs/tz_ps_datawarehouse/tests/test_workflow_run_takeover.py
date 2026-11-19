@@ -273,6 +273,8 @@ def test_a_cancel_after_a_discarded_beat_ends_the_run(
 
     # Assert
     assert store.get("live").status is WorkflowRunStatus.CANCELLED
+
+
 def test_a_report_is_dropped_when_a_takeover_commits_while_the_write_waits(
     postgresql_url: str,
 ) -> None:

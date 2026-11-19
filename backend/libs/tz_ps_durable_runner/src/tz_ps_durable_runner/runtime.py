@@ -15,17 +15,24 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+import sqlalchemy as sa
+from dbos import DBOS, DBOSClient, DBOSConfig, Queue, WorkflowStatusString
+from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
+    ExportOutcome,
+    ExportStatus,
     FailureReason,
+    ImportFailureReason,
     ImportOutcome,
+    ImportStatus,
     Outcome,
     RecordResult,
     RunInput,
     RunTarget,
 )
 from tz_ps_ports import (
+    ExportSteps,
     ImportSteps,
     MeasuresSteps,
     MeasuresWritten,
@@ -43,6 +50,7 @@ from tz_ps_ports import (
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
+    ExportStepsNotBoundError,
     ImportStepsNotBoundError,
     MeasuresStepsNotBoundError,
     PublishFailedError,
@@ -55,7 +63,10 @@ from tz_ps_durable_runner.takeover import OutputSweep, TakeOver, TakeOverLoop
 
 logger = logging.getLogger(__name__)
 
-APP_NAME = "tz-ps-composer"
+APP_NAME = "tz-ps-conductor"
+# A root last run before the rename to Conductor holds DBOS rows of this name, and DBOS
+# refuses to register a queue another name owns, so a start renames them first.
+FORMER_APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
@@ -64,6 +75,9 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
+# On the backfill's queue, so the one solve-sized process the memory limits leave beside the
+# solves is never two.
+EXPORT_QUEUE_NAME = MEASURES_QUEUE_NAME
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
 # cannot hold the queue's only slot.
@@ -86,10 +100,25 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 16: run_scheduled_job joins, which a process on 15 has not registered.
 # 17: ImportOutcome, the recorded result of import_durably's import step, gains dropped_warnings.
 # 18: PyPSA provides optimal_energy_capacity and installed_energy_capacity.
-# 19: run_workflow_durably records the output of each pass and each loop, as a step of its own.
-APPLICATION_VERSION = "19"
+# 19: PyPSA provides congestion_rent.
+# 20: PyPSA provides start_up_opex and shut_down_opex.
+# 21: import_durably reads the file and saves the network in two steps, marking each phase, and
+# records a failure when one of them raises.
+# 22: export_durably joins, which a process on 21 has not registered.
+# 23: export_durably's mark-running step answers the export's status, and its write step
+#     answers None for a cancel, where a process on 22 recorded neither.
+# 24: APP_NAME becomes tz-ps-conductor. DBOS keeps a version name for one application, and
+#     a process on 23 registers its queues under tz-ps-composer.
+# 25: run_workflow_durably records the output of each pass and each loop, as a step of its own.
+APPLICATION_VERSION = "25"
 
 _SUFFIX_LENGTH = 8
+
+_IMPORT_OUTCOME_ATTEMPTS: Final = 4
+
+_STEP_RAISED: Final = ImportOutcome.build_failure(
+    ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
+)
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
@@ -99,6 +128,20 @@ _NOTIFICATION_POLL_SECONDS = 0.05
 _IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 _SECONDS_A_DAY = 24 * 60 * 60.0
+
+# Every table DBOS's rename moves rows of; the rename ends with the step outputs, so a start
+# after one that stopped part way finds rows of the former name there.
+_RENAMED_TABLES: Final = (
+    "workflow_status",
+    "queues",
+    "workflow_schedules",
+    "application_versions",
+    "operation_outputs",
+)
+
+# DBOS gives its own SQLite connections the same wait, so a rename beside another process's
+# start waits for it rather than failing at pysqlite's default of 5 seconds.
+_SQLITE_BUSY_TIMEOUT_SECONDS = 30.0
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -127,6 +170,8 @@ class DurableRuntime:
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
+    exports: ExportSteps | None = None
+    """``None`` for a runtime that runs no exports; one recovered into it fails."""
     scheduled_jobs: ScheduledJobs | None = None
     """``None`` for a runtime that runs no scheduled job, which then takes none from their
     queue. Read at launch only: a later start that rebinds the runtime changes neither."""
@@ -209,6 +254,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
+    _rename_former_application(runtime.system_database_url)
     DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
     DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
     DBOS.launch()
@@ -221,6 +267,49 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
         _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
     )
     _take_over_loop.start()
+
+
+def _rename_former_application(system_database_url: str) -> None:
+    """SQLite only: no PostgreSQL deployment ran before the rename. A second process that
+    repeats the rename moves nothing, as DBOS moves only rows of the old name."""
+    url = sa.make_url(system_database_url)
+    if url.get_backend_name() != "sqlite":
+        return
+    engine = sa.create_engine(
+        url, poolclass=NullPool, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS}
+    )
+    try:
+        if not _holds_former_rows(engine):
+            return
+        client = DBOSClient(system_database_engine=engine)
+        try:
+            moved = client.rename_application(FORMER_APP_NAME, APP_NAME)
+        finally:
+            client.destroy()
+        logger.info(
+            "moved the durable runner's rows from %r to %r: %s", FORMER_APP_NAME, APP_NAME, moved
+        )
+    finally:
+        engine.dispose()
+
+
+def _holds_former_rows(engine: sa.Engine) -> bool:
+    """False for a database DBOS has not created, or one from before DBOS named owners."""
+    with engine.connect() as connection:
+        inspector = sa.inspect(connection)
+        for name in _RENAMED_TABLES:
+            if not inspector.has_table(name):
+                continue
+            columns = {column["name"] for column in inspector.get_columns(name)}
+            if "application_name" not in columns:
+                continue
+            table = sa.table(name, sa.column("application_name"))
+            # No index starts with application_name, so with no row of the former name this
+            # reads workflow_status and operation_outputs in full at each start.
+            former = sa.select(sa.literal(1)).where(table.c.application_name == FORMER_APP_NAME)
+            if connection.execute(former.limit(1)).first() is not None:
+                return True
+    return False
 
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
@@ -337,13 +426,18 @@ def submit_taken_over_run(run_id: str) -> bool:
     was enqueued before its process stopped. Answers False for a workflow that ended, which
     ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
     workflow_id = build_run_workflow_id(run_id)
+    own_queue = build_run_queue_name(DBOS.executor_id)
     status = DBOS.get_workflow_status(workflow_id)
     if status is None:
         submit_workflow_run(run_id)
-        return True
+        # DBOS keeps an existing workflow on its queue, so an enqueue that landed after the
+        # read above leaves the run on the stopped process's queue unless it is moved.
+        status = DBOS.get_workflow_status(workflow_id)
+        if status is None or status.queue_name == own_queue:
+            return True
     if status.status in _ENDED_STATUSES:
         return False
-    DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    DBOS.resume_workflow(workflow_id, queue_name=own_queue)
     return True
 
 
@@ -413,6 +507,13 @@ def _get_measures_steps() -> MeasuresSteps:
     if measures is None:
         raise MeasuresStepsNotBoundError
     return measures
+
+
+def _get_export_steps() -> ExportSteps:
+    exports = _get_runtime().exports
+    if exports is None:
+        raise ExportStepsNotBoundError
+    return exports
 
 
 def _get_import_steps() -> ImportSteps:
@@ -527,25 +628,87 @@ def _wait_or_record_exhausted(
 
 @DBOS.workflow()
 def import_durably(import_id: str) -> None:
-    """Takes the id alone: a replay reads the request and the staged file again."""
-    _mark_import_running(import_id)
-    outcome = _import_staged_file(import_id)
-    _record_import_outcome(import_id, outcome)
+    """Takes the id alone: a replay reads the request and the staged file again. A cancel
+    is read from the record at each phase, and stops the import there."""
+    if _mark_import_running(import_id) is not ImportStatus.RUNNING:
+        return
+    try:
+        outcome = _read_and_save(import_id)
+    except Exception:
+        # A replay raises the step's recorded error again, so it records this same outcome.
+        logger.exception("import %r stopped on a step that raised", import_id)
+        outcome = _STEP_RAISED
+    if outcome is not None:
+        _record_import_outcome(import_id, outcome)
+
+
+def _read_and_save(import_id: str) -> ImportOutcome | None:
+    """None when the import stopped running before its save."""
+    outcome = _read_staged_file(import_id)
+    if outcome is not None:
+        return outcome
+    if _mark_import_saving(import_id) is not ImportStatus.RUNNING:
+        return None
+    return _save_read_network(import_id)
 
 
 @DBOS.step()
-def _mark_import_running(import_id: str) -> None:
-    _get_import_steps().mark_running(import_id)
+def _mark_import_running(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_running(import_id)
 
 
 @DBOS.step()
-def _import_staged_file(import_id: str) -> ImportOutcome:
-    return _get_import_steps().import_staged_file(import_id)
+def _read_staged_file(import_id: str) -> ImportOutcome | None:
+    return _get_import_steps().read_staged_file(import_id)
 
 
 @DBOS.step()
+def _mark_import_saving(import_id: str) -> ImportStatus:
+    return _get_import_steps().mark_saving(import_id)
+
+
+@DBOS.step()
+def _save_read_network(import_id: str) -> ImportOutcome:
+    return _get_import_steps().save_read_network(import_id)
+
+
+# The outcome step deletes a cancelled import's network, so a storage failure there is
+# retried, rather than leaving the name held until the next start-up's sweep.
+# Each attempt waits twice as long as the last: 1, 2 and 4 seconds.
+@DBOS.step(
+    retries_allowed=True,
+    interval_seconds=1.0,
+    backoff_rate=2.0,
+    max_attempts=_IMPORT_OUTCOME_ATTEMPTS,
+)
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def export_durably(export_id: str) -> None:
+    """Takes the id alone: a replay reads the request and the stored version again. A cancel
+    is read before the write and while it runs, and stops the export there."""
+    if _mark_export_running(export_id) is not ExportStatus.RUNNING:
+        return
+    outcome = _write_export_file(export_id)
+    if outcome is not None:
+        _record_export_outcome(export_id, outcome)
+
+
+@DBOS.step()
+def _mark_export_running(export_id: str) -> ExportStatus:
+    return _get_export_steps().mark_running(export_id)
+
+
+@DBOS.step()
+def _write_export_file(export_id: str) -> ExportOutcome | None:
+    return _get_export_steps().write_export_file(export_id)
+
+
+@DBOS.step()
+def _record_export_outcome(export_id: str, outcome: ExportOutcome) -> None:
+    _get_export_steps().record_outcome(export_id, outcome)
 
 
 @DBOS.workflow()

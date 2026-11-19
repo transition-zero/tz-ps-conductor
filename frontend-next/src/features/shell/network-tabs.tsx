@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
+import { RunControls } from "@/features/runs/run-controls";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { NetworkMenu } from "@/features/shell/network-menu";
 import { RestoreVersion } from "@/features/shell/restore-version";
 import { tabLinks } from "@/features/shell/tab-links";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
@@ -48,15 +50,27 @@ export function NetworkTabs() {
 					</TabLink>
 				))}
 			</nav>
-			{readOnly && keepsHistory && (
-				<div className="shrink-0">
-					<RestoreVersion
+			<div className="flex shrink-0 items-center gap-2">
+				<NetworkMenu />
+				{(!readOnly || keepsHistory) && (
+					<span aria-hidden className="mx-1 h-5 w-px bg-border" />
+				)}
+				{!readOnly ? (
+					<RunControls
+						key={`${project}/${name}`}
 						project={project}
 						name={name}
-						version={readOnly.version_id}
 					/>
-				</div>
-			)}
+				) : (
+					keepsHistory && (
+						<RestoreVersion
+							project={project}
+							name={name}
+							version={readOnly.version_id}
+						/>
+					)
+				)}
+			</div>
 		</div>
 	);
 }

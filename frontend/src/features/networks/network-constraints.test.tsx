@@ -1,6 +1,6 @@
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
@@ -147,7 +147,34 @@ test("a network with no constraints says so and offers Add constraint", async ()
 	expect(section.getByRole("button", { name: "Add constraint" })).toBeEnabled();
 });
 
-test("Add constraint writes the whole list with the version's If-Match", async () => {
+test.each([
+	["PyPSA", "e.g. sum(Generator.p_nom) <= 200"],
+	["Calliope", "e.g. sum(Tech.flow_out) <= 60000"],
+	["OSeMOSYS", null],
+])(
+	"on a %s network the empty expression box shows its framework's example, if any",
+	async (framework, example) => {
+		// Arrange
+		const state = serveConstraints(undefined);
+		state.network = { ...state.network, framework };
+		const section = await openPage();
+
+		// Act
+		await userEvent.click(
+			section.getByRole("button", { name: "Add constraint" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Add constraint",
+		});
+		expect(
+			within(dialog).getByLabelText("Expression").getAttribute("placeholder"),
+		).toBe(example);
+	},
+);
+
+test("Add constraint writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE]);
 	const section = await openPage();
@@ -172,6 +199,7 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 			ifMatch: '"v-7"',
 			body: {
 				constraints: [CHARGE, { ...CAP, description: "" }],
+				title: "Add constraint Gas cap",
 			},
 		},
 	]);
@@ -181,7 +209,7 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 	).toBeInTheDocument();
 });
 
-test("Editing a constraint replaces it in place", async () => {
+test("Editing a constraint replaces it in place, titled by its name", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE, CAP]);
 	const section = await openPage();
@@ -214,12 +242,13 @@ test("Editing a constraint replaces it in place", async () => {
 					},
 					CAP,
 				],
+				title: "Edit constraint Battery sizes",
 			},
 		},
 	]);
 });
 
-test("Deleting a constraint, once confirmed, writes the list without it", async () => {
+test("Deleting a constraint, once confirmed, writes the list without it, titled by its name", async () => {
 	// Arrange
 	const state = serveConstraints([CHARGE, CAP]);
 	const section = await openPage();
@@ -237,7 +266,10 @@ test("Deleting a constraint, once confirmed, writes the list without it", async 
 		await screen.findByText("Deleted constraint Gas cap."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
-		{ ifMatch: '"v-7"', body: { constraints: [CHARGE] } },
+		{
+			ifMatch: '"v-7"',
+			body: { constraints: [CHARGE], title: "Delete constraint Gas cap" },
+		},
 	]);
 	await waitFor(() => expect(section.queryByText("Gas cap")).toBeNull());
 });

@@ -1,14 +1,14 @@
-import type { WorkflowBranchesNode } from "@tz-ps-composer/sdk/generated/model/workflowBranchesNode";
-import type { WorkflowConditionNode } from "@tz-ps-composer/sdk/generated/model/workflowConditionNode";
-import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
-import type { WorkflowForEachNode } from "@tz-ps-composer/sdk/generated/model/workflowForEachNode";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
-import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
-import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
-import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
-import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowBranchesNode } from "@tz-ps-conductor/sdk/generated/model/workflowBranchesNode";
+import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
+import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
+import type { WorkflowForEachNode } from "@tz-ps-conductor/sdk/generated/model/workflowForEachNode";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
+import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraphStepDescriptions";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import {
 	listGapsOfStep,
 	NO_VALUE,

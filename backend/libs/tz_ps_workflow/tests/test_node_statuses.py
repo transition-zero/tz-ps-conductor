@@ -38,7 +38,7 @@ from tz_ps_workflow.graph import (
 )
 from tz_ps_workflow.steps import update_component
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _NODE_STEPS = """\
 import threading

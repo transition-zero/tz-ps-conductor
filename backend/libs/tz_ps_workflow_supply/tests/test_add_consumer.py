@@ -20,7 +20,7 @@ from tz_ps_workflow_supply import (
 )
 from tz_ps_workflow_supply.steps import Technology, add_consumer
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _CONTRACTED = [Technology.ONWIND, Technology.SOLAR, Technology.BATTERY]
 

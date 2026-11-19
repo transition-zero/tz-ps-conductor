@@ -16,8 +16,8 @@ from tests.steps.api_lifecycle import LifecycleContext, _body
 from tests.steps.framework_description import _send
 from tests.steps.workflow_run_reads import WorkflowRunReadsContext, _get_run_id
 from tests.steps.workflow_runs import WorkflowRunContext, _get_run
-from tz_ps_composer import get_object_store
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _GENERATORS: Final = 25
 

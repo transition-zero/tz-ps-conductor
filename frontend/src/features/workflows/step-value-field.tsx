@@ -1,6 +1,6 @@
 import { InfoIcon } from "@phosphor-icons/react";
-import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { formatWorkflowValue } from "#/features/workflow-runs/workflow-values";

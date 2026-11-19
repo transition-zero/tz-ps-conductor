@@ -170,7 +170,7 @@ def test_a_keyword_only_parameter_says_so() -> None:
 
 # A list, a tuple and a `**keywords` parameter are outside the step vocabulary of #1986,
 # so the editor lists these three steps and cannot build a call to one.
-_STEPS_OUTSIDE_THE_VOCABULARY = ["workflow.collect", "workflow.list_years", "workflow.read_results"]
+_STEPS_OUTSIDE_THE_VOCABULARY = ["workflow.collect", "workflow.read_results"]
 
 
 def test_every_built_in_step_can_be_edited() -> None:

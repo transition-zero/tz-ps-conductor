@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSnapshotWeightings } from "@tz-ps-composer/sdk/generated/model/networkSnapshotWeightings";
-import { useWriteNetworkSnapshotWeightings } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSnapshotWeightings } from "@tz-ps-conductor/sdk/generated/model/networkSnapshotWeightings";
+import { useWriteNetworkSnapshotWeightings } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -51,7 +51,7 @@ export function SetWeightingsButton({
 					setOpen(true);
 				}}
 			>
-				Set weightings
+				Edit weightings…
 			</Button>
 			<Dialog
 				open={open}
@@ -119,7 +119,7 @@ function SetWeightings({
 					await write.mutateAsync({
 						project: network.project,
 						name: network.name,
-						data: { weightings: sent },
+						data: { weightings: sent, title: "Set snapshot weightings" },
 					});
 				} catch (error) {
 					const problem = readProblem(error);
@@ -156,7 +156,7 @@ function SetWeightings({
 			className="grid min-w-0 gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>Set snapshot weightings</DialogTitle>
+				<DialogTitle>Edit snapshot weightings</DialogTitle>
 				<DialogDescription>
 					The hours each snapshot stands for in a solve. A value here applies to
 					every snapshot.

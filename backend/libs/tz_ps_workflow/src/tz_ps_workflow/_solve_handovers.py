@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from tz_ps_models import HandoverKeys
 
-from tz_ps_composer.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store
 from tz_ps_workflow._engine import CurrentStep
 from tz_ps_workflow._step_objects import (
     build_handover_keys,

@@ -23,10 +23,13 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
     MethodPrecondition,
     MethodWrites,
@@ -56,9 +59,9 @@ from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -297,12 +300,14 @@ class NetworkTimesteps(BaseModel):
 
     timesteps: Timesteps
     snapshot_weightings: WeightingValuesByName | None = None
+    title: VersionTitle | None = None
 
 
 class SnapshotWeightings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     weightings: WeightingValuesByName
+    title: VersionTitle | None = None
 
 
 class NetworkSnapshotWeightings(BaseModel):
@@ -314,12 +319,14 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    title: VersionTitle | None = None
 
 
 class NetworkDerivedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+    title: VersionTitle | None = None
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -737,11 +744,25 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     workflow_runs: Capability
     run_history: Capability
+    network_files: NetworkFilesCapability
 
 
 class NewerRelease(BaseModel):
@@ -914,9 +935,11 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None
@@ -927,6 +950,22 @@ class NetworkImport(BaseModel):
     network: Network | None = None
     warnings: list[WriteWarning]
     dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):

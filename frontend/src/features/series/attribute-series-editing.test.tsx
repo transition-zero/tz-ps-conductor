@@ -1,5 +1,5 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {

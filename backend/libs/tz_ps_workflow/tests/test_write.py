@@ -44,7 +44,7 @@ def cheap_gas(base: Annotated[NetworkRef, OfFramework("pypsa")]) -> None:
 """
 
 _MY_COST_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import Recovery, step
 
 
@@ -475,7 +475,7 @@ def test_each_plain_value_is_written_as_code_that_gives_the_same_value(
 _SORTING_STEPS = """\
 from enum import Enum
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

@@ -11,12 +11,12 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 from tz_ps_pypsa.models import Bus
 
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
 )
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _ERRORS: dict[str, type[Exception]] = {
     "TypeError": TypeError,

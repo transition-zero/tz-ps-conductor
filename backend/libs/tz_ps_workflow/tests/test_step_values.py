@@ -367,7 +367,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

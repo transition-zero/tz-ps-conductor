@@ -1,4 +1,4 @@
-import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { expect, test, vi } from "vitest";
 import { workflowStepDescription, workflowStepPage } from "#/test/fixtures";
 import {

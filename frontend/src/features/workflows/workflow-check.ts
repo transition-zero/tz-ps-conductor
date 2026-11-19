@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
-import type { WorkflowCheck } from "@tz-ps-composer/sdk/generated/model/workflowCheck";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import { checkWorkflow } from "@tz-ps-composer/sdk/generated/workflows/workflows";
+import type { WorkflowCheck } from "@tz-ps-conductor/sdk/generated/model/workflowCheck";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useRef, useState } from "react";
 
 // A check runs on the server, so it waits for a pause in typing rather than running on

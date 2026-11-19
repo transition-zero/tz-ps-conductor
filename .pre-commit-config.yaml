@@ -131,6 +131,13 @@ repos:
         files: ^backend/(.*\.py|pyproject\.toml)$
         pass_filenames: false
 
+      - id: backend-acceptance-layers
+        name: backend acceptance layers (no HTTP detail in scenarios, no checks in the DSL)
+        entry: bash -c 'cd backend && exec uv run python tests/acceptance/check_layers.py'
+        language: system
+        files: ^backend/tests/acceptance/(features/.*\.feature|dsl/.*\.py|check_layers\.py)$
+        pass_filenames: false
+
   # --- Frontend (TS/React) ------------------------------------------------
   - repo: local
     hooks:

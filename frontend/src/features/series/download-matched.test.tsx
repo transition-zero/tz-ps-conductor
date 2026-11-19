@@ -1,14 +1,14 @@
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";

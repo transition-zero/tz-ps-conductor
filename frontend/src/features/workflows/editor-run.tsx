@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import {
 	getGetWorkflowRunQueryOptions,
 	useCancelWorkflowRun,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { toastProblem } from "#/features/forms/problem";
 import { pollWhile } from "#/features/runs/run-status";
 import {

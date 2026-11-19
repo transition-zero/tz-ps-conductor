@@ -1688,6 +1688,98 @@ class TestDelete:
         with pytest.raises(NetworkNotFoundError):
             stored.delete(KEY)
 
+    @pytest.mark.usefixtures("one_clock_tick")
+    def test_a_delete_naming_a_displaced_version_is_refused_and_keeps_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+        displacing = stored.update(KEY, _network(), "displacing").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read)
+        assert stored.get_record(KEY).version.version_id == displacing
+
+    def test_a_delete_naming_the_current_version_deletes_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        current = stored.get_record(KEY).version.version_id
+
+        # Act
+        stored.delete(KEY, expected_version_id=current)
+
+        # Assert
+        assert not stored.exists(KEY)
+
+    def test_a_delete_naming_the_version_of_a_network_since_added_again_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.delete(KEY)
+        replacement = stored.add(_network(), "added again").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+        assert stored.get_record(KEY).version.version_id == replacement
+
+    def test_a_delete_refused_for_its_import_says_another_write_replaced_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.delete(KEY)
+        stored.add(_network(), "added again", authoring_import_id="import-2")
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError, match="replaced by another import"):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+
+    def test_a_delete_naming_an_import_that_did_not_write_the_current_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_import_id="import-1")
+        assert stored.exists(KEY)
+
+    def test_a_delete_naming_the_import_that_wrote_the_current_version_deletes_the_network(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        stored.add(_network(), "imported", authoring_import_id="import-1")
+
+        # Act
+        stored.delete(KEY, expected_import_id="import-1")
+
+        # Assert
+        assert not stored.exists(KEY)
+
+    def test_a_run_s_version_on_the_import_s_version_refuses_the_import_s_delete(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+        read = stored.add(_network(), "imported", authoring_import_id="import-1").version_id
+        stored.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
+            "results",
+            status=NetworkStatus.SUCCEEDED,
+            parent_version_id=read,
+        )
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.delete(KEY, expected_version_id=read, expected_import_id="import-1")
+        assert stored.exists(KEY)
+
     def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
         # Arrange
         other = NetworkKey(project=KEY.project, name="other")

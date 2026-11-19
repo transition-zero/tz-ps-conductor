@@ -1,6 +1,6 @@
-import type { OnLimit } from "@tz-ps-composer/sdk/generated/model/onLimit";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { OnLimit } from "@tz-ps-conductor/sdk/generated/model/onLimit";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import {
 	addNode,

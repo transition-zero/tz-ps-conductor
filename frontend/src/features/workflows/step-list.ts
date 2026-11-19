@@ -1,8 +1,8 @@
-import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import {
 	getListWorkflowStepsQueryOptions,
 	getListWorkflowStepsSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 
 // The step registry is read once per server process, so the list moves only on a restart.
 const KEEP_UNTIL_A_RELOAD = { query: { staleTime: Number.POSITIVE_INFINITY } };

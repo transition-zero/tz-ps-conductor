@@ -53,7 +53,7 @@ One key, `run_history`:
   latest run of each workflow.
 - `sweep_seconds` sets the time between two sweeps. It defaults to 3600.
 
-Each rule is one table in `tz_ps_composer/run_history.py`:
+Each rule is one table in `tz_ps_conductor/run_history.py`:
 
 ```python
 RETENTION_BY_KEPT_RUNS: Final[Mapping[KeptRuns, RunRetention]] = {

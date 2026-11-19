@@ -53,3 +53,20 @@ export function tabLinks(
 		history,
 	};
 }
+
+export function componentTypeLink(
+	project: string,
+	name: string,
+	version: string | null,
+	type: string,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: { project, name, type },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/components/$type",
+				params: { project, name, version, type },
+			});
+}

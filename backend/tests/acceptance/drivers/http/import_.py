@@ -30,9 +30,6 @@ class HttpImportDriver(HttpDriver):
         self._file: Path | None = None
         self._warnings: list[dict[str, Any]] = []
 
-    def has_project(self, project: str) -> None:
-        expect(self._send("POST", "/projects", json={"name": project}), httpx.codes.CREATED)
-
     def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
         self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)
 

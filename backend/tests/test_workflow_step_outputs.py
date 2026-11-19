@@ -16,9 +16,9 @@ from tz_ps_testing.workflow_steps import (
 )
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 
-from tz_ps_composer.dependencies import get_object_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _NETWORK = "short-of-supply"
 

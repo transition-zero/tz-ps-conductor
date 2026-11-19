@@ -1,12 +1,12 @@
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getSliceNetworkTimestepsMockHandler,
 	getWriteNetworkTimestepsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
@@ -184,7 +184,7 @@ test("with no input series, Edit time axis opens on the current axis and replace
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
-			body: { timesteps: labelsEvery(48, 60, " ") },
+			body: { timesteps: labelsEvery(48, 60, " "), title: "Edit time axis" },
 		},
 	]);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -723,7 +723,10 @@ test("Upload CSV of several columns replaces the axis with the column clicked", 
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
-			body: { timesteps: ["winter peak", "winter night", "spring day"] },
+			body: {
+				timesteps: ["winter peak", "winter night", "spring day"],
+				title: "Edit time axis",
+			},
 		},
 	]);
 });

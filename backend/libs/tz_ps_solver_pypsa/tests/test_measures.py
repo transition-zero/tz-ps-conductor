@@ -10,11 +10,11 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._measures import build_measure_values
-from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
 
 requires_pypsa = pytest.mark.skipif(
@@ -34,6 +34,8 @@ MEASURES = (
 OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
 
 CAPACITIES = ("optimal_capacity", "installed_capacity")
+
+COMMITMENT_OPEX = ("start_up_opex", "shut_down_opex")
 
 ENERGY_CAPACITIES = ("optimal_energy_capacity", "installed_energy_capacity")
 
@@ -237,7 +239,13 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         COMPUTED_MEASURES_KEY,
     )
 
-    assert set(found[0][0].split(",")) == {*MEASURES, *ENERGY_CAPACITIES, "load_weighted_price"}
+    assert set(found[0][0].split(",")) == {
+        *MEASURES,
+        *COMMITMENT_OPEX,
+        *ENERGY_CAPACITIES,
+        "congestion_rent",
+        "load_weighted_price",
+    }
 
 
 _STORAGE_UNIT = {
@@ -473,4 +481,77 @@ def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Netw
     # Assert
     assert totals.to_dict() == pytest.approx(
         {("Bus", bus): float(value) for bus, value in expected.items()}, rel=0, abs=UNROUNDED
+    )
+
+
+@pytest.fixture(scope="module")
+def congested() -> pypsa.Network:
+    """The line carries 70 MW of its 70 at t0 and t1, and 60 at t2. The price is 10 at zone_1
+    throughout, and at zone_2 50, 50 and 10, so the rent is 70 * 40 * 1.5 at t0, 70 * 40 * 2
+    at t1 and nothing at t2."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    return _statistics_of(
+        NetworkModel.model_validate(
+            {
+                "name": "congested",
+                "framework_name": FRAMEWORK_NAME,
+                "timesteps": ["t0", "t1", "t2"],
+                "snapshot_weightings": {"objective": (1.5, 2, 1), "generators": (3, 1, 2)},
+                "components": [
+                    {"component_type": "Bus", "name": "zone_1"},
+                    {"component_type": "Bus", "name": "zone_2"},
+                    {
+                        "component_type": "Load",
+                        "name": "load_1",
+                        "bus": "zone_1",
+                        "p_set": [50, 80, 40],
+                    },
+                    {
+                        "component_type": "Load",
+                        "name": "load_2",
+                        "bus": "zone_2",
+                        "p_set": [100, 120, 60],
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "cheap",
+                        "bus": "zone_1",
+                        "p_nom": 200.0,
+                        "marginal_cost": 10.0,
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "dear",
+                        "bus": "zone_2",
+                        "p_nom": 200.0,
+                        "marginal_cost": 50.0,
+                    },
+                    {
+                        "component_type": "Line",
+                        "name": "line_1",
+                        "bus0": "zone_1",
+                        "bus1": "zone_2",
+                        "x": 0.1,
+                        "r": 0.01,
+                        "s_nom": 70.0,
+                    },
+                ],
+            }
+        )
+    )
+
+
+@requires_pypsa
+def test_a_congested_line_s_congestion_rent_is_the_price_difference_times_its_flow(
+    congested: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(congested, ["congestion_rent"])
+
+    # Assert
+    total = _read_frame(frame, "congestion_rent", is_total=True)
+    assert total.to_dict() == {("Line", "line_1"): pytest.approx(9800.0, abs=SOLVE_NOISE)}
+    over_time = frame.loc[frame["timestep_index"].notna()]
+    assert over_time.groupby("timestep_index", observed=True)["value"].sum().tolist() == (
+        pytest.approx([4200.0, 5600.0, 0.0], abs=SOLVE_NOISE)
     )

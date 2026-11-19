@@ -36,7 +36,7 @@ from tests.steps.workflow_run_reads import (
     _read_rows,
     create_workflow_run,
 )
-from tz_ps_composer.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store
 
 _RAISE_GAS_VALUES: Final[dict[str, JsonValue]] = {
     "base": {"project": "Demo", "name": "short-of-supply", "version_id": "9a3f11"},

@@ -23,7 +23,7 @@ test("a tab from an earlier build that holds the drafts open is named, and the d
 	const loading = loadDraft("p", "n");
 	await waitFor(() =>
 		expect(warning).toHaveBeenCalledWith(
-			"Close Composer's other tabs to load your drafts.",
+			"Close Conductor's other tabs to load your drafts.",
 			expect.anything(),
 		),
 	);

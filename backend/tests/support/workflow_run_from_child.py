@@ -31,9 +31,9 @@ from tz_ps_testing.workflow_runs import (
     get_finished_run,
 )
 
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 RUN_ID = "run_id.txt"
 EARLIER_RUN_ID = "earlier_run_id.txt"

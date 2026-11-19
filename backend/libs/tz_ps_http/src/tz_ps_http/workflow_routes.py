@@ -23,7 +23,7 @@ from tz_ps_models import RunRetention, VersionId, WorkflowVersionInfo
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow.errors import WorkflowError
 
-from tz_ps_composer.dependencies import get_run_retention
+from tz_ps_conductor.dependencies import get_run_retention
 from tz_ps_http import schemas
 from tz_ps_http.errors import (
     InvalidWorkflowError,

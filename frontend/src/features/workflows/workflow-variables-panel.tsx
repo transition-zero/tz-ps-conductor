@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import type { WorkflowVariableType } from "@tz-ps-composer/sdk/generated/model/workflowVariableType";
-import { getListFrameworksSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import type { WorkflowVariableType } from "@tz-ps-conductor/sdk/generated/model/workflowVariableType";
+import { getListFrameworksSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useState } from "react";
 import { preselectFramework } from "#/features/networks/network-import";
 import { Button } from "#/ui/components/button";

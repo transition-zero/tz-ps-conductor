@@ -1,6 +1,6 @@
 # Frontend next
 
-Composer's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
+Conductor's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
 comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 
 **Done = `make -C frontend-next check` is green** (lint, typecheck, test, build).
@@ -56,6 +56,10 @@ person's approval first,** and states its reason.
   its route needs too. A value another file needs goes in the feature's `constants.ts`,
   a helper in its `utils.ts`; those hold many exports. A hook keeps its own `use-*.ts`.
 - A form's state is TanStack Form's (`@tanstack/react-form`).
+- **An overlay opened from more than one place is mounted once in `_shell.tsx` and
+  opened through a Zustand store in its feature** (`use-make-copy.ts`). One opened from
+  one place keeps local state. A store holds which overlay is open and with what;
+  server data stays in TanStack Query.
 
 ## Data and routes
 
@@ -108,7 +112,8 @@ person's approval first,** and states its reason.
 The spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 - **Every user-facing string goes through Lingui:** `` t`Run solve` `` from `useLingui()`
-  in `@lingui/react/macro`; `plural` for a count. `<Trans>` only where the message holds
+  in `@lingui/react/macro`; `plural` for a count whose words inflect, not for an
+  abbreviation such as "5m ago". `<Trans>` only where the message holds
   markup, behind a `biome-ignore` for `noJsxLiterals`, which needs no further approval.
 - `src/ui` and `src/components` call Lingui themselves rather than take labels as props.
 - **The English text is the message's ID.** Write no keys; editing it orphans the

@@ -137,7 +137,7 @@ milestone 3 writes. A modeller reads a preview from the `WorkflowRun` handle (de
 of #956).
 
 ```python
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Workflow
 
@@ -283,7 +283,7 @@ decision 14.
   Decision 9 of the milestone 5 epic recommends a new package, `tz_ps_s3_objectstore`.
 - **The first 10 rows of a network are not a network.** `Network.validate` checks that each
   reference names a component that the network holds
-  (`backend/src/tz_ps_composer/network.py:285-303`). A generator in the first 10 can name a
+  (`backend/src/tz_ps_conductor/network.py:285-303`). A generator in the first 10 can name a
   bus that is not in the first 10. So a preview cannot be a cut `Network`.
 - **A recorded value refuses NaN and infinity, but a network holds them.** The record of a
   plain value raises `UnsupportedValueError` for a number that is not finite
@@ -297,7 +297,7 @@ decision 14.
   `StepOutsideRunError` outside a run (`_engine.py:264-268`) (milestone 1 stack, #1169).
 - **A save of one step output to one network replays.** `save_network_as` answers the
   first version when the holder of the name has the same authoring step
-  (`backend/src/tz_ps_composer/project.py:1069-1084`). The PostgreSQL warehouse finds a
+  (`backend/src/tz_ps_conductor/project.py:1069-1084`). The PostgreSQL warehouse finds a
   version by its workflow run and step key
   (`backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound/postgresql/network_warehouse.py:888-897`)
   (milestone 1 stack, #1169).
@@ -318,7 +318,7 @@ decision 14.
   nothing from milestone 5.
 - **The engine gets two stores and nothing else.** The composition root builds it through
   an entry point, with the workflow run store and the object store
-  (`backend/src/tz_ps_composer/dependencies.py:183-213`). The composer cannot import
+  (`backend/src/tz_ps_conductor/dependencies.py:183-213`). The composer cannot import
   `tz_ps_workflow` (`backend/pyproject.toml:294-301`) (milestone 1 stack, #1169). So a
   setting for the cache cannot reach the engine through its constructor.
 - **A step key holds `/`, and no route takes a path parameter that holds `/`.** A step key
@@ -447,7 +447,7 @@ and `PreviewTable` in `tz_ps_models`. Decided by Claude on the owner's instructi
   ends, so it reads no stored series.
 - **Option B: a cut handover, `topology.json` and `series.parquet`.** Consequences: it
   reuses the handover codec. The cut network fails `Network.validate`
-  (`backend/src/tz_ps_composer/network.py:264-278`), so no `Network` read can open it. A
+  (`backend/src/tz_ps_conductor/network.py:264-278`), so no `Network` read can open it. A
   report and a plain value need a second form.
 - **Option C: one parquet object for each table.** Consequences: a preview of a network
   with 30 series attributes is 30 or more objects, and 30 reads for one preview.
@@ -477,7 +477,7 @@ stack, #1169).
   deleted.
 - **Option C: B, and the record names the target handover in place of a second copy.**
   A `Network` already tells a change by the hash of its content
-  (`backend/src/tz_ps_composer/network.py:430-431`, `:1199-1200`, milestone 1 stack, #1169). So
+  (`backend/src/tz_ps_conductor/network.py:430-431`, `:1199-1200`, milestone 1 stack, #1169). So
   `Network.load_handover` can keep its keys while that hash stays the same. The record of
   a `Network` that still matches its handover names those keys. Consequences: one copy stays. This refines decision 26 of #956: a recorded
   network is still a handover, but a shared one. A step that changes the network after the
@@ -558,7 +558,7 @@ take-over loop once in each `durable.output_sweep_seconds` (default 3600), with
 `.context/super-epic-817/epic-1441-ledger.md`.
 
 The composer cannot import the engine, and builds it with two stores only
-(`backend/src/tz_ps_composer/dependencies.py:183-213`, milestone 1 stack, #1169). Config is
+(`backend/src/tz_ps_conductor/dependencies.py:183-213`, milestone 1 stack, #1169). Config is
 "One JSON document, one top-level key per package", and only the composition root reads it
 (`backend/CLAUDE.md:262-288`).
 
@@ -852,7 +852,7 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
   change; `WorkflowRun.get_step_preview` and `save_step_output`; the save record in the
   `save` step; `WorkflowEngine.discard_unused_outputs`; `list_saved_versions` on the
   stored workflow of milestone 4; the four new errors.
-- `backend/src/tz_ps_composer`: `Network.load_handover` keeps its keys until the network
+- `backend/src/tz_ps_conductor`: `Network.load_handover` keeps its keys until the network
   changes (decision 4).
 - `backend/libs/tz_ps_durable_runner`: `DurableConfig.step_output_days` and
   `output_sweep_seconds`; the take-over loop calls the sweep.

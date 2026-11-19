@@ -163,7 +163,7 @@ def _reads_objective(cells: list[str]) -> int | None:
     return next((i for i, source in enumerate(cells) if "results.objective" in source), None)
 
 
-def _composer_alone_problems(cells: list[str]) -> list[str]:
+def _conductor_alone_problems(cells: list[str]) -> list[str]:
     reads_objective = _reads_objective(cells)
     if reads_objective is None:
         return ["no cell reads results.objective"]
@@ -194,12 +194,12 @@ def _assert_without_message(source: str) -> list[int]:
     ]
 
 
-def test_the_data_centre_example_builds_with_the_composer_alone() -> None:
-    assert _composer_alone_problems(_read_code_cells(_DATA_CENTRE)) == []
+def test_the_data_centre_example_builds_with_the_conductor_alone() -> None:
+    assert _conductor_alone_problems(_read_code_cells(_DATA_CENTRE)) == []
     assert _DATA_CENTRE.name in _PRE_COMMIT_CONFIG.read_text()
 
 
-def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
+def test_the_conductor_alone_check_flags_a_notebook_that_drifts() -> None:
     cells = _read_code_cells(_DATA_CENTRE)
     comparison = next(
         i
@@ -209,9 +209,9 @@ def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
     without_comparison = [source for i, source in enumerate(cells) if i != comparison]
     with_import = [*cells[:2], "import pypsa", *cells[2:]]
 
-    assert _composer_alone_problems(without_comparison)
-    assert _composer_alone_problems(with_import)
-    assert _composer_alone_problems(["print(1)"]) == ["no cell reads results.objective"]
+    assert _conductor_alone_problems(without_comparison)
+    assert _conductor_alone_problems(with_import)
+    assert _conductor_alone_problems(["print(1)"]) == ["no cell reads results.objective"]
 
 
 def test_every_assertion_after_the_solve_says_what_differs() -> None:
@@ -229,7 +229,7 @@ def test_every_assertion_after_the_solve_says_what_differs() -> None:
 
 _REFERENCE_HEADING = re.compile(r"^## \d+\. The same .+ in PyPSA\b")
 _GAP_HEADING = re.compile(r"^## \d+\. Gap: ")
-# Ports of PyPSA's own examples, which build in the composer and then compare with PyPSA.
+# Ports of PyPSA's own examples, which build in the conductor and then compare with PyPSA.
 # import_a_preconstructed_model reads a file PyPSA wrote, so it imports PyPSA from the start.
 _UPSTREAM_PORTS = sorted(
     notebook
@@ -297,7 +297,7 @@ def _asserts(source: str) -> bool:
 
 
 @pytest.mark.parametrize("notebook", _UPSTREAM_PORTS, ids=lambda path: path.parent.name)
-def test_an_upstream_port_builds_in_the_composer_then_compares_with_pypsa(
+def test_an_upstream_port_builds_in_the_conductor_then_compares_with_pypsa(
     notebook: Path,
 ) -> None:
     cells = nbformat.read(notebook, as_version=4).cells

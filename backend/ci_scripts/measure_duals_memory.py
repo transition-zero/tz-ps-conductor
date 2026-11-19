@@ -248,10 +248,10 @@ def build_iberia(hours: int) -> dict[str, Any]:
 
 def build_scigrid_de() -> dict[str, Any]:
     """PyPSA's bundled SciGrid-DE (585 buses, 1,423 generators, 24 hours), read through the
-    composer's file import."""
+    conductor's file import."""
     import pypsa
 
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
     with tempfile.TemporaryDirectory(prefix="scigrid-de-") as scratch:
         path = Path(scratch) / "scigrid_de.nc"
@@ -274,8 +274,8 @@ def build_default_memory_limits() -> Any:
     """The limits a machine with no config document gets, not the reader's own config."""
     from tz_ps_durable_runner import DurableConfig
 
-    from tz_ps_composer.compute_config import ComputeConfig
-    from tz_ps_composer.visible_memory import read_visible_memory_bytes
+    from tz_ps_conductor.compute_config import ComputeConfig
+    from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
     return ComputeConfig().calculate_memory_limits(
         DurableConfig().worker_concurrency, read_visible_memory_bytes()
@@ -321,12 +321,12 @@ def watch_footprint(until_done: threading.Thread) -> int:
 
 def measure_one(case: str, setting: str) -> dict[str, Any]:
     import tz_ps_pypsa  # noqa: F401
+    from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
     from tz_ps_local_objectstore import LocalObjectStore
     from tz_ps_models import NetworkModel, ObjectKey
     from tz_ps_ports import NetworkHandover, SolveRequest
     from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
     from tz_ps_solver_pypsa._size_estimate import calculate_estimated_solve_bytes
-    from tz_ps_solver_pypsa.statics import build_pypsa_network
     from tz_ps_testing.input_handover import write_input_handover
 
     model = NetworkModel.model_validate({"name": case, "framework_name": "PyPSA", **CASES[case]()})

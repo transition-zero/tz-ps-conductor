@@ -16,8 +16,8 @@ from tz_ps_http.app import build_app
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import dependencies, run_history
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies, run_history
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_config,
@@ -30,7 +30,7 @@ from tz_ps_composer.dependencies import (
     start_run_history_sweep,
     stop_run_history_sweep,
 )
-from tz_ps_composer.run_history import RETENTION_BY_KEPT_RUNS, KeptRuns, RunHistoryConfig
+from tz_ps_conductor.run_history import RETENTION_BY_KEPT_RUNS, KeptRuns, RunHistoryConfig
 
 _REQUEST = WorkflowRunRequest(project="Demo", workflow_name="raise-gas", code_hash="abc", values={})
 
@@ -147,7 +147,7 @@ def test_a_sweep_that_raises_is_logged_and_the_next_one_runs(
     _raise_on_the_first_sweep(monkeypatch)
 
     # Act
-    with _capturing("tz_ps_composer.run_history") as captured:
+    with _capturing("tz_ps_conductor.run_history") as captured:
         start_run_history_sweep()
         wait_until(lambda: get_workflow_run_store().read_count() == 1, "the first run to go")
 
@@ -262,7 +262,7 @@ def test_a_sweep_that_outlives_its_stop_is_logged(
     start_run_history_sweep()
     assert started.wait(timeout=TIMEOUT_SECONDS)
 
-    with _capturing("tz_ps_composer.run_history") as captured:
+    with _capturing("tz_ps_conductor.run_history") as captured:
         stop_run_history_sweep()
 
     assert any("still running" in message for message in captured.messages)

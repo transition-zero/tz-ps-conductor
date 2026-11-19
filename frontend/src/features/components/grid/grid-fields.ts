@@ -1,8 +1,8 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
-import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
+import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
 import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
@@ -27,6 +27,9 @@ export function referenceTargets(
 
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
+
+export const isBool = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
 
 export const isSeriesCapable = (field: FieldDescription) =>
 	field.series_support !== "none" && !field.is_output;
@@ -96,10 +99,22 @@ function compareSuffixes(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Ranked inputs, then ranked outputs, each in rank order, then the rest as declared.
-function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
+// Ranked inputs, then ranked outputs, each in rank order, then a committable type's
+// unit commitment outputs, then the rest as declared.
+function inRankOrder(
+	fields: readonly FieldDescription[],
+	committable: boolean,
+): FieldDescription[] {
 	const group = (field: FieldDescription) =>
-		field.default_rank === null ? 2 : field.is_output ? 1 : 0;
+		field.default_rank !== null
+			? field.is_output
+				? 1
+				: 0
+			: committable &&
+					field.is_output &&
+					field.group === ParameterGroup.unit_commitment
+				? 2
+				: 3;
 	return [...fields].sort(
 		(a, b) =>
 			group(a) - group(b) || (a.default_rank ?? 0) - (b.default_rank ?? 0),
@@ -168,6 +183,7 @@ export function gridFields(
 	return afterItsInput(
 		inRankOrder(
 			description.fields.filter((field) => outputs || !field.is_output),
+			rows.some((row) => row.committable === true),
 		),
 	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }

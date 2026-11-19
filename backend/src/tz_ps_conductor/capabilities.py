@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from tz_ps_models import RunRetention
+from tz_ps_ports import NetworkFileFormat
+
+from tz_ps_conductor.network_file_formats import can_export, can_import_over_http
+
+
+class CapabilityReason(StrEnum):
+    """A client matches on the value, so a member's value never changes."""
+
+    CONFIGURED = "configured"
+    GIT_NOT_INSTALLED = "git-not-installed"
+    STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
+    WORKFLOW_ENGINE_NOT_INSTALLED = "workflow-engine-not-installed"
+    LATEST_RUN_ONLY = "latest-run-only"
+    EVERY_RUN = "every-run"
+
+
+@dataclass(frozen=True)
+class Capability:
+    is_available: bool
+    reason: CapabilityReason
+    detail: str
+
+
+@dataclass(frozen=True)
+class SupportedFileFormat:
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+@dataclass(frozen=True)
+class NetworkFilesCapability(Capability):
+    formats: tuple[SupportedFileFormat, ...]
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """Each capability is named for what a user can do, never for the adapter behind it."""
+
+    network_history: Capability
+    run_measures: Capability
+    workflow_runs: Capability
+    run_history: Capability
+    network_files: NetworkFilesCapability
+
+
+def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
+    if keeps_history:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This storage keeps every version of each network.",
+        )
+    if reason is CapabilityReason.GIT_NOT_INSTALLED:
+        return Capability(
+            False,
+            reason,
+            "git is not installed. Install git, or set storage.warehouse_kind.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.CONFIGURED,
+        "This storage keeps only the current version of each network.",
+    )
+
+
+def build_run_history(retention: RunRetention) -> Capability:
+    days = retention.kept_for.days
+    if retention.keeps_earlier_runs:
+        return Capability(
+            True,
+            CapabilityReason.EVERY_RUN,
+            f"Every run of each workflow is kept, for {days} days.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.LATEST_RUN_ONLY,
+        f"Only the latest run of each workflow is kept, for {days} days.",
+    )
+
+
+def build_run_measures(keeps_run_values: bool) -> Capability:
+    if keeps_run_values:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This storage keeps the measures each run computes.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.STORAGE_KEEPS_NO_MEASURES,
+        "This storage does not keep the measures a run computes. Set "
+        "storage.warehouse_kind to GIT or NON_VERSIONED to keep them.",
+    )
+
+
+def build_workflow_runs(has_an_engine: bool) -> Capability:
+    """One capability for the read and the start: both need the engine, so no server can
+    show a run and not start one (decision 8 of #1439)."""
+    if has_an_engine:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server shows workflow runs, and starts them with the steps that it installs.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.WORKFLOW_ENGINE_NOT_INSTALLED,
+        "This server installs no workflow engine, so it neither shows nor starts workflow "
+        "runs. Install the 'tz-ps-workflow' package.",
+    )
+
+
+def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCapability:
+    """Lists every installed format, including one the server can neither import nor export,
+    so a client can tell a file it refuses from a file nothing reads."""
+    supported = tuple(map(_build_supported_file_format, formats))
+    if any(found.can_import or found.can_export for found in supported):
+        return NetworkFilesCapability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server installs these network file formats.",
+            supported,
+        )
+    return NetworkFilesCapability(
+        False,
+        CapabilityReason.CONFIGURED,
+        "This server reads and writes no network files. Install a file package, such as the "
+        "one the 'pypsa' extra installs.",
+        supported,
+    )
+
+
+def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFileFormat:
+    return SupportedFileFormat(
+        format=file_format.format,
+        framework=file_format.framework,
+        title=file_format.title,
+        file_extension=file_format.file_extension,
+        can_import=can_import_over_http(file_format),
+        can_export=can_export(file_format),
+    )

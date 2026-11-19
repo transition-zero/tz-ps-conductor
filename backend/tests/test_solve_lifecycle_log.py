@@ -15,7 +15,7 @@ from tz_ps_models import JobStatus, NetworkModel, NetworkRef, NewVersionTarget, 
 from tz_ps_runner import Runner
 
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_logging_config,
     build_runner,
@@ -24,8 +24,8 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
     stop_runner,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _CALLIOPE_FIXTURE = (
     Path(__file__).resolve().parent / "fixtures" / "calliope" / "transmission_only_outputs.nc"

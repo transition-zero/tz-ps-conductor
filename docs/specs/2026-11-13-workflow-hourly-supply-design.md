@@ -44,7 +44,7 @@ for each branch. The engine never changes the base network.
 | A loop of fixed passes inside each branch, and field reads on `BranchInput()` | `tz_ps_workflow` | 2 (#2030) |
 | `add_consumer`, `set_import_share`, `Technology` | `tz_ps_workflow_supply` | 3 (#2032) |
 | `calculate_import_share`, `calculate_consumer_results` | `tz_ps_workflow_supply` | 4 (#2033) |
-| The refusal of a save inside a workflow step | `tz_ps_composer` | 5 (#2034) |
+| The refusal of a save inside a workflow step | `tz_ps_conductor` | 5 (#2034) |
 | The node kinds in the JSON form, the graph view and the editor | `tz_ps_workflow`, `frontend` | 6 (#2035) |
 | The input network, the oracle and the notebook | `docs/examples/workflow/` | 7 (#2036) |
 
@@ -142,7 +142,7 @@ the term in the sum is the import times both.
 
 A series `efficiency2` reads back as `1.0` from its static slot (#478, finding 7), so
 every supply step reads the series through `ComponentHandle.find_value`
-(`backend/src/tz_ps_composer/component_handle.py:171-173`) and never the static slot.
+(`backend/src/tz_ps_conductor/component_handle.py:171-173`) and never the static slot.
 
 The excess cap and the contracted cap are custom constraints in the grammar
 (`contracts/grammar/Expression.g4`), which `add_consumer` writes into the network.
@@ -222,10 +222,10 @@ comparison to mean anything.
 ## 5. The base network stays the same
 
 A library step receives a Composer `Network`, and `Network.save` writes a new version
-(`backend/src/tz_ps_composer/network.py:315-332`). The hackathon of #478 saw a second run
+(`backend/src/tz_ps_conductor/network.py:315-332`). The hackathon of #478 saw a second run
 start from the output of the first run (#478, finding 8).
 
-`tz_ps_composer` owns one context variable that holds the reason a save is refused, set
+`tz_ps_conductor` owns one context variable that holds the reason a save is refused, set
 through one context manager. Every `Project` call that writes a version reads it and
 raises a typed error while it is set: the three save paths, and `restore_version`,
 `update_components`, `write_series`, `update_constraints`, `update_derived_values` and

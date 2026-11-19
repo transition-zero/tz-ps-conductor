@@ -4,16 +4,16 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
-import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import {

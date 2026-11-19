@@ -44,7 +44,7 @@ from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveR
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_conductor.dependencies import build_object_store, get_warehouse
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

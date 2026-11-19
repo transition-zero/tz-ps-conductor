@@ -14,10 +14,10 @@ from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import get_object_store
-from tz_ps_composer.errors import RunValuesNotHeldError
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.errors import RunValuesNotHeldError
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _INPUT = build_handover_keys("workflow-run/run-1/solve/input")
 

@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from tz_ps_testing.supply_study import build_two_zone_network
 
-from tz_ps_composer import Network
-from tz_ps_composer.dependencies import clear_dependencies
+from tz_ps_conductor import Network
+from tz_ps_conductor.dependencies import clear_dependencies
 
 
 @pytest.fixture(autouse=True)

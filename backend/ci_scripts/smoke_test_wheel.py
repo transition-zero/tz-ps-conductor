@@ -22,7 +22,6 @@ from pathlib import Path
 _STARTUP_TIMEOUT_SECONDS = 120.0
 _INSTALL_TIMEOUT_SECONDS = 600.0
 _POLL_SECONDS = 0.5
-_RESERVED_PROJECT = "_unassigned"
 
 
 class SmokeTestError(Exception):
@@ -57,7 +56,7 @@ def smoke_test(wheel: Path) -> None:
         log = home / "serve.log"
         with log.open("w", encoding="utf-8") as output:
             server = subprocess.Popen(
-                [str(bin_dir / "tz-ps-composer"), "serve", "--no-open"]
+                [str(bin_dir / "tz-ps-conductor"), "serve", "--no-open"]
                 + ["--root", str(home / "root"), "--port", str(port)],
                 cwd=home,
                 env=_isolated_environment(home),
@@ -90,10 +89,10 @@ def _install(wheel: Path, location: Path) -> Path:
 
 
 def _isolated_environment(home: Path) -> dict[str, str]:
-    """`serve --root` refuses to run while TZ_PS_COMPOSER_CONFIG is set, and lays itself over
+    """`serve --root` refuses to run while TZ_PS_CONDUCTOR_CONFIG is set, and lays itself over
     `~/tz-ps-composer/config.json`, so both are kept from the developer's machine."""
     environment = {
-        key: value for key, value in os.environ.items() if key != "TZ_PS_COMPOSER_CONFIG"
+        key: value for key, value in os.environ.items() if key != "TZ_PS_CONDUCTOR_CONFIG"
     }
     environment["HOME"] = str(home)
     environment["USERPROFILE"] = str(home)
@@ -120,10 +119,7 @@ def _check_server(server: subprocess.Popen[bytes], base_url: str, version: str) 
     content_type, body = _get(f"{base_url}/api/projects")
     if not content_type.startswith("application/json"):
         raise SmokeTestError(f"/api/projects answered {content_type!r}: {body[:200]!r}")
-    names = [item["name"] for item in json.loads(body)["items"]]
-    if _RESERVED_PROJECT not in names:
-        raise SmokeTestError(f"/api/projects does not list {_RESERVED_PROJECT!r}: {names}")
-    print("/api/projects lists the reserved project", flush=True)
+    print("/api/projects answers", flush=True)
     _, body = _get(f"{base_url}/api/version")
     served = json.loads(body)
     if served["version"] != version:
@@ -135,7 +131,7 @@ def _wait_until_serving(server: subprocess.Popen[bytes], url: str) -> None:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if server.poll() is not None:
-            raise SmokeTestError(f"tz-ps-composer serve exited with {server.returncode}")
+            raise SmokeTestError(f"tz-ps-conductor serve exited with {server.returncode}")
         try:
             _get(url)
             return

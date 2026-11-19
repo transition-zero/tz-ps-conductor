@@ -19,9 +19,9 @@ from pathlib import Path
 import tz_ps_pypsa
 from tz_ps_datawarehouse.errors import ProjectNotFoundError
 
-from tz_ps_composer.dependencies import ENV_VAR
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import ENV_VAR
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT = "Demo"
 _NETWORK = "one-bus"

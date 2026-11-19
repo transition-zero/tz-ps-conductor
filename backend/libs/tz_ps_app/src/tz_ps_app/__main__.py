@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import socket
 import sys
@@ -14,13 +15,14 @@ from typing import Any, override
 
 import uvicorn
 from fastapi import FastAPI
+from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.seed import SAMPLE_PROJECT, seed
-from tz_ps_composer import (
+from tz_ps_conductor import (
     InvalidConfigError,
+    SeedResult,
     StorageRootInUseError,
     get_config,
     run_measures_backfill,
@@ -28,8 +30,9 @@ from tz_ps_composer import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
@@ -41,6 +44,7 @@ if sys.platform == "win32":
 
 ROOT_IN_USE_EXIT_CODE = 4
 BACKFILL_FAILED_EXIT_CODE = 1
+SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -58,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tz-ps-composer")
+    parser = argparse.ArgumentParser(prog="tz-ps-conductor")
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="serve the app and its API on one port")
@@ -72,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve_parser.set_defaults(run=serve)
 
-    seed_parser = commands.add_parser("seed", help="create a sample project to explore")
+    seed_parser = commands.add_parser("seed", help="create the demo project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
 
@@ -201,12 +205,29 @@ class _ReportingServer(uvicorn.Server):
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
-        await super().startup(sockets)
+        # uvicorn logs a failed bind as the exception itself, then exits without raising it.
+        bind_errors: list[OSError] = []
+
+        def _record_bind_error(record: logging.LogRecord) -> bool:
+            if isinstance(record.msg, OSError):
+                bind_errors.append(record.msg)
+            return True
+
+        uvicorn_logger = logging.getLogger("uvicorn.error")
+        uvicorn_logger.addFilter(_record_bind_error)
+        try:
+            await super().startup(sockets)
+        except SystemExit:
+            if bind_errors:
+                _write_startup_failed(bind_errors[0])
+            raise
+        finally:
+            uvicorn_logger.removeFilter(_record_bind_error)
         # The socket's own address, not the configured host: under port 0 a host that
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
-        print(f"Serving Composer at {url}", flush=True)
+        print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
@@ -237,11 +258,22 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Takes the storage root, so it refuses while a server holds it; that server writes
+    the demo project itself at its first start."""
     configure_run(parser, root=args.root)
-    if seed():
-        print(f"Created the {SAMPLE_PROJECT!r} project")
+    start_root_lock()
+    try:
+        result = write_demo_project()
+    finally:
+        stop_persistence()
+        stop_root_lock()
+    if result is SeedResult.FOUND_NO_DEMO_DATA:
+        print("No demo networks were built, so nothing was written", file=sys.stderr)
+        sys.exit(SEED_FOUND_NO_DEMO_DATA_EXIT_CODE)
+    if result is SeedResult.WROTE_THE_DEMO_PROJECT:
+        print(f"Created the {DEMO_PROJECT!r} project")
     else:
-        print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
+        print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
 
 
 def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

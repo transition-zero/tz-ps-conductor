@@ -1,0 +1,38 @@
+[project]
+name = "tz-ps-demo-data"
+version = "0.1.0"
+requires-python = ">=3.13,<3.15"
+# The demo project a server writes at its first start. It names the PyPSA framework, so it
+# cannot live in the conductor or in the HTTP adapter.
+dependencies = [
+    "tz-ps-conductor-backend",
+    "tz-ps-models",
+    "tz-ps-pypsa",
+]
+
+# Read by tz_ps_conductor.seed. Every install that serves a PyPSA network installs this
+# package, so every way of starting a server writes the demo project.
+[project.entry-points."tz_ps_conductor.demo_data"]
+conductor = "tz_ps_demo_data:build_demo_project"
+
+[dependency-groups]
+dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_demo_data"]
+
+[tool.uv.sources]
+tz-ps-conductor-backend = { workspace = true }
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-pypsa = { workspace = true }
+tz-ps-runner = { workspace = true }
+tz-ps-testing = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from tz_ps_composer import Network, NetworkSaveRefusedError, Project
-from tz_ps_composer.save_refusal import set_save_refusal, validate_save_is_allowed
+from tz_ps_conductor import Network, NetworkSaveRefusedError, Project
+from tz_ps_conductor.save_refusal import set_save_refusal, validate_save_is_allowed
 
 _REASON = "a workflow step changes the network it received; only the save step writes a version"
 

@@ -1,4 +1,4 @@
-import type { WorkflowRefusal } from "@tz-ps-composer/sdk/generated/model/workflowRefusal";
+import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 
 const PLACES: Record<string, string> = {

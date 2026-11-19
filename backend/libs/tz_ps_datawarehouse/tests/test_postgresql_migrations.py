@@ -34,6 +34,7 @@ KEYFRAME_TABLES = {"keyframe", "keyframe_component", "keyframe_value"}
 STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 IMPORT_STORE_TABLES = {"imports"}
+EXPORT_STORE_TABLES = {"exports"}
 WORKFLOW_RUN_STORE_TABLES = {
     "workflow_runs",
     "workflow_steps",
@@ -50,6 +51,7 @@ EVERY_TABLE = (
     | STAGING_TABLES
     | RUN_STORE_TABLES
     | IMPORT_STORE_TABLES
+    | EXPORT_STORE_TABLES
     | WORKFLOW_RUN_STORE_TABLES
     | WORKFLOW_TABLES
     | {ALEMBIC_VERSION}

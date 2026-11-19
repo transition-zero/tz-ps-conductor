@@ -9,7 +9,7 @@ from tz_ps_models import ComponentModel
 from tz_ps_models.float_array import FloatArray
 
 if TYPE_CHECKING:
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 # the reference loop counts a flow between zones only where the link carries it as DC
 # .

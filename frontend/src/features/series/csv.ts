@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import Papa from "papaparse";
 import { guardFormula, unguardFormula } from "#/lib/formula-guard";
 
@@ -96,10 +96,6 @@ function parseProblem({ code, row }: Papa.ParseError): string {
 			return `Row ${number}: a quoted value is not closed.`;
 		case "InvalidQuotes":
 			return `Row ${number}: a quoted value has text after its closing quote.`;
-		case "TooFewFields":
-			return `Row ${number} has too few columns.`;
-		case "TooManyFields":
-			return `Row ${number} has too many columns.`;
 		default:
 			return `Row ${number} could not be read.`;
 	}

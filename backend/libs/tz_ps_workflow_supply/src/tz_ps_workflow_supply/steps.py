@@ -8,7 +8,7 @@ from tz_ps_models import ComponentModel
 from tz_ps_models.float_array import FloatArray
 from tz_ps_workflow import HourlySeries, step
 
-from tz_ps_composer import ComponentHandle, Network
+from tz_ps_conductor import ComponentHandle, Network
 from tz_ps_workflow_supply._consumer import ConsumerPlan, ConsumerSettings, NewComponent
 from tz_ps_workflow_supply._import_share import CarrierSets, GridShare
 from tz_ps_workflow_supply._names import ConsumerNames

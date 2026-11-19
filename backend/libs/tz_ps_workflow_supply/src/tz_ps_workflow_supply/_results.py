@@ -10,7 +10,7 @@ from tz_ps_workflow_supply._names import ConsumerNames
 from tz_ps_workflow_supply.errors import ConsumerNotFoundError, UnreportablePremiumError
 
 if TYPE_CHECKING:
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 BUILT_CAPACITY: Final = "p_nom_opt"
 BUILT_ENERGY: Final = "e_nom_opt"

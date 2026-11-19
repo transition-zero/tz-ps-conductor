@@ -21,10 +21,10 @@ from tz_ps_workflow.errors import (
 from tz_ps_workflow.steps import load, save, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import get_object_store
-from tz_ps_composer.dependencies import get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _SAVED: Final = "data-centre-160"
 

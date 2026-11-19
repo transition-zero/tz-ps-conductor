@@ -36,6 +36,30 @@ test("the breadcrumbs follow the route down to a network", async () => {
 	).toHaveAttribute("aria-current", "page");
 });
 
+test("on a type's page only the project's crumb shrinks to fit, and the network's and type's are capped", async () => {
+	// Arrange
+	const location =
+		"/projects/Iberia%202035/networks/iberia-base/components/generators";
+
+	// Act
+	await renderWithRouter({ initialLocation: location });
+
+	// Assert
+	const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
+	const project = within(trail)
+		.getByRole("link", { name: "Iberia 2035" })
+		.closest("li");
+	const network = within(trail)
+		.getByRole("link", { name: "iberia-base" })
+		.closest("li");
+	const crumbs = within(trail).getAllByRole("listitem");
+	const type = crumbs[crumbs.length - 1];
+	expect(project).toHaveClass("min-w-0");
+	expect(project).not.toHaveClass("shrink-0");
+	expect(network).toHaveClass("shrink-0", "max-w-[40%]");
+	expect(type).toHaveClass("shrink-0", "max-w-[30%]");
+});
+
 test.each([
 	["/projects", "Projects"],
 	["/projects/Iberia%202035", "Iberia 2035"],
@@ -76,7 +100,7 @@ test.each(["/projects", "/projects/Iberia%202035"])(
 	},
 );
 
-test("the reserved project is shown as <No Project>, never by its token", async () => {
+test("_unassigned is shown by its name in the breadcrumbs", async () => {
 	// Arrange
 	const location = "/projects/_unassigned";
 
@@ -85,8 +109,7 @@ test("the reserved project is shown as <No Project>, never by its token", async 
 
 	// Assert
 	const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
-	expect(within(trail).getByText("<No Project>")).toBeInTheDocument();
-	expect(screen.queryByText("_unassigned")).not.toBeInTheDocument();
+	expect(within(trail).getByText("_unassigned")).toBeInTheDocument();
 });
 
 test("the theme toggle switches to the dark theme", async () => {
@@ -122,7 +145,7 @@ test("the chosen theme survives a reload", async () => {
 	).toBeInTheDocument();
 });
 
-test("the collapsed rail keeps the mark and the home link's name", async () => {
+test("hiding the rail moves the mark and the home link into the header", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 
@@ -133,7 +156,9 @@ test("the collapsed rail keeps the mark and the home link's name", async () => {
 
 	// Assert
 	const rail = screen.getByRole("complementary");
-	const home = within(rail).getByRole("link", { name: "Composer" });
+	expect(within(rail).queryByRole("link", { name: "Conductor" })).toBeNull();
+	const header = screen.getByRole("banner");
+	const home = within(header).getByRole("link", { name: "Conductor" });
 	expect(home.querySelector("svg")).toBeInTheDocument();
 	expect(
 		screen.getByRole("button", { name: "Show sidebar" }),

@@ -1,8 +1,8 @@
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import {
 	getListFrameworksMockHandler,
 	getListWorkflowVariableTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { type ReactNode, Suspense, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { framework, frameworkPage } from "#/test/fixtures";

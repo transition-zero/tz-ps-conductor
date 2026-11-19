@@ -17,7 +17,7 @@ from tz_ps_expressions import (
 from tz_ps_models import Framework, ProblemSeverity
 from tz_ps_models.expressions import Cells, ExpressionProblem, ValueLookup
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._graph import StepCall
 from tz_ps_workflow._references import Reference

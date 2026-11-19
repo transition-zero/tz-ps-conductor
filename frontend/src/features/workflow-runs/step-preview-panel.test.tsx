@@ -1,12 +1,12 @@
-import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getGetWorkflowRunStepPreviewMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getSaveWorkflowRunStepOutputMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import {

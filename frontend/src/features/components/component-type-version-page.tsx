@@ -4,15 +4,15 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useMemo, useState } from "react";
 import { track } from "#/features/product-tips/track";
 import { versionParams } from "#/features/series/series-read";

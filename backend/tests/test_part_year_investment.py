@@ -9,8 +9,8 @@ import tz_ps_pypsa
 from tz_ps_models import Framework, NetworkDocument, NetworkKey, PartYearInvestment
 from tz_ps_models.errors import PartYearInvestmentWarning
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 _TIMESTEPS = ["2030-01-01T00:00:00", "2030-01-01T03:00:00", "2030-01-01T06:00:00"]
 _WARNING = "investment costs are charged for 3 of the year's 8760 hours"

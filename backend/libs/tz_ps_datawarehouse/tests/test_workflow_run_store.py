@@ -1684,6 +1684,8 @@ def test_a_cutoff_in_another_zone_is_read_as_the_time_it_names(store: WorkflowRu
     and a run one hour inside its age would go."""
     ended = _create_ended(store, _RUN)
     ahead_of_utc = timezone(timedelta(hours=14))
-    one_hour_inside_its_age = (ended + _EVERY_RUN.kept_for - timedelta(hours=1)).astimezone(ahead_of_utc)
+    one_hour_inside_its_age = (ended + _EVERY_RUN.kept_for - timedelta(hours=1)).astimezone(
+        ahead_of_utc
+    )
 
     assert store.list_expired_runs(_EVERY_RUN, one_hour_inside_its_age) == []

@@ -452,10 +452,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
         assert not json_projects.exists("acme")
 
-    def test_materializing_the_unassigned_project_writes_its_record(self, tmp_path: Path) -> None:
+    def test_creating_the_unassigned_project_writes_its_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
 
-        git.projects.get("")
+        git.projects.create(ProjectModel(name=""))
 
         assert build_project_record_path(tmp_path, "").exists()
 

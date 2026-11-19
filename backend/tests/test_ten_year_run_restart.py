@@ -2,7 +2,7 @@
 
 The last "Done when" line of #1849: a service stopped during year 5 continues at year 5,
 and solves years 1 to 4 no more. It needs a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while year 5 solves, and starts it
+`tz-ps-conductor serve` in a child process, stops it while year 5 solves, and starts it
 again on the same storage, as `test_workflow_run_restart.py` does for milestone 1.
 """
 

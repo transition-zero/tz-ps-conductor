@@ -7,8 +7,8 @@ from tz_ps_expressions import list_derived_form_problems, parse_derived_value
 from tz_ps_models import DerivedValue, ProblemSeverity
 from tz_ps_models.expressions import ExpressionProblem
 
-from tz_ps_composer import Network
-from tz_ps_composer.expression_checks import list_derived_value_problems
+from tz_ps_conductor import Network
+from tz_ps_conductor.expression_checks import list_derived_value_problems
 
 
 @pytest.mark.parametrize(

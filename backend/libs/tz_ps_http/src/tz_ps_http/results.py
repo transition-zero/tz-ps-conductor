@@ -21,7 +21,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ValueKind
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import (
     ComponentOutputs,

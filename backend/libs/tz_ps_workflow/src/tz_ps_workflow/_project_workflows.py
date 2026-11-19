@@ -23,8 +23,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectStore
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._launch import (

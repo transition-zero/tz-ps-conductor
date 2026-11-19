@@ -1,17 +1,17 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunsMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -380,18 +380,24 @@ test("one page of runs shows no pager", async () => {
 	expect(within(section).queryByRole("navigation")).not.toBeInTheDocument();
 });
 
-test("a project with no workflow runs says so", async () => {
+test("a project with no workflow runs shows no Workflow runs section", async () => {
 	// Arrange
 	arrangeDemo();
-	arrangeRuns([]);
+	const asked = arrangeRuns([]);
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
 
 	// Assert
 	expect(
-		await within(await runsSection()).findByText("No workflow runs yet."),
+		await screen.findByTestId(gridTestId.rowNode("short-of-supply")),
 	).toBeInTheDocument();
+	await waitFor(() => expect(asked).toHaveLength(1));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Workflow runs" }),
+		).not.toBeInTheDocument(),
+	);
 });
 
 test("a list that cannot be read says so, and the networks still show", async () => {

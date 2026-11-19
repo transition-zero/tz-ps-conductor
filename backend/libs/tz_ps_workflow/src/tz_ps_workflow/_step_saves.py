@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import AuthoringStep, NetworkRef, SavedStepOutput, UnpinnedNetworkError
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 from tz_ps_workflow.errors import SaveTargetError
 
 SAVE_TITLE = "save from a workflow run"

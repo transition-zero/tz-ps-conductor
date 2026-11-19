@@ -1,34 +1,26 @@
-"""Revision 0030 names the workflow run of a solve."""
+"""Revision 0030 keeps the earlier run of a run from a step, and the run that a reused row
+reads."""
 
 from __future__ import annotations
 
-import pytest
+from datetime import UTC, datetime
+
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
-from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_datawarehouse.run_store import RunRequest
-from tz_ps_models import HandoverInput, HandoverKeys, HandoverTarget, ObjectKey
-
-_REVISION_BEFORE_THE_LINK = "0029"
-
-_SOLVE = "solve-before"
-
-_NETWORK_RUN = "network-run-before"
-
-
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
-
-
-_HANDOVER_REQUEST = RunRequest(
-    input=HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/wf-1/load")),
-    target=HandoverTarget(keys=_build_keys("workflow-run/wf-1/solve")),
-    method="optimize",
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
 )
+from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest
+
+_REVISION_BEFORE_THE_REUSE = "0029"
+
+_RUN = "workflow-run-before"
+
+_FROM_A_STEP = "workflow-run-from-a-step"
+
+_STARTED = datetime(2020, 1, 1, tzinfo=UTC)
 
 
 def _configuration(database_url: str) -> Config:
@@ -37,95 +29,72 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_run_at_0029(
-    database_url: str,
-    run_id: str,
-    *,
-    idempotency_key: str | None,
-    input_kind: str = "handover",
-    target_kind: str = "handover",
-) -> None:
+def _insert_run_and_step_at_0019(database_url: str) -> None:
+    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_REUSE)
     with create_engine(database_url).begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
-                "input_series_key, target_kind, target_topology_key, target_series_key, "
-                "network_project, network_name, network_version_id, idempotency_key, "
-                "solve_params_json, method, created_at) VALUES (:run_id, :input_kind, 'pypsa', "
-                "'in/topology.json', 'in/series.parquet', :target_kind, 'out/topology.json', "
-                "'out/series.parquet', 'Demo', 'one-bus', 'v1', :key, '{}', 'optimize', "
-                "'2020-01-01T00:00:00+00:00')"
+                "INSERT INTO workflow_runs (run_id, code_hash, values_json, status, created_at) "
+                "VALUES (:run_id, 'abc', '{}', 'running', :started_at)"
             ),
-            {
-                "run_id": run_id,
-                "input_kind": input_kind,
-                "target_kind": target_kind,
-                "key": idempotency_key,
-            },
+            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
+                "VALUES (:run_id, 'years/1', 'running', :started_at)"
+            ),
+            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
         )
 
 
-@pytest.fixture
-def at_0029(database_url: str) -> str:
-    command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_LINK)
-    return database_url
-
-
-def _read_workflow_run_id(database_url: str, run_id: str) -> str | None:
-    store = SqliteRunStore(database_url)
-    return store.get(run_id).workflow_run_id
-
-
-def test_a_solve_from_before_the_link_is_named_by_its_idempotency_key(at_0029: str) -> None:
-    _insert_run_at_0029(at_0029, _SOLVE, idempotency_key="workflow:wf-1:solve")
-
-    assert _read_workflow_run_id(at_0029, _SOLVE) == "wf-1"
-
-
-def test_a_step_key_that_holds_a_colon_still_names_the_run(at_0029: str) -> None:
-    _insert_run_at_0029(at_0029, _SOLVE, idempotency_key="workflow:wf-1:loop/1:solve")
-
-    assert _read_workflow_run_id(at_0029, _SOLVE) == "wf-1"
-
-
-def test_a_solve_with_no_idempotency_key_names_no_workflow_run(at_0029: str) -> None:
-    _insert_run_at_0029(at_0029, _SOLVE, idempotency_key=None)
-
-    assert _read_workflow_run_id(at_0029, _SOLVE) is None
-
-
-def test_a_network_run_with_a_forged_key_names_no_workflow_run(at_0029: str) -> None:
-    """A client can send any idempotency key, so the kinds must say it was a workflow
-    solve. ``POST /runs`` always writes a stored version into a new version."""
-    _insert_run_at_0029(
-        at_0029,
-        _NETWORK_RUN,
-        idempotency_key="workflow:wf-1:solve",
-        input_kind="stored-version",
-        target_kind="new-version",
-    )
-
-    assert _read_workflow_run_id(at_0029, _NETWORK_RUN) is None
-
-
-def test_a_key_that_names_no_run_after_the_prefix_names_no_workflow_run(at_0029: str) -> None:
-    _insert_run_at_0029(at_0029, _SOLVE, idempotency_key="workflow::solve")
-
-    assert _read_workflow_run_id(at_0029, _SOLVE) is None
-
-
-def test_the_downgrade_removes_the_link_and_keeps_the_runs(at_0029: str) -> None:
+def test_a_run_and_a_step_from_before_the_reuse_read_back_with_no_earlier_run(
+    database_url: str,
+) -> None:
     # Arrange
-    _insert_run_at_0029(at_0029, _SOLVE, idempotency_key="workflow:wf-1:solve")
-    store = SqliteRunStore(at_0029)
-    created = store.submit(_HANDOVER_REQUEST, workflow_run_id="wf-2").run_id
+    _insert_run_and_step_at_0019(database_url)
 
     # Act
-    command.downgrade(_configuration(at_0029), _REVISION_BEFORE_THE_LINK)
+    store = SqliteWorkflowRunStore(database_url)
 
     # Assert
-    columns = inspect(create_engine(at_0029)).get_columns("runs")
-    assert "workflow_run_id" not in {column["name"] for column in columns}
-    with create_engine(at_0029).connect() as connection:
-        run_ids = connection.execute(text("SELECT run_id FROM runs")).scalars().all()
-    assert sorted(run_ids) == sorted([_SOLVE, created])
+    request = store.get(_RUN).request
+    assert (request.from_run_id, request.from_step_key) == (None, None)
+    assert store.list_steps(_RUN) == [
+        StepRecord(step_key="years/1", status=StepStatus.RUNNING, started_at=_STARTED)
+    ]
+
+
+def test_the_downgrade_removes_the_reuse_and_keeps_the_runs_and_the_steps(
+    database_url: str,
+) -> None:
+    # Arrange
+    _insert_run_and_step_at_0019(database_url)
+    store = SqliteWorkflowRunStore(database_url)
+    request = WorkflowRunRequest(
+        code_hash="abc", values={}, from_run_id=_RUN, from_step_key="years/2"
+    )
+    store.create(_FROM_A_STEP, request, executor_id="e-1")
+    reused = StepRecord(
+        step_key="years/1",
+        status=StepStatus.REUSED,
+        started_at=_STARTED,
+        finished_at=_STARTED,
+        reused_from_run_id=_RUN,
+    )
+    store.record_steps(_FROM_A_STEP, [reused])
+
+    # Act
+    command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_REUSE)
+
+    # Assert
+    database = inspect(create_engine(database_url))
+    run_columns = {column["name"] for column in database.get_columns("workflow_runs")}
+    step_columns = {column["name"] for column in database.get_columns("workflow_steps")}
+    assert not {"from_run_id", "from_step_key"} & run_columns
+    assert "reused_from_run_id" not in step_columns
+    with create_engine(database_url).connect() as connection:
+        runs = connection.execute(text("SELECT run_id FROM workflow_runs")).scalars().all()
+        steps = connection.execute(text("SELECT run_id FROM workflow_steps")).scalars().all()
+    assert sorted(runs) == [_RUN, _FROM_A_STEP]
+    assert sorted(steps) == [_RUN, _FROM_A_STEP]

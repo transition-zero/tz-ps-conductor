@@ -16,8 +16,8 @@ from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import StepPreviewNotFoundError
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _GENERATOR_COUNT: Final = 25
 

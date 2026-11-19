@@ -10,8 +10,8 @@ from tz_ps_workflow import Var, Workflow, WorkflowRun, list_saved_versions
 from tz_ps_workflow.steps import load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _SAVED: Final = "data-centre-160"
 

@@ -1,7 +1,7 @@
 """A workflow run continues after the service restarts, and repeats no step that ended.
 
 Three "Done when" lines of milestone 5 of #817 need a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while pass 3 solves, and starts it
+`tz-ps-conductor serve` in a child process, stops it while pass 3 solves, and starts it
 again on the same storage. Decision 10 of #1439 chose it.
 """
 

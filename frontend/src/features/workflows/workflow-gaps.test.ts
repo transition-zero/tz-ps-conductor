@@ -1,5 +1,5 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
 import { workflowStepDescription } from "#/test/fixtures";
 import { listWorkflowGaps } from "./workflow-gaps";

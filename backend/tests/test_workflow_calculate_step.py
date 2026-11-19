@@ -20,7 +20,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow.errors import ExpressionGapError
 from tz_ps_workflow.steps import Scale, calculate, load, solve, update_constraint
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
 _STUB_FRAMEWORK: Final = "stub-fw"

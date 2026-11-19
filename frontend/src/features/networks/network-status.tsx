@@ -1,4 +1,4 @@
-import type { NetworkStatus as Status } from "@tz-ps-composer/sdk/generated/model/networkStatus";
+import type { NetworkStatus as Status } from "@tz-ps-conductor/sdk/generated/model/networkStatus";
 import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";
 
 const TONE: Record<Status, Tone> = {

@@ -10,7 +10,7 @@ from tz_ps_workflow._reports import build_report as build_report_of
 from tz_ps_workflow.errors import UnreadableResultError
 from tz_ps_workflow.steps import ComponentResult, Objective, SolveResult, read_results
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _OBJECTIVE: Final = 1234.5
 

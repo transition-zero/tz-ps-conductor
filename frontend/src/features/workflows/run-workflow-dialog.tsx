@@ -1,7 +1,7 @@
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import { useListNetworks } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useCreateWorkflowRun } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { useListNetworks } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useCreateWorkflowRun } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useRef, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { isWorkflowRunInFlight } from "#/features/workflow-runs/workflow-run-status";

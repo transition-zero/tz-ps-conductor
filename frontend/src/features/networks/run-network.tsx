@@ -1,24 +1,24 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkMethodsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
 	useCreateRun,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -307,7 +307,8 @@ export function RunNetworkButton({
 				[
 					refused.form,
 					...Object.entries(refused.fields).map(
-						([name, message]) => `${optionLabel(name)}: ${message}`,
+						([name, message]) =>
+							`${optionLabel(options ?? [], name)}: ${message}`,
 					),
 				]
 					.filter((line) => line !== undefined)

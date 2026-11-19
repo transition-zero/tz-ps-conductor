@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkResults } from "@tz-ps-composer/sdk/generated/model/networkResults";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkResults } from "@tz-ps-conductor/sdk/generated/model/networkResults";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -13,11 +13,11 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -242,7 +242,7 @@ function tab(name: "Log") {
 	return screen.getByRole("tab", { name });
 }
 
-test("a queued run names itself, its status, the network and version it solves, linking to that version's page, and when it was submitted", async () => {
+test("a queued run names itself, its status, the network and version it solves, linking to that version's page, when it was submitted, and its id beside its Copy button", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -253,8 +253,11 @@ test("a queued run names itself, its status, the network and version it solves, 
 	// Assert
 	const heading = screen.getByRole("heading", { level: 1 });
 	await waitFor(() => expect(heading).toHaveTextContent("Optimize run of v9"));
-	expect(header().getByText(ID)).toBeInTheDocument();
-	expect(header().getByRole("button", { name: "Copy" })).toBeInTheDocument();
+	const idWithCopy = header().getByText(ID).parentElement as HTMLElement;
+	expect(
+		within(idWithCopy).getByRole("button", { name: "Copy" }),
+	).toBeInTheDocument();
+	expect(idWithCopy).not.toHaveTextContent("Queued");
 	expect(header().getByText("Queued")).toBeInTheDocument();
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),

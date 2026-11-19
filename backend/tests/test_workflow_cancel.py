@@ -26,9 +26,9 @@ from tz_ps_testing.workflow_runs import (
 from tz_ps_workflow import Output, StepOutputNotRecordedError, Var, Workflow
 from tz_ps_workflow.steps import load, save, solve
 
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 

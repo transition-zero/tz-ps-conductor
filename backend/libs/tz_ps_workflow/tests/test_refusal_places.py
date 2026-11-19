@@ -108,7 +108,7 @@ def test_the_message_of_a_refusal_is_unchanged() -> None:
 
 
 _NET_MAKING_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 from tz_ps_workflow import step
 

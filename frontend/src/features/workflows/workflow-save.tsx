@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import {
 	useCreateWorkflow,
 	useSaveWorkflow,
-} from "@tz-ps-composer/sdk/generated/workflows/workflows";
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
 import { Alert, AlertDescription } from "#/ui/components/alert";

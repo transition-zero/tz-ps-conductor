@@ -44,10 +44,10 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies, get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 

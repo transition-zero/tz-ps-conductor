@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import math
+import mimetypes
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -15,6 +16,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, contextmanager
+from functools import partial
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
@@ -29,7 +31,7 @@ from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.datastructures import Headers
 from starlette.routing import Match
-from starlette.types import Scope
+from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     ImportStore,
@@ -67,6 +69,7 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
+    NetworkExport,
     NetworkImport,
     NetworkNoSeries,
     NetworkOrder,
@@ -106,7 +109,13 @@ from tz_ps_models import (
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
-from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
+from tz_ps_ports import (
+    ExportExecutor,
+    ImportExecutor,
+    LoadFailureReason,
+    ObjectStore,
+    SeekableBinaryStream,
+)
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
@@ -131,12 +140,13 @@ from tz_ps_workflow.graph import (
     read_run_graph,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
     InvalidComponentAttributesError,
     Network,
+    NetworkExports,
     NetworkImports,
     Project,
     ProjectFactory,
@@ -151,24 +161,27 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.capabilities import Capabilities
-from tz_ps_composer.component_handle import build_value_shape_error
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     build_capabilities,
+    build_network_exports,
+    get_export_executor,
     get_object_store,
     get_run_retention,
     get_workflow_run_store,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.expression_checks import validate_constraints
-from tz_ps_composer.measures_backfill import read_measure_status
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
-from tz_ps_composer.release import get_release
-from tz_ps_composer.series_csv import WideSeriesCsv
-from tz_ps_composer.series_read import NetworkSeriesRead
-from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
-from tz_ps_composer.version_comparison import (
+from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
+from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.series_csv import WideSeriesCsv
+from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
@@ -254,6 +267,10 @@ def get_import_executor_dependency() -> ImportExecutor:
     return get_import_executor()
 
 
+def get_export_executor_dependency() -> ExportExecutor:
+    return get_export_executor()
+
+
 def get_workflow_run_store_dependency() -> WorkflowRunStore:
     return get_workflow_run_store()
 
@@ -317,6 +334,14 @@ def build_network_imports_dependency(
 
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
+ExportExecutorDep = Annotated[ExportExecutor, Depends(get_export_executor_dependency)]
+
+
+def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExports:
+    return build_network_exports(executor)
+
+
+NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
@@ -344,6 +369,7 @@ ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validat
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 # A step key holds `/`, which no path parameter of OpenAPI can, so it goes in the query.
 StepKeyQuery = Annotated[
@@ -510,13 +536,19 @@ def create_network(
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = projects.get(project)
-    network = Network(name=body.name, framework=body.framework)
-    network.timesteps = body.timesteps
-    network.description = body.description
-    network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-    validate_constraints(network.model)
-    owner.save_network(network, title="create network", description=_build_request_note(request))
+
+    def save(owner: Project) -> Project:
+        network = Network(name=body.name, framework=body.framework)
+        network.timesteps = body.timesteps
+        network.description = body.description
+        network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
+        validate_constraints(network.model)
+        owner.save_network(
+            network, title="create network", description=_build_request_note(request)
+        )
+        return owner
+
+    owner = run_in_project(projects, project, save)
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
     )
@@ -689,7 +721,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
-            title="replace timesteps",
+            title=body.title or "replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
@@ -727,7 +759,7 @@ def write_network_constraints(
         info = projects.get(project).update_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
-            title="replace constraints",
+            title=body.title or "replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -747,9 +779,13 @@ def write_network_constraints(
     ),
 )
 def get_network_snapshot_weightings(
-    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects, version)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.NetworkSnapshotWeightings(
@@ -786,7 +822,7 @@ def write_network_snapshot_weightings(
         info = projects.get(project).update_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
-            title="replace snapshot weightings",
+            title=body.title or "replace snapshot weightings",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -827,7 +863,7 @@ def write_network_derived_values(
         info = projects.get(project).update_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
-            title="replace derived values",
+            title=body.title or "replace derived values",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -3386,7 +3422,7 @@ def _validate_numeric_attributes(
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
     model refuses keeps the model's entry alone."""
-    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # The conductor refuses a boolean too, but a refused build of the values never reaches
     # a curve's breakpoints, so the whole body is checked here.
     booleans = {
         failure.attribute: failure
@@ -3498,11 +3534,11 @@ IMPORT_FILE_PART = "file"
     tags=["imports"],
     description=(
         "Upload a network file to import as version 1 of a new network. The file is the "
-        "form's one part; the network's name, framework, title and description travel in "
+        "form's one part; the network's name, file format, title and description travel in "
         "the query. The import is queued and runs as a job: poll the Location until it "
-        "ends. A missing project, a name the project holds and a framework this "
-        "deployment cannot read are refused before the file is kept, as is a file over "
-        "the server's size limit."
+        "ends. A missing project, a name the project holds and a format this deployment "
+        "cannot import are refused before the file is kept, as is a file over the "
+        "server's size limit."
     ),
     # Stated here because the route reads the form as it streams rather than through
     # FastAPI, which would leave nothing to describe it from.
@@ -3526,7 +3562,7 @@ IMPORT_FILE_PART = "file"
 async def import_network(
     project: ProjectSegment,
     name: Annotated[schemas.AddressableName, Query()],
-    framework: Annotated[schemas.TrimmedName, Query()],
+    file_format: Annotated[schemas.TrimmedName, Query(alias="format")],
     request: Request,
     response: Response,
     imports: NetworkImportsDep,
@@ -3543,7 +3579,7 @@ async def import_network(
             project,
             name,
             part.chunks,
-            framework=framework,
+            file_format=file_format,
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
@@ -3566,6 +3602,176 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
     return _build_import_resource(imports.get(import_id), imports.projects)
 
 
+@router.post(
+    "/imports/{id}:cancel",
+    operation_id="cancel_import",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkImport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["imports"],
+    description=(
+        "Cancel a queued or running import. The import reads as `cancelled` at once; a "
+        "running one stops before its next step and deletes any network it saved, which is "
+        "why the answer is 202. Cancelling a cancelled import changes nothing. An import "
+        "that succeeded or failed, or whose saved network holds a version another write "
+        "added, is refused with 409 `import-finished`."
+    ),
+)
+def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:
+    return _build_import_resource(imports.cancel(import_id), imports.projects)
+
+
+# -- exports -----------------------------------------------------------------
+
+OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
+NETCDF_MEDIA_TYPE = "application/x-netcdf"
+_EXPORT_CHUNK_BYTES = 1024 * 1024
+
+
+@router.post(
+    "/projects/{project}/networks/{name}:export",
+    operation_id="export_network",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["exports"],
+    description=(
+        "Export one version of the network to one file, in a format of the network's own "
+        "framework. The export is queued and runs as a job: poll the Location until it "
+        "ends, then download its file. A missing network or version, and a format this "
+        "deployment cannot export for the network's framework, are refused."
+    ),
+)
+def export_network(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    file_format: Annotated[schemas.TrimmedName, Query(alias="format")],
+    response: Response,
+    exports: NetworkExportsDep,
+    version: VersionQuery = None,
+) -> schemas.NetworkExport:
+    submitted = exports.submit(project, name, file_format=file_format, version_id=version)
+    response.headers["Location"] = _build_path("exports", submitted.export_id)
+    return _build_export_resource(submitted)
+
+
+@router.get(
+    "/exports/{id}",
+    operation_id="get_export",
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404),
+    tags=["exports"],
+)
+def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
+    return _build_export_resource(exports.get(export_id))
+
+
+@router.post(
+    "/exports/{id}:cancel",
+    operation_id="cancel_export",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkExport,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["exports"],
+    description=(
+        "Cancel a queued or running export. The export reads as `cancelled` at once; a "
+        "running one stops the write of its file, which is why the answer is 202. Every "
+        "object the export left, its file included, is deleted. Cancelling a cancelled "
+        "export changes nothing. An export that succeeded or failed is refused with 409 "
+        "`export-finished`."
+    ),
+)
+def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
+    return _build_export_resource(exports.cancel(export_id))
+
+
+@router.get(
+    "/exports/{id}/file",
+    operation_id="get_export_file",
+    responses={
+        200: {
+            "content": {
+                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+            }
+        },
+        **schemas.build_problem_responses(404, 409, 410),
+    },
+    response_class=StreamingResponse,
+    tags=["exports"],
+    description=(
+        "The export's file, as an attachment named for the network and the format's file "
+        "extension. A full download deletes the file, and so does a restart of the server; "
+        "a download that breaks keeps it."
+    ),
+)
+def get_export_file(export_id: ExportIdSegment, exports: NetworkExportsDep) -> StreamingResponse:
+    exported, stream = exports.open_file(export_id)
+    file_name = exported.request.file_name
+    return _DeleteWhenSentResponse(
+        _iterate_export_file(stream),
+        on_sent=partial(exports.discard_file, export_id),
+        # guess_file_type, not guess_type: the latter reads its argument as a URL, and a
+        # network name may hold ':' and ',', which would let the name choose the media type.
+        media_type=mimetypes.guess_file_type(file_name)[0] or OCTET_STREAM_MEDIA_TYPE,
+        headers={"Content-Disposition": _build_attachment_disposition(file_name)},
+    )
+
+
+class _DeleteWhenSentResponse(StreamingResponse):
+    """Not a ``BackgroundTask``: under ASGI 2.3, which uvicorn speaks, Starlette runs one
+    after a disconnect too. Not inside ``stream_response``: the server's ``http.disconnect``
+    that follows the last frame cancels it."""
+
+    def __init__(
+        self,
+        content: Iterator[bytes],
+        *,
+        on_sent: Callable[[], None],
+        media_type: str,
+        headers: Mapping[str, str],
+    ) -> None:
+        super().__init__(content, media_type=media_type, headers=headers)
+        self._on_sent = on_sent
+        self._is_sent = False
+
+    @override
+    async def stream_response(self, send: Send) -> None:
+        await super().stream_response(send)
+        self._is_sent = True
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await super().__call__(scope, receive, send)
+        if self._is_sent:
+            await asyncio.to_thread(self._on_sent)
+
+
+def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
+    with stream:
+        while chunk := stream.read(_EXPORT_CHUNK_BYTES):
+            yield chunk
+
+
+def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+    request = exported.request
+    outcome = exported.outcome
+    return schemas.NetworkExport(
+        id=exported.export_id,
+        status=exported.status,
+        project=serialize_project_name(request.project),
+        name=request.name,
+        version_id=request.version_id,
+        framework=request.framework,
+        format=request.format,
+        file_name=request.file_name,
+        submitted_at=exported.created_at,
+        started_at=exported.started_at,
+        finished_at=exported.finished_at,
+        error=outcome.detail if outcome else None,
+        failure_reason=outcome.failure_reason if outcome else None,
+    )
+
+
 _NETWORK_FILE_WARNING = "network-file-warning"
 _NETWORK_FILE_VALUE_LEFT_OUT = "network-file-value-left-out"
 
@@ -3578,9 +3784,11 @@ def _build_import_resource(
     return schemas.NetworkImport(
         id=imported.import_id,
         status=imported.status,
+        phase=imported.phase,
         project=serialize_project_name(request.project),
         name=request.name,
         framework=request.framework,
+        format=request.format,
         file_name=request.file_name,
         submitted_at=imported.created_at,
         started_at=imported.started_at,
@@ -4524,9 +4732,9 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
 
 
 def _get_network_without_series_values(
-    project: str, name: str, projects: ProjectFactory
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return projects.get(project).get_network_without_series_values(name)
+    return projects.get(project).get_network_without_series_values(name, version_id=version_id)
 
 
 def _get_network_no_series(

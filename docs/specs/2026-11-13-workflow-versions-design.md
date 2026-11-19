@@ -475,7 +475,7 @@ it is.
 
 ### 4. #1999 — Where the Python calls for a stored workflow live — **Decided**
 
-The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, below
+The principle of #817 is "fluent API first". `Project` is in `tz_ps_conductor`, below
 `tz_ps_workflow`, so `Project` cannot return a `Workflow`.
 
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`

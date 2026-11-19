@@ -5,17 +5,17 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { getGetWorkflowRunQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { useRunTitle } from "#/features/runs/run-title";
 import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
@@ -87,7 +87,7 @@ export function ShellBreadcrumbs() {
 				{project !== undefined && (
 					<Crumb>
 						<PickerCrumb
-							label={projectLabel(project)}
+							label={project}
 							link={
 								name === undefined ? undefined : (
 									<Link to="/projects/$project" params={{ project }} />
@@ -100,7 +100,7 @@ export function ShellBreadcrumbs() {
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && (
-					<Crumb>
+					<Crumb className="max-w-[40%] shrink-0">
 						<PickerCrumb
 							label={name}
 							link={
@@ -159,7 +159,7 @@ export function ShellBreadcrumbs() {
 						</Crumb>
 					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
-					<Crumb>
+					<Crumb className="max-w-[30%] shrink-0">
 						<PickerCrumb
 							label={
 								<NetworkTypeLabel
@@ -223,7 +223,7 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 						}
 						className="min-w-0 truncate"
 					>
-						<CrumbText>{projectLabel(run.project)}</CrumbText>
+						<CrumbText>{run.project}</CrumbText>
 					</BreadcrumbLink>
 				</Crumb>
 			)}
@@ -234,11 +234,21 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 	);
 }
 
-function Crumb({ children }: { children: ReactNode }) {
+// Only the project's crumb shrinks to fit: a share of the shrinking, however small, cuts
+// a crumb's last letter, and a shared one cuts a short type to a letter.
+function Crumb({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) {
 	return (
 		<>
 			<BreadcrumbSeparator>/</BreadcrumbSeparator>
-			<BreadcrumbItem className="min-w-0">{children}</BreadcrumbItem>
+			<BreadcrumbItem className={cn("min-w-0", className)}>
+				{children}
+			</BreadcrumbItem>
 		</>
 	);
 }

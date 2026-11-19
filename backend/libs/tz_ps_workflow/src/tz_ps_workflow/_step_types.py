@@ -13,7 +13,7 @@ from typing import Annotated, Any, Final, Union, get_args, get_origin
 from pydantic import BaseModel, JsonValue
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._expressions import OneNumberOver
 from tz_ps_workflow._step_definition import is_step_enum

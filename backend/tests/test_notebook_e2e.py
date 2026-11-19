@@ -13,7 +13,7 @@ import nbformat
 import pytest
 from nbclient import NotebookClient
 
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_conductor.dependencies import ENV_VAR
 
 _NOTEBOOK = Path(__file__).resolve().parents[1] / "test_book.ipynb"
 _KERNEL = "python3"

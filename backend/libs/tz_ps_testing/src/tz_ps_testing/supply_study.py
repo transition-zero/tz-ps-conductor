@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from tz_ps_models.float_array import FloatArray
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 if TYPE_CHECKING:
     import pypsa

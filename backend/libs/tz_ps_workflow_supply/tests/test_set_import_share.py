@@ -13,7 +13,7 @@ from tz_ps_workflow import HourlySeries, TimestepsMismatchError
 from tz_ps_workflow_supply import ConsumerNotFoundError
 from tz_ps_workflow_supply.steps import Technology, add_consumer, set_import_share
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _SHARE = tuple(float(hour % 4) / 4.0 for hour in range(STUDY_HOURS))
 

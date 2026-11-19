@@ -1,4 +1,4 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { useSyncExternalStore } from "react";
 
 export interface WorkflowDraft {

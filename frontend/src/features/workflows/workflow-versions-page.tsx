@@ -4,15 +4,15 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
-import type { StoredWorkflowVersion } from "@tz-ps-composer/sdk/generated/model/storedWorkflowVersion";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { StoredWorkflowVersion } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowVersion";
 import {
 	getListWorkflowVersionsQueryKey,
 	getWorkflow,
 	listWorkflowVersions,
 	useListWorkflowVersions,
 	useRestoreWorkflowVersion,
-} from "@tz-ps-composer/sdk/generated/workflows/workflows";
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { formatMoment } from "#/features/runs/run-format";

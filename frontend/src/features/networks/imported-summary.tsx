@@ -1,8 +1,8 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useRef } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { formatCount, plural } from "#/lib/format-number";
@@ -51,9 +51,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 		(warning) => warning.type === VALUE_LEFT_OUT,
 	).length;
 
-	const lacksConstraints =
-		imported.file_name.toLowerCase().endsWith(".nc") &&
-		(imported.network.constraints ?? []).length === 0;
+	const lacksConstraints = (imported.network.constraints ?? []).length === 0;
 
 	const dismiss = () =>
 		void navigate({
@@ -79,9 +77,7 @@ export function ImportedSummary({ network }: { network: Network }) {
 					))}
 				</ul>
 				<div>{axisLine(imported.network.timesteps ?? [])}</div>
-				{lacksConstraints && (
-					<div>Custom constraints aren't carried by .nc files.</div>
-				)}
+				{lacksConstraints && <div>The file holds no custom constraints.</div>}
 				{leftOut > 0 && (
 					<div className="text-foreground">
 						{imported.dropped_warnings > 0 && "At least "}

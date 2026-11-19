@@ -1,12 +1,13 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
 	getRestoreNetworkVersionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
@@ -51,6 +52,7 @@ function capabilities(networkHistory: boolean) {
 		run_measures: capability,
 		workflow_runs: capability,
 		run_history: capability,
+		network_files: { ...capability, formats: [] },
 	});
 }
 
@@ -164,7 +166,7 @@ test("Filter versions keeps the recent versions whose number or title match", as
 
 test("the version list is read only once the badge's menu opens", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByText("V5");
 	expect(versionReads).toBe(0);
 
@@ -254,24 +256,101 @@ test("picking v1 in the badge menu opens it read-only with Restore in the row", 
 	);
 
 	// Assert
-	expect(await screen.findByText("V1 · Read-only")).toBeVisible();
+	expect(await screen.findByText("V1 · Initial version")).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/id1`);
 	expect(
 		screen.getByRole("button", { name: "Restore this version…" }),
 	).toBeVisible();
 });
 
-test("Make a copy… is disabled", async () => {
+test("on an earlier version the badge shows the lock and the version's title, in full in its title", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id3` });
+
+	// Assert
+	expect(await screen.findByText("V3 · Cheaper batteries")).toBeVisible();
+	expect(badge().querySelector("svg.lucide-lock")).not.toBeNull();
+	expect(badge()).toHaveAttribute("title", "Cheaper batteries");
+});
+
+test("on an untitled earlier version the badge reads its number alone", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
+	versions = versions.map((each) =>
+		each.version_id === "id3" ? { ...each, title: "" } : each,
+	);
 
 	// Act
-	const menu = await openMenu();
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id3` });
+
+	// Assert
+	expect(await screen.findByText("V3")).toBeVisible();
+	expect(badge().querySelector("svg.lucide-lock")).not.toBeNull();
+	expect(badge()).not.toHaveAttribute("title");
+});
+
+test("on an earlier version the badge's name says it is read-only", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id3` });
 
 	// Assert
 	expect(
+		await within(screen.getByRole("banner")).findByRole("button", {
+			name: "Version 3, read-only, open versions",
+		}),
+	).toBeVisible();
+});
+
+test("on the current version the badge reads its number, unlocked, with its usual name", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByText("V5")).toBeVisible();
+	expect(badge()).toHaveAccessibleName("Version 5, open versions");
+	expect(badge().querySelector("svg.lucide-lock")).toBeNull();
+	expect(badge()).not.toHaveAttribute("title");
+});
+
+test("Make a copy… opens the copy dialog for this network", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
 		await menu.findByRole("menuitem", { name: "Make a copy…" }),
-	).toHaveAttribute("aria-disabled", "true");
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("Name")).toHaveValue("zonal · copy");
+});
+
+test("Make a copy… on an earlier version proposes the version being viewed", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({ items: [], total: 0, limit: 200, offset: 0 }),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1/map` });
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("From version")).toHaveTextContent(
+		"v1 · Initial version",
+	);
 });
 
 test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {

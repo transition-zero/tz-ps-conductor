@@ -1,11 +1,11 @@
-import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
-import { getGetProjectMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflows/workflows.msw";
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {

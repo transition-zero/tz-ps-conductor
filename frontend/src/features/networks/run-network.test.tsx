@@ -1,20 +1,20 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkMethodsMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunMockHandler,
 	getListNetworkMethodsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -1992,7 +1992,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	const help = await dialog.findByRole("button", { name: "About Solver" });
 	expect(
 		dialog.queryByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).not.toBeInTheDocument();
 
@@ -2003,7 +2003,7 @@ test("a solve option's help button shows its description, which the dialog asks 
 	expect(help).toHaveAttribute("aria-expanded", "true");
 	expect(
 		dialog.getByText(
-			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 		),
 	).toBeVisible();
 });
@@ -2457,6 +2457,22 @@ test("Run… puts Method on top at the default method, with that method's option
 	expect(dialog.queryByLabelText("X tol")).not.toBeInTheDocument();
 });
 
+test("an option shows the label the server gave it, and its name where it gave none", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+
+	// Assert
+	expect(await dialog.findByLabelText("Tolerance")).toBeVisible();
+	expect(dialog.queryByLabelText("X tol")).not.toBeInTheDocument();
+	expect(dialog.getByRole("checkbox", { name: "Use seed" })).toBeVisible();
+});
+
 test("Method's help button shows the chosen method's description", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -2625,8 +2641,8 @@ test("a repeat of the same method and options is refused, while another method o
 	expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled();
 
 	// Act
-	await userEvent.clear(dialog.getByLabelText("X tol"));
-	await userEvent.type(dialog.getByLabelText("X tol"), "0.001");
+	await userEvent.clear(dialog.getByLabelText("Tolerance"));
+	await userEvent.type(dialog.getByLabelText("Tolerance"), "0.001");
 
 	// Assert
 	expect(

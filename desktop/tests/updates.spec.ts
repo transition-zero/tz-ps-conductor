@@ -190,7 +190,7 @@ test("asks the public feed with no token, and says updates are unavailable when 
 function realUpdater(): Updater {
 	const updater = new electronUpdater.NsisUpdater(null, {
 		version: "1.2.0",
-		name: "Composer",
+		name: "Conductor",
 		isPackaged: true,
 		appUpdateConfigPath: path.join(scratch, "app-update.yml"),
 		userDataPath: scratch,

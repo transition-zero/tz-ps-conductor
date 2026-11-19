@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { PreviewTable } from "@tz-ps-composer/sdk/generated/model/previewTable";
-import type { StepPreview } from "@tz-ps-composer/sdk/generated/model/stepPreview";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import { getGetWorkflowRunStepPreviewQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { PreviewTable } from "@tz-ps-conductor/sdk/generated/model/previewTable";
+import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import { getGetWorkflowRunStepPreviewQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useEffect, useState } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";

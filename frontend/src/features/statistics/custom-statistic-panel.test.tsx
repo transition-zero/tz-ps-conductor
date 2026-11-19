@@ -1,19 +1,19 @@
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { DerivedValueResults } from "@tz-ps-composer/sdk/generated/model/derivedValueResults";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
+import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
+import type { DerivedValueResults } from "@tz-ps-conductor/sdk/generated/model/derivedValueResults";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { network, run, runPage, version } from "#/test/fixtures";
@@ -476,6 +476,7 @@ test("Save writes the list, closes the panel and shows the new row", async () =>
 					description: "",
 				},
 			],
+			title: "Add custom statistic Total",
 		},
 	]);
 	await waitFor(() =>
@@ -575,7 +576,12 @@ test("Delete in the panel asks first, then writes the list without the statistic
 	expect(
 		await screen.findByText("Deleted custom statistic Mean price."),
 	).toBeVisible();
-	expect(state.written).toEqual([{ derived_values: [FACTOR] }]);
+	expect(state.written).toEqual([
+		{
+			derived_values: [FACTOR],
+			title: "Delete custom statistic Mean price",
+		},
+	]);
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Edit custom statistic" }),

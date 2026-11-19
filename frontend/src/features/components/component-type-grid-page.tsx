@@ -1,7 +1,9 @@
 import {
 	ChartLineIcon,
+	CheckSquareIcon,
 	CursorTextIcon,
 	PlusIcon,
+	SquareIcon,
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
@@ -11,15 +13,16 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSnapshotWeightingsQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
@@ -56,7 +59,7 @@ import { useDeleteComponents } from "./delete/use-delete-components";
 import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
-import { planCells, toastSkipped } from "./grid/bulk-edit";
+import { planCells, tickCells, toastSkipped } from "./grid/bulk-edit";
 import {
 	ColumnChooser,
 	outputNames,
@@ -77,6 +80,7 @@ import {
 	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
+	isBool,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
@@ -393,12 +397,37 @@ export function ComponentTypeGridPage({
 	useLayoutEffect(() => {
 		latest.current = { rows, fields, series, edits };
 	});
-	const writeCells = useCallback((cells: readonly PastedCell[]) => {
-		const { rows, fields, series, edits } = latest.current;
-		const { writes, skipped } = planCells(cells, rows, fields, series);
-		edits.editCells(writes);
-		toastSkipped(skipped);
-	}, []);
+	const writeCells = useCallback(
+		(cells: readonly PastedCell[], checkboxesOnly = false) => {
+			const { rows, fields, series, edits } = latest.current;
+			const { writes, skipped } = planCells(
+				cells,
+				rows,
+				fields,
+				series,
+				checkboxesOnly,
+			);
+			edits.editCells(writes);
+			toastSkipped(skipped);
+		},
+		[],
+	);
+	const tickRange = useCallback(
+		(range: CellRange, mode: boolean | "toggle") => {
+			const { rows, fields, series } = latest.current;
+			writeCells(tickCells(range, rows, fields, series, mode), true);
+		},
+		[writeCells],
+	);
+	const holdsCheckbox = (range: CellRange) =>
+		fields.some((field) => isBool(field) && range.colIds.includes(field.name));
+	const spaceOnRange = (range: CellRange) => {
+		if (!holdsCheckbox(range)) {
+			return false;
+		}
+		tickRange(range, "toggle");
+		return true;
+	};
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (range: CellRange): DataGridMenuItem[] => {
 		const ids = new Set(range.rowIds);
@@ -428,8 +457,23 @@ export function ComponentTypeGridPage({
 						},
 					]
 				: [];
+		const ticking = holdsCheckbox(range)
+			? [
+					{
+						label: "Tick",
+						icon: <CheckSquareIcon />,
+						onSelect: () => tickRange(range, true),
+					},
+					{
+						label: "Untick",
+						icon: <SquareIcon />,
+						onSelect: () => tickRange(range, false),
+					},
+				]
+			: [];
 		return [
 			...addSeries,
+			...ticking,
 			{
 				label: "Set selected cells…",
 				icon: <CursorTextIcon />,
@@ -452,13 +496,20 @@ export function ComponentTypeGridPage({
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
 	);
+	const weightings = useQuery({
+		...getGetNetworkSnapshotWeightingsQueryOptions(project, network),
+		enabled: costField !== undefined,
+	});
+	const weightingsCurrent =
+		weightings.data !== undefined && weightings.data.version_id === versionId;
 	const costLength = fields.find((field) => field.name === "length");
+	const costMaxHours = fields.find((field) => field.name === "max_hours");
 	const costRows = useMemo(
 		() =>
 			costField === undefined
 				? []
-				: bulkRows(selectedRows, costField, costLength, series),
-		[selectedRows, costField, costLength, series],
+				: bulkRows(selectedRows, costField, costLength, costMaxHours, series),
+		[selectedRows, costField, costLength, costMaxHours, series],
 	);
 
 	const headerNotes = useMemo(
@@ -573,6 +624,7 @@ export function ComponentTypeGridPage({
 					onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
 					menuItems={menuItems}
 					onUndo={undo}
+					onCellRangeSpace={spaceOnRange}
 					onPaste={writeCells}
 					filterPlaceholder="Filter rows…"
 					exportName={`${network}-${type}`}
@@ -593,7 +645,22 @@ export function ComponentTypeGridPage({
 									{...(costLength === undefined
 										? {}
 										: { lengthLabel: costLength.display_name })}
+									{...(costMaxHours === undefined
+										? {}
+										: { maxHoursLabel: costMaxHours.display_name })}
 									timesteps={networkRead.timesteps ?? NONE}
+									objective={
+										weightingsCurrent
+											? weightings.data?.weightings.objective
+											: undefined
+									}
+									{...(weightingsCurrent
+										? {}
+										: {
+												weightingsRead: weightings.isError
+													? "failed"
+													: "loading",
+											})}
 									onApply={(writes) => {
 										const values = new Map(
 											writes.map(({ key, value }) => [key, value]),
@@ -736,6 +803,7 @@ export function ComponentTypeGridPage({
 				incoming={incoming}
 				helpers={HELPERS}
 				scope={{ project, network, framework }}
+				network={networkRead}
 				baseVersion={base}
 				type={type}
 				componentType={description.component_type}

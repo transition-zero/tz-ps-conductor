@@ -84,7 +84,7 @@ function database(): Promise<IDBDatabase> {
 		// The open waits, rather than fails, so a draft is not read as absent; it goes
 		// on once the older tab closes.
 		request.onblocked = () => {
-			toast.warning("Close Composer's other tabs to load your drafts.", {
+			toast.warning("Close Conductor's other tabs to load your drafts.", {
 				id: BLOCKED,
 				description: "A tab opened before an update holds them.",
 				duration: Number.POSITIVE_INFINITY,

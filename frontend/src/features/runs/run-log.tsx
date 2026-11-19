@@ -1,4 +1,4 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { PageSection } from "#/ui/components/page-header";

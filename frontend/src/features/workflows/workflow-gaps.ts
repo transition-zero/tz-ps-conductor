@@ -1,8 +1,8 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
-import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
-import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
-import type { WorkflowStepParameter } from "@tz-ps-composer/sdk/generated/model/workflowStepParameter";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
+import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 
 export const NO_VALUE = "no value";
 

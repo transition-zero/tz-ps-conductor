@@ -21,7 +21,7 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses

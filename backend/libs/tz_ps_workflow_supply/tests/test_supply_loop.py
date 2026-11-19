@@ -49,7 +49,7 @@ from tz_ps_workflow_supply.steps import (
     set_import_share,
 )
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 RUN_PROJECT_NAME = RUN_PROJECT
 PASSES = 2

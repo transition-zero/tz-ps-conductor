@@ -2,7 +2,17 @@ from __future__ import annotations
 
 import logging
 
-from tz_ps_models.expressions import AttributeKind, Cells, Weighting
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Cells,
+    Filter,
+    FilterOperator,
+    Quantity,
+    Selection,
+    ValueLookup,
+    Weighting,
+)
 
 from tz_ps_expressions._checks import (
     Shape,
@@ -62,6 +72,12 @@ from tz_ps_expressions.problems import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "AttributeFacts",
+    "Filter",
+    "FilterOperator",
+    "Quantity",
+    "Selection",
+    "ValueLookup",
     "BUILT_INS",
     "MEASURES",
     "find_built_in",

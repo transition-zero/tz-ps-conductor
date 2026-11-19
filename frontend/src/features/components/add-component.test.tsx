@@ -1,13 +1,13 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -276,7 +276,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
 });
 
-test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
+test("the sheet offers the required and common fields first, then all, never outputs, and a series-only field without an input", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -285,7 +285,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
@@ -300,6 +300,9 @@ test("the sheet offers the required and common fields first, then all, never ser
 		sheet.getByRole("textbox", { name: "Efficiency" }),
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
+	expect(
+		sheet.getByRole("button", { name: "Add series for P Max Pu" }),
+	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
 });
 
@@ -311,7 +314,7 @@ test("a field whose default is NaN shows no default", async () => {
 
 	// Act
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
@@ -455,6 +458,21 @@ test("the name suggested is the next free New generator", async () => {
 	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"New generator 3",
 	);
+});
+
+test("the sheet opens on the name with it selected, so typing replaces it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("Gas turbine");
+
+	// Assert
+	expect(name).toHaveValue("Gas turbine");
 });
 
 test("a name in use and an empty required field are refused in the sheet", async () => {

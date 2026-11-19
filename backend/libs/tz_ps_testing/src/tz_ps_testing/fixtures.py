@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from tz_ps_runner import Runner, SolverRegistry
     from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
 
-    from tz_ps_composer import Project
+    from tz_ps_conductor import Project
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
@@ -68,7 +68,7 @@ def _create_folder_link(link: Path, target: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def registry_without_discovery() -> Iterator[None]:
-    """Once tz_ps_composer is imported, every registry read discovers first. In the test
+    """Once tz_ps_conductor is imported, every registry read discovers first. In the test
     process that would fill a registry a test patched to control which frameworks exist,
     and configure logging so caplog stops seeing records. Discovery on a registry read is
     proven in child processes, in tests/test_framework_discovery.py.
@@ -129,10 +129,17 @@ def run_project() -> Project:
 
 
 @pytest.fixture(scope="session")
-def postgresql_server() -> Iterator[URL]:
-    """One server for each test process, so each pytest-xdist worker starts its own."""
+def postgresql_server(duckdb_folder: Path) -> Iterator[URL]:
+    """One server for each test process, so each pytest-xdist worker starts its own.
+
+    DuckDB's ``postgres`` extension is installed here because the first series read would
+    otherwise download it inside an HTTP request, past the test client's timeout."""
+    import duckdb
     from tz_ps_testing.postgresql import build_server_url, run_embedded_server
 
+    extensions = (duckdb_folder / "extensions").as_posix()
+    with duckdb.connect(config={"extension_directory": extensions}) as connection:
+        connection.execute("INSTALL postgres")
     with run_embedded_server() as server:
         yield build_server_url(server)
 
@@ -225,7 +232,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     from tz_ps_runner import HandoverSpace, Runner
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_conductor.dependencies import get_warehouse
 
     def _build_runner(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(tmp_path))
@@ -242,7 +249,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-            # The port, not an adapter: only tz_ps_composer may name one, and this
+            # The port, not an adapter: only tz_ps_conductor may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
             handover=HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(storage)),
         )

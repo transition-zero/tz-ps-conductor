@@ -26,7 +26,7 @@ from tz_ps_models import (
 from tests.steps.api_client import build_client, build_config
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
 from tests.steps.workflow_run_reads import WorkflowRunReadsContext
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_run_retention,
@@ -34,8 +34,8 @@ from tz_ps_composer.dependencies import (
     get_workflow_run_store,
     get_workflow_runs,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 @dataclass

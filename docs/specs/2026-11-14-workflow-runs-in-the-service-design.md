@@ -102,7 +102,7 @@ Out of scope, and the milestone that adds it:
   `workflow-run-not-found` (`backend/libs/tz_ps_http/src/tz_ps_http/app.py:464`). The
   capability `workflow_runs` of its decision 12 was **not** built: `Capabilities` holds
   `network_history` and `run_measures` alone
-  (`backend/src/tz_ps_composer/capabilities.py:23-27`,
+  (`backend/src/tz_ps_conductor/capabilities.py:23-27`,
   `contracts/openapi/core-api.yaml:626-642`). This milestone builds it, as decision 8 says.
 - **Milestone 4, built on this base.** `ProjectWorkflows` and `StoredWorkflow` are in
   `backend/libs/tz_ps_workflow/src/tz_ps_workflow/_project_workflows.py:36-46`, `:48-57`, and
@@ -277,7 +277,7 @@ An operator who needs a step package that the image does not install builds an i
 service image.
 
 ```dockerfile
-FROM tz-ps-composer:<version>
+FROM tz-ps-conductor:<version>
 USER root
 RUN pip install --no-cache-dir my-cost-steps==1.2.0
 USER 10001:10001
@@ -298,7 +298,7 @@ import httpx
 root = Path("service-root")
 
 server = subprocess.Popen(
-    ["tz-ps-composer", "serve", "--no-open", "--root", str(root), "--port", "8765"],
+    ["tz-ps-conductor", "serve", "--no-open", "--root", str(root), "--port", "8765"],
     stdout=subprocess.PIPE,
     text=True,
 )
@@ -361,7 +361,7 @@ steps = api.get(f"{run_url}/steps", params={"limit": 100}).json()["items"]
   so the step itself is where a cancel can reach it.
 - **A save and a solve are already safe on a replay.** `save_step_version` answers the
   version that an earlier call of the same step saved
-  (`backend/src/tz_ps_composer/project.py`), and the warehouse writes one version for each
+  (`backend/src/tz_ps_conductor/project.py`), and the warehouse writes one version for each
   `StepSave.authored_by`. A replayed solve step sends the idempotency key
   `workflow:<run id>:<step key>`
   (`backend/libs/tz_ps_workflow/src/tz_ps_workflow/_solve_handovers.py:24`), so it gets the
@@ -398,7 +398,7 @@ steps = api.get(f"{run_url}/steps", params={"limit": 100}).json()["items"]
   `"local"` alone
   (`backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/config.py:45`), and the
   composition root builds a `LocalObjectStore`
-  (`backend/src/tz_ps_composer/dependencies.py:410`). An import also stages its file under
+  (`backend/src/tz_ps_conductor/dependencies.py:410`). An import also stages its file under
   the local storage root. Decision 9 defers that work.
 
 ## Decisions
@@ -550,7 +550,7 @@ The capability `workflow_runs` that milestone 1b's decision 12 designed was not 
 
 - **Option A: one capability, `workflow_runs`, covering the read and the start.** It is
   available when the server binds a workflow engine
-  (`backend/src/tz_ps_composer/dependencies.py:196-216`), which is what both need. One new
+  (`backend/src/tz_ps_conductor/dependencies.py:196-216`), which is what both need. One new
   `CapabilityReason`, `workflow-engine-not-installed`, as milestone 1b's decision 12 named it.
 - **Option B: two capabilities, `workflow_runs` and `workflow_run_start`.** A page asks two.
   No server today can show a run and not start one, so the two always give the same answer.
@@ -586,7 +586,7 @@ and milestone 6 or a later one can take it.
 ### 10. How CI proves a run in the service — **Decided**
 
 - **Option A: three parts.** BDD HTTP scenarios in the test process for the API. One test that
-  runs `tz-ps-composer serve` in a child process, stops it during the solve of pass 3 of the
+  runs `tz-ps-conductor serve` in a child process, stops it during the solve of pass 3 of the
   workflow of milestone 1, and starts it again. A notebook in `docs/examples/workflow` that
   starts a server in a child process and calls the HTTP API. `serve` writes its URL on one
   line, and CI runs each notebook
@@ -718,7 +718,7 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 - `contracts/openapi/core-api.yaml`: the two routes, `WorkflowRunCreate`, the two fields on
   `WorkflowRun`, the query parameter, the three problems and the capability.
 - `frontend-sdk/src/generated` and `frontend/src/sdk`: regenerated from the contract. No page.
-- `backend/src/tz_ps_composer`: `Capabilities.workflow_runs`, `build_workflow_runs` and the
+- `backend/src/tz_ps_conductor`: `Capabilities.workflow_runs`, `build_workflow_runs` and the
   reason `workflow-engine-not-installed` (decision 8).
 - `backend/CLAUDE.md`: the sentence under **Workflow runs** that says a solve in progress runs
   to its end is rewritten for decision 6; the guard, the version id and the clean stop are

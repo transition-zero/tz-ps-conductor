@@ -29,7 +29,7 @@ from tz_ps_workflow_supply.steps import (
     calculate_import_share,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _CONTRACTED = [Technology.ONWIND, Technology.SOLAR, Technology.BATTERY]
 _COUNTED = list(SUPPLY_COUNTED_CARRIERS)

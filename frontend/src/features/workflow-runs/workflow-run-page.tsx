@@ -1,10 +1,10 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
-import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraphValues } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import {
 	getGetWorkflowRunGraphQueryKey,
 	getGetWorkflowRunGraphSuspenseQueryOptions,
@@ -12,10 +12,9 @@ import {
 	getListWorkflowRunNodesSuspenseQueryOptions,
 	getListWorkflowRunStepsSuspenseQueryOptions,
 	getWorkflowRunGraph,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { type ReactNode, useState } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
-import { projectLabel } from "#/features/projects/reserved-project";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
 import { formatElapsed } from "#/features/runs/run-format";
 import { Elapsed, pollWhile } from "#/features/runs/run-status";
@@ -285,7 +284,7 @@ function formatVariableValue(
 	value: unknown,
 ): string {
 	if (variable.type === "NetworkRef" && isNetworkRef(value)) {
-		return `${projectLabel(value.project)} / ${value.name}`;
+		return `${value.project} / ${value.name}`;
 	}
 	return formatWorkflowValue(value as WorkflowValue);
 }

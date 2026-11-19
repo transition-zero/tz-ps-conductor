@@ -12,7 +12,7 @@ from tz_ps_workflow_supply.errors import (
 )
 
 if TYPE_CHECKING:
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 BATTERY_CARRIER = "battery"
 CHARGER_SUFFIX = "battery charger"

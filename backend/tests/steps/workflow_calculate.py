@@ -12,7 +12,7 @@ from tz_ps_workflow.steps import calculate, load, save, solve
 from tests.steps.workflow_constraints import WorkflowConstraintContext
 from tests.steps.workflow_runs import WorkflowRunContext
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 # The wind network of tests/steps/workflow_constraints.py.
 _PROJECT: Final = "Demo"
