@@ -39,10 +39,12 @@ Feature: Work out a network's derived values from a solve's results
     Given a project with the "two-bus" network
     When the modeller solves the network
     And the modeller sets the derived values
-      | name       | expression                                                                                                            |
-      | wind_value | sum(supply(Generator[carrier="wind"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier="wind"]))        |
+      | name         | expression                                                                                                     |
+      | wind_revenue | sum(supply(Generator[carrier="wind"]) * Generator.bus.marginal_price)                                          |
+      | wind_value   | sum(supply(Generator[carrier="wind"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier="wind"])) |
     And the modeller works out the run's derived values
-    Then "wind_value" works out to 50
+    Then "wind_revenue" works out to 2000
+    And "wind_value" works out to 50
 
   Scenario: A division by zero is a problem of that derived value only
     Given a project with the "two-bus" network
