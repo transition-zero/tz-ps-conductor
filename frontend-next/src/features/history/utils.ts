@@ -201,6 +201,10 @@ export function accentSpan(
 	const lane = rows[first]?.lane;
 	const sameLane = rows
 		.slice(first, last + 1)
-		.every((row) => row.lane === lane);
+		.every(
+			(row, step, span) =>
+				row.lane === lane &&
+				(step === span.length - 1 || row.below.includes(row.lane)),
+		);
 	return sameLane ? [first, last] : null;
 }

@@ -434,10 +434,6 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
-#: src/features/networks/version-history.tsx
-msgid "branch {place}"
-msgstr "branch {place}"
-
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -1176,6 +1172,10 @@ msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
 msgstr "Kept as is · {0}"
+
+#: src/features/networks/version-history.tsx
+msgid "lane {place}"
+msgstr "lane {place}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"

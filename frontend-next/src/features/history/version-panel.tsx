@@ -74,56 +74,64 @@ export function VersionPanel({
 				</div>
 			) : (
 				<ScrollArea className="min-h-0 flex-1">
-					<ol aria-label={t`Versions`} className="flex flex-col py-1">
-						{draft}
-						{rows.map((row, index) => {
-							const { version } = row;
-							const source = row.restoredFrom;
-							const from =
-								source === undefined
-									? ""
-									: "number" in source
-										? t`v${i18n.number(source.number)}`
-										: shortId(source.id);
-							const notes = [
-								...(row.overtaken ? [t`overtaken`] : []),
-								...(source === undefined ? [] : [t`restored from ${from}`]),
-							];
-							const first = index === 0 && draft !== undefined;
-							return (
-								<VersionHistoryRow
-									key={version.version_id}
-									version={version}
-									ring={version.version_id === current ? "current" : undefined}
-									lanes={{
-										lane: row.lane,
-										count: laneCount,
-										above:
-											first && !row.above.includes(row.lane)
-												? [row.lane, ...row.above]
-												: row.above,
-										below: row.below,
-										joining: row.joining,
-									}}
-									note={notes.length === 0 ? undefined : notes.join(" · ")}
-									pick={
-										version.version_id === pair.from
-											? "A"
-											: version.version_id === pair.to
-												? "B"
-												: undefined
-									}
-									accentTop={
-										span !== null && index > span[0] && index <= span[1]
-									}
-									accentBottom={
-										span !== null && index >= span[0] && index < span[1]
-									}
-									onPick={() => onPick(version.version_id)}
-								/>
-							);
-						})}
-					</ol>
+					<ScrollArea orientation="horizontal">
+						<ol
+							aria-label={t`Versions`}
+							className="flex flex-col py-1"
+							style={{ minWidth: 310 + (laneCount - 1) * 20 }}
+						>
+							{draft}
+							{rows.map((row, index) => {
+								const { version } = row;
+								const source = row.restoredFrom;
+								const from =
+									source === undefined
+										? ""
+										: "number" in source
+											? t`v${i18n.number(source.number)}`
+											: shortId(source.id);
+								const notes = [
+									...(row.overtaken ? [t`overtaken`] : []),
+									...(source === undefined ? [] : [t`restored from ${from}`]),
+								];
+								const first = index === 0 && draft !== undefined;
+								return (
+									<VersionHistoryRow
+										key={version.version_id}
+										version={version}
+										ring={
+											version.version_id === current ? "current" : undefined
+										}
+										lanes={{
+											lane: row.lane,
+											count: laneCount,
+											above:
+												first && !row.above.includes(row.lane)
+													? [row.lane, ...row.above]
+													: row.above,
+											below: row.below,
+											joining: row.joining,
+										}}
+										note={notes.length === 0 ? undefined : notes.join(" · ")}
+										pick={
+											version.version_id === pair.from
+												? "A"
+												: version.version_id === pair.to
+													? "B"
+													: undefined
+										}
+										accentTop={
+											span !== null && index > span[0] && index <= span[1]
+										}
+										accentBottom={
+											span !== null && index >= span[0] && index < span[1]
+										}
+										onPick={() => onPick(version.version_id)}
+									/>
+								);
+							})}
+						</ol>
+					</ScrollArea>
 				</ScrollArea>
 			)}
 		</Card>

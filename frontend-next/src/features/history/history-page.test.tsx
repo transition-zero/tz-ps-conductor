@@ -935,7 +935,7 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 
 const RUN_ID = "1e0f38df-6c1e-4a3b-9a55-0a1b2c3d4e5f";
 
-function recorded(): NetworkVersion[] {
+function mockupSeven(): NetworkVersion[] {
 	const at = (day: string) => `2026-${day}T10:00:00Z`;
 	const save = (
 		id: string,
@@ -1009,7 +1009,7 @@ async function recordedRow(name: string) {
 
 test("two versions with one number sit on their own lanes and are picked by id", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=&to=`,
@@ -1028,7 +1028,7 @@ test("two versions with one number sit on their own lanes and are picked by id",
 
 test("a version off the line the rest follow sits on a second lane", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1074,7 +1074,7 @@ test("a run off the current line reads overtaken even on the first lane, and a r
 
 test("a run's version shows no run id", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1087,7 +1087,7 @@ test("a run's version shows no run id", async () => {
 
 test("a restore reads restored from the vN it copied, or from a short id when that version is not listed", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	versions.push({
 		...version(9),
 		version_id: "v9",
@@ -1130,7 +1130,7 @@ test("the accent line joins two picks on one lane and the rows between them, and
 
 test("the accent line joins adjacent picks on the first lane of a recorded list", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1144,7 +1144,7 @@ test("the accent line joins adjacent picks on the first lane of a recorded list"
 
 test("a join ends in its version's node from the lane that waited for it", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1157,7 +1157,7 @@ test("a join ends in its version's node from the lane that waited for it", async
 
 test("a join stops outside the ring of a current version", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v5" };
 
 	// Act
@@ -1174,7 +1174,25 @@ test("a join stops outside the ring of a current version", async () => {
 	).toBeCloseTo(8);
 });
 
-test("two overtaken siblings with one number are told apart by their branch", async () => {
+test("a join stops outside the token of a picked version", async () => {
+	// Arrange
+	versions = mockupSeven();
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
+
+	// Assert
+	const rail = railOf(await recordedRow("v5, Solve results"));
+	const join = rail.querySelector('line[data-line="join"]') as Element;
+	const token = rail.querySelector("svg") as SVGElement;
+	const [x, y] = ["x2", "y2"].map((end) => Number(join.getAttribute(end)));
+	const cx = Number(token.getAttribute("x")) + 9;
+	const cy = Number(token.getAttribute("y")) + 9;
+	expect(Math.hypot((x as number) - cx, (y as number) - cy)).toBeCloseTo(9);
+});
+
+test("two overtaken siblings with one number are told apart by their lane", async () => {
 	// Arrange
 	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
 	const sibling = (id: string, day: number) => ({
@@ -1210,16 +1228,16 @@ test("two overtaken siblings with one number are told apart by their branch", as
 	expect(new Set(descriptions).size).toBe(shown.length);
 	const [, second, first] = shown as HTMLElement[];
 	expect(second).toHaveAccessibleDescription(
-		"Succeeded, 4 Nov, overtaken, branch 2",
+		"Succeeded, 4 Nov, overtaken, lane 2",
 	);
 	expect(first).toHaveAccessibleDescription(
-		"Succeeded, 3 Nov, overtaken, branch 3",
+		"Succeeded, 3 Nov, overtaken, lane 3",
 	);
 });
 
 test("the accent line is left out when the picks sit on different lanes", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1234,7 +1252,7 @@ test("the accent line is left out when the picks sit on different lanes", async 
 
 test("the accent line is left out when a row on another lane sits between the picks", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1245,9 +1263,9 @@ test("the accent line is left out when a row on another lane sits between the pi
 	expect(accentLines()).toHaveLength(0);
 });
 
-test("the recorded list draws the lanes, joins and notes of the design", async () => {
+test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", async () => {
 	// Arrange
-	versions = recorded();
+	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
 	// Act
@@ -1267,7 +1285,7 @@ test("the recorded list draws the lanes, joins and notes of the design", async (
 		"v3, Solve results",
 	]);
 	expect(shown[3]).toHaveAccessibleDescription(
-		"Succeeded, Base, 12 Nov, overtaken, branch 2",
+		"Succeeded, Base, 12 Nov, overtaken, lane 2",
 	);
 	expect(shown[2]).toHaveAccessibleDescription("Not run, Compare, 12 Nov");
 	expect(railOf(shown[3] as HTMLElement)).toHaveTextContent("A");
@@ -1275,4 +1293,30 @@ test("the recorded list draws the lanes, joins and notes of the design", async (
 	expect(railOf(shown[2] as HTMLElement)).toHaveTextContent("B");
 	expect(laneOf(shown[2] as HTMLElement)).toBe("0");
 	expect(joinsOf(shown[4] as HTMLElement)).toEqual(["1"]);
+	expect(
+		within(shown[0] as HTMLElement).getByText("restored from v5"),
+	).toBeVisible();
+	const laneX = (row: HTMLElement, lane: number) =>
+		Number(
+			railOf(row)
+				.querySelector(`line[data-line="below"][data-lane="${lane}"]`)
+				?.getAttribute("x1"),
+		);
+	const token = (row: HTMLElement) =>
+		railOf(row).querySelector("svg") as SVGElement;
+	expect(Number(token(shown[3] as HTMLElement).getAttribute("x")) + 9).toBe(
+		laneX(shown[3] as HTMLElement, 1),
+	);
+	expect(Number(token(shown[2] as HTMLElement).getAttribute("x")) + 9).toBe(
+		laneX(shown[2] as HTMLElement, 0),
+	);
+	const join = railOf(shown[4] as HTMLElement).querySelector(
+		'line[data-line="join"]',
+	) as Element;
+	expect(Number(join.getAttribute("x1"))).toBe(
+		laneX(shown[3] as HTMLElement, 1),
+	);
+	expect(Number(join.getAttribute("x2"))).toBeLessThan(
+		laneX(shown[3] as HTMLElement, 1),
+	);
 });

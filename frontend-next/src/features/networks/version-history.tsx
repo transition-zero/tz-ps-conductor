@@ -288,8 +288,8 @@ export function VersionHistoryRow({
 	const rowHeight = note === undefined ? "h-9" : "h-12";
 	const described = useId();
 	const place = i18n.number(lanes.lane + 1);
-	const branch = lanes.lane === 0 ? undefined : t`branch ${place}`;
-	const noted = [description, note, branch]
+	const lane = lanes.lane === 0 ? undefined : t`lane ${place}`;
+	const noted = [description, note, lane]
 		.filter((part) => part !== undefined)
 		.join(", ");
 	const content = (
