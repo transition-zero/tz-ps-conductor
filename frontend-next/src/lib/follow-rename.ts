@@ -4,6 +4,14 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 
+function sameSegment(a: string, b: string) {
+	try {
+		return decodeURIComponent(a) === decodeURIComponent(b);
+	} catch {
+		return a === b;
+	}
+}
+
 export function useFollowRename() {
 	const router = useRouter();
 	const navigate = useNavigate();
@@ -14,9 +22,7 @@ export function useFollowRename() {
 		const here = pathname.split("/");
 		if (
 			old.some(
-				(segment, i) =>
-					here[i] === undefined ||
-					decodeURIComponent(here[i]) !== decodeURIComponent(segment),
+				(segment, i) => here[i] === undefined || !sameSegment(here[i], segment),
 			)
 		)
 			return;

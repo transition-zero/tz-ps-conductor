@@ -67,6 +67,10 @@ All in `frontend-next`; no backend or contract change.
 - `src/features/networks/delete-networks-dialog.tsx`: as #2205's `DeleteProjectsDialog`.
 - `src/ui/drawer.tsx`: shadcn's Base UI Drawer (`pnpm dlx shadcn@latest add drawer`), restyled to the tokens.
 - `src/features/projects/project-details.tsx`: the drawer's body.
+- `src/components/search-box.tsx`: the Projects page's debounced search box, moved out so both pages share it.
+- `src/features/projects/empty-state.tsx`: the Projects page's empty state, moved out so both pages share it.
+- `src/lib/follow-rename.ts`: moves the page to a renamed resource's address when the person is on it, keeping any child path, search and hash.
+- `src/features/networks/use-last-solve-words.ts`: the Last solve words, shared by the cell and the sort.
 - `docs/specs/2026-11-18-project-page-design.md`: this design.
 
 ## Test plan

@@ -49,7 +49,7 @@ export function DeleteNetworksDialog({
 								key={network.name}
 								className="flex items-center justify-between gap-4 px-4 py-2"
 							>
-								<span className="min-w-0 truncate">{network.name}</span>
+								<span className="min-w-0 wrap-anywhere">{network.name}</span>
 								<span className="shrink-0 text-foreground-secondary">
 									{t`Updated ${updated}`}
 								</span>
