@@ -10,6 +10,7 @@ import {
 	getListProjectsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { DataGridHandle } from "@/components/data-grid";
 import { ListPager } from "@/components/list-pager";
 import {
 	PageHeader,
@@ -82,6 +83,7 @@ export function ProjectsPage() {
 		projectsQueryOptions(params),
 	);
 	const searchBox = useRef<HTMLInputElement>(null);
+	const grid = useRef<DataGridHandle>(null);
 	const deleting = useIsMutating({
 		mutationKey: getDeleteProjectMutationKey(),
 	});
@@ -100,6 +102,7 @@ export function ProjectsPage() {
 	}, [typed, search, navigate]);
 
 	const clearSearch = () => {
+		grid.current?.deselectAll();
 		void navigate({
 			search: (prev) => ({ ...prev, search: undefined, page: undefined }),
 		});
@@ -188,7 +191,7 @@ export function ProjectsPage() {
 						searchBox={searchBox}
 						projects={data.items}
 						sort={sort}
-						search={search}
+						grid={grid}
 						onSortChange={(next) =>
 							void navigate({
 								search: (prev) => ({ ...prev, sort: next, page: undefined }),
@@ -228,7 +231,10 @@ export function ProjectsPage() {
 								ref={searchBox}
 								type="search"
 								value={typed}
-								onChange={(event) => setTyped(event.target.value)}
+								onChange={(event) => {
+									setTyped(event.target.value);
+									grid.current?.deselectAll();
+								}}
 								placeholder={t`Search projects`}
 								aria-label={t`Search projects`}
 								className="text-sm"

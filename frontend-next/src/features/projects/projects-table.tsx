@@ -7,7 +7,7 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -64,14 +64,14 @@ function ActionsCell({ data }: Cell) {
 
 export function ProjectsTable({
 	projects,
-	search,
+	grid,
 	sort,
 	onSortChange,
 	searchBox,
 }: {
 	projects: Project[];
 	searchBox: RefObject<HTMLInputElement | null>;
-	search: string | undefined;
+	grid: RefObject<DataGridHandle | null>;
 	sort: ListProjectsSort | undefined;
 	onSortChange: (sort: ListProjectsSort | undefined) => void;
 }) {
@@ -79,7 +79,6 @@ export function ProjectsTable({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const refresh = useRefreshLists();
-	const grid = useRef<DataGridHandle>(null);
 	const [ticked, setTicked] = useState<Project[]>([]);
 	const [confirming, setConfirming] = useState<{
 		open: boolean;
@@ -102,8 +101,6 @@ export function ProjectsTable({
 
 	const dialogOpen = confirming.open;
 	const clear = () => grid.current?.deselectAll();
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new search must clear the ticks before its rows load
-	useEffect(() => grid.current?.deselectAll(), [search]);
 	useEffect(() => {
 		if (ticked.length === 0 || dialogOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -112,7 +109,7 @@ export function ProjectsTable({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [ticked.length, dialogOpen]);
+	}, [ticked.length, dialogOpen, grid]);
 
 	const remove = async (chosen: Project[]) => {
 		setConfirming({ open: false, projects: chosen, deleted: true });
