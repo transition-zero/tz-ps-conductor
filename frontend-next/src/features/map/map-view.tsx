@@ -4,7 +4,13 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type KeyboardEvent, useCallback, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	type RefObject,
+	useCallback,
+	useRef,
+	useState,
+} from "react";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
@@ -145,7 +151,14 @@ export function MapView({
 				full && "fixed inset-0 z-50",
 			)}
 		>
-			{full && <MapViewBar project={project} name={name} onExit={exitFull} />}
+			{full && (
+				<MapViewBar
+					project={project}
+					name={name}
+					container={section}
+					onExit={exitFull}
+				/>
+			)}
 			<div ref={pane} className={cn("relative flex-1", full && "border-t")}>
 				<MapLibre
 					key={`${basemap.attempt}:${basemap.failed}`}
@@ -269,10 +282,12 @@ export function MapView({
 export function MapViewBar({
 	project,
 	name,
+	container,
 	onExit,
 }: {
 	project: string;
 	name: string;
+	container: RefObject<HTMLElement | null>;
 	onExit: () => void;
 }) {
 	const { t } = useLingui();
@@ -289,9 +304,9 @@ export function MapViewBar({
 					className="size-5.5 dark:brightness-0 dark:invert"
 				/>
 			</Link>
-			<ProjectCrumb project={project} inNetwork />
-			<NetworkCrumb project={project} name={name} />
-			<VersionBadge project={project} name={name} />
+			<ProjectCrumb project={project} inNetwork container={container} />
+			<NetworkCrumb project={project} name={name} container={container} />
+			<VersionBadge project={project} name={name} container={container} />
 			<span aria-hidden className="text-xl font-extralight text-border-strong">
 				/
 			</span>

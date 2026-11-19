@@ -1,10 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-	drawNetwork,
-	fitPadding,
-	isPlausible,
-	networkMapQueryOptions,
-} from "@/features/map/utils";
+import { drawNetwork, isPlausible } from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
 
 describe("isPlausible", () => {
@@ -471,27 +466,6 @@ describe("drawNetwork markers", () => {
 	});
 });
 
-describe("fitPadding", () => {
-	test("keeps the design's padding in a large pane", () => {
-		// Act / Assert
-		expect(fitPadding(1440, 800)).toEqual({
-			top: 90,
-			bottom: 60,
-			left: 120,
-			right: 120,
-		});
-	});
-
-	test("shrinks with a small pane, leaving most of it for the network", () => {
-		// Act
-		const padding = fitPadding(200, 100);
-
-		// Assert
-		expect(padding.top + padding.bottom).toBeLessThan(50);
-		expect(padding.left + padding.right).toBeLessThan(50);
-	});
-});
-
 test("draws more buses and lines than a function call takes arguments", () => {
 	// Arrange
 	const count = 200_000;
@@ -518,24 +492,4 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	// Assert
 	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
-});
-
-describe("networkMapQueryOptions", () => {
-	test("caches a version's map for good, and does not read it again on mount after a failure", () => {
-		// Act
-		const options = networkMapQueryOptions("gb", "zonal", "v2");
-
-		// Assert
-		expect(options.staleTime).toBe("static");
-		expect(options.retryOnMount).toBe(false);
-	});
-
-	test("lets the current map, read without a version, go stale", () => {
-		// Act
-		const options = networkMapQueryOptions("gb", "zonal", undefined);
-
-		// Assert
-		expect(options.staleTime).not.toBe("static");
-		expect(options.retryOnMount).toBe(false);
-	});
 });

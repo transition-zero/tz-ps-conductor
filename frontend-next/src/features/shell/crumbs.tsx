@@ -11,7 +11,12 @@ import {
 	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type ReactElement, type ReactNode, useState } from "react";
+import {
+	type ReactElement,
+	type ReactNode,
+	type RefObject,
+	useState,
+} from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -57,6 +62,7 @@ function Switcher({
 	children,
 	footer,
 	title,
+	container,
 }: {
 	trigger: ReactNode;
 	label: string;
@@ -69,6 +75,7 @@ function Switcher({
 	// Mounted only while the menu is open, so its reads wait for the menu.
 	children?: ReactNode;
 	footer: FooterItem[];
+	container?: RefObject<HTMLElement | null>;
 }) {
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
@@ -85,7 +92,11 @@ function Switcher({
 				>
 					{trigger}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent variant="elevated" className="flex w-80 flex-col">
+				<DropdownMenuContent
+					variant="elevated"
+					container={container}
+					className="flex w-80 flex-col"
+				>
 					{search !== undefined && (
 						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
 							<SearchIcon className="size-4 text-foreground-secondary" />
@@ -200,9 +211,11 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 export function ProjectCrumb({
 	project,
 	inNetwork,
+	container,
 }: {
 	project: string;
 	inNetwork: boolean;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
@@ -210,6 +223,7 @@ export function ProjectCrumb({
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
+				container={container}
 				className="ms-1"
 				trigger={
 					// A narrow bar keeps only the folder icon.
@@ -283,9 +297,11 @@ function NetworkList({
 export function NetworkCrumb({
 	project,
 	name,
+	container,
 }: {
 	project: string;
 	name: string;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
@@ -293,6 +309,7 @@ export function NetworkCrumb({
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
+				container={container}
 				trigger={
 					<>
 						<span className="truncate text-foreground">{name}</span>
@@ -405,9 +422,11 @@ function VersionList({
 export function VersionBadge({
 	project,
 	name,
+	container,
 }: {
 	project: string;
 	name: string;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -435,6 +454,7 @@ export function VersionBadge({
 					: t`Version ${shown}, open versions`
 			}
 			title={title}
+			container={container}
 			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 			trigger={
 				<>
