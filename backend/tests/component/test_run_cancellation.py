@@ -4,6 +4,7 @@ stopped."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -55,15 +56,20 @@ def _read_workflow_status(runner: Runner, run_id: str) -> str | None:
     return None if status is None else status.status
 
 
-def _is_waiting_to_retry(runner: Runner, run_id: str) -> bool:
-    """DBOS writes a sleep's row before it sleeps. The attempts file is no such signal:
-    the stand-in writes its line before the attempt fails, and a cancel landing in between
-    lets the workflow end SUCCESS before ``DBOS.cancel_workflow`` reaches it."""
+def _find_retry_wake_time(runner: Runner, run_id: str) -> float | None:
+    """DBOS writes a sleep's row, which holds its wake time in seconds since the epoch,
+    before it sleeps. The attempts file is no such signal: the stand-in writes its line
+    before the attempt fails, and a cancel landing in between lets the workflow end SUCCESS
+    before ``DBOS.cancel_workflow`` reaches it."""
     workflow_id = runner.get_latest_job(run_id).workflow_id
     if workflow_id is None:
-        return False
-    steps = DBOS.list_workflow_steps(workflow_id, load_output=False)
-    return any(step["function_name"] == "DBOS.sleep" for step in steps)
+        return None
+    for step in DBOS.list_workflow_steps(workflow_id):
+        if step["function_name"] == "DBOS.sleep":
+            wake_time = step["output"]
+            assert isinstance(wake_time, float), step
+            return wake_time
+    return None
 
 
 def test_a_cancelled_run_stops_its_solve_process(
@@ -117,12 +123,19 @@ def test_a_run_cancelled_while_it_waits_to_retry_starts_no_further_attempt(
     durable = {"max_attempts": 3, "backoff_seconds": 2, "backoff_rate": 1.0}
     runner = start_runner(stand_in="transient", durable=durable)
     run_id = _submit(runner, store_dispatch())
-    wait_until(lambda: _is_waiting_to_retry(runner, run_id), f"run {run_id!r} to wait to retry")
+    wait_until(
+        lambda: _find_retry_wake_time(runner, run_id) is not None,
+        f"run {run_id!r} to wait to retry",
+    )
+    wake_time = _find_retry_wake_time(runner, run_id)
+    assert wake_time is not None
 
     # Act
     runner.cancel(run_id)
+    cancelled_at = time.time()
 
     # Assert
+    assert cancelled_at < wake_time, "the cancel came after the retry wait had ended"
     assert runner.get_status(run_id) is JobStatus.CANCELLED
     assert _read_workflow_status(runner, run_id) == WorkflowStatusString.CANCELLED.value
     assert _count_attempts(run_id) == 1
