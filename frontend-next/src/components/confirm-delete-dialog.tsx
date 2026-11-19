@@ -38,13 +38,11 @@ export function ConfirmDeleteDialog({
 			}}
 		>
 			<DialogContent showCloseButton={!submitting}>
-				{open && (
-					<ConfirmDeleteForm
-						{...form}
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
+				<ConfirmDeleteForm
+					{...form}
+					onSubmittingChange={setSubmitting}
+					onDone={() => onOpenChange(false)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);

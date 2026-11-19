@@ -77,7 +77,7 @@ function arrange() {
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "p_nom", "n_mod", "p_max_pu"]),
 	);
 	storeDraft([

@@ -17,7 +17,12 @@ class LogSource(StrEnum):
     LINOPY = "linopy"
     # A line Conductor writes itself: the solve call a solver makes, a restart, or the
     # lines the cap dropped.
-    COMPOSER = "composer"
+    CONDUCTOR = "conductor"
+
+    @classmethod
+    def _missing_(cls, value: object) -> LogSource | None:
+        # Lines stored before the rename say `composer`.
+        return cls.CONDUCTOR if value == "composer" else None
 
 
 class JobAttempt(NamedTuple):

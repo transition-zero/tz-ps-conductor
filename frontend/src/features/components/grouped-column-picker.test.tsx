@@ -326,7 +326,7 @@ describe("the grouped column picker", () => {
 	test("a stored choice that leaves out a required field still shows it", async () => {
 		// Arrange
 		localStorage.setItem(
-			"composer.columns.PyPSA/generators",
+			"conductor.columns.PyPSA/generators",
 			JSON.stringify(["p_nom"]),
 		);
 		arrange();

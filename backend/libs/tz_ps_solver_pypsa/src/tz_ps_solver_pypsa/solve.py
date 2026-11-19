@@ -64,7 +64,7 @@ def solve_handover(
     )
     request.log.write(
         [
-            LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
+            LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=text)
             for text in (describe_optimize_call(arguments), build_solver_banner(arguments))
             if text is not None
         ]
@@ -215,7 +215,7 @@ def _build_extra_functionality(
         if limits_log is not None:
             summary = update_limits_as_bounds(network.model).summary
             limits_log.write(
-                [LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=summary)]
+                [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=summary)]
             )
 
     return {"extra_functionality": add_to_model}

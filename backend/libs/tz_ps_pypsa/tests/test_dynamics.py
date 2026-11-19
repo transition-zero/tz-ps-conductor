@@ -268,6 +268,12 @@ class TestImportDynamics:
 
         assert _import(network).timesteps == ()
 
+    def test_the_newer_meta_key_wins_over_the_older_one_for_the_no_timesteps_mark(self) -> None:
+        network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
+        network.meta = {"conductor": {"has_timesteps": True}, "composer": {"has_timesteps": False}}
+
+        assert _import(network).timesteps == ("now",)
+
     def test_snapshots_marked_as_no_timesteps_still_import_when_there_is_more_than_one(
         self,
     ) -> None:

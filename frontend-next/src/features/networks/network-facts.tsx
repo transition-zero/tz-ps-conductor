@@ -167,13 +167,11 @@ function ComponentRows({
 	const [expanded, setExpanded] = useState(false);
 	const declared = types.isError ? undefined : types.data?.items;
 	const rows =
-		declared === undefined
-			? []
-			: componentRows(network.framework, declared, counts, expanded);
+		declared === undefined ? [] : componentRows(declared, counts, expanded);
 	const hides =
 		declared !== undefined &&
-		componentRows(network.framework, declared, counts).length <
-			componentRows(network.framework, declared, counts, true).length;
+		componentRows(declared, counts).length <
+			componentRows(declared, counts, true).length;
 	return (
 		<>
 			{types.isError ? (
@@ -192,10 +190,10 @@ function ComponentRows({
 				)
 			)}
 			<ul aria-label={t`Components`} className="flex flex-col gap-0.5">
-				{rows.map(({ token, count }) => (
+				{rows.map(({ token, glyph, count }) => (
 					<li key={token}>
 						<Row
-							icon={<ComponentGlyph token={token} />}
+							icon={<ComponentGlyph glyph={glyph} />}
 							label={typeLabel(token)}
 							value={i18n.number(count)}
 							link={componentTypeLink(project, name, version ?? null, token)}
