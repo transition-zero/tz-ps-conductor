@@ -8,6 +8,7 @@ import {
 	COMPARE_VALUE,
 } from "@/features/history/constants";
 import type { Pair } from "@/features/history/utils";
+import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	type VersionHistoryPick,
 	VersionHistoryToken,
@@ -36,11 +37,11 @@ function Readout({
 	const side = pick === "A" ? t`Base` : t`Compare`;
 	const number = version && t`v${i18n.number(version.version_number)}`;
 	return (
-		<fieldset aria-label={side} className={COMPARE_VALUE}>
-			<div className="mb-0.5 text-xs font-medium text-muted-foreground">
+		<div className={COMPARE_VALUE}>
+			<dt className="mb-0.5 text-xs font-medium text-muted-foreground">
 				{side}
-			</div>
-			<div className="flex h-6.5 min-w-0 items-center gap-2 text-sm">
+			</dt>
+			<dd className="flex h-6.5 min-w-0 items-center gap-2 text-sm">
 				{loading ? (
 					<Skeleton className="h-4 w-28 bg-foreground/8" />
 				) : version === undefined ? (
@@ -68,8 +69,8 @@ function Readout({
 						</Link>
 					</>
 				)}
-			</div>
-		</fieldset>
+			</dd>
+		</div>
 	);
 }
 
@@ -79,12 +80,16 @@ export function CompareVersions({
 	items,
 	current,
 	pair,
+	error,
+	onRetry,
 }: {
 	project: string;
 	name: string;
 	items: readonly NetworkVersion[] | undefined;
 	current: string | undefined;
 	pair: Pair;
+	error: unknown;
+	onRetry: () => void;
 }) {
 	const { t } = useLingui();
 	const title = useId();
@@ -92,14 +97,18 @@ export function CompareVersions({
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	return (
-		<Card aria-labelledby={title} className="min-h-105 min-w-0 flex-1">
+		<Card
+			aria-labelledby={title}
+			aria-busy={items === undefined}
+			className="min-h-105 min-w-0 flex-1"
+		>
 			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
 				<CardTitle id={title} className="text-base">
 					{t`Compare versions`}
 				</CardTitle>
 			</CardHeader>
-			<div className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
-				<span className={COMPARE_NAMES} />
+			<dl className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
+				<div className={COMPARE_NAMES} />
 				{(["A", "B"] as const).map((pick) => {
 					const id = pick === "A" ? pair.from : pair.to;
 					return (
@@ -114,22 +123,27 @@ export function CompareVersions({
 						/>
 					);
 				})}
-			</div>
-			{items !== undefined && !picked && (
-				<Empty className="flex-none gap-1 py-16">
-					<EmptyHeader className="gap-1">
-						<EmptyTitle className="font-semibold">
-							{items.length === 1
-								? t`This network has one version`
-								: t`Pick two versions to compare`}
-						</EmptyTitle>
-						<EmptyDescription>
-							{items.length === 1
-								? t`Save a change or solve it to compare.`
-								: t`Click two versions in Version history on the left.`}
-						</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
+			</dl>
+			{error ? (
+				<ReadFailed error={error} onRetry={onRetry} className="px-5 py-4" />
+			) : (
+				items !== undefined &&
+				!picked && (
+					<Empty className="flex-none gap-1 py-16">
+						<EmptyHeader className="gap-1">
+							<EmptyTitle className="font-semibold">
+								{items.length === 1
+									? t`This network has one version`
+									: t`Pick two versions to compare`}
+							</EmptyTitle>
+							<EmptyDescription>
+								{items.length === 1
+									? t`Save a change or solve it to compare.`
+									: t`Click two versions in Version history on the left.`}
+							</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				)
 			)}
 		</Card>
 	);

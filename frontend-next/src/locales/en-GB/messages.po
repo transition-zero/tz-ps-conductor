@@ -11,18 +11,6 @@ msgstr ""
 msgid ".nc file"
 msgstr ".nc file"
 
-#: src/features/history/version-panel.tsx
-msgid "· 2 picked"
-msgstr "· 2 picked"
-
-#: src/features/history/version-panel.tsx
-msgid "· Pick one more"
-msgstr "· Pick one more"
-
-#: src/features/history/version-panel.tsx
-msgid "· Pick two"
-msgstr "· Pick two"
-
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
@@ -268,10 +256,30 @@ msgstr "{total, plural, one {# version} other {# versions}}"
 msgid "{word} on v{0}"
 msgstr "{word} on v{0}"
 
+#: src/features/networks/version-history.tsx
+msgid "{word}, {date}"
+msgstr "{word}, {date}"
+
+#: src/features/networks/version-history.tsx
+msgid "{word}, {side}, {date}"
+msgstr "{word}, {side}, {date}"
+
+#: src/features/networks/version-history.tsx
+msgid "{word}, {side}, current version, {date}"
+msgstr "{word}, {side}, current version, {date}"
+
+#: src/features/networks/version-history.tsx
+msgid "{word}, current version, {date}"
+msgstr "{word}, current version, {date}"
+
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
+
+#: src/features/history/version-panel.tsx
+msgid "2 picked"
+msgstr "2 picked"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
@@ -1559,6 +1567,14 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/history/version-panel.tsx
+msgid "Pick one more"
+msgstr "Pick one more"
+
+#: src/features/history/version-panel.tsx
+msgid "Pick two"
+msgstr "Pick two"
 
 #: src/features/history/compare-versions.tsx
 msgid "Pick two versions to compare"

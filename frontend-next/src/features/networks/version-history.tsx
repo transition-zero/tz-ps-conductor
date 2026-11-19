@@ -202,7 +202,21 @@ export function VersionHistoryRow({
 	const status = version.status ?? "not_run";
 	const pick = "link" in mode ? undefined : mode.pick;
 	const state = useRailLabel(status, ring, pick);
+	const word = useNetworkStatusLabels()[status];
 	const number = t`v${i18n.number(version.version_number)}`;
+	const date = isToday(at)
+		? i18n.date(at, { hour: "2-digit", minute: "2-digit" })
+		: i18n.date(at, { day: "numeric", month: "short" });
+	const side = pick === "A" ? t`Base` : pick === "B" ? t`Compare` : undefined;
+	const current = ring === "current";
+	const description =
+		side === undefined
+			? current
+				? t`${word}, current version, ${date}`
+				: t`${word}, ${date}`
+			: current
+				? t`${word}, ${side}, current version, ${date}`
+				: t`${word}, ${side}, ${date}`;
 	const described = useId();
 	const content = (
 		<>
@@ -227,9 +241,7 @@ export function VersionHistoryRow({
 				{version.title}
 			</span>
 			<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
-				{isToday(at)
-					? i18n.date(at, { hour: "2-digit", minute: "2-digit" })
-					: i18n.date(at, { day: "numeric", month: "short" })}
+				{date}
 			</span>
 		</>
 	);
@@ -252,7 +264,7 @@ export function VersionHistoryRow({
 						{content}
 					</button>
 					<span id={described} hidden>
-						{state}
+						{description}
 					</span>
 				</>
 			)}

@@ -23,7 +23,7 @@ export const Route = createFileRoute(
 )({
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	validateSearch: readHistorySearch,
-	beforeLoad: async ({ context, params, search }) => {
+	beforeLoad: async ({ context, params, search, cause }) => {
 		const { queryClient } = context;
 		let capabilities: Capabilities | undefined;
 		try {
@@ -41,22 +41,24 @@ export const Route = createFileRoute(
 				replace: true,
 			});
 		}
-		if (search.from !== undefined || search.to !== undefined) return;
+		// Entering History checks its URL once; a pick on the page writes ids already checked.
+		if (cause !== "enter") return;
 
 		const { project, name } = params;
 		let pair: Pair;
 		try {
-			// Fresh reads: a cached Current from before a run landed would write an old pair.
-			const network = await queryClient.query({
-				...getGetNetworkQueryOptions(project, name),
-				staleTime: 0,
-			});
+			// Fresh reads: a cached Current or list from before a run landed would write an
+			// old pair, or drop an id the run added.
 			const list = () =>
 				queryClient.query({
 					...getListNetworkVersionsQueryOptions(project, name),
 					staleTime: 0,
 				});
 			let versions = await list();
+			const network = await queryClient.query({
+				...getGetNetworkQueryOptions(project, name),
+				staleTime: 0,
+			});
 			const holdsCurrent = () =>
 				versions.items.some((item) => item.version_id === network.version_id);
 			// A run that landed between the two reads leaves Current out of the list.
@@ -67,10 +69,17 @@ export const Route = createFileRoute(
 			if (isApiNotFound(error)) throw notFound();
 			return;
 		}
+		const written = pairSearch(pair);
+		if (
+			search.from === written.from &&
+			search.to === written.to &&
+			search.version === undefined
+		)
+			return;
 		throw redirect({
 			to: "/projects/$project/networks/$name/versions",
 			params,
-			search: pairSearch(pair),
+			search: written,
 			replace: true,
 		});
 	},

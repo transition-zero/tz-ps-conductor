@@ -12,8 +12,13 @@ const LOADING_ROWS = ["a", "b", "c", "d", "e", "f", "g"];
 
 function PickState({ count }: { count: number }) {
 	const { t } = useLingui();
-	const words = [t`· Pick two`, t`· Pick one more`, t`· 2 picked`];
-	return <span className="text-sm text-muted-foreground">{words[count]}</span>;
+	const words = [t`Pick two`, t`Pick one more`, t`2 picked`];
+	return (
+		<span className="flex gap-1 text-sm text-muted-foreground">
+			<span aria-hidden>·</span>
+			<span>{words[count]}</span>
+		</span>
+	);
 }
 
 export function VersionPanel({
@@ -48,6 +53,7 @@ export function VersionPanel({
 	return (
 		<Card
 			aria-labelledby={title}
+			aria-busy={items === undefined && !error}
 			className="w-full shrink-0 lg:min-h-0 lg:w-95"
 		>
 			<CardHeader className="h-14 justify-start gap-2 px-4">

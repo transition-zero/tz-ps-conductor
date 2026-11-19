@@ -1,13 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { notFound, useNavigate, useParams } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import {
+	type CSSProperties,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { CompareVersions } from "@/features/history/compare-versions";
 import {
 	type HistorySearch,
+	isPinned,
 	type Pair,
 	pairSearch,
 	pickVersion,
+	pinnedPair,
 	resolvePair,
 } from "@/features/history/utils";
 import { VersionPanel } from "@/features/history/version-panel";
@@ -29,7 +37,11 @@ export function HistoryPage({
 	if (isApiNotFound(network.error)) throw notFound();
 	const items = versions.data?.items;
 	const current = network.data?.version_id ?? undefined;
-	const pair = resolvePair(search, items ?? [], current);
+	const networkFailed = network.isError ? network.error : null;
+	const pinned = isPinned(search);
+	const pair = pinned
+		? pinnedPair(search)
+		: resolvePair(search, items ?? [], current);
 	// Oldest first. A pick the URL brought counts as older than any made here, Base first.
 	const [order, setOrder] = useState<string[]>([]);
 	const live = [pair.from, pair.to].filter((id) => id !== null);
@@ -47,14 +59,18 @@ export function HistoryPage({
 			resetScroll: false,
 		});
 	const written = pairSearch(pair);
-	const unpinned =
-		items?.some((item) => item.version_id === current) === true &&
-		(search.from !== written.from ||
-			search.to !== written.to ||
-			search.version !== undefined);
-	// Pins a pair the URL did not name, so a refreshed list cannot move it.
+	const key = `${written.from}/${written.to}`;
+	const resolved =
+		!pinned &&
+		!networkFailed &&
+		items?.some((item) => item.version_id === current) === true;
+	const sent = useRef<string | null>(null);
+	// Pins a pair the URL did not name, once, so a refreshed list cannot move it.
 	useEffect(() => {
-		if (unpinned) void show(pair);
+		if (pinned) sent.current = null;
+		if (!resolved || sent.current === key) return;
+		sent.current = key;
+		void show(pair);
 	});
 
 	const pick = (id: string) => {
@@ -83,6 +99,8 @@ export function HistoryPage({
 				items={items}
 				current={current}
 				pair={pair}
+				error={networkFailed}
+				onRetry={() => void network.refetch()}
 			/>
 		</HistoryPageFrame>
 	);
@@ -124,6 +142,8 @@ export function HistoryPageSkeleton() {
 				items={undefined}
 				current={undefined}
 				pair={NO_PICKS}
+				error={null}
+				onRetry={() => {}}
 			/>
 		</HistoryPageFrame>
 	);

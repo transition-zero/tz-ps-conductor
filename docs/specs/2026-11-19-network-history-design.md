@@ -67,7 +67,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 | only one of `from`/`to` in the list | that one, on its own side | – |
 | `from` = `to` | that version | – (treated as one pick) |
 
-- **Precedence:** `from`/`to` over `version`, `version` over the default. On arrival the route turns `version` and the default into `from`/`to` with a replace navigation, so a reload keeps the pair.
+- **Precedence:** `from`/`to` over `version`, `version` over the default. When `from` or `to` is given and neither names a version in the list, the default pair applies, not `version`. On arrival the route turns `version` and the default into `from`/`to` with a replace navigation, so a reload keeps the pair.
 - **Clicking:** the first pick fills Base, the next fills Compare. A third pick replaces the one picked longest ago, whichever side it is on, Swap included. Clicking a pick removes it, and its side stays empty.
 - **Cleared is not fresh:** once a pick changes, the URL always carries `from` and `to`, empty when unpicked, so a cleared page stays cleared on reload; only a URL with none of the three gets the default.
 - **The accent line** joins A and B along a lane only when both sit on the same lane with nothing between them on another lane; otherwise only the two tokens show.

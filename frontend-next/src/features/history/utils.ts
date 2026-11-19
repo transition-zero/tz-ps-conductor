@@ -11,12 +11,31 @@ export interface Pair {
 	to: string | null;
 }
 
+// The router parses `?from=2` as a number, and a warehouse may number its version ids.
 export function readHistorySearch(
 	search: Record<string, unknown>,
 ): HistorySearch {
-	const read = (key: string) =>
-		typeof search[key] === "string" ? { [key]: search[key] } : {};
+	const read = (key: string) => {
+		const value = search[key];
+		return typeof value === "string" || typeof value === "number"
+			? { [key]: String(value) }
+			: {};
+	};
 	return { ...read("from"), ...read("to"), ...read("version") };
+}
+
+export function isPinned(search: HistorySearch) {
+	return (
+		search.from !== undefined &&
+		search.to !== undefined &&
+		search.version === undefined
+	);
+}
+
+export function pinnedPair({ from, to }: HistorySearch): Pair {
+	const base = from || null;
+	const compare = to || null;
+	return { from: base, to: compare === base ? null : compare };
 }
 
 function pairEnding(
@@ -34,7 +53,8 @@ function pairEnding(
 }
 
 // `from`/`to` win over `version`, and `version` over Current; an empty `from` or `to`
-// is a cleared pick, while an id not in the list is ignored.
+// is a cleared pick, while an id not in the list is ignored. When `from` or `to` is
+// given and names nothing, the default pair applies, not `version`.
 export function resolvePair(
 	search: HistorySearch,
 	items: readonly NetworkVersion[],
@@ -50,9 +70,10 @@ export function resolvePair(
 		if (from !== null || to !== null || (!search.from && !search.to)) {
 			return from === to ? { from, to: null } : { from, to };
 		}
+	} else {
+		const asked = pairEnding(items, search.version);
+		if (asked !== null) return asked;
 	}
-	const asked = pairEnding(items, search.version);
-	if (asked !== null) return asked;
 	const latest = pairEnding(items, current);
 	return latest?.from == null ? { from: null, to: null } : latest;
 }

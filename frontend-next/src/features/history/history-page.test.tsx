@@ -134,7 +134,10 @@ async function row(number: number) {
 }
 
 function readout(side: "Base" | "Compare") {
-	return within(screen.getByRole("group", { name: side }));
+	const term = screen
+		.getAllByRole("term")
+		.find((each) => each.textContent === side);
+	return within(term?.parentElement as HTMLElement);
 }
 
 async function expectPair(base: string | null, compare: string | null) {
@@ -166,7 +169,7 @@ test("with nothing in the URL, Base is Current's parent and Compare is Current, 
 	// Assert
 	await expectPair("v6", "v7");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
-	expect(panel().getByText("· 2 picked")).toBeVisible();
+	expect(panel().getByText("2 picked")).toBeVisible();
 });
 
 test("a network with one version picks nothing and says it has one version", async () => {
@@ -184,7 +187,7 @@ test("a network with one version picks nothing and says it has one version", asy
 	expect(
 		screen.getByText("Save a change or solve it to compare."),
 	).toBeVisible();
-	expect(panel().getByText("· Pick two")).toBeVisible();
+	expect(panel().getByText("Pick two")).toBeVisible();
 });
 
 test("?version= with a parent compares that version with its parent", async () => {
@@ -207,7 +210,7 @@ test("?version= on the first version makes it Compare alone, and asks for one mo
 	// Assert
 	await expectPair(null, "v1");
 	expect(searchOf(router)).toEqual({ from: "", to: "v1" });
-	expect(panel().getByText("· Pick one more")).toBeVisible();
+	expect(panel().getByText("Pick one more")).toBeVisible();
 	expect(screen.getByText("Pick two versions to compare")).toBeVisible();
 	expect(
 		screen.getByText("Click two versions in Version history on the left."),
@@ -242,7 +245,7 @@ test("only from in the list keeps it as Base and leaves Compare empty", async ()
 
 	// Assert
 	await expectPair("v2", null);
-	expect(panel().getByText("· Pick one more")).toBeVisible();
+	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("only to in the list keeps it as Compare and leaves Base empty", async () => {
@@ -259,7 +262,7 @@ test("from equal to to is one pick, on Base", async () => {
 
 	// Assert
 	await expectPair("v3", null);
-	expect(panel().getByText("· Pick one more")).toBeVisible();
+	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("from and to neither in the list fall back to the default pair", async () => {
@@ -268,6 +271,94 @@ test("from and to neither in the list fall back to the default pair", async () =
 
 	// Assert
 	await expectPair("v6", "v7");
+});
+
+test("from and to neither in the list fall back to the default pair, not to version", async () => {
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=gone&to=lost&version=v4`,
+	});
+
+	// Assert
+	await expectPair("v6", "v7");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
+});
+
+function numbered(count: number) {
+	return upTo(count).map((each) => ({
+		...each,
+		version_id: String(each.version_number),
+		parent_version_id:
+			each.version_number > 1 ? String(each.version_number - 1) : null,
+	}));
+}
+
+test("a plain link with numeric version ids picks those versions", async () => {
+	// Arrange
+	versions = numbered(7);
+	current = { ...current, version_id: "7" };
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=2&to=5`,
+	});
+
+	// Assert
+	await expectPair("v2", "v5");
+	expect(searchOf(router)).toEqual({ from: "2", to: "5" });
+});
+
+test("a plain ?version= with a numeric id compares it with its parent", async () => {
+	// Arrange
+	versions = numbered(7);
+	current = { ...current, version_id: "7" };
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?version=4`,
+	});
+
+	// Assert
+	await expectPair("v3", "v4");
+	expect(searchOf(router)).toEqual({ from: "3", to: "4" });
+});
+
+test("numeric version ids picked in the app reopen as the same pair", async () => {
+	// Arrange
+	versions = numbered(7);
+	current = { ...current, version_id: "7" };
+	const first = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=&to=`,
+	});
+	await userEvent.click(await row(2));
+	await userEvent.click(await row(5));
+	const picked = first.router.state.location.href;
+	cleanup();
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: picked });
+
+	// Assert
+	await expectPair("v2", "v5");
+	expect(searchOf(router)).toEqual({ from: "2", to: "5" });
+});
+
+test("a link to a pair against a stale cached list still opens that pair", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { name: "Version history" });
+	await screen.findByText("4 more · 7 versions");
+	versions = upTo(8);
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	act(() => {
+		void router.navigate({ href: `${HISTORY}?from=v6&to=v8` });
+	});
+
+	// Assert
+	await expectPair("v6", "v8");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v8" });
 });
 
 test("from and to win over version", async () => {
@@ -303,7 +394,7 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 		initialLocation: `${HISTORY}?from=&to=`,
 	});
 	expect(await row(3)).toHaveAttribute("aria-pressed", "false");
-	expect(panel().getByText("· Pick two")).toBeVisible();
+	expect(panel().getByText("Pick two")).toBeVisible();
 
 	// Act
 	await userEvent.click(await row(3));
@@ -313,7 +404,7 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 	expect(searchOf(router)).toEqual({ from: "v3", to: "v5" });
 	await expectPair("v3", "v5");
 	expect(await row(3)).toHaveAttribute("aria-pressed", "true");
-	expect(panel().getByText("· 2 picked")).toBeVisible();
+	expect(panel().getByText("2 picked")).toBeVisible();
 });
 
 test("a page cleared by clicking both picks stays cleared on reload", async () => {
@@ -331,7 +422,7 @@ test("a page cleared by clicking both picks stays cleared on reload", async () =
 	// Assert
 	await expectPair(null, null);
 	expect(searchOf(router)).toEqual({ from: "", to: "" });
-	expect(panel().getByText("· Pick two")).toBeVisible();
+	expect(panel().getByText("Pick two")).toBeVisible();
 });
 
 test("a cleared from with an unknown to falls back to the default pair, written to the URL", async () => {
@@ -393,7 +484,7 @@ test("clicking a pick removes it and leaves its side empty, and the next pick fi
 	// Assert
 	expect(searchOf(router)).toEqual({ from: "", to: "v5" });
 	await expectPair(null, "v5");
-	expect(panel().getByText("· Pick one more")).toBeVisible();
+	expect(panel().getByText("Pick one more")).toBeVisible();
 
 	// Act
 	await userEvent.click(await row(4));
@@ -402,29 +493,31 @@ test("clicking a pick removes it and leaves its side empty, and the next pick fi
 	expect(searchOf(router)).toEqual({ from: "v4", to: "v5" });
 });
 
-test("picks are marked A and B on their rows", async () => {
+test("a picked row is pressed and described as Base or Compare, and Current is described as the current version", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 
 	// Assert
 	expect(await row(2)).toHaveAttribute("aria-pressed", "true");
-	expect(await row(2)).toHaveAccessibleDescription("Not run, Base");
-	expect(await row(5)).toHaveAccessibleDescription("Not run, Compare");
+	expect(await row(2)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
+	expect(await row(5)).toHaveAccessibleDescription("Not run, Compare, 1 Nov");
 	expect(await row(7)).toHaveAttribute("aria-pressed", "false");
-	expect(await row(7)).toHaveAccessibleDescription("Not run, current version");
+	expect(await row(7)).toHaveAccessibleDescription(
+		"Not run, current version, 1 Nov",
+	);
 });
 
 test("picking a row keeps its name and changes its description", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
-	expect(await row(3)).toHaveAccessibleDescription("Not run");
+	expect(await row(3)).toHaveAccessibleDescription("Not run, 1 Nov");
 
 	// Act
 	await userEvent.click(await row(3));
 
 	// Assert
 	expect(await row(3)).toHaveAccessibleName("v3 · Edit 3");
-	expect(await row(3)).toHaveAccessibleDescription("Not run, Base");
+	expect(await row(3)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
 });
 
 test("the panel lists every version, newest first", async () => {
@@ -436,29 +529,45 @@ test("the panel lists every version, newest first", async () => {
 	await renderWithRouter({ initialLocation: HISTORY });
 
 	// Assert
-	const shown = await rows();
-	expect(shown).toHaveLength(12);
-	expect(shown[0]).toHaveTextContent("v12");
-	expect(shown[11]).toHaveTextContent("v1");
+	expect((await rows()).map((each) => each.getAttribute("aria-label"))).toEqual(
+		Array.from(
+			{ length: 12 },
+			(_, index) => `v${12 - index} · Edit ${12 - index}`,
+		),
+	);
 });
 
 // Readouts
 
 test("a version name beside Base or Compare opens that version, and Current opens the network", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
-
-	// Assert
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v4&to=v7`,
+	});
 	await expectPair("v4", "v7");
-	expect(
-		readout("Base").getByRole("link", { name: "Open zonal v4" }),
-	).toHaveAttribute("href", `${HISTORY}/v4`);
-	expect(
-		readout("Compare").getByRole("link", { name: "Open zonal v7" }),
-	).toHaveAttribute("href", NETWORK);
 	expect(
 		screen.queryByRole("button", { name: /Restore/ }),
 	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		readout("Base").getByRole("link", { name: "Open zonal v4" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${HISTORY}/v4`),
+	);
+
+	// Act
+	act(() => router.history.back());
+	await expectPair("v4", "v7");
+	await userEvent.click(
+		readout("Compare").getByRole("link", { name: "Open zonal v7" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 });
 
 // States
@@ -516,6 +625,7 @@ function solving() {
 }
 
 async function settle() {
+	await screen.findByRole("link", { name: /^Running/ });
 	runs = [{ ...(runs[0] as Run), status: "succeeded" }];
 	versions = upTo(8);
 	current = { ...current, version_id: "v8" };
@@ -535,7 +645,9 @@ test("a solve that settles adds its version as a new row and keeps the picks", a
 	await settle();
 
 	// Assert
-	expect(await row(8)).toHaveAccessibleDescription("Not run, current version");
+	expect(await row(8)).toHaveAccessibleDescription(
+		"Not run, current version, 1 Nov",
+	);
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v5" });
 	await expectPair("v2", "v5");
 });
@@ -601,9 +713,78 @@ test("an arrival that reads Current after a solve settled, and the list before i
 	expect(searchOf(router)).toEqual({ from: "v7", to: "v8" });
 });
 
+test("a picked version that leaves the list keeps its id in the URL", async () => {
+	// Arrange
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await expectPair("v2", "v5");
+
+	// Act
+	versions = upTo(7).filter((each) => each.version_id !== "v5");
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(async () => expect(await rows()).toHaveLength(6));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v2", to: "v5" });
+	expect(panel().getByText("2 picked")).toBeVisible();
+});
+
+test("a solve that lands as the arrival reads the list still pairs the new Current with its parent", async () => {
+	// Arrange
+	let listReads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			listReads += 1;
+			if (listReads === 1) {
+				versions = upTo(8);
+				current = { ...current, version_id: "v8" };
+			}
+			return { items: versions };
+		}),
+	);
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	await expectPair("v7", "v8");
+	expect(searchOf(router)).toEqual({ from: "v7", to: "v8" });
+});
+
+test("a failed read of Current shows the problem and Try again in the compare, then pairs once it reads", async () => {
+	// Arrange
+	let networkReads = 0;
+	let failing = true;
+	server.use(
+		getGetNetworkMockHandler(() => {
+			networkReads += 1;
+			if (networkReads > 1 && failing)
+				throw problem(503, "/problems/unavailable", "Network is down.");
+			return current;
+		}),
+	);
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const compare = within(
+		screen.getByRole("region", { name: "Compare versions" }),
+	);
+	expect(await compare.findByText("Network is down.")).toBeVisible();
+	expect(searchOf(router)).toEqual({});
+	failing = false;
+	await userEvent.click(compare.getByRole("button", { name: "Try again" }));
+	await expectPair("v6", "v7");
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
+	);
+});
+
 // Loading
 
-test("while History loads it draws the panel and readouts as skeletons, with no rows or pick state", async () => {
+test("History opened from its tab shows both regions busy, with no rows or pick state, until the versions load", async () => {
 	// Arrange
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => {
@@ -615,25 +796,24 @@ test("while History loads it draws the panel and readouts as skeletons, with no 
 			return { items: versions };
 		}),
 	);
-	const { router } = await renderWithRouter({
-		initialLocation: `${NETWORK}/map`,
-	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByRole("heading", { name: "Map" });
 
 	// Act
-	act(() => {
-		void router.navigate({ href: HISTORY });
-	});
+	await userEvent.click(screen.getByRole("link", { name: "History" }));
 
 	// Assert
 	const shown = await screen.findByRole("region", { name: "Version history" });
+	expect(shown).toHaveAttribute("aria-busy", "true");
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "true");
 	expect(
 		within(shown).queryByRole("list", { name: "Versions" }),
 	).not.toBeInTheDocument();
-	expect(screen.queryByText(/· Pick|picked/)).not.toBeInTheDocument();
 	expect(
-		screen.getByRole("region", { name: "Compare versions" }),
-	).toBeVisible();
+		screen.queryByText(/^(Pick two|Pick one more|2 picked)$/),
+	).not.toBeInTheDocument();
 	release();
 	await expectPair("v6", "v7");
 });
