@@ -8,6 +8,7 @@ const overrides = createPart({
 	css: `.ag-right-aligned-header .ag-cell-label-container { flex-direction: row-reverse; }
 .ag-right-aligned-header .ag-header-cell-filter-button { margin-inline-start: 6px; }
 .ag-header-cell-text { letter-spacing: 0.02em; }
+.ag-overlay-wrapper > .ag-react-container { width: 100%; }
 .ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }`,
 });
 

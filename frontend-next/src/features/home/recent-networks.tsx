@@ -1,10 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
+import { buttonVariants } from "@/ui/button";
+import { ArrowRightIcon } from "@/ui/icons";
 import {
 	HomeSection,
 	HomeSectionError,
@@ -26,6 +29,13 @@ export function RecentNetworks() {
 		<HomeSection>
 			<HomeSectionHeader>
 				<HomeSectionTitle>{t`Networks`}</HomeSectionTitle>
+				<Link
+					to="/networks"
+					className={buttonVariants({ variant: "ghost", size: "sm" })}
+				>
+					{t`View all`}
+					<ArrowRightIcon data-icon="inline-end" strokeWidth={1.75} />
+				</Link>
 			</HomeSectionHeader>
 			{error && !data ? (
 				<HomeSectionError error={error} />

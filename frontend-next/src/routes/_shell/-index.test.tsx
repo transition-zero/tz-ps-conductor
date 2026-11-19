@@ -444,9 +444,29 @@ test("networks list as the server orders them, even after a header click, each w
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
-	expect(
-		(await section("Networks")).queryByRole("link", { name: "View all" }),
-	).toBeNull();
+});
+
+test("the Networks section's View all opens every network with the Networks tab lit", async () => {
+	// Arrange
+	server.use(getListAllNetworksMockHandler(page([network("base")])));
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const tab = screen.getByRole("link", { name: "Networks" });
+	expect(tab).not.toHaveAttribute("aria-current");
+
+	// Act
+	await userEvent.click(
+		(await section("Networks")).getByRole("link", { name: "View all" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
+	expect(screen.getByRole("link", { name: "Networks" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+		"aria-current",
+	);
 });
 
 test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {

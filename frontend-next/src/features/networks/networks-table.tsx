@@ -13,14 +13,15 @@ import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
 const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
-const SORTS: Pick<DataGridColumn<NetworkSummary>, "sortingOrder"> = {
-	sortingOrder: ["asc", "desc", null],
-};
+type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
+const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
+const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
@@ -87,6 +88,7 @@ export function NetworksTable({
 	showProject = true,
 	sort,
 	onSortChange,
+	serverSort = false,
 	noRows,
 	onSelectionChange,
 	ref,
@@ -95,6 +97,7 @@ export function NetworksTable({
 	showProject?: boolean;
 	sort?: DataGridSort | null;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	serverSort?: boolean;
 	noRows?: ReactNode;
 	onSelectionChange?: (networks: NetworkSummary[]) => void;
 	ref?: Ref<DataGridHandle>;
@@ -104,14 +107,15 @@ export function NetworksTable({
 	const navigate = useNavigate();
 	const sortable = onSortChange !== undefined;
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
-		const sorts = { sortable, ...SORTS };
-		const count = (type: string, headerName: string) => ({
+		const sorts = { sortable: sortable && !serverSort, ...SORTS };
+		const count = (type: string, headerName: string, width: number) => ({
 			...PLAIN,
 			...sorts,
 			colId: type,
 			headerName,
 			numeric: true,
-			width: 110,
+			width,
+			minWidth: width,
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
 			cellRenderer: CountCell,
@@ -119,31 +123,34 @@ export function NetworksTable({
 		return [
 			{
 				...PLAIN,
-				...sorts,
+				sortable,
+				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				flex: 2,
+				flex: 1,
 				comparator: byName,
 				cellRenderer: NameCell,
 			},
 			{
 				...PLAIN,
+				sortable: sortable && serverSort,
+				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				flex: 1,
+				width: 236,
 				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
-			count("buses", t`Buses`),
-			count("lines", t`Lines`),
-			count("generators", t`Generators`),
+			count("buses", t`Buses`, 90),
+			count("lines", t`Lines`, 90),
+			count("generators", t`Generators`, 120),
 			{
 				...PLAIN,
 				...sorts,
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				width: 110,
+				width: 116,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -151,7 +158,7 @@ export function NetworksTable({
 				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
-				width: 140,
+				width: 130,
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
 					words[a.status].localeCompare(words[b.status]),
@@ -159,11 +166,11 @@ export function NetworksTable({
 			},
 			{
 				...PLAIN,
-				...sorts,
+				...(serverSort ? { sortable, ...FIRST_DOWN } : sorts),
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
-				width: 150,
+				width: 120,
 				cellRenderer: UpdatedCell,
 			},
 			{
@@ -176,7 +183,7 @@ export function NetworksTable({
 				cellRenderer: ActionsCell,
 			},
 		];
-	}, [t, i18n, words, showProject, sortable]);
+	}, [t, i18n, words, showProject, sortable, serverSort]);
 
 	return (
 		<DataGrid
@@ -188,7 +195,7 @@ export function NetworksTable({
 			rowId={networkId}
 			fitRows
 			sort={sort}
-			sortOnClient
+			sortOnClient={!serverSort}
 			onSortChange={onSortChange}
 			noRows={noRows}
 			onRowOpen={(network) =>
@@ -203,10 +210,16 @@ export function NetworksTable({
 
 const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `network-${i}`);
 
-export function NetworksTableSkeleton() {
+export function NetworksTableSkeleton({
+	rows = PLACEHOLDERS.length,
+	className,
+}: {
+	rows?: number;
+	className?: string;
+}) {
 	return (
-		<div className="overflow-hidden rounded-xl border bg-card">
-			{PLACEHOLDERS.map((key) => (
+		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+			{PLACEHOLDERS.slice(0, rows).map((key) => (
 				<div
 					key={key}
 					className="flex h-12 items-center border-b px-3 last:border-b-0"
