@@ -78,7 +78,10 @@ export function VersionPanel({
 						<ol
 							aria-label={t`Versions`}
 							className="flex flex-col py-1"
-							style={{ minWidth: 310 + (laneCount - 1) * 20 }}
+							style={{
+								width: 0,
+								minWidth: `max(100%, ${310 + (laneCount - 1) * 20}px)`,
+							}}
 						>
 							{draft}
 							{rows.map((row, index) => {
