@@ -38,7 +38,10 @@ def _save(net: Network, target: SaveTarget, authored_by: AuthoringStep) -> Netwo
         return _save_as_new_version(net, version_of, target.title, authored_by)
     if new_network is not None and version_of is None:
         return _save_as_new_network(net, new_network, target.title, authored_by)
-    raise SaveTargetError("a save takes exactly one of as_new_version_of and as_new_network")
+    raise SaveTargetError(
+        "a save takes exactly one of as_new_version_of and as_new_network: name the "
+        "network it writes a new version of, or the network it writes for the first time"
+    )
 
 
 def _save_as_new_version(
@@ -60,7 +63,8 @@ def _save_as_new_network(
 ) -> NetworkRef:
     if target.version_id is not None:
         raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
+            f"as_new_network names the version {target.version_id!r}, and a new network has "
+            "none; to write a new version of that network, name it as_new_version_of instead"
         )
     info = Project.get(target.project).save_network_as(
         net, target.name, title=title, authored_by=authored_by
