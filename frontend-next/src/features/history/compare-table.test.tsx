@@ -335,12 +335,12 @@ test("a hand-built response shaped as mockup 1 groups each changed type by attri
 	// Assert
 	const links = await group("Links");
 	expect(
-		links.getByRole("button", { name: /2 changes to P Nom 2 changed/ }),
+		links.getByRole("button", { name: /2 changes to P Nom p_nom/ }),
 	).toHaveTextContent("2 changed");
 	const generators = await group("Generators");
 	expect(
 		generators.getByRole("button", {
-			name: /1 change to Marginal Cost 1 changed/,
+			name: /1 change to Marginal Cost marginal_cost/,
 		}),
 	).toHaveTextContent("1 changed");
 	expect(
@@ -348,7 +348,7 @@ test("a hand-built response shaped as mockup 1 groups each changed type by attri
 	).toHaveTextContent("2 added");
 	const constraints = await group("Global constraints");
 	expect(
-		constraints.getByRole("button", { name: "1 change to Constant 1 changed" }),
+		constraints.getByRole("button", { name: "1 change to constant" }),
 	).toBeVisible();
 	expect(
 		table()
@@ -365,19 +365,21 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom 2 changed");
+	const rows = await open("2 changes to P Nom p_nom");
 
 	// Assert
-	expect(table().getByRole("table", { name: "Links · P Nom" })).toBeVisible();
+	expect(
+		table().getByRole("table", { name: "Links · P Nom p_nom" }),
+	).toBeVisible();
 	expect(
 		rows.getAllByRole("columnheader").map((header) => header.textContent),
 	).toEqual(["Component", "Base", "Compare", "Delta"]);
 	const first = row(rows, "Z1_4-Z1_2");
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Base: 1,200" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Base: 1,200" }),
 	).toBeVisible();
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Compare: 900" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Compare: 900" }),
 	).toBeVisible();
 	expect(first.getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
 		"1,200",
@@ -418,22 +420,26 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const costs = await open("2 changes to Marginal Cost 2 changed");
-	const carriers = await open("1 change to Carrier 1 changed");
+	const costs = await open("2 changes to Marginal Cost marginal_cost");
+	const carriers = await open("1 change to carrier");
 
 	// Assert
 	expect(row(costs, "Wind").getByText("↑ +1.5")).toBeVisible();
 	const gas = row(costs, "Gas");
 	expect(
-		gas.getByRole("link", { name: "Gas, Marginal Cost, Base: default" }),
+		gas.getByRole("link", {
+			name: "Gas, Marginal Cost marginal_cost, Base: default",
+		}),
 	).toBeVisible();
 	expect(
-		gas.getByRole("link", { name: "Gas, Marginal Cost, Compare: 40" }),
+		gas.getByRole("link", {
+			name: "Gas, Marginal Cost marginal_cost, Compare: 40",
+		}),
 	).toBeVisible();
 	expect(gas.queryByText(/[↑↓]/)).toBeNull();
 	const wind = row(carriers, "Wind");
 	expect(
-		wind.getByRole("link", { name: "Wind, Carrier, Compare: offshore" }),
+		wind.getByRole("link", { name: "Wind, carrier, Compare: offshore" }),
 	).toBeVisible();
 	expect(wind.queryByText(/[↑↓]/)).toBeNull();
 });
@@ -456,8 +462,8 @@ test("added and removed components each get a row that opens to their names", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const added = await open("1 component added 1 added");
-	const removed = await open("2 components removed 2 removed");
+	const added = await open("1 component added");
+	const removed = await open("2 components removed");
 
 	// Assert
 	expect(
@@ -489,7 +495,7 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom 2 changed");
+	const rows = await open("2 changes to P Nom p_nom");
 
 	// Assert
 	expect(
@@ -500,13 +506,13 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	);
 	const first = row(rows, "Z1_4-Z1_2");
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Base: 1,200" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Base: 1,200" }),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v4/components/links?only=Z1_4-Z1_2",
 	);
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom, Compare: 900" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Compare: 900" }),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v6/components/links?only=Z1_4-Z1_2",
@@ -518,7 +524,7 @@ test("when Compare is Current, its links go to the network's own Components tab"
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
 
 	// Act
-	const rows = await open("1 change to Constant 1 changed");
+	const rows = await open("1 change to constant");
 
 	// Assert
 	expect(
@@ -531,7 +537,7 @@ test("when Compare is Current, its links go to the network's own Components tab"
 	);
 	expect(
 		row(rows, "CO2 cap").getByRole("link", {
-			name: "CO2 cap, Constant, Compare: 10,000",
+			name: "CO2 cap, constant, Compare: 10,000",
 		}),
 	).toHaveAttribute(
 		"href",
@@ -799,7 +805,7 @@ test("a derived value whose unit alone changed shows and counts as a change", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const rows = await open("1 change to Unit 1 changed");
+	const rows = await open("1 change to Unit");
 	expect(cells(rows, "Wind share")).toEqual(["%", "fraction"]);
 	expect(table().getByText("1 change")).toBeVisible();
 	expect(table().queryByText("No differences")).toBeNull();
@@ -834,15 +840,15 @@ test("an added or removed constraint, derived value and series is one row each",
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const removed = await open("1 constraint removed 1 removed");
+	const removed = await open("1 constraint removed");
 	expect(cells(removed, "Old cap")).toEqual(["Present", "Removed"]);
-	const added = await open("1 derived value added 1 added");
+	const added = await open("1 derived value added");
 	expect(cells(added, "Wind share")).toEqual(["—", "Added"]);
-	const seriesAdded = await open("1 series added 1 added");
+	const seriesAdded = await open("1 series added");
 	expect(
 		row(seriesAdded, "Load.p_set Z1").getByText("24 values"),
 	).toBeVisible();
-	const seriesRemoved = await open("1 series removed 1 removed");
+	const seriesRemoved = await open("1 series removed");
 	expect(
 		row(seriesRemoved, "Load.p_set Z2").getByText("24 values"),
 	).toBeVisible();
@@ -904,13 +910,13 @@ test("each section's presence and length rows read their Base and Compare cells 
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const added = await open("1 constraint added 1 added");
+	const added = await open("1 constraint added");
 	expect(cells(added, "New cap")).toEqual(["—", "Added"]);
-	const removed = await open("1 constraint removed 1 removed");
+	const removed = await open("1 constraint removed");
 	expect(cells(removed, "Old cap")).toEqual(["Present", "Removed"]);
-	const seriesAdded = await open("1 series added 1 added");
+	const seriesAdded = await open("1 series added");
 	expect(cells(seriesAdded, "Load.p_set Z1")).toEqual(["—", "24 values"]);
-	const seriesRemoved = await open("1 series removed 1 removed");
+	const seriesRemoved = await open("1 series removed");
 	expect(cells(seriesRemoved, "Load.p_set Z2")).toEqual(["1 value", "—"]);
 });
 
@@ -935,7 +941,7 @@ test("a section table names its rows Field and has no Delta column, while a comp
 		"Compare takes the remaining width",
 	).toHaveLength(3);
 	const links = within(
-		(await group("Links")).getByRole("table", { name: "Links · P Nom" }),
+		(await group("Links")).getByRole("table", { name: "Links · P Nom p_nom" }),
 	);
 	expect(
 		links.getAllByRole("columnheader").map((each) => each.textContent),
@@ -965,9 +971,9 @@ test("a constraint changed in two fields is two rows in two lists, counted twice
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const expression = await open("1 change to Expression 1 changed");
+	const expression = await open("1 change to Expression");
 	expect(cells(expression, "Cap")).toEqual(["a <= 1", "a <= 2"]);
-	const described = await open("1 change to Description 1 changed");
+	const described = await open("1 change to Description");
 	expect(cells(described, "Cap")).toEqual(["(empty)", "Raised"]);
 	expect(table().getByText("2 changes")).toBeVisible();
 });
@@ -1097,15 +1103,15 @@ test("a section's open rows do not open a component type named for the section",
 
 	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
-	const buttons = await table().findAllByRole("button", {
-		name: "1 change to Expression 1 changed",
+	const section = await table().findByRole("button", {
+		name: "1 change to Expression",
 	});
-	await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
+	await userEvent.click(section);
 
 	// Assert
 	expect(
 		table()
-			.getAllByRole("button", { name: "1 change to Expression 1 changed" })
+			.getAllByRole("button", { name: /^1 change to expression$/i })
 			.map((each) => each.getAttribute("aria-expanded")),
 	).toEqual(["false", "true"]);
 });
@@ -1132,7 +1138,7 @@ test("two series of one component name and different types or attributes are two
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const rows = await open("3 series changed length 3 changed");
+	const rows = await open("3 series changed length");
 	expect(errors).not.toHaveBeenCalled();
 	errors.mockRestore();
 	await waitFor(() =>
@@ -1157,7 +1163,7 @@ test("a series-only diff still draws every section while the framework's type li
 	// Assert
 	const series = await group("Series");
 	await userEvent.click(
-		series.getByRole("button", { name: "2 series changed length 2 changed" }),
+		series.getByRole("button", { name: "2 series changed length" }),
 	);
 	expect(
 		cells(
@@ -1168,6 +1174,64 @@ test("a series-only diff still draws every section while the framework's type li
 	expect(await group("Time axis")).toBeTruthy();
 	expect(table().queryByRole("button", { name: "Try again" })).toBeNull();
 	expect(table().getByText("9 changes")).toBeVisible();
+});
+
+test("snapshot weightings that changed with no weighting flagged count as one change", async () => {
+	// Arrange
+	const base = unchanged("v4", "v6");
+	comparison = {
+		...base,
+		snapshot_weightings: { changed: true, weightings: [] },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	expect(await group("Snapshot weightings")).toBeTruthy();
+	expect(table().getByText("1 change")).toBeVisible();
+});
+
+test("two fields that share a display label keep distinct names through their keys", async () => {
+	// Arrange
+	labels = { generators: { p_nom: "Power", p_set: "Power" } };
+	comparison = {
+		...unchanged("v4", "v6"),
+		components: {
+			generators: {
+				added: [],
+				removed: [],
+				changed: [
+					{
+						name: "Wind",
+						fields: [
+							{ field: "p_nom", from: 1, to: 2 },
+							{ field: "p_set", from: 3, to: 4 },
+						],
+					},
+				],
+			},
+		},
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+
+	// Assert
+	const nom = await open("1 change to Power p_nom");
+	const set = await open("1 change to Power p_set");
+	expect(
+		table().getByRole("table", { name: "Generators · Power p_nom" }),
+	).toBeVisible();
+	expect(
+		table().getByRole("table", { name: "Generators · Power p_set" }),
+	).toBeVisible();
+	expect(
+		nom.getByRole("link", { name: "Wind, Power p_nom, Base: 1" }),
+	).toBeVisible();
+	expect(
+		set.getByRole("link", { name: "Wind, Power p_set, Base: 3" }),
+	).toBeVisible();
 });
 
 test("a series of a type no framework declares is named by its token", async () => {
@@ -1187,7 +1251,7 @@ test("a series of a type no framework declares is named by its token", async () 
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Assert
-	const added = await open("1 series added 1 added");
+	const added = await open("1 series added");
 	expect(cells(added, "widgets.rate W1")).toEqual(["—", "3 values"]);
 });
 
@@ -1330,11 +1394,9 @@ test("a Calliope compare groups by the framework's declared types, with their la
 		row(rows, name)
 			.getAllByRole("cell")
 			.map((cell) => cell.textContent);
-	const techs = await open(
-		"1 change to Storage cap cost cost_storage_cap 1 changed",
-	);
+	const techs = await open("1 change to Storage cap cost cost_storage_cap");
 	expect(cells(techs, "battery")).toEqual(["200", "150", "↓ −50"]);
-	const nodes = await open("2 changes to flow_cap_max 2 changed");
+	const nodes = await open("2 changes to flow_cap_max");
 	expect(cells(nodes, "battery:Z1")).toEqual(["10", "20", "↑ +10"]);
 	expect(cells(nodes, "battery:Z2")).toEqual(["10", "25", "↑ +15"]);
 	expect(table().getByText("3 changes")).toBeVisible();
@@ -1370,7 +1432,9 @@ test("a failed compare read shows its detail, and Try again reads it again", asy
 	expect(
 		await table().findByText("The comparison could not be read."),
 	).toBeVisible();
-	expect(table().getByText("The server did not answer.")).toBeVisible();
+	expect(table().getByRole("alert")).toHaveTextContent(
+		"The comparison could not be read.The server did not answer.",
+	);
 
 	// Act
 	fail = false;
@@ -1409,7 +1473,7 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 test("an open attribute stays open while an uncached pair reads", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
-	await open("2 changes to P Nom 2 changed");
+	await open("2 changes to P Nom p_nom");
 	let release = () => {};
 	comparison = () =>
 		new Promise((resolve) => {
@@ -1428,7 +1492,7 @@ test("an open attribute stays open while an uncached pair reads", async () => {
 
 	// Assert
 	expect(
-		await table().findByRole("button", { name: /2 changes to P Nom/ }),
+		await table().findByRole("button", { name: /2 changes to P Nom p_nom/ }),
 	).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -1466,8 +1530,8 @@ test("one component with several changed fields counts each, in the registry's f
 	expect(
 		generators.getAllByRole("button").map((button) => button.textContent),
 	).toEqual([
-		"1 change to P Nom 1 changed",
-		"2 changes to Marginal Cost 2 changed",
+		"1 change to P Nom p_nom 1 changed",
+		"2 changes to Marginal Cost marginal_cost 2 changed",
 	]);
 	expect(table().getByText("3 changes")).toBeVisible();
 });
@@ -1519,11 +1583,11 @@ test("a field named added and the added components open apart", async () => {
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	await open("1 change to Added 1 changed");
+	await open("1 change to added");
 
 	// Assert
 	expect(
-		table().getByRole("button", { name: "1 component added 1 added" }),
+		table().getByRole("button", { name: "1 component added" }),
 	).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -1565,36 +1629,20 @@ test("values read as the registry describes them: curves, lists, true and false,
 			.map((cell) => cell.textContent);
 
 	// Assert
-	expect(await cells("1 change to Efficiency 1 changed")).toEqual([
+	expect(await cells("1 change to efficiency")).toEqual([
 		"curve · 2 points",
 		"curve · 3 points",
 		"",
 	]);
-	expect(await cells("1 change to Bus 1 changed")).toEqual([
-		'["Z1","Z2"]',
-		'["Z1"]',
-		"",
-	]);
-	expect(await cells("1 change to p_set 1 changed")).toEqual([
-		'{"a":1}',
-		'{"a":2}',
-		"",
-	]);
-	expect(await cells("1 change to Committable 1 changed")).toEqual([
-		"false",
-		"true",
-		"",
-	]);
-	expect(await cells("1 change to Marginal Cost 1 changed")).toEqual([
+	expect(await cells("1 change to bus")).toEqual(['["Z1","Z2"]', '["Z1"]', ""]);
+	expect(await cells("1 change to p_set")).toEqual(['{"a":1}', '{"a":2}', ""]);
+	expect(await cells("1 change to committable")).toEqual(["false", "true", ""]);
+	expect(await cells("1 change to Marginal Cost marginal_cost")).toEqual([
 		"1",
 		"1.0000001",
 		"↑ +0.0000001",
 	]);
-	expect(await cells("1 change to P Nom 1 changed")).toEqual([
-		"(empty)",
-		"5",
-		"",
-	]);
+	expect(await cells("1 change to P Nom p_nom")).toEqual(["(empty)", "5", ""]);
 });
 
 test("while the framework's types are read, the card stays busy and draws no body", async () => {
@@ -1676,17 +1724,17 @@ test("a curve changed at the same number of points names its points", async () =
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const wind = row(await open("1 change to Efficiency 1 changed"), "Wind");
+	const wind = row(await open("1 change to efficiency"), "Wind");
 
 	// Assert
 	const after = wind.getByRole("link", {
-		name: "Wind, Efficiency, Compare: curve · 2 points (0: 0.3; 1,000: 0.5)",
+		name: "Wind, efficiency, Compare: curve · 2 points (0: 0.3; 1,000: 0.5)",
 	});
 	expect(after).toHaveTextContent("curve · 2 points");
 	expect(after).toHaveAttribute("title", "0: 0.3; 1,000: 0.5");
 	expect(
 		wind.getByRole("link", {
-			name: "Wind, Efficiency, Base: curve · 2 points (0: 0.3; 1,000: 0.4)",
+			name: "Wind, efficiency, Base: curve · 2 points (0: 0.3; 1,000: 0.4)",
 		}),
 	).toHaveAttribute("title", "0: 0.3; 1,000: 0.4");
 });
@@ -1827,17 +1875,17 @@ test("each changed type takes its labels from the framework that declares it, an
 	).toEqual(["Techs", "Generators", "Shapes"]);
 	expect(
 		(await group("Generators")).getByRole("button", {
-			name: "1 change to Marginal Cost 1 changed",
+			name: "1 change to Marginal Cost marginal_cost",
 		}),
 	).toBeVisible();
 	expect(
 		(await group("Techs")).getByRole("button", {
-			name: "1 change to Storage cap cost cost_storage_cap 1 changed",
+			name: "1 change to Storage cap cost cost_storage_cap",
 		}),
 	).toBeVisible();
 	expect(
 		(await group("Shapes")).getByRole("button", {
-			name: "1 change to geometry_area 1 changed",
+			name: "1 change to geometry_area",
 		}),
 	).toBeVisible();
 	expect(table().queryByRole("alert")).toBeNull();
@@ -1856,7 +1904,7 @@ test("a changed type whose description is gone reads by its field names", async 
 	// Assert
 	expect(
 		(await group("Links")).getByRole("button", {
-			name: "2 changes to p_nom 2 changed",
+			name: "2 changes to p_nom",
 		}),
 	).toBeVisible();
 	expect(table().queryByRole("alert")).toBeNull();

@@ -112,7 +112,7 @@ export function compareVersionsQueryOptions(
 	};
 }
 
-export function CompareVersionsFailed({
+function CompareVersionsFailed({
 	title,
 	error,
 	onRetry,
@@ -122,10 +122,12 @@ export function CompareVersionsFailed({
 	onRetry: () => void;
 }) {
 	return (
-		<div className="flex flex-col gap-1 px-5 py-4">
-			<p className="font-medium">{title}</p>
-			<ReadFailed error={error} onRetry={onRetry} />
-		</div>
+		<ReadFailed
+			title={title}
+			error={error}
+			onRetry={onRetry}
+			className="gap-1 px-5 py-4"
+		/>
 	);
 }
 

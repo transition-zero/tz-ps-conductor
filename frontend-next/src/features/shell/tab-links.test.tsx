@@ -98,7 +98,7 @@ for (const [route, version] of [
 			: `${NETWORK}/versions/${version}/components/links`;
 
 	test.each(NAMES)(
-		`${route} Components tab reads a typed ?only=%s as written`,
+		`the raw reader keeps a typed ?only=%s on ${route} Components tab as written`,
 		async (name) => {
 			// Act
 			const { router } = await renderWithRouter({
