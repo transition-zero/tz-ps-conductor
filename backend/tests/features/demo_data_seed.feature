@@ -30,6 +30,14 @@ Feature: A new storage root is given a demo project
     When the projects are listed
     Then the project listing reads "mine"
 
+  Scenario: A start after a kill cut the first seed short adds the networks it lacks
+    Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
+    And the storage root holds the demo project with only its first network
+    And the server has started on the storage root
+    When the projects are listed
+    Then the project listing reads "Demo"
+    And project "Demo" holds the networks "dispatch, short-of-supply"
+
   Scenario: A person who deletes every project keeps an empty app
     Given the environment variable "TZ_PS_CONDUCTOR_SEED" is "1"
     And the server has started on the storage root

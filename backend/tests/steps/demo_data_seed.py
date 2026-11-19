@@ -4,6 +4,7 @@ import json
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_demo_data import build_demo_project
 
 from tests.steps.api_client import build_client, build_config, get, networks_url
 from tests.steps.api_lifecycle import LifecycleContext, _client, _start
@@ -25,6 +26,14 @@ def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value
 @given(parsers.parse('the storage root already holds the project "{name}"'))
 def _(name: str) -> None:
     Project.create(name)
+
+
+@given("the storage root holds the demo project with only its first network")
+def _() -> None:
+    """What a kill during the first seed leaves: the project, one network, and no marker."""
+    demo = build_demo_project()
+    project = Project.create(demo.name, demo.description)
+    project.save_network(demo.networks[0], title=f"Seed the {demo.networks[0].name} network")
 
 
 @given("the server has started on the storage root")

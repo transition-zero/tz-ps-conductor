@@ -3606,6 +3606,7 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
     { name = "tz-ps-app" },
+    { name = "tz-ps-demo-data" },
     { name = "tz-ps-http" },
     { name = "tz-ps-testing" },
 ]
@@ -3668,6 +3669,7 @@ dev = [
     { name = "ruff", specifier = ">=0.16.2" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
     { name = "tz-ps-app", editable = "libs/tz_ps_app" },
+    { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]

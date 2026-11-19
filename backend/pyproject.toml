@@ -82,6 +82,8 @@ dev = [
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
     "tz-ps-http",
     "tz-ps-app",
+    # The scenarios build the demo networks to make a part-written demo project.
+    "tz-ps-demo-data",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
     "opentelemetry-proto>=1.45.1,<1.46",
