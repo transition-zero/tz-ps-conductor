@@ -384,9 +384,8 @@ def clear_logging_handlers() -> None:
     default: a single NullHandler, propagation on, level unset. A third-party logger
     it routes is left bare, and the root loses a forwarding handler.
 
-    Test-only: the autouse fixture in tests/conftest.py calls this before
-    and after every test so configure_logging's module-level cache and the
-    loggers' handlers never leak between tests. It must restore the NullHandler
+    Test-only: autouse fixtures call this so configure_logging's module-level cache and
+    the loggers' handlers never leak between tests. It must restore the NullHandler
     (rather than leaving the logger bare) because each package's __init__ attaches
     one only once, at import time - the whole test suite shares those logger
     instances for the life of the process.

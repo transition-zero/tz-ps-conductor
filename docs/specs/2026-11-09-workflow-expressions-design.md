@@ -616,6 +616,12 @@ framework (`_checks.py:95`), and `add_step` does not know it today.
 
 **Decided:** D, by @thomaschristopherking.
 
+No type checker can check the framework's name, because the frameworks come from plug-ins
+that register at run time. So `add_network_variable` refuses a name that the process does
+not register, with `UnknownFrameworkError`, and the message lists the registered names. The
+parser gives the same refusal at the line of the variable. The variable keeps the author's
+spelling, so the generated module gives the same text back.
+
 ### 9b. How the generated module writes a network variable: **Decided**
 
 - **Option A: `Annotated[NetworkRef, OfFramework("pypsa")]`.** The framework is in the
@@ -700,6 +706,7 @@ No database revision.
 | Without the add step, the first pass equals plain PyPSA with no cap | the notebook |
 | The condition takes the path of plain PyPSA, and the other path saves a version with no `gas-cap` | the notebook; BDD: constraint steps |
 | `add_variable` refuses `NetworkRef`, and `add_network_variable` refuses a missing framework | builder tests |
+| `add_network_variable` and the parser refuse a framework that the process does not register | builder and parser tests |
 | `load` refuses a `NetworkRef` written inline | builder tests |
 | A run refuses a network of another framework for a network variable, before any step | engine test |
 | An expression with a syntax error, a shape other than one number, or an unknown attribute fails at `add_step`, and no solve runs | builder tests |

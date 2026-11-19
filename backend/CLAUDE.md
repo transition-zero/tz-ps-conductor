@@ -384,8 +384,7 @@ section keeps only what none of them states.
   `CapabilityReason` is a contract change, and `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
-  check a model built without its series, so a framework's `check_constraints` and
-  `count_constraint_matches` must read none.
+  check a model built without its series, so a framework's lookup must read none.
 
 ### Domain model
 
@@ -566,7 +565,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
 - **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
   process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
   no version becomes the current version, a saved `Network` becomes the version it holds,
-  and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
+  a `Network` with unsaved changes is `UnsavedNetworkError`, and a network of another
+  framework than its network variable's is `FrameworkMismatchError`), writes the text
   `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
   the record, submits the run through `get_workflow_run_executor()`, and answers a
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
@@ -725,7 +725,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
   after the change, so the read set, the loop variables and the imports see the reference
   inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
-  `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
+  `as_new_network` can name a network that does not exist yet; a network variable
   cannot, because a run pins it.
 - **`Workflow.load_module` reads a generated module back into its graph.** It takes any
   layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
@@ -745,11 +745,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
   module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
-  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_conductor` or `tz_ps_composer` (`Network`) or
-  `tz_ps_workflow` (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an
-  announced module it takes a step that the module defines, or a class that the module
-  holds. A run refuses a step of any other module with `UnknownStepError`, so the two
-  refuse the same modules.
+  or `_WORKFLOW_NAMES` in `_import_parser.py` names `M`. From an announced module
+  it takes a step that the module defines, or a class that the module holds. A run refuses a
+  step of any other module with `UnknownStepError`, so the two refuse the same modules.
 
 ### Network file imports
 

@@ -23,5 +23,16 @@
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "tz": {
+      "source": {
+        "source": "github",
+        "repo": "transition-zero/tz-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "tz-skills@tz": true
   }
 }

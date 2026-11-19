@@ -4,6 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
 import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
 import type { DerivedValueResults } from "@tz-ps-conductor/sdk/generated/model/derivedValueResults";
@@ -40,7 +41,6 @@ import {
 } from "#/features/networks/expression-problems";
 import { ExpressionReference } from "#/features/networks/expression-reference";
 import { ifMatch, settle } from "#/features/series/series-write";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { shortId } from "#/lib/short-id";
 import { versionTitle } from "#/lib/version-title";
 import {

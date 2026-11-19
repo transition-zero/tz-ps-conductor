@@ -115,6 +115,7 @@ export function componentTypeSummary(
 		url_token: urlToken,
 		description: "",
 		field_count: 0,
+		display: { glyph: "generic", rank: 0, visibility: "always" },
 		...overrides,
 	};
 }
@@ -191,6 +192,7 @@ export function componentTypeDescription(
 		component_type: componentType,
 		url_token: urlToken,
 		description: "",
+		display: { glyph: "generic", rank: 0, visibility: "always" },
 		fields: [],
 		port_families: [],
 		referenced_by: [],
@@ -311,7 +313,7 @@ export function workflowRunGraph(
 		workflow: {
 			name: "raise-gas",
 			variables: [
-				{ name: "base", type: "NetworkRef" },
+				{ name: "base", type: "NetworkRef", framework: "pypsa" },
 				{ name: "step_mw", type: "float", default: 20.0 },
 				{ name: "max_passes", type: "int", default: 10 },
 			],
@@ -547,6 +549,7 @@ export function networkExport(
 		framework: "PyPSA",
 		format: "pypsa-netcdf",
 		file_name: "iberia-base.nc",
+		has_file: false,
 		submitted_at: "2026-11-12T09:00:00Z",
 		started_at: null,
 		finished_at: null,

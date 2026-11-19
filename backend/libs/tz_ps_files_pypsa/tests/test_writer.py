@@ -151,7 +151,7 @@ def test_the_written_file_holds_the_constraints_where_an_import_reads_them(
 ) -> None:
     opened = _write(_build_document(), tmp_path / "island.nc")
 
-    assert opened.meta == {"composer": {"constraints": [_CONSTRAINT]}}
+    assert opened.meta == {"conductor": {"constraints": [_CONSTRAINT]}}
 
 
 def test_a_solved_versions_file_holds_its_outputs_and_objective(tmp_path: Path) -> None:

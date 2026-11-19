@@ -100,7 +100,7 @@ const UNSOLVED: ComponentOutputs = {
 };
 
 const OUTPUT_TINT = "bg-primary/5";
-const COLUMNS_KEY = "composer.columns.PyPSA/generators";
+const COLUMNS_KEY = "conductor.columns.PyPSA/generators";
 
 interface Arrangement {
 	outputs?: ComponentOutputs;

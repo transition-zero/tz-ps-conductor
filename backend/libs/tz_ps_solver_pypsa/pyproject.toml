@@ -21,8 +21,8 @@ dependencies = [
     "tz-ps-pypsa",
     "tz-ps-solver-support",
     "pypsa==1.4.0",
-    "highspy==1.15.1",
-    "highspy-extras==1.15.1",
+    "highspy==1.16.0",
+    "highspy-extras==1.16.0",
     "xarray>=2023.1",
 ]
 

@@ -39,6 +39,9 @@ class ExportSpace:
     def open_file(self, key: ObjectKey) -> SeekableBinaryStream:
         return self.object_store.open_for_read_seekable(key)
 
+    def has_file(self, export_id: str) -> bool:
+        return self.object_store.exists(self.build_file_key(export_id))
+
     def discard_file(self, export_id: str) -> None:
         self.object_store.discard(self.build_file_key(export_id))
 

@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ComponentTypeDisplay } from './componentTypeDisplay.ts';
 import type { FieldDescription } from './fieldDescription.ts';
 import type { IncomingReference } from './incomingReference.ts';
 import type { PortFamily } from './portFamily.ts';
@@ -63,6 +64,7 @@ export interface ComponentTypeDescription {
   url_token: string;
   /** Present only when the read is sent `descriptions=true`. */
   description?: string;
+  display: ComponentTypeDisplay;
   /** By group, in the order of the `group` values. Within a group the inputs come in the framework's order, each followed by the outputs paired with it, and the outputs with no paired input come last. */
   fields: FieldDescription[];
   /** The families of fields the type grows members of beyond those it declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]` on a Calliope Tech. Empty for a type with no such fields. */

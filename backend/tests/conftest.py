@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
 from tests.acceptance.support.server import ConductorServer, start_server

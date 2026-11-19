@@ -1,4 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { bracketPairAt } from "@tz-ps-conductor/sdk/expressions/brackets";
+import {
+	accept,
+	CONSTRAINT_FUNCTIONS,
+	type Completion,
+	completionAt,
+	LANGUAGE_FUNCTIONS,
+	offersFor,
+} from "@tz-ps-conductor/sdk/expressions/completion";
+import type { Range } from "@tz-ps-conductor/sdk/expressions/position";
+import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
 import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
@@ -19,21 +30,10 @@ import {
 	useState,
 } from "react";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { bracketPairAt } from "#/lib/expressions/brackets";
-import {
-	accept,
-	CONSTRAINT_FUNCTIONS,
-	type Completion,
-	completionAt,
-	LANGUAGE_FUNCTIONS,
-	offersFor,
-} from "#/lib/expressions/completion";
 import {
 	ExpressionText,
-	type Range,
 	type Underline,
 } from "#/lib/expressions/expression-text";
-import type { ExpressionMode } from "#/lib/expressions/syntax";
 import { Textarea } from "#/ui/components/textarea";
 import {
 	fieldOfFilterKey,

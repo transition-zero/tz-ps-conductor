@@ -17,6 +17,7 @@ from collections.abc import (
 )
 from contextlib import AbstractContextManager, contextmanager
 from functools import partial
+from operator import attrgetter
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
@@ -160,6 +161,7 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
@@ -408,6 +410,20 @@ def create_project(
     return _build_project_resource(project.record)
 
 
+def _build_project_name_key(project: schemas.Project) -> tuple[str, str]:
+    return project.name.casefold(), project.name
+
+
+_PROJECT_ORDERS: Final[dict[schemas.ProjectSort, tuple[Callable[[schemas.Project], Any], bool]]] = {
+    schemas.ProjectSort.NAME: (_build_project_name_key, False),
+    schemas.ProjectSort.NAME_DESCENDING: (_build_project_name_key, True),
+    schemas.ProjectSort.FEWEST_NETWORKS_FIRST: (attrgetter("network_count"), False),
+    schemas.ProjectSort.MOST_NETWORKS_FIRST: (attrgetter("network_count"), True),
+    schemas.ProjectSort.LAST_UPDATED_LAST: (attrgetter("last_updated_at"), False),
+    schemas.ProjectSort.LAST_UPDATED_FIRST: (attrgetter("last_updated_at"), True),
+}
+
+
 @router.get(
     "/projects",
     operation_id="list_projects",
@@ -421,16 +437,22 @@ def list_projects(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
+    search: str = "",
 ) -> schemas.ProjectPage:
-    by_name = sorted(
-        (_build_project_resource(record) for record in projects.list_project_records()),
-        key=lambda project: project.name,
+    needle = search.strip().casefold()
+    found = sorted(
+        (
+            project
+            for project in map(_build_project_resource, projects.list_project_records())
+            if needle in project.name.casefold()
+        ),
+        key=_build_project_name_key,
     )
-    if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
-        by_name.sort(key=lambda project: project.last_updated_at, reverse=True)
+    key, descending = _PROJECT_ORDERS[sort]
+    found.sort(key=key, reverse=descending)
     return schemas.ProjectPage(
-        items=by_name[offset : offset + limit],
-        total=len(by_name),
+        items=found[offset : offset + limit],
+        total=len(found),
         limit=limit,
         offset=offset,
     )
@@ -526,7 +548,7 @@ def create_network(
         network.timesteps = body.timesteps
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-        network.model.validate_constraints()
+        validate_constraints(network.model)
         owner.save_network(
             network, title="create network", description=_build_request_note(request)
         )
@@ -3274,6 +3296,14 @@ def _build_component_type_summary(
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
         field_count=len(component_type.parameter_types),
+        display=_build_component_type_display(component_type),
+    )
+
+
+def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
+    display = component_type.display
+    return schemas.ComponentTypeDisplay(
+        glyph=display.glyph, rank=display.rank, visibility=display.visibility
     )
 
 
@@ -3284,6 +3314,7 @@ def _build_component_type_description(
         component_type=component_type.name,
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
+        display=_build_component_type_display(component_type),
         fields=[
             _build_field_description(field, descriptions)
             for field in component_type.parameter_types
@@ -3629,7 +3660,7 @@ def export_network(
 ) -> schemas.NetworkExport:
     submitted = exports.submit(project, name, file_format=file_format, version_id=version)
     response.headers["Location"] = _build_path("exports", submitted.export_id)
-    return _build_export_resource(submitted)
+    return _build_export_resource(submitted, exports)
 
 
 @router.get(
@@ -3640,7 +3671,7 @@ def export_network(
     tags=["exports"],
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.get(export_id))
+    return _build_export_resource(exports.get(export_id), exports)
 
 
 @router.post(
@@ -3659,7 +3690,7 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     ),
 )
 def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.cancel(export_id))
+    return _build_export_resource(exports.cancel(export_id), exports)
 
 
 @router.get(
@@ -3729,7 +3760,9 @@ def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
             yield chunk
 
 
-def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+def _build_export_resource(
+    exported: NetworkExport, exports: NetworkExports
+) -> schemas.NetworkExport:
     request = exported.request
     outcome = exported.outcome
     return schemas.NetworkExport(
@@ -3741,6 +3774,7 @@ def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
         framework=request.framework,
         format=request.format,
         file_name=request.file_name,
+        has_file=exports.has_file(exported),
         submitted_at=exported.created_at,
         started_at=exported.started_at,
         finished_at=exported.finished_at,

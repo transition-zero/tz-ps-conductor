@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage grammar routes check mocks-check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage routes check mocks-check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
 install:
@@ -31,11 +31,6 @@ test-watch:
 
 coverage:
 	pnpm test:coverage
-
-# Regenerate the expression parser in src/lib/expressions/generated from
-# contracts/grammar. Rerun after any change to the grammar or its messages.
-grammar:
-	pnpm generate-grammar
 
 # `vite dev` and `vite build` regenerate the route tree themselves; this is for
 # when neither has run.

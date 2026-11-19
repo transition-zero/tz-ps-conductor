@@ -3,6 +3,21 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
+import {
+	checkConstraint,
+	checkDerived,
+	type FindAttribute,
+	type FindMeasure,
+} from "@tz-ps-conductor/sdk/expressions/check";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+import {
+	type Range,
+	utf16Range,
+} from "@tz-ps-conductor/sdk/expressions/position";
+import type {
+	ExpressionMode,
+	SyntaxRefusal,
+} from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import type { ConstraintQuantity } from "@tz-ps-conductor/sdk/generated/model/constraintQuantity";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
@@ -13,16 +28,6 @@ import {
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
-import {
-	checkConstraint,
-	checkDerived,
-	type FindAttribute,
-	type FindMeasure,
-} from "#/lib/expressions/check";
-import type { Range } from "#/lib/expressions/expression-text";
-import { namedReferences } from "#/lib/expressions/names";
-import { utf16Range } from "#/lib/expressions/position";
-import type { ExpressionMode, SyntaxRefusal } from "#/lib/expressions/syntax";
 import {
 	fieldOfFilterKey,
 	typeFieldsQueryOptions,

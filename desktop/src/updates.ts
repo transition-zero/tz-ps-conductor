@@ -312,7 +312,7 @@ export class UpdateController {
 				{
 					headers: {
 						accept: "application/vnd.github+json",
-						"user-agent": "tz-ps-composer-desktop",
+						"user-agent": "tz-ps-conductor-desktop",
 						...(this.#token === undefined
 							? {}
 							: { authorization: `Bearer ${this.#token}` }),

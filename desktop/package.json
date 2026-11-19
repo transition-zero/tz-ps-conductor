@@ -1,6 +1,6 @@
 {
   "name": "tz-ps-composer-desktop",
-  "productName": "TZ Power System Composer",
+  "productName": "Conductor",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -25,10 +25,10 @@
     "package": "pnpm build && electron-builder --publish never"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.7",
+    "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.65.1",
     "@types/node": "22.20.5",
-    "electron": "45.3.2",
+    "electron": "45.3.3",
     "electron-builder": "26.18.0",
     "typescript": "7.0.2"
   },

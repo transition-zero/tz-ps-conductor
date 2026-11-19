@@ -90,7 +90,7 @@ def _install(wheel: Path, location: Path) -> Path:
 
 def _isolated_environment(home: Path) -> dict[str, str]:
     """`serve --root` refuses to run while TZ_PS_CONDUCTOR_CONFIG is set, and lays itself over
-    `~/tz-ps-composer/config.json`, so both are kept from the developer's machine."""
+    `~/tz-ps-conductor/config.json`, so both are kept from the developer's machine."""
     environment = {
         key: value for key, value in os.environ.items() if key != "TZ_PS_CONDUCTOR_CONFIG"
     }
