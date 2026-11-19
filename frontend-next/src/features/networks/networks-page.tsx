@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
 	keepPreviousData,
-	useIsMutating,
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
@@ -9,7 +8,6 @@ import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
-	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
 	getListAllNetworksQueryOptions,
@@ -74,12 +72,10 @@ export function NetworksPage() {
 	const navigate = routeApi.useNavigate();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
-	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery(
+	const { data, error, isPlaceholderData, refetch } = useQuery(
 		networksQueryOptions(params),
 	);
-	const deleting = useIsMutating({
-		mutationKey: getDeleteNetworkMutationKey(),
-	});
+	const [removing, setRemoving] = useState(false);
 	const searchBox = useRef<HTMLInputElement>(null);
 	const grid = useRef<DataGridHandle>(null);
 	const queryClient = useQueryClient();
@@ -104,20 +100,29 @@ export function NetworksPage() {
 	});
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
+		setRemoving(true);
 		grid.current?.deselectAll();
 		const path = getListAllNetworksQueryKey()[0];
-		await queryClient.cancelQueries({ queryKey: [path] });
-		removeListItems<NetworkSummary>(queryClient, path, (item) =>
-			chosen.some(sameNetwork(item)),
-		);
-		await Promise.allSettled(
-			chosen.map(({ project, name }) =>
-				deleteNetwork.mutateAsync({ project, name }),
-			),
-		);
-		await refresh();
+		try {
+			await queryClient.cancelQueries({ queryKey: [path] });
+			removeListItems<NetworkSummary>(queryClient, path, (item) =>
+				chosen.some(sameNetwork(item)),
+			);
+			await Promise.allSettled(
+				chosen.map(({ project, name }) =>
+					deleteNetwork.mutateAsync({ project, name }),
+				),
+			);
+			await refresh();
+		} finally {
+			setRemoving(false);
+		}
 	};
-	const none = data?.total === 0 && !search && !isPlaceholderData;
+	const none = data?.total === 0 && !search && !isPlaceholderData && !removing;
+	const live =
+		isPlaceholderData || !data
+			? []
+			: ticked.filter((network) => data.items.some(sameNetwork(network)));
 	const gridSort: DataGridSort | null = sort
 		? sort.startsWith("-")
 			? { colId: sort.slice(1), direction: "desc" }
@@ -178,8 +183,7 @@ export function NetworksPage() {
 	} else if (
 		!data ||
 		(data.items.length === 0 &&
-			((isPlaceholderData && (data.total > 0 || !search)) ||
-				(data.total > 0 && (deleting > 0 || fetchStatus !== "idle"))))
+			((isPlaceholderData && (data.total > 0 || !search)) || removing))
 	) {
 		body = table(
 			[],
@@ -268,12 +272,13 @@ export function NetworksPage() {
 			</PageHeader>
 			<div className="mx-auto max-w-310 px-4 pb-28">{body}</div>
 			<SelectionBar
-				count={isPlaceholderData ? 0 : ticked.length}
+				count={live.length}
 				onClear={() => grid.current?.deselectAll()}
 			>
 				<SelectionBarAction
 					variant="destructive"
-					onClick={() => setConfirming({ open: true, networks: ticked })}
+					disabled={removing}
+					onClick={() => setConfirming({ open: true, networks: live })}
 				>
 					<Trash2Icon />
 					{t`Delete…`}
@@ -285,7 +290,7 @@ export function NetworksPage() {
 				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
 				onDelete={(chosen) => void remove(chosen)}
 				finalFocus={() => {
-					if (!confirming.deleted && ticked.length > 0) return true;
+					if (!confirming.deleted && live.length > 0) return true;
 					const emptied =
 						!data?.items.length ||
 						(confirming.deleted &&

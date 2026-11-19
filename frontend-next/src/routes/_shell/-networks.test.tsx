@@ -163,6 +163,32 @@ test("clicking Name orders every network A to Z from page 1, and Buses does not 
 	expect(rowNames().slice(0, 3)).toEqual(["gb/Alpha", "gb/beta", "gb/n001"]);
 });
 
+test("clicking Project asks the server to sort by project, and the rows keep the server's order", async () => {
+	// Arrange
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			if (new URL(request.url).searchParams.get("sort") !== "project") return;
+			requests.push(new URL(request.url).searchParams);
+			return HttpResponse.json({
+				items: [network("b", 1, "zeta"), network("a", 2, "acme")],
+				total: 2,
+				limit: 50,
+				offset: 0,
+			});
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+
+	// Act
+	await clickHeader("Project");
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["zeta/b", "acme/a"]));
+	expect(router.state.location.search).toEqual({ sort: "project" });
+	expect(requests.at(-1)?.get("sort")).toBe("project");
+});
+
 test("Updated sorts newest first, then oldest, then back to the default", async () => {
 	// Arrange
 	networks = [network("new", 1), network("old", 9), network("mid", 5)];
@@ -458,6 +484,60 @@ test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", as
 	expect(await screen.findByText("51–100 of 120")).toBeVisible();
 	expect(rowNames()).toContain("gb/n001");
 	expect(bar()).toBeNull();
+});
+
+test("when page 2 fails to load, page 1's ticks do not come back, before or after Retry", async () => {
+	// Arrange
+	let failed = false;
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			if (failed || new URL(request.url).searchParams.get("offset") !== "50")
+				return;
+			failed = true;
+			return problem(400, "The page could not be read.");
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
+
+	// Assert
+	expect(await screen.findByText("The page could not be read.")).toBeVisible();
+	expect(bar()).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await waitFor(() => expect(rowNames()).toContain("gb/n051"));
+	expect(bar()).toBeNull();
+});
+
+test("deleting the last match shows placeholder rows, not No networks found, and a refused one comes back", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async () => {
+			await held;
+			throw problem(409, "A run of this network is still solving.");
+		}),
+	);
+	onTestFinished(release);
+	await renderWithRouter({ initialLocation: "/networks?search=n120" });
+	await tickRow("n120");
+
+	// Act
+	await confirmDelete(1);
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toHaveLength(0));
+	expect(screen.queryByText("No networks found")).toBeNull();
+	expect(screen.getByRole("searchbox")).toBeVisible();
+	release();
+	expect(await screen.findByText("Could not delete n120")).toBeVisible();
+	await waitFor(() => expect(rowNames()).toEqual(["gb/n120"]));
 });
 
 test("deleting every row of page 1 shows placeholder rows, not No networks found, until the deletes settle", async () => {
