@@ -1,5 +1,5 @@
 # Bound to tests/steps/calliope_constraints.py, with wordings from calliope_solve.py,
-# network_constraints.py, pypsa_constraint_check.py, series_patch.py and api_lifecycle.py,
+# network_constraints.py, series_patch.py and api_lifecycle.py,
 # and run by tests/test_features.py.
 #
 # The notebook network, on Calliope, holds nodes region1 and region2; supply tech "ccgt"

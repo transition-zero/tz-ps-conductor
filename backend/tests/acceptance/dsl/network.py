@@ -14,6 +14,7 @@ from tests.acceptance.drivers.interfaces import (
     ExpressionProblem,
     NetworkDriver,
     PreviewMode,
+    QuantityCount,
     SliceRefusal,
     VersionChoice,
     Weighting,
@@ -315,6 +316,36 @@ class NetworkDsl:
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
         self._driver.confirm_derived_values_refused_as_repeated(name)
+
+    def check_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.check_constraints(parse_constraints(table))
+
+    def check_constraint(self, name: str, expression: str) -> None:
+        self._driver.check_constraints([ConstraintEntry(name, expression)])
+
+    def confirm_check_counted(self, name: str, table: Sequence[Sequence[str]]) -> None:
+        """``table`` names its columns ``quantity``, ``position``, ``variables`` and
+        ``constants``."""
+        header, *rows = table
+        if list(header) != ["quantity", "position", "variables", "constants"]:
+            raise ValueError(
+                f"a count table names quantity, position, variables and constants, not {header}"
+            )
+        counts = [
+            QuantityCount(quantity, int(position), int(variables), int(constants))
+            for quantity, position, variables, constants in rows
+        ]
+        self._driver.confirm_check_counted(name, counts)
+
+    def confirm_check_counted_one(
+        self, name: str, quantity: str, position: int, variables: int, constants: int
+    ) -> None:
+        self._driver.confirm_check_counted(
+            name, [QuantityCount(quantity, position, variables, constants)]
+        )
+
+    def confirm_check_counted_nothing(self, name: str) -> None:
+        self._driver.confirm_check_counted(name, [])
 
     def confirm_check_found(self, name: str, position: int, end: int, message: str) -> None:
         self._driver.confirm_check_found(name, [ExpressionProblem("error", message, position, end)])

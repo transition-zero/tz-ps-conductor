@@ -103,6 +103,10 @@ class ComponentDsl:
             attributes["carrier"] = carrier
         self._driver.has_component(*self._network, held_type, name, attributes)
 
+    def has_inactive_extendable_generator(self, name: str, carrier: str, bus: str) -> None:
+        attributes = {"bus": bus, "carrier": carrier, "p_nom_extendable": True, "active": False}
+        self._driver.has_component(*self._network, "Generator", name, attributes)
+
     def has_value(self, component_type: str, name: str, attribute: str, value: str) -> None:
         """``value`` is the modeller's words for it, as ``parse_value`` reads them."""
         self._driver.has_values(

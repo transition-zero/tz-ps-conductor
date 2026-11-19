@@ -149,6 +149,17 @@ class ConstraintEntry:
     description: str = ""
 
 
+@dataclass(frozen=True)
+class QuantityCount:
+    """How many of the components that one quantity of a constraint names are variables of
+    the solve, and how many are constants, with where the quantity starts."""
+
+    quantity: str
+    position: int
+    variables: int
+    constants: int
+
+
 ProblemSeverity = Literal["error", "warning"]
 
 
@@ -624,6 +635,15 @@ class NetworkDriver(Protocol):
 
     def confirm_constraints_refused_as_repeated(self, name: str) -> None:
         """The last write was refused because two constraints share ``name``, in any case."""
+        ...
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        """Checks ``constraints`` against the network's current version, as a save would,
+        for ``confirm_check_found`` and ``confirm_check_counted``."""
+        ...
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        """The last check counted exactly ``counts`` for constraint ``name``, in this order."""
         ...
 
     def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None: ...

@@ -34,7 +34,6 @@ from tests.steps.network_validation import *  # noqa: F401, F403
 from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
-from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
 from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
