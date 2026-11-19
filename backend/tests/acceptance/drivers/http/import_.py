@@ -6,6 +6,14 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.network_files import (
+    FRAMEWORK,
+    FoundFileWarning,
+    confirm_constraints,
+    confirm_contents,
+    confirm_warnings,
+    write_file,
+)
 from tests.acceptance.drivers.pypsa_import import (
     FILE_NAME,
     LOCATIONS_BY_TOPIC,
@@ -26,6 +34,12 @@ if TYPE_CHECKING:
     )
 
 _PYTHON_ONLY = "the http driver has no notebook to build a PyPSA network in"
+_UNREADABLE = "network-file-unreadable"
+_LOAD_FAILURES: dict[ImportRefusal, str | None] = {
+    "not a network file": "unreadable_content",
+    "snapshots not one list": None,
+}
+_VALUE_LEFT_OUT = "network-file-value-left-out"
 
 
 class HttpImportDriver(HttpDriver):
@@ -36,6 +50,7 @@ class HttpImportDriver(HttpDriver):
         self._name = ""
         self._file: Path | None = None
         self._warnings: list[dict[str, Any]] = []
+        self._ended: dict[str, Any] = {}
 
     def has_pypsa_file(
         self,
@@ -107,27 +122,97 @@ class HttpImportDriver(HttpDriver):
             raise AssertionError(f"expected no snapshot weighting changed, found {changed}")
 
     def has_file(self, file_name: str) -> None:
-        raise NotImplementedError
+        self._file = write_file(self._files, file_name)
 
     def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
-        raise NotImplementedError
+        if self._file is None:
+            raise AssertionError("expected a file from the scenario's set-up, found none")
+        self._project, self._name = project, network
+        self._ended = self._submit_import(project, network, FRAMEWORK, self._file)
+        self._warnings = self._ended["warnings"]
+        if not refusal_expected and self._ended["status"] != "succeeded":
+            raise AssertionError(
+                f"expected the import of {self._file.name} to succeed, found {self._ended}"
+            )
 
     def confirm_imported(self) -> None:
-        raise NotImplementedError
+        if self._file is None:
+            raise AssertionError("expected a file from the scenario's set-up, found none")
+        held = self._read_imported_network()
+        self._framework = held["framework"]
+        types = {self._get_url_token(name): name for name in self._list_component_types()}
+        counts = {types[token]: count for token, count in held["component_counts"].items()}
+        confirm_contents(self._file, counts, held["timesteps"])
 
     def confirm_import_refused(self, refusal: ImportRefusal) -> None:
-        raise NotImplementedError
+        found = (
+            self._ended.get("status"),
+            self._ended.get("failure_reason"),
+            self._ended.get("load_failure_reason"),
+            self._ended.get("network"),
+        )
+        expected = ("failed", _UNREADABLE, _LOAD_FAILURES[refusal], None)
+        if found != expected:
+            raise AssertionError(f"expected the import to end {expected}, found {self._ended}")
 
     def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
-        raise NotImplementedError
+        if self._ended.get("dropped_warnings"):
+            raise AssertionError(f"expected the import to drop no warning, found {self._ended}")
+        confirm_warnings(
+            warnings,
+            [
+                FoundFileWarning(
+                    warning["location"], warning["message"], warning["type"] == _VALUE_LEFT_OUT
+                )
+                for warning in self._warnings
+            ],
+        )
 
     def confirm_constraints(self, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        held = self._read_imported_network().get("constraints") or []
+        confirm_constraints(names, [constraint["name"] for constraint in held])
 
     def confirm_constraint(self, name: str, expression: str, description: str) -> None:
-        raise NotImplementedError
+        held = {
+            constraint["name"]: constraint
+            for constraint in self._read_imported_network().get("constraints") or []
+        }
+        found = held.get(name)
+        if found is None or (found["expression"], found["description"]) != (
+            expression,
+            description,
+        ):
+            raise AssertionError(
+                f"expected constraint {name!r} to read {expression!r} described as "
+                f"{description!r}, found {found}"
+            )
 
     def confirm_undeclared_kept(
         self, component_type: str, name: str, column: str, value: str
     ) -> None:
-        raise NotImplementedError
+        self._framework = self._read_imported_network()["framework"]
+        token = self._get_url_token(component_type)
+        response = self._send(
+            "GET",
+            f"/projects/{self._project}/networks/{self._name}/components/{token}",
+            params={"name_prefix": name},
+        )
+        expect(response, httpx.codes.OK)
+        matching = [item for item in response.json()["items"] if item["name"] == name]
+        found = matching[0].get("unmapped", {}).get(column) if matching else None
+        if found != value:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to keep {value!r} under {column!r}, "
+                f"found {matching}"
+            )
+
+    def _read_imported_network(self) -> dict[str, Any]:
+        response = self._send("GET", f"/projects/{self._project}/networks/{self._name}")
+        expect(response, httpx.codes.OK)
+        held: dict[str, Any] = response.json()
+        return held
+
+    def _list_component_types(self) -> list[str]:
+        response = self._send("GET", f"/frameworks/{self._framework}/component-types")
+        expect(response, httpx.codes.OK)
+        return [summary["component_type"] for summary in response.json()["items"]]

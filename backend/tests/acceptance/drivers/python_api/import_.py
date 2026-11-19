@@ -1,18 +1,28 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from tz_ps_models import NetworkFileWarning
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
+from tests.acceptance.drivers.network_files import (
+    FoundFileWarning,
+    confirm_constraints,
+    confirm_contents,
+    confirm_warnings,
+    write_file,
+)
 from tests.acceptance.drivers.pypsa_import import (
     FILE_NAME,
     FRAMEWORK,
     LOCATIONS_BY_TOPIC,
     WEIGHTING_OTHER_THAN_ONE,
 )
+from tests.acceptance.drivers.python_api.project import get_project
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
 from tests.acceptance.support.pypsa_files import (
     build_pypsa_network,
@@ -60,6 +70,7 @@ class PythonImportDriver:
         self._file: Path | None = None
         self._pypsa_network: pypsa.Network | None = None
         self._warnings: list[NetworkFileWarning] = []
+        self._refusal: Exception | None = None
 
     def has_pypsa_file(
         self,
@@ -121,30 +132,75 @@ class PythonImportDriver:
             raise AssertionError(f"expected no snapshot weighting changed, found {changed}")
 
     def has_file(self, file_name: str) -> None:
-        raise NotImplementedError
+        self._file = write_file(self._files, file_name)
 
     def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
-        raise NotImplementedError
+        if self._file is None:
+            raise AssertionError("expected a file from the scenario's set-up, found none")
+        self._project, self._name, self._refusal = get_project(project), network, None
+        try:
+            with self._record_warnings():
+                imported = Network.load_network_file(FRAMEWORK, self._file, name=network)
+                self._project.save_network(imported, title=_TITLE)
+        except Exception as refusal:
+            if not refusal_expected:
+                raise
+            self._refusal = refusal
 
     def confirm_imported(self) -> None:
-        raise NotImplementedError
+        if self._file is None:
+            raise AssertionError("expected a file from the scenario's set-up, found none")
+        network = self._get_project().get_network(self._name)
+        counts = Counter(component.component_type for component in network.components)
+        confirm_contents(self._file, counts, list(network.timesteps))
 
     def confirm_import_refused(self, refusal: ImportRefusal) -> None:
-        raise NotImplementedError
+        found = self._refusal
+        if refusal == "not a network file":
+            refused = (
+                isinstance(found, NetworkLoadError)
+                and found.reason is LoadFailureReason.UNREADABLE_CONTENT
+            )
+        else:
+            refused = isinstance(found, ValueError | TypeError)
+        if not refused:
+            raise AssertionError(f"expected the import refused as {refusal!r}, found {found!r}")
 
     def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
-        raise NotImplementedError
+        confirm_warnings(
+            warnings,
+            [
+                FoundFileWarning(warning.location, warning.message, warning.value_left_out)
+                for warning in self._warnings
+            ],
+        )
 
     def confirm_constraints(self, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        held = self._get_project().get_network(self._name).constraints
+        confirm_constraints(names, [constraint.name for constraint in held])
 
     def confirm_constraint(self, name: str, expression: str, description: str) -> None:
-        raise NotImplementedError
+        held = {
+            constraint.name: constraint
+            for constraint in self._get_project().get_network(self._name).constraints
+        }
+        found = held.get(name)
+        if found is None or (found.expression, found.description) != (expression, description):
+            raise AssertionError(
+                f"expected constraint {name!r} to read {expression!r} described as "
+                f"{description!r}, found {found}"
+            )
 
     def confirm_undeclared_kept(
         self, component_type: str, name: str, column: str, value: str
     ) -> None:
-        raise NotImplementedError
+        component = self._get_project().get_network(self._name).find_component(component_type, name)
+        found = None if component is None else component.unmapped.get(column)
+        if found != value:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to keep {value!r} under {column!r}, "
+                f"found {component}"
+            )
 
     @contextmanager
     def _record_warnings(self) -> Iterator[None]:
