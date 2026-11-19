@@ -44,7 +44,6 @@ export const TOOLTIP_GAP_PX = 14;
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };
 
-// What Show on map toggles, in the component table's tab order.
 export const MAP_KINDS = [
 	"buses",
 	"lines",

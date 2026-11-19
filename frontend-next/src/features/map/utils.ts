@@ -409,7 +409,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	add("storage_unit", storage_units, storage_units.p_nom);
 	add("store", stores, stores.e_nom);
 
-	// 3. The legend: the carriers in use, largest capacity first
 	const used = new Set<string | null>();
 	const capacity = new Map<string, number>();
 	const tally = (names: (string | null)[], values: (number | null)[] | null) =>
