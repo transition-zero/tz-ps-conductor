@@ -74,6 +74,7 @@ class HttpRunDriver(HttpDriver):
         self._run_ids: list[str] = []
         self._submitted: dict[str, Any] | None = None
         self._cancel_refusal: httpx.Response | None = None
+        self._cancels: list[httpx.Response] = []
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -332,6 +333,7 @@ class HttpRunDriver(HttpDriver):
                 f"the solver to start the run {run_id!r}",
             )
         response = self._send("POST", f"{path}/cancel")
+        self._cancels.append(response)
         if response.headers.get("content-type") == _PROBLEM_JSON:
             self._cancel_refusal = response
             return
@@ -566,6 +568,17 @@ class HttpRunDriver(HttpDriver):
             httpx.codes.CONFLICT,
             _CANCEL_REFUSALS[reason],
         )
+
+    def confirm_every_cancel_accepted(self) -> None:
+        if not self._cancels:
+            raise AssertionError("expected a cancel of the run, found none")
+        refused = [
+            (response.status_code, response.text)
+            for response in self._cancels
+            if response.status_code != httpx.codes.ACCEPTED
+        ]
+        if refused:
+            raise AssertionError(f"expected every cancel accepted, found refusals {refused}")
 
     def confirm_results_readable(self) -> None:
         self._get_results()

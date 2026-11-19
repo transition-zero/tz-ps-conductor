@@ -1136,10 +1136,15 @@ class RunDriver(Protocol):
         ...
 
     def cancel(self) -> None:
-        """A refusal is kept for ``confirm_cancel_refused``, not raised."""
+        """A refusal is kept for ``confirm_cancel_refused`` and
+        ``confirm_every_cancel_accepted``, not raised."""
         ...
 
     def confirm_cancel_refused(self, reason: CancelRefusal) -> None: ...
+
+    def confirm_every_cancel_accepted(self) -> None:
+        """The scenario cancelled the run at least once, and no cancel was refused."""
+        ...
 
     def confirm_results_readable(self) -> None:
         """Waits until the run ends."""

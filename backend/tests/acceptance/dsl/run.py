@@ -251,6 +251,9 @@ class RunDsl:
     def confirm_cancel_refused(self, reason: str) -> None:
         self._driver.confirm_cancel_refused(_CANCEL_REFUSALS[reason])
 
+    def confirm_every_cancel_accepted(self) -> None:
+        self._driver.confirm_every_cancel_accepted()
+
     def confirm_results_readable(self) -> None:
         self._driver.confirm_results_readable()
 

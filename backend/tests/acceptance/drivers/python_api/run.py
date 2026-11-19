@@ -117,6 +117,7 @@ class PythonRunDriver:
         self._runs: list[SolveRun] = []
         self._versions_before = 0
         self._cancel_refusal: Exception | None = None
+        self._cancels: list[Exception | None] = []
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -405,8 +406,10 @@ class PythonRunDriver:
         try:
             run.cancel()
         except (RunFinishedError, RunWritingResultsError) as refusal:
+            self._cancels.append(refusal)
             self._cancel_refusal = refusal
             return
+        self._cancels.append(None)
         self._cancel_refusal = None
 
     def confirm_succeeded(self) -> None:
@@ -617,6 +620,13 @@ class PythonRunDriver:
                 f"expected the cancel refused with a {expected.__name__}, found "
                 f"{self._cancel_refusal!r}"
             )
+
+    def confirm_every_cancel_accepted(self) -> None:
+        if not self._cancels:
+            raise AssertionError("expected a cancel of the run, found none")
+        refused = [refusal for refusal in self._cancels if refusal is not None]
+        if refused:
+            raise AssertionError(f"expected every cancel accepted, found refusals {refused!r}")
 
     def confirm_results_readable(self) -> None:
         self._get_run().get_result()

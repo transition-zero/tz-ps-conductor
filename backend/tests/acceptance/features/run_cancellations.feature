@@ -16,7 +16,8 @@ Feature: Cancelling a run
     When the modeller submits a run
     And the modeller cancels the run
     And the modeller cancels the run
-    Then the run is cancelled
+    Then every cancel is accepted
+    And the run is cancelled
 
   Scenario: A run that has succeeded is not cancelled, and its results stay readable
     Given a project with the "single-snapshot dispatch" network
