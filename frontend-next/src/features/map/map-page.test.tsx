@@ -1080,6 +1080,12 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		[">", ["get", "buses"], 1],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
+	expect(labels.layout["text-variable-anchor"]).toEqual([
+		"top",
+		"bottom",
+		"left",
+		"right",
+	]);
 });
 
 test("a click on a bubble drawn before the map was redrawn zooms by what that bubble carries", async () => {
@@ -1105,6 +1111,29 @@ test("a click on a bubble drawn before the map was redrawn zooms by what that bu
 		center: [9, 50],
 		zoom: 3,
 	});
+});
+
+test("a click on a bubble still drawn after the camera reached its split zoom is ignored", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	mapDouble.camera.zoom = 3.2;
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{
+			geometry: { type: "Point", coordinates: [9, 50] },
+			properties: { id: 987654321, expansion: 3 },
+		},
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
+	});
+
+	// Assert
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a click on a rendered bubble that carries no split zoom is ignored", async () => {
@@ -1144,6 +1173,60 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 
 	// Assert
 	expect(hovered).toBe("pointer");
+	expect(mapDouble.props?.cursor).toBeUndefined();
+});
+
+test("the cursor follows the bubbles redrawn under a pointer that has not moved", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+	act(() => {
+		fireMapEvent("onMouseEnter", {});
+		fireMapEvent("onMouseMove", { point: { x: 10, y: 10 } });
+	});
+
+	// Act
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+	const gone = mapDouble.props?.cursor;
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gone).toBeUndefined();
+	expect(mapDouble.props?.cursor).toBe("pointer");
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
+		{ x: 10, y: 10 },
+		{ layers: ["bubbles"] },
+	);
+});
+
+test("a pointer that has left the map takes no cursor from a later redraw", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+	act(() => {
+		fireMapEvent("onMouseMove", { point: { x: 10, y: 10 } });
+		fireMapEvent("onMouseOut", {});
+	});
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
 	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 

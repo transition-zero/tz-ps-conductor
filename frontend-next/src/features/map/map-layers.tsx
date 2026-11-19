@@ -125,8 +125,8 @@ export function MapLayers({
 						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": 11,
-						"text-anchor": "top",
-						"text-offset": [0, 0.6],
+						"text-variable-anchor": ["top", "bottom", "left", "right"],
+						"text-radial-offset": 0.6,
 					}}
 					paint={{
 						"text-color": ink.foreground,

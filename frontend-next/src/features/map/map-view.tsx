@@ -2,7 +2,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
+import {
+	Map as MapLibre,
+	type MapRef,
+	type PointLike,
+} from "@vis.gl/react-maplibre";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
 	type KeyboardEvent,
@@ -122,6 +126,7 @@ export function MapView({
 	const map = useRef<MapRef | null>(null);
 	const [zoom, setZoom] = useState(0);
 	const [cursor, setCursor] = useState<string>();
+	const pointer = useRef<PointLike | null>(null);
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index),
@@ -211,6 +216,20 @@ export function MapView({
 					cursor={cursor}
 					onMouseEnter={() => setCursor("pointer")}
 					onMouseLeave={() => setCursor(undefined)}
+					onMouseMove={(event) => {
+						pointer.current = event.point;
+					}}
+					onMouseOut={() => {
+						pointer.current = null;
+					}}
+					onIdle={() => {
+						const ref = map.current;
+						if (pointer.current === null || !ref?.getLayer("bubbles")) return;
+						const hit = ref.queryRenderedFeatures(pointer.current, {
+							layers: ["bubbles"],
+						});
+						setCursor(hit.length > 0 ? "pointer" : undefined);
+					}}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
 						// Not event.features, which can hold the last feature hovered.
@@ -220,14 +239,16 @@ export function MapView({
 							layers: ["bubbles"],
 						});
 						const expansion = bubble?.properties.expansion;
+						const now = ref.getZoom();
 						if (
 							bubble?.geometry.type !== "Point" ||
-							typeof expansion !== "number"
+							typeof expansion !== "number" ||
+							expansion <= now
 						)
 							return;
 						ref.easeTo({
 							center: bubble.geometry.coordinates as [number, number],
-							zoom: Math.min(expansion, ref.getZoom() + BUBBLE_ZOOM_STEPS),
+							zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
 						});
 					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
