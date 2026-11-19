@@ -103,7 +103,7 @@ jobs:
       matrix:
         os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
-      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
+      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
       DISPLAY_WRAPPER: ${{ matrix.os == 'ubuntu-22.04' && 'xvfb-run -a' || '' }}
       # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
@@ -149,9 +149,10 @@ jobs:
       - name: Type-check the app and its tests
         run: pnpm exec tsc --noEmit
 
-      # Runs on every OS so the Windows stop path is exercised on Windows.
+      # Runs on every OS so the Windows stop path is exercised on Windows. One test starts
+      # Electron to hold a single-instance lock, which needs a display on Linux.
       - name: Run the Node tests
-        run: pnpm exec playwright test --project node
+        run: $DISPLAY_WRAPPER pnpm exec playwright test --project node
 
       # The standalone Python with Conductor installed from the lock, and no Calliope,
       # which the wheel leaves out too. Of the
@@ -221,7 +222,7 @@ jobs:
       # damaged.
       - name: Check the app's ad-hoc signature
         if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+        run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.

@@ -34,13 +34,11 @@ export function RenameDialog({
 			}}
 		>
 			<DialogContent showCloseButton={!submitting}>
-				{open && (
-					<RenameForm
-						{...form}
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
+				<RenameForm
+					{...form}
+					onSubmittingChange={setSubmitting}
+					onDone={() => onOpenChange(false)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);

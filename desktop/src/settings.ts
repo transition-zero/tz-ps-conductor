@@ -19,7 +19,7 @@ import {
 	readConfigSource,
 } from "./config-document.ts";
 import type { PathCache } from "./path-cache.ts";
-import type { BackendLaunch } from "./supervisor.ts";
+import type { BackendCommand, BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_ROOT";
@@ -54,17 +54,13 @@ export interface Installation {
 
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
  * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_CONDUCTOR_CONFIG` or else
- * `~/tz-ps-composer/config.json`, read again at each launch, with the app's keys laid
+ * `~/tz-ps-conductor/config.json`, read again at each launch, with the app's keys laid
  * over it. One that cannot be read is left for the backend to report. */
 export function readSettings(
 	env: NodeJS.ProcessEnv,
 	installation: Installation,
 ): DesktopSettings {
-	const override = env[BACKEND_VARIABLE] || undefined;
-	const python =
-		override === undefined
-			? findPython(installation.resourcesPath, installation.platform)
-			: undefined;
+	const program = findBackendProgram(env, installation);
 	const root = env[ROOT_VARIABLE] || undefined;
 	const serve = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
@@ -132,22 +128,12 @@ export function readSettings(
 		backend: (port) => {
 			const document = readDocument();
 			const { args, env } = atPort(port, document);
-			const cwd = startingFolder(document);
-			return python === undefined
-				? {
-						command: override ?? DEFAULT_BACKEND,
-						args: [...serve, ...args],
-						env,
-						cwd,
-					}
-				: {
-						command: python,
-						// Isolated, so no PYTHON* variable or user site reaches it; no bytecode
-						// written, so a signed bundle is never modified.
-						args: ["-I", "-B", "-m", "tz_ps_app", ...serve, ...args],
-						env,
-						cwd,
-					};
+			return {
+				command: program.command,
+				args: [...program.args, ...serve, ...args],
+				env,
+				cwd: startingFolder(document),
+			};
 		},
 		get logDirectory() {
 			const document = readDocument();
@@ -163,6 +149,24 @@ export function readSettings(
 			return path.join(root, LOG_DIRECTORY);
 		},
 	};
+}
+
+/** What runs `tz-ps-conductor`, with the arguments that come before its subcommand:
+ * `TZ_PS_CONDUCTOR_DESKTOP_BACKEND`, else the bundled Python, else the one on the PATH. */
+export function findBackendProgram(
+	env: NodeJS.ProcessEnv,
+	installation: Pick<Installation, "resourcesPath" | "platform">,
+): BackendCommand {
+	const override = env[BACKEND_VARIABLE] || undefined;
+	if (override !== undefined) {
+		return { command: override, args: [] };
+	}
+	const python = findPython(installation.resourcesPath, installation.platform);
+	return python === undefined
+		? { command: DEFAULT_BACKEND, args: [] }
+		: // Isolated, so no PYTHON* variable or user site reaches it; no bytecode written, so
+			// a signed bundle is never modified.
+			{ command: python, args: ["-I", "-B", "-m", "tz_ps_app"] };
 }
 
 /** The storage root the backend uses, `~` expanded: `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, else
@@ -223,7 +227,7 @@ function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
 function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
 	let directory: string | undefined;
 	try {
-		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-composer-path-"));
+		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-conductor-path-"));
 		const file = path.join(directory, "path");
 		spawnSync(
 			env.SHELL || "/bin/zsh",

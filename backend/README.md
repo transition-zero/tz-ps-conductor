@@ -41,17 +41,33 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Configuration
 
 One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
-file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
+file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-conductor"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
+its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
+and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
+is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
+file that cannot be read stops the move. A `storage.root_path` in that old file does not
+stop the move; it moves with the file. When `--root`, or a config supplied through
+`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
+file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
+command, exits with:
+
+- **2** when the config or the flags are refused;
+- **4** when another process holds the storage root, the old one included; nothing moves;
+- **5** when the old root could not be moved, for example after waiting 60 seconds for
+  another process that is moving it. The folder stays where it was, and the message says
+  when its config file was already rewritten.
 
 ### Checking for a newer release
 
@@ -165,7 +181,7 @@ The service writes one log, to the console and to a file, in one format. Three s
 under `logging` control it:
 
 ```json
-{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-conductor/logs/service.log", "level": "INFO"}}}
 ```
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
@@ -309,7 +325,7 @@ make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@local
 ```
 
 With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
-in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
+in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
@@ -337,7 +353,7 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 ### Try the API
 
 `tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-composer` when the variable is
+seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor` when the variable is
 unset, so export the variable above first to seed the root `make serve` uses. A store
 that already has a `sample` project is left as it is, even one without `dispatch`, and the
 POST below then answers 404. Seed, start a server, then:
@@ -403,7 +419,7 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-conductor"}}
 ```
 
 | Field | Default | Meaning |
@@ -559,8 +575,8 @@ the run page's Log tab shows them as they arrive.
 
 - **The cap.** Each attempt keeps its first `log_head_lines` and its last
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
-  source `composer` says how many. When DBOS recovers an attempt after a crash, the
-  lines that attempt wrote before are dropped, and a `composer` line says so.
+  source `conductor` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `conductor` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
   `log_poll_seconds`. The solve process passes the lines to the service through a

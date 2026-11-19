@@ -12,7 +12,9 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 export const CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG";
-export const DEFAULT_ROOT = "~/tz-ps-composer";
+export const DEFAULT_ROOT = "~/tz-ps-conductor";
+/** The default before the rename, which `tz-ps-conductor migrate-root` moves. */
+export const FORMER_DEFAULT_ROOT = "~/tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
 const MAPPING_SECTIONS = ["storage", "http_server"];
 const GIB = 1024 ** 3;

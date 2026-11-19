@@ -178,7 +178,7 @@ function arrange({
 
 function showColumns(...names: string[]) {
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(names),
 	);
 }
@@ -858,7 +858,7 @@ describe("column choice", () => {
 		// Arrange
 		arrange();
 		const { getItem, setItem } = Storage.prototype;
-		const columnsKey = (key: string) => key.startsWith("composer.columns.");
+		const columnsKey = (key: string) => key.startsWith("conductor.columns.");
 		vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
 			this: Storage,
 			key,
@@ -901,7 +901,7 @@ describe("column choice", () => {
 		async (_, stored) => {
 			// Arrange
 			arrange();
-			localStorage.setItem("composer.columns.PyPSA/generators", stored);
+			localStorage.setItem("conductor.columns.PyPSA/generators", stored);
 
 			// Act
 			await renderComponentGrid();
@@ -936,7 +936,7 @@ describe("column choice", () => {
 		// Arrange
 		arrange({ others: [{ description: LINK, rows: LINKS }] });
 		localStorage.setItem(
-			"composer.columns.PyPSA/links",
+			"conductor.columns.PyPSA/links",
 			JSON.stringify(["bus1"]),
 		);
 		const { router, queryClient } = await renderComponentGrid();

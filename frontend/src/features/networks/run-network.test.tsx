@@ -928,7 +928,7 @@ test("a second run that lands moves a Generator grid opened before it to the new
 	};
 	arrangeNetwork();
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["p_nom", "p_nom_opt"]),
 	);
 	server.use(

@@ -1,4 +1,5 @@
-import { availableParallelism, homedir, totalmem } from "node:os";
+import { rmSync } from "node:fs";
+import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -15,12 +16,18 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
-import { saveMovedConfigFile } from "./config-document.ts";
+import {
+	DEFAULT_ROOT,
+	expandHome,
+	FORMER_DEFAULT_ROOT,
+	saveMovedConfigFile,
+} from "./config-document.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
-import { readSettings } from "./settings.ts";
+import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
+import { findBackendProgram, readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
@@ -38,6 +45,14 @@ import {
 	type Updater,
 	type UpdateState,
 } from "./updates.ts";
+import {
+	copyOldUserData,
+	OLD_USER_DATA_FOLDER,
+	skipOldUserData,
+	throwawayUserData,
+	USER_DATA_FOLDER,
+	type UserDataCopy,
+} from "./user-data.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -47,6 +62,7 @@ const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
+const MIGRATE_ROOT_LOG_FILE = "migrate-root.log";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
@@ -57,27 +73,116 @@ const webPreferences: WebPreferences = {
 	sandbox: true,
 };
 
-if (app.requestSingleInstanceLock()) {
+// A --user-data-dir, as the tests give, names the folder instead; pinning would override
+// it. The old folder is then its sibling.
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
+}
+const userData = app.getPath("userData");
+const oldUserData = path.join(path.dirname(userData), OLD_USER_DATA_FOLDER);
+let copy: UserDataCopy | Error;
+try {
+	// Electron emits `ready` only once this top-level await settles.
+	copy = await copyOldUserData(userData);
+} catch (error) {
+	copy = error as Error;
+}
+if (copy === "old-app-running") {
+	stopBeforeStart(
+		`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`,
+	);
+} else if (copy instanceof Error) {
+	// The next launch tries again, unless the user starts without the old settings.
+	stopBeforeStart(
+		`${PRODUCT_NAME} could not copy the settings in ${oldUserData}`,
+		copy.message,
+		() => skipOldUserData(userData),
+	);
+} else if (app.requestSingleInstanceLock()) {
+	if (copy === "copied") {
+		console.log(`Copied the settings of ${OLD_USER_DATA_FOLDER}`);
+	}
 	run();
 } else {
 	app.quit();
 }
 
+/** Chromium writes its profile into userData once ready, and a folder that is not empty
+ * would never be copied into, so this launch writes to a throwaway folder. `startFresh`,
+ * when given, is offered as a choice, and the app relaunches after it. Windows may keep
+ * the folder at quit; the next stopped launch removes it. */
+function stopBeforeStart(
+	message: string,
+	detail?: string,
+	startFresh?: () => void,
+): void {
+	const throwaway = throwawayUserData(tmpdir());
+	app.setPath("userData", throwaway);
+	app.on("quit", () => {
+		try {
+			rmSync(throwaway, { recursive: true, force: true });
+		} catch {}
+	});
+	void app.whenReady().then(async () => {
+		console.error(detail === undefined ? message : `${message}: ${detail}`);
+		const { response } = await dialog.showMessageBox({
+			type: "warning",
+			message,
+			detail,
+			buttons:
+				startFresh === undefined
+					? ["Quit"]
+					: ["Quit", "Start without the old settings"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		if (response === 1 && startFresh !== undefined) {
+			try {
+				startFresh();
+				app.relaunch();
+			} catch (error) {
+				await dialog.showMessageBox({
+					type: "error",
+					message: `${PRODUCT_NAME} could not start without the old settings`,
+					detail: `Make sure ${userData} can be written, for example by freeing disk space, then open ${PRODUCT_NAME} again. Keep ${oldUserData}: it still holds the old settings.\n\n${(error as Error).message}`,
+					buttons: ["Quit"],
+				});
+			}
+		}
+		app.quit();
+	});
+}
+
 function run(): void {
-	try {
-		saveMovedConfigFile(process.env, homedir());
-	} catch (error) {
-		console.error(`The config file was not saved: ${(error as Error).message}`);
-	}
-	const settings = readSettings(process.env, {
+	const installation = {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
 		platform: process.platform,
+	};
+	// Reads no config until a backend launch, so it can come before the move.
+	const settings = readSettings(process.env, {
+		...installation,
 		loginPath: pathCache(
 			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
 			app.getVersion(),
 		),
 	});
+	const migration = migrateDefaultRoot(
+		findBackendProgram(process.env, installation),
+		settings.env,
+		installation.home,
+		path.join(app.getPath("userData"), MIGRATE_ROOT_LOG_FILE),
+	);
+	if ("detail" in migration) {
+		// Starting now would make an empty storage folder beside the old one.
+		refuseStart(migration);
+		return;
+	}
+	try {
+		saveMovedConfigFile(process.env, homedir());
+	} catch (error) {
+		console.error(`The config file was not saved: ${(error as Error).message}`);
+	}
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
@@ -625,6 +730,40 @@ function run(): void {
 		if (app.isPackaged || github !== undefined) {
 			updates.start();
 		}
+	});
+}
+
+function refuseStart(
+	migration: Extract<RootMigration, { readonly detail: string }>,
+): void {
+	const old = expandHome(FORMER_DEFAULT_ROOT, homedir());
+	const fresh = expandHome(DEFAULT_ROOT, homedir());
+	const { message, remedy } = {
+		"in-use": {
+			message: "Conductor is already running",
+			remedy: `Another Conductor is using ${old}, so it could not be moved to ${fresh}. Close the other Conductor, then open this one again.`,
+		},
+		"config-error": {
+			message: "Conductor could not read its settings",
+			remedy: `The storage folder may already have moved from ${old} to ${fresh}. Fix the settings file there, then open Conductor again.`,
+		},
+		failed: {
+			message: `Conductor could not move ${old}`,
+			remedy: `The folder is still where it was. Fix the cause, then open Conductor again, which moves it to ${fresh}.`,
+		},
+	}[migration.outcome];
+	const detail = `${migration.detail}\n\n${remedy}\n\nWhat the move printed is in ${migration.log}.`;
+	console.error(`${message}: ${detail}`);
+	void app.whenReady().then(async () => {
+		await dialog.showMessageBox({
+			type: "error",
+			message,
+			detail,
+			buttons: ["Quit"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		app.quit();
 	});
 }
 

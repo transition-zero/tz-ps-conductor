@@ -16,7 +16,7 @@ pytestmark = pytest.mark.usefixtures("registered_frameworks")
 _CAP = {"name": "cap", "expression": "sum(TechNode.flow_cap) <= 5", "description": "Capped."}
 
 
-def _read_model(composer: object) -> ReadModel:
+def _read_model(conductor: object) -> ReadModel:
     """ccgt, a supply tech of power, at region1."""
     techs = pd.Index(["ccgt"], name="techs")
     carriers = pd.MultiIndex.from_tuples([("ccgt", "power")], names=["techs", "carriers"])
@@ -31,7 +31,7 @@ def _read_model(composer: object) -> ReadModel:
         settings={"mode": "base"},
         math={},
         custom_parameters=frozenset(),
-        composer=composer,
+        conductor=conductor,
     )
 
 
@@ -45,11 +45,11 @@ def test_a_constraint_the_calliope_network_refuses_is_reported_and_left_out(
 ) -> None:
     # Arrange
     broken = {"name": "broken", "expression": "sum(Generator.p_nom) <= 5"}
-    composer = json.dumps({"constraints": [_CAP, broken]})
+    conductor = json.dumps({"constraints": [_CAP, broken]})
 
     # Act
     with caplog.at_level(logging.WARNING):
-        imported = Network.import_network(CalliopeFramework(), _read_model(composer))
+        imported = Network.import_network(CalliopeFramework(), _read_model(conductor))
 
     # Assert
     [warning] = _list_warnings(caplog)

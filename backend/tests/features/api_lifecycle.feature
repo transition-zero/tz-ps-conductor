@@ -808,7 +808,7 @@ Feature: Driving a solve over the HTTP API
     And network "baseline" is created in "_unassigned" on the "pypsa" framework
     And the projects are listed
     Then the API answers 200
-    And the project listing reads "Zeta", "_unassigned", "acme"
+    And the project listing reads "_unassigned", "acme", "Zeta"
 
   Scenario: A network on a framework this deployment lacks is still read
     Given a running API whose warehouse holds network "legacy" in project "acme" on framework "stub-fw"

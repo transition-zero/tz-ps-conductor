@@ -15,6 +15,11 @@ msgstr ".nc file"
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
+#. placeholder {0}: project.network_count
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "{0, plural, one {# network} other {# networks}}"
+msgstr "{0, plural, one {# network} other {# networks}}"
+
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -143,6 +148,10 @@ msgstr "{dropped, plural, one {# more warning was not kept; the server log holds
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
 msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 
+#: src/components/list-pager.tsx
+msgid "{from}–{to} of {count}"
+msgstr "{from}–{to} of {count}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
@@ -216,6 +225,10 @@ msgstr "{only} at every snapshot"
 msgid "{s}s"
 msgstr "{s}s"
 
+#: src/components/selection-bar.tsx
+msgid "{selected} selected"
+msgstr "{selected} selected"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -272,6 +285,10 @@ msgstr "A network named {name} already exists in this project."
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
 
+#: src/features/projects/projects-page.tsx
+msgid "A project holds your networks and their versions."
+msgstr "A project holds your networks and their versions."
+
 #: src/features/networks/use-network-destination.ts
 #: src/features/projects/new-project-dialog.tsx
 msgid "A project of that name already exists."
@@ -281,8 +298,12 @@ msgstr "A project of that name already exists."
 msgid "About {label}"
 msgstr "About {label}"
 
+#. placeholder {0}: project.name
+#: src/features/projects/project-menu.tsx
+msgid "Actions for {0}"
+msgstr "Actions for {0}"
+
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
@@ -330,6 +351,10 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
+
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "and {more} more"
+msgstr "and {more} more"
 
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
@@ -404,6 +429,7 @@ msgstr "Buses"
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
@@ -423,6 +449,10 @@ msgstr "Cancel solve"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
+
+#: src/features/projects/projects-page.tsx
+msgid "Cards"
+msgstr "Cards"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -449,6 +479,14 @@ msgstr "Choose file"
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/features/projects/projects-page.tsx
+msgid "Clear search"
+msgstr "Clear search"
+
+#: src/components/selection-bar.tsx
+msgid "Clear selection"
+msgstr "Clear selection"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -474,6 +512,10 @@ msgstr "Column filter"
 #: src/components/data-grid/locale-text.ts
 msgid "Column filtered"
 msgstr "Column filtered"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column of ticks"
+msgstr "Column of ticks"
 
 #: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
@@ -552,11 +594,19 @@ msgstr "Could not create the project. Try again."
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
 
+#: src/features/projects/projects-table.tsx
+msgid "Could not delete {project}: {detail}"
+msgstr "Could not delete {project}: {detail}"
+
+#: src/features/projects/projects-table.tsx
+msgid "Could not delete {project}. Try again."
+msgstr "Could not delete {project}. Try again."
+
 #: src/features/networks/network-menu.tsx
 msgid "Could not delete the network. Try again."
 msgstr "Could not delete the network. Try again."
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
@@ -568,6 +618,10 @@ msgstr "Could not import {0}"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
+
+#: src/features/projects/projects-page.tsx
+msgid "Could not load projects"
+msgstr "Could not load projects"
 
 #: src/features/networks/copy-network-picker.tsx
 msgid "Could not load the networks. Try again."
@@ -607,7 +661,7 @@ msgstr "Could not read the solve options. Solve with the defaults."
 msgid "Could not rename the network. Try again."
 msgstr "Could not rename the network. Try again."
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
@@ -681,24 +735,30 @@ msgid "Define"
 msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
+#: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
 msgstr "Delete"
+
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "Delete {count, plural, one {# project} other {# projects}}"
+msgstr "Delete {count, plural, one {# project} other {# projects}}"
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/projects/projects-table.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
@@ -706,6 +766,7 @@ msgstr "Deleted {name}"
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
 
@@ -932,6 +993,14 @@ msgstr "Global"
 msgid "Go to Home"
 msgstr "Go to Home"
 
+#: src/ui/pagination.tsx
+msgid "Go to next page"
+msgstr "Go to next page"
+
+#: src/ui/pagination.tsx
+msgid "Go to previous page"
+msgstr "Go to previous page"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -1031,6 +1100,10 @@ msgstr "Interior point (ipm)"
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
+
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -1162,6 +1235,10 @@ msgstr "Months without day {day} use their last day."
 msgid "More"
 msgstr "More"
 
+#: src/ui/pagination.tsx
+msgid "More pages"
+msgstr "More pages"
+
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
@@ -1176,6 +1253,7 @@ msgstr "Move to project…"
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
@@ -1217,6 +1295,7 @@ msgstr "Network renamed"
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Networks"
 msgstr "Networks"
 
@@ -1235,6 +1314,7 @@ msgstr "New network"
 #: src/features/home/home-page.tsx
 #: src/features/networks/network-destination-fields.tsx
 #: src/features/projects/new-project-dialog.tsx
+#: src/features/projects/projects-page.tsx
 msgid "New project"
 msgstr "New project"
 
@@ -1243,6 +1323,7 @@ msgid "Newest versions"
 msgstr "Newest versions"
 
 #: src/features/networks/copy-network-picker.tsx
+#: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
 
@@ -1277,10 +1358,18 @@ msgstr "no header"
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
 
+#: src/features/projects/projects-page.tsx
+msgid "No projects found"
+msgstr "No projects found"
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No projects match “{0}”"
 msgstr "No projects match “{0}”"
+
+#: src/features/projects/projects-page.tsx
+msgid "No projects yet"
+msgstr "No projects yet"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no repeats"
@@ -1330,6 +1419,10 @@ msgstr "Not set"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Not started"
 msgstr "Not started"
+
+#: src/components/data-grid/locale-text.ts
+msgid "not ticked"
+msgstr "not ticked"
 
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
@@ -1420,6 +1513,10 @@ msgstr "Overview"
 msgid "Page not found"
 msgstr "Page not found"
 
+#: src/ui/pagination.tsx
+msgid "Pagination"
+msgstr "Pagination"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
 msgstr "Press Ctrl+Enter to open filter"
@@ -1427,6 +1524,18 @@ msgstr "Press Ctrl+Enter to open filter"
 #: src/components/data-grid/locale-text.ts
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Space to tick or untick every row"
+msgstr "Press Space to tick or untick every row"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Space to tick or untick this row"
+msgstr "Press Space to tick or untick this row"
+
+#: src/ui/pagination.tsx
+msgid "Previous"
+msgstr "Previous"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-destination-fields.tsx
@@ -1446,6 +1555,8 @@ msgid "Project name"
 msgstr "Project name"
 
 #: src/features/home/recent-projects.tsx
+#: src/features/projects/projects-page.tsx
+#: src/features/projects/projects-table.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
@@ -1504,13 +1615,13 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
 
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-card.tsx
+#: src/features/projects/project-menu.tsx
 msgid "Renamed to {to}"
 msgstr "Renamed to {to}"
 
@@ -1530,6 +1641,10 @@ msgstr "Restore this version…"
 #: src/features/shell/restore-version.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
+
+#: src/features/projects/projects-page.tsx
+msgid "Retry"
+msgstr "Retry"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -1590,9 +1705,14 @@ msgstr "Saving components"
 msgid "Search networks"
 msgstr "Search networks"
 
+#: src/features/projects/projects-page.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
+
+#: src/components/selection-bar.tsx
+msgid "Selected"
+msgstr "Selected"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -1646,6 +1766,10 @@ msgstr "Solve {name}?"
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
+#: src/components/data-grid/locale-text.ts
+msgid "some ticked"
+msgstr "some ticked"
+
 #: src/features/shell/restore-version.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
@@ -1688,6 +1812,10 @@ msgstr "Suggest an idea"
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
+
+#: src/features/projects/projects-page.tsx
+msgid "Table"
+msgstr "Table"
 
 #: src/features/networks/utils.ts
 msgid "Tech nodes"
@@ -1758,9 +1886,17 @@ msgstr "The solve had finished, so it was not cancelled."
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
 
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."
+msgstr "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."
+
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/projects/delete-projects-dialog.tsx
+msgid "This cannot be undone."
+msgstr "This cannot be undone."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "This cannot be undone. The network and all its versions are removed."
@@ -1774,6 +1910,10 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/components/data-grid/locale-text.ts
+msgid "This row cannot be ticked"
+msgstr "This row cannot be ticked"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."
@@ -1782,6 +1922,10 @@ msgstr "This server does not import {framework} files."
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/components/data-grid/locale-text.ts
+msgid "ticked"
+msgstr "ticked"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Time axis"
@@ -1815,9 +1959,17 @@ msgstr "To (inclusive)"
 msgid "Transformers"
 msgstr "Transformers"
 
+#: src/features/projects/projects-page.tsx
+msgid "Try a different name, or start a new project."
+msgstr "Try a different name, or start a new project."
+
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"
+
+#: src/features/projects/projects-page.tsx
+msgid "Try again."
+msgstr "Try again."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
@@ -1837,6 +1989,7 @@ msgid "Up to {0} rows"
 msgstr "Up to {0} rows"
 
 #: src/features/networks/networks-table.tsx
+#: src/features/projects/projects-table.tsx
 msgid "Updated"
 msgstr "Updated"
 
@@ -1910,6 +2063,10 @@ msgstr "Version history"
 #: src/features/networks/version-history.tsx
 msgid "Versions"
 msgstr "Versions"
+
+#: src/features/projects/projects-page.tsx
+msgid "View"
+msgstr "View"
 
 #: src/features/home/recent-projects.tsx
 msgid "View all"

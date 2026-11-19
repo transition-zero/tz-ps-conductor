@@ -65,7 +65,15 @@ same root exits with an error naming it.
 `tz-ps-conductor seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
 
-Everything is kept under `~/tz-ps-composer`:
+Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
+`~/tz-ps-composer`; the first start of a newer version moves that folder, with its
+`config.json`, unless `TZ_PS_CONDUCTOR_CONFIG` or `--root` names a root of its own; a
+`storage.root_path` in the old folder's own `config.json` moves with it. When both folders
+exist, the new one is used and the log says that the old one remains. Nothing moves while
+another Conductor runs on the old folder: the start refuses, and the next one moves it.
+Close every notebook and every older `serve` before you upgrade: a process that takes no
+lock on the folder, as a notebook does not, is not seen, and the move goes ahead under it.
+
 
 | Path | Holds |
 | --- | --- |
@@ -76,7 +84,7 @@ Everything is kept under `~/tz-ps-composer`:
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Conductor. See [Configuration](backend/README.md#configuration). |
+| `config.json` | Optional. Conductor writes it only when it moves `~/tz-ps-composer`, to rewrite a `storage.root_path` or `logging.file.path` under the old folder, through a link if `config.json` is one. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
 `storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
@@ -137,7 +145,7 @@ failed. To switch the check off, see
 
 Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
-data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
@@ -155,17 +163,26 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   anyway**.
 - **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
   Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
-  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
-  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
-  terminal and open the app as usual:
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
 
   ```bash
-  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
 - **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
   then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
+
+**Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
+the old app before you first open Conductor: on that first launch Conductor copies the old
+app's settings, port and browser storage, so your remembered columns and unsaved drafts
+carry over, and it asks you to quit the old app if it is still open. On Windows the new
+installer replaces the old app. On Linux an update from within the app
+replaces the AppImage; an AppImage you download yourself sits beside the old one. On
+macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
+opened and shows your data, delete `TZ Power System Composer.app` from Applications.
 
 **Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
@@ -193,9 +210,9 @@ starts on the Nightly channel. The choice is kept by the app, not in the Conduct
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Conductor can use `~/tz-ps-composer` at a time. If `tz-ps-conductor serve` is
+Only one Conductor can use `~/tz-ps-conductor` at a time. If `tz-ps-conductor serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+are in `~/tz-ps-conductor/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
 for building the app.
 

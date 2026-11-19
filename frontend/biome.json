@@ -16,7 +16,6 @@
 			"**/e2e/**/*",
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
-			"!**/src/lib/expressions/generated",
 			"!**/src/ui/styles.css",
 			"!**/playwright-report",
 			"!**/test-results"

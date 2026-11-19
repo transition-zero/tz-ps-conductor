@@ -107,7 +107,7 @@ depend on its third-party library (decision 4).
   has custom constraints. The stored outputs in the file are still the ones that Composer
   solved.
 - **A Calliope file cannot give back the constraints as Composer wrote them.** The
-  compiler renames each constraint to `composer_{index}` and rewrites its expression as
+  compiler renames each constraint to `conductor_{index}` and rewrites its expression as
   Calliope maths (`_custom_constraints.py:121`). No import code reads that maths back.
   Decision 10 settles it.
 - **The import job stores the framework, not a format.** The import tables have a
@@ -305,8 +305,9 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 
 - Every stored input, every series, and the timesteps. The timesteps are dates when every
   stored timestep parses as a date, and text when one does not.
-- The custom constraints, in `meta["composer"]["constraints"]`, where the import reads
-  them. PyPSA itself does not apply them (see above).
+- The custom constraints, in `meta["conductor"]["constraints"]`, where the import reads
+  them; it reads a file from before the rename's `meta["composer"]` when `conductor` is
+  absent. PyPSA itself does not apply them (see above).
 - For a solved version, the outputs (such as `p_nom_opt` and `p`) and the objective. The
   writer of the third-party `pypsa` library keeps `_objective` (`pypsa/network/io.py:1563`
   in PyPSA 1.4.0). The import already leaves out output attributes
@@ -318,12 +319,14 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 **Decided:** A, by @thomaschristopherking ([answers](https://github.com/transition-zero/tz-ps-composer/issues/1659#issuecomment-6802824542)).
 
 - The inputs, and the custom constraints in two forms:
-  - As the `composer_constraints` maths, so a Calliope user who solves the file gets the
+  - As the `conductor_constraints` maths, so a Calliope user who solves the file gets the
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
-    with `meta`. The import reads the text, and leaves out the `composer_constraints`
-    maths and its `composer_*` lookup inputs. It reads the constraints only while the file
-    still applies that maths, because the attribute outlives an edit that removes it.
+    with `meta`. The import reads the text, and leaves out the `conductor_constraints`
+    maths and its `conductor_*` lookup inputs. It reads the constraints only while the file
+    still applies that maths, because the attribute outlives an edit that removes it. The
+    `composer_constraints` maths and `composer_*` lookups of a file from before the rename
+    are left out with a warning.
 - The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
   such as `2005-01-01T00:00:00` comes back from a date as `2005-01-01 00:00:00`; the import
   takes the labels the attribute kept while each one still names the date the file holds.

@@ -284,7 +284,7 @@ test("a new attempt replaces the lines of the one before, and is labelled", asyn
 
 	// Act
 	log.retry("job-1", 2);
-	log.write(["Restarted after a recovery."], "composer");
+	log.write(["Restarted after a recovery."], "conductor");
 	log.write(["second try"]);
 	await tick(2_000);
 
@@ -295,7 +295,7 @@ test("a new attempt replaces the lines of the one before, and is labelled", asyn
 	expect(section().getByText("Attempt 2")).toBeInTheDocument();
 	expect(
 		within(output()).getByText("Restarted after a recovery."),
-	).toHaveAttribute("data-source", "composer");
+	).toHaveAttribute("data-source", "conductor");
 });
 
 test("a restart of the same attempt drops the lines read before it", async () => {

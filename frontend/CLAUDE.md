@@ -39,7 +39,8 @@ at their locked versions during the add, so the lockfile changes only by it.
   `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers one by rewriting
   the lockfile on every run.
 - `vite dev` and `vite build` regenerate the route tree. The SDK is regenerated in
-  `frontend-sdk/`, with `make -C frontend-sdk api`, after a contract change.
+  `frontend-sdk/`: with `make -C frontend-sdk api` after a change to `contracts/openapi`,
+  and with `make -C frontend-sdk grammar` after one to `contracts/grammar`.
 
 ## Layer rules
 
