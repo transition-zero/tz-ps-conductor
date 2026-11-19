@@ -1,22 +1,34 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useId } from "react";
+import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
 	COMPARE_GRID,
 	COMPARE_VALUE,
 } from "@/features/history/constants";
-import type { Pair } from "@/features/history/utils";
+import { countChanges, type Pair } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
+import { isRetired } from "@/features/networks/utils";
 import {
 	type VersionHistoryPick,
 	VersionHistoryToken,
 } from "@/features/networks/version-history";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Card, CardHeader, CardTitle } from "@/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
 
 function Readout({
@@ -85,20 +97,24 @@ function Readout({
 export function CompareVersions({
 	project,
 	name,
+	framework,
 	items,
 	current,
 	pair,
 	error,
 	onRetry,
+	onPickAgain,
 	listFailed,
 }: {
 	project: string;
 	name: string;
+	framework: string | undefined;
 	items: readonly NetworkVersion[] | undefined;
 	current: string | undefined;
 	pair: Pair;
 	error: unknown;
 	onRetry: () => void;
+	onPickAgain: () => void;
 	listFailed: boolean;
 }) {
 	const { t } = useLingui();
@@ -107,16 +123,32 @@ export function CompareVersions({
 		items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	const loading = items === undefined && !listFailed;
+	// Two versions' ids name the same comparison for good.
+	const comparison = useQuery({
+		...getCompareNetworkVersionsQueryOptions(project, name, {
+			from: pair.from ?? "",
+			to: pair.to ?? "",
+		}),
+		staleTime: "static",
+		enabled: picked,
+	});
+	const changes =
+		picked && comparison.data !== undefined ? countChanges(comparison.data) : 0;
 	return (
 		<Card
 			aria-labelledby={title}
-			aria-busy={loading}
+			aria-busy={loading || (picked && comparison.isPending)}
 			className="min-h-105 min-w-0 flex-1"
 		>
 			<CardHeader className="h-14 justify-start gap-2 ps-4 pe-5">
 				<CardTitle id={title} className="text-base">
 					{t`Compare versions`}
 				</CardTitle>
+				{changes > 0 && (
+					<span className="text-sm text-muted-foreground tabular-nums">
+						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
+					</span>
+				)}
 			</CardHeader>
 			<dl className={cn(COMPARE_GRID, "items-end border-b px-5 py-2")}>
 				{(["A", "B"] as const).map((pick) => {
@@ -136,9 +168,8 @@ export function CompareVersions({
 			</dl>
 			{error ? (
 				<ReadFailed error={error} onRetry={onRetry} className="px-5 py-4" />
-			) : (
-				items !== undefined &&
-				!picked && (
+			) : !picked ? (
+				items !== undefined && (
 					<Empty className="flex-none gap-1 py-16">
 						<EmptyHeader className="gap-1">
 							<EmptyTitle className="font-semibold">
@@ -153,6 +184,38 @@ export function CompareVersions({
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
+				)
+			) : isRetired(comparison.error) ? (
+				<Empty className="flex-none gap-3 py-16">
+					<EmptyHeader className="gap-1">
+						<EmptyTitle className="font-semibold">
+							{t`One of these versions no longer exists.`}
+						</EmptyTitle>
+					</EmptyHeader>
+					<EmptyContent>
+						<Button variant="outline" size="sm" onClick={onPickAgain}>
+							{t`Pick again`}
+						</Button>
+					</EmptyContent>
+				</Empty>
+			) : comparison.isError ? (
+				<div className="flex flex-col gap-1 px-5 py-4">
+					<p className="font-medium">{t`The comparison could not be read.`}</p>
+					<ReadFailed
+						error={comparison.error}
+						onRetry={() => void comparison.refetch()}
+					/>
+				</div>
+			) : (
+				comparison.data !== undefined &&
+				framework !== undefined && (
+					<CompareTable
+						project={project}
+						name={name}
+						framework={framework}
+						comparison={comparison.data}
+						current={current}
+					/>
 				)
 			)}
 		</Card>

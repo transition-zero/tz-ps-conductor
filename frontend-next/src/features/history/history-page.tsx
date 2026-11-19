@@ -113,11 +113,17 @@ export function HistoryPage({
 			<CompareVersions
 				project={project}
 				name={name}
+				framework={network.data?.framework}
 				items={items}
 				current={current}
 				pair={pair}
 				error={networkFailed}
 				onRetry={() => void network.refetch()}
+				onPickAgain={() => {
+					setOrder([]);
+					void show(NO_PICKS);
+					void versions.refetch();
+				}}
 				listFailed={versions.isError}
 			/>
 		</HistoryPageFrame>
@@ -157,11 +163,13 @@ export function HistoryPageSkeleton() {
 			<CompareVersions
 				project={project}
 				name={name}
+				framework={undefined}
 				items={undefined}
 				current={undefined}
 				pair={NO_PICKS}
 				error={null}
 				onRetry={() => {}}
+				onPickAgain={() => {}}
 				listFailed={false}
 			/>
 		</HistoryPageFrame>

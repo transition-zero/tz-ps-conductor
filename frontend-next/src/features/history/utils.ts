@@ -1,4 +1,9 @@
-import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentTypeSummary,
+	FieldChange,
+	NetworkVersion,
+	NetworkVersionComparison,
+} from "@tz-ps-conductor/sdk/generated/model";
 
 export interface HistorySearch {
 	from?: string;
@@ -207,4 +212,128 @@ export function accentSpan(
 				(step === span.length - 1 || row.below.includes(row.lane)),
 		);
 	return sameLane ? [first, last] : null;
+}
+
+export interface CompareAttribute {
+	field: string;
+	rows: { name: string; from: unknown; to: unknown }[];
+}
+
+export interface CompareGroup {
+	token: string;
+	glyph: string;
+	attributes: CompareAttribute[];
+	added: string[];
+	removed: string[];
+}
+
+// The API groups a type by component, then field; the table by field, then component.
+// Types follow the framework's rank, then any it does not list in the API's order;
+// fields follow `fieldOrder` where it names them, then first seen.
+export function compareGroups(
+	components: NetworkVersionComparison["components"],
+	declared: readonly ComponentTypeSummary[] | undefined,
+	fieldOrder: (token: string) => readonly string[] | undefined,
+): CompareGroup[] {
+	const rank = (token: string) =>
+		declared?.find((type) => type.url_token === token)?.display.rank ??
+		Number.POSITIVE_INFINITY;
+	return Object.entries(components)
+		.map(([token, changes], index) => ({ token, changes, index }))
+		.sort((a, b) => rank(a.token) - rank(b.token) || a.index - b.index)
+		.map(({ token, changes }) => {
+			const byField = new Map<string, CompareAttribute>();
+			for (const component of changes.changed) {
+				for (const { field, from, to } of component.fields) {
+					const attribute = byField.get(field) ?? { field, rows: [] };
+					attribute.rows.push({ name: component.name, from, to });
+					byField.set(field, attribute);
+				}
+			}
+			const order = fieldOrder(token) ?? [];
+			const place = (field: string) => {
+				const at = order.indexOf(field);
+				return at === -1 ? Number.POSITIVE_INFINITY : at;
+			};
+			const seen = [...byField.keys()];
+			const attributes = [...byField.values()].sort(
+				(a, b) =>
+					place(a.field) - place(b.field) ||
+					seen.indexOf(a.field) - seen.indexOf(b.field),
+			);
+			return {
+				token,
+				glyph:
+					declared?.find((type) => type.url_token === token)?.display.glyph ??
+					"generic",
+				attributes,
+				added: changes.added.map(({ name }) => name),
+				removed: changes.removed.map(({ name }) => name),
+			};
+		});
+}
+
+export type CompareSection =
+	| "timesteps"
+	| "snapshot_weightings"
+	| "description"
+	| "constraints"
+	| "derived_values"
+	| "series";
+
+function changedFields(changes: {
+	added: readonly unknown[];
+	removed: readonly unknown[];
+	changed: readonly { fields: readonly FieldChange[] }[];
+}) {
+	return (
+		changes.added.length +
+		changes.removed.length +
+		changes.changed.reduce((sum, { fields }) => sum + fields.length, 0)
+	);
+}
+
+// Rows each section other than the component types draws when it changed. A time axis
+// or weighting that changed with equal summaries is one row: "Labels differ", "Values differ".
+function sectionChanges(
+	comparison: NetworkVersionComparison,
+): Record<CompareSection, number> {
+	const { timesteps, snapshot_weightings, series } = comparison;
+	const summaries = (["count", "first", "last"] as const).filter(
+		(key) => timesteps.from[key] !== timesteps.to[key],
+	).length;
+	const weightings = snapshot_weightings.weightings.filter(
+		({ changed }) => changed,
+	).length;
+	return {
+		timesteps: timesteps.changed ? Math.max(summaries, 1) : 0,
+		snapshot_weightings: snapshot_weightings.changed
+			? Math.max(weightings, 1)
+			: 0,
+		description: comparison.description.changed ? 1 : 0,
+		constraints: changedFields(comparison.constraints),
+		derived_values: changedFields(comparison.derived_values),
+		series: series.added.length + series.removed.length + series.changed.length,
+	};
+}
+
+export function otherChangedSections(
+	comparison: NetworkVersionComparison,
+): CompareSection[] {
+	return Object.entries(sectionChanges(comparison))
+		.filter(([, count]) => count > 0)
+		.map(([section]) => section as CompareSection);
+}
+
+// One per changed component per field, one per added or removed component, and one per
+// changed row of every other section.
+export function countChanges(comparison: NetworkVersionComparison): number {
+	const components = Object.values(comparison.components).reduce(
+		(sum, changes) => sum + changedFields(changes),
+		0,
+	);
+	return Object.values(sectionChanges(comparison)).reduce(
+		(sum, count) => sum + count,
+		components,
+	);
 }

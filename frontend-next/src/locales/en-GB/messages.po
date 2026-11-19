@@ -15,6 +15,21 @@ msgstr ".nc file"
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 
+#. placeholder {0}: rows.length
+#: src/features/history/compare-table.tsx
+msgid "{0, plural, one {# change to {words}} other {# changes to {words}}}"
+msgstr "{0, plural, one {# change to {words}} other {# changes to {words}}}"
+
+#. placeholder {0}: group.added.length
+#: src/features/history/compare-table.tsx
+msgid "{0, plural, one {# component added} other {# components added}}"
+msgstr "{0, plural, one {# component added} other {# components added}}"
+
+#. placeholder {0}: group.removed.length
+#: src/features/history/compare-table.tsx
+msgid "{0, plural, one {# component removed} other {# components removed}}"
+msgstr "{0, plural, one {# component removed} other {# components removed}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -35,6 +50,16 @@ msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots.
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: i18n.number(group.added.length)
+#: src/features/history/compare-table.tsx
+msgid "{0} added"
+msgstr "{0} added"
+
+#. placeholder {0}: i18n.number(attribute.rows.length)
+#: src/features/history/compare-table.tsx
+msgid "{0} changed"
+msgstr "{0} changed"
 
 #. placeholder {0}: i18n.number(mw / 1000, { maximumFractionDigits: 1 })
 #: src/features/networks/installed-capacity.tsx
@@ -73,6 +98,11 @@ msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 msgid "{0} MW"
 msgstr "{0} MW"
 
+#. placeholder {0}: i18n.number(group.removed.length)
+#: src/features/history/compare-table.tsx
+msgid "{0} removed"
+msgstr "{0} removed"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -86,6 +116,10 @@ msgstr "{buses, plural, one {# bus} other {# buses}}"
 #: src/features/networks/network-card.tsx
 msgid "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
+
+#: src/features/history/compare-versions.tsx
+msgid "{changes, plural, one {# change} other {# changes}}"
+msgstr "{changes, plural, one {# change} other {# changes}}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -340,6 +374,10 @@ msgstr "Add one in Components."
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/history/compare-table.tsx
+msgid "Added"
+msgstr "Added"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
 msgstr "Advanced"
@@ -364,6 +402,10 @@ msgstr "All networks in this project"
 #: src/features/shell/crumbs.tsx
 msgid "All projects"
 msgstr "All projects"
+
+#: src/features/history/compare-table.tsx
+msgid "Also changed: {also}"
+msgstr "Also changed: {also}"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -412,6 +454,10 @@ msgstr "Back"
 #: src/features/networks/version-history.tsx
 msgid "Base"
 msgstr "Base"
+
+#: src/features/history/compare-table.tsx
+msgid "Base {value}"
+msgstr "Base {value}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
@@ -556,6 +602,10 @@ msgstr "Coming soon"
 #: src/features/networks/version-history.tsx
 msgid "Compare"
 msgstr "Compare"
+
+#: src/features/history/compare-table.tsx
+msgid "Compare {value}"
+msgstr "Compare {value}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Compare versions"
@@ -744,6 +794,10 @@ msgstr "current version"
 msgid "Current version"
 msgstr "Current version"
 
+#: src/features/history/compare-table.tsx
+msgid "curve · {points, plural, one {# point} other {# points}}"
+msgstr "curve · {points, plural, one {# point} other {# points}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -752,6 +806,10 @@ msgstr "Custom"
 msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
+
+#: src/features/history/compare-table.tsx
+msgid "custom constraints"
+msgstr "custom constraints"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "daily"
@@ -768,6 +826,10 @@ msgstr "Dark"
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
+
+#: src/features/history/compare-table.tsx
+msgid "default"
+msgstr "default"
 
 #: src/features/runs/option-control.tsx
 msgid "Default"
@@ -805,6 +867,14 @@ msgstr "Delete…"
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
+
+#: src/features/history/compare-table.tsx
+msgid "derived values"
+msgstr "derived values"
+
+#: src/features/history/compare-table.tsx
+msgid "description"
+msgstr "description"
 
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
@@ -1390,6 +1460,10 @@ msgstr "No custom constraints."
 msgid "No description."
 msgstr "No description."
 
+#: src/features/history/compare-table.tsx
+msgid "No differences"
+msgstr "No differences"
+
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -1500,6 +1574,10 @@ msgstr "on"
 msgid "On"
 msgstr "On"
 
+#: src/features/history/compare-versions.tsx
+msgid "One of these versions no longer exists."
+msgstr "One of these versions no longer exists."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "Open"
 msgstr "Open"
@@ -1540,6 +1618,7 @@ msgstr "Open map"
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
 
+#: src/features/history/compare-table.tsx
 #: src/features/networks/constraints-card.tsx
 msgid "Open table"
 msgstr "Open table"
@@ -1576,6 +1655,10 @@ msgstr "Page not found"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/features/history/compare-versions.tsx
+msgid "Pick again"
+msgstr "Pick again"
+
 #: src/features/history/version-panel.tsx
 msgid "Pick one more"
 msgstr "Pick one more"
@@ -1587,6 +1670,10 @@ msgstr "Pick two"
 #: src/features/history/compare-versions.tsx
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
+
+#: src/features/history/compare-table.tsx
+msgid "Present"
+msgstr "Present"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
@@ -1672,6 +1759,10 @@ msgstr "Reload"
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
+
+#: src/features/history/compare-table.tsx
+msgid "Removed"
+msgstr "Removed"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename"
@@ -1798,6 +1889,10 @@ msgstr "Selected"
 msgid "Send feedback"
 msgstr "Send feedback"
 
+#: src/features/history/compare-table.tsx
+msgid "series"
+msgstr "series"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -1825,6 +1920,10 @@ msgstr "Slice to a range"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to range"
 msgstr "Slice to range"
+
+#: src/features/history/compare-table.tsx
+msgid "snapshot weightings"
+msgstr "snapshot weightings"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/networks-table.tsx
@@ -1912,6 +2011,10 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
 
+#: src/features/history/compare-versions.tsx
+msgid "The comparison could not be read."
+msgstr "The comparison could not be read."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
@@ -1973,6 +2076,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 msgid "Theme"
 msgstr "Theme"
 
+#: src/features/history/compare-table.tsx
+msgid "These versions hold the same inputs."
+msgstr "These versions hold the same inputs."
+
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "This cannot be undone."
 msgstr "This cannot be undone."
@@ -2009,6 +2116,10 @@ msgstr "This solves v{0}, the current version of {name}."
 #: src/components/data-grid/locale-text.ts
 msgid "ticked"
 msgstr "ticked"
+
+#: src/features/history/compare-table.tsx
+msgid "time axis"
+msgstr "time axis"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Time axis"
