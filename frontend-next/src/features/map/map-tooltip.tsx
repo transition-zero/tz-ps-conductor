@@ -184,7 +184,7 @@ export function MapTooltip({
 	const above = hover.y > hover.height / 2;
 	const style: CSSProperties = {
 		left: Math.min(hover.x + TOOLTIP_GAP_PX, Math.max(hover.width - room, 0)),
-		maxWidth: room,
+		maxWidth: Math.min(room, hover.width),
 		maxHeight: Math.max(
 			0,
 			(above ? hover.y : hover.height - hover.y) - 2 * TOOLTIP_GAP_PX,
@@ -235,7 +235,7 @@ export function MapTooltip({
 				</div>
 			)}
 			{!bubble && parts.length > 0 && (
-				<div className="mt-2.5 w-52.5 border-t pt-2.5">
+				<div className="mt-2.5 w-52.5 max-w-full border-t pt-2.5">
 					<div className="flex items-baseline gap-1.5">
 						<span className="text-lg font-medium tabular-nums">
 							{number(total)}
