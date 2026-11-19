@@ -10,6 +10,7 @@ dependencies = [
     "tz-ps-ports",
     "tz-ps-datawarehouse",
     "dbos>=3,<4",
+    "sqlalchemy>=2",
 ]
 
 [dependency-groups]

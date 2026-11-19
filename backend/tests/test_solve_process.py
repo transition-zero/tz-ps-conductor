@@ -182,7 +182,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-    log_file = {"path": str(tmp_path / "composer.log")}
+    log_file = {"path": str(tmp_path / "conductor.log")}
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
@@ -203,7 +203,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
         )
 
     # Assert
-    assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
+    assert (applied, (tmp_path / "conductor.log").exists()) == ([], False)
 
 
 def _solve_in_a_solve_process(

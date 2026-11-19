@@ -97,7 +97,7 @@ def test_the_image_takes_its_database_as_a_build_argument_that_defaults_to_git()
     # Assert
     assert "ARG DATABASE=git" in instructions
     assert any(
-        line.startswith("ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.${DATABASE}.json")
+        line.startswith("ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json")
         for line in instructions
     )
 
@@ -258,7 +258,7 @@ def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
     # Assert
     assert logging.console_level == "INFO"
     assert logging.file is not None
-    assert logging.file.path == "/data/logs/tz-ps-composer.log"
+    assert logging.file.path == "/data/logs/tz-ps-conductor.log"
     assert logging.file.level == "INFO"
 
 
@@ -305,9 +305,9 @@ def _run_entrypoint(
         "FAKE_FAILS": fails,
     }
     if seed is not None:
-        environment["TZ_PS_COMPOSER_SEED"] = seed
+        environment["TZ_PS_CONDUCTOR_SEED"] = seed
     if mode is not None:
-        environment["TZ_PS_COMPOSER_MODE"] = mode
+        environment["TZ_PS_CONDUCTOR_MODE"] = mode
     process = subprocess.Popen(
         [str(entrypoint)],
         env=environment,
@@ -395,7 +395,7 @@ def test_the_entrypoint_refuses_a_mode_it_does_not_know(tmp_path: Path) -> None:
     # Assert
     assert run.returncode != 0
     assert run.commands == []
-    assert "TZ_PS_COMPOSER_MODE" in run.stderr
+    assert "TZ_PS_CONDUCTOR_MODE" in run.stderr
 
 
 @_POSIX_ONLY

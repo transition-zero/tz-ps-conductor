@@ -1317,7 +1317,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 	await app.close();
 });
 
-test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+test("settings given inline in TZ_PS_CONDUCTOR_CONFIG show read-only", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend(
 		{},
@@ -1477,7 +1477,7 @@ test("Change… switches the storage folder: the backend serves from the new one
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: fresh } });
 	expect(listFiles(fresh)).toEqual(
-		expect.arrayContaining([".git", path.join("logs", "tz-ps-composer.log")]),
+		expect.arrayContaining([".git", path.join("logs", "tz-ps-conductor.log")]),
 	);
 	expect(listFiles(old)).toEqual(before);
 	await recordOpenedPaths(app);
@@ -1524,7 +1524,7 @@ test("a folder that cannot be written to, or that nests with the current one, is
 	await app.close();
 });
 
-test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
+test("TZ_PS_CONDUCTOR_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
 	// Arrange
 	const { app, root } = await launchOnFakeBackend({});
 
@@ -1670,7 +1670,7 @@ test("Write a log file Off writes a null file and takes Log detail away, and On 
 test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		logging: { file: { path: "/var/log/composer.log" } },
+		logging: { file: { path: "/var/log/conductor.log" } },
 	});
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
@@ -1685,7 +1685,7 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 
 	// Assert
 	expect(readSettingsFile()).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	await app.close();
 });
@@ -1877,7 +1877,7 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 		storage: { root_path: fresh },
 		logging: { file: { level: "DEBUG" } },
 	});
-	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	const log = path.join(fresh, "logs", "tz-ps-conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
@@ -1895,7 +1895,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		settingsFile(),
 		JSON.stringify({
 			storage: { root_path: root },
-			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 		}),
 	);
 
@@ -1907,7 +1907,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 	await expectProjectsPage(page);
 
 	// Assert
-	const log = path.join(root, "diagnostics", "composer.log");
+	const log = path.join(root, "diagnostics", "conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);

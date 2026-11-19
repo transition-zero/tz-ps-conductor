@@ -165,7 +165,7 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-conductor distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.4"
     And the config sets "updates.check_releases" to true
-    And the environment variable "TZ_PS_COMPOSER_CHECK_RELEASES" is "false"
+    And the environment variable "TZ_PS_CONDUCTOR_CHECK_RELEASES" is "false"
     And a running API against an empty warehouse
     When the version is read once the lookup has finished
     Then there is no newer release
@@ -175,7 +175,7 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-conductor distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.4"
     And the config sets "updates.check_releases" to false
-    And the environment variable "TZ_PS_COMPOSER_CHECK_RELEASES" is "true"
+    And the environment variable "TZ_PS_CONDUCTOR_CHECK_RELEASES" is "true"
     And a running API against an empty warehouse
     When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"

@@ -21,15 +21,15 @@ import {
 import type { PathCache } from "./path-cache.ts";
 import type { BackendLaunch } from "./supervisor.ts";
 
-export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
-export const ROOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_ROOT";
+export const BACKEND_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_BACKEND";
+export const ROOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_ROOT";
 export { CONFIG_VARIABLE };
 
 const DEFAULT_BACKEND = "tz-ps-conductor";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;
-const PATH_FILE_VARIABLE = "TZ_PS_COMPOSER_PATH_FILE";
+const PATH_FILE_VARIABLE = "TZ_PS_CONDUCTOR_PATH_FILE";
 // Homebrew's prefixes on Apple silicon and on Intel.
 const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
@@ -53,7 +53,7 @@ export interface Installation {
 }
 
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
- * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
+ * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_CONDUCTOR_CONFIG` or else
  * `~/tz-ps-composer/config.json`, read again at each launch, with the app's keys laid
  * over it. One that cannot be read is left for the backend to report. */
 export function readSettings(
@@ -165,7 +165,7 @@ export function readSettings(
 	};
 }
 
-/** The storage root the backend uses, `~` expanded: `TZ_PS_COMPOSER_DESKTOP_ROOT`, else
+/** The storage root the backend uses, `~` expanded: `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, else
  * the document's `storage.root_path`, else the default. */
 export function readStorageRoot(
 	document: ConfigDocument | undefined,

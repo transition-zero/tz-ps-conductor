@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7",
     "tz-ps-conductor-backend",
     "tz-ps-datawarehouse",
+    "tz-ps-expressions",
     "tz-ps-models",
     "tz-ps-ports",
 ]
@@ -33,6 +34,7 @@ packages = ["src/tz_ps_workflow"]
 [tool.uv.sources]
 tz-ps-conductor-backend = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-testing = { workspace = true }

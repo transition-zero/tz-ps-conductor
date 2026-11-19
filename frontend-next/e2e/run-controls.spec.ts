@@ -39,7 +39,9 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	status = "succeeded";
 
 	// Assert
-	await expect(row.getByRole("link", { name: "Succeeded" })).toBeVisible({
+	await expect(
+		row.getByRole("link", { name: "Succeeded", exact: true }),
+	).toBeVisible({
 		timeout: 10_000,
 	});
 	await expect(row.getByRole("button", { name: "Solve" })).toBeVisible();

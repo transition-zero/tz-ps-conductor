@@ -44,6 +44,12 @@ import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { toast } from "@/ui/toast";
 
+declare module "@tanstack/react-router" {
+	interface HistoryState {
+		imported?: NetworkImport;
+	}
+}
+
 const POLL_MS = 1_000;
 
 const isSettled = (imported: NetworkImport | undefined) =>
@@ -174,17 +180,20 @@ function BackgroundImport({
 		told.current = true;
 		if (imported.status === "succeeded") {
 			landImported(queryClient, imported);
-			toast.add({
+			const shown = toast.add({
 				title: title(imported),
 				description: summary(imported),
 				type: "success",
 				actionProps: {
 					children: t`Open`,
-					onClick: () =>
+					onClick: () => {
+						toast.close(shown);
 						void navigate({
 							to: "/projects/$project/networks/$name",
 							params: { project: imported.project, name: imported.name },
-						}),
+							state: (previous) => ({ ...previous, imported }),
+						});
+					},
 				},
 			});
 		} else if (imported.status === "failed") {
@@ -368,6 +377,7 @@ function ImportNetworkForm({
 					void navigate({
 						to: "/projects/$project/networks/$name",
 						params: { project: imported.project, name: imported.name },
+						state: (previous) => ({ ...previous, imported }),
 					});
 				}}
 				onNameTaken={(imported) => {

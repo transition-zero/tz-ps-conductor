@@ -11,7 +11,7 @@ import {
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-export const CONFIG_VARIABLE = "TZ_PS_COMPOSER_CONFIG";
+export const CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG";
 export const DEFAULT_ROOT = "~/tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
 const MAPPING_SECTIONS = ["storage", "http_server"];
@@ -106,7 +106,7 @@ export interface SolveMemory {
 	readonly overcommitted: boolean;
 }
 
-/** `TZ_PS_COMPOSER_CONFIG` is inline when it parses as JSON, and otherwise a path. */
+/** `TZ_PS_CONDUCTOR_CONFIG` is inline when it parses as JSON, and otherwise a path. */
 export function readConfigSource(
 	env: NodeJS.ProcessEnv,
 	home: string,
