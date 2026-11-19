@@ -130,11 +130,11 @@ def _rename_root(old: Path, new: Path) -> None:
     path = old / CONFIG_FILENAME
     locks: list[RootLock] = []
     try:
-        locks.append(_take_root_lock(old, old))
+        locks.append(_start_root_lock(old, old))
         # Read once: the file may be a pipe, which a second read would wait on for ever.
         document = _read_old_config(path, old)
         for root in _find_configured_root_inside(document, old):
-            locks.append(_take_root_lock(root, old))
+            locks.append(_start_root_lock(root, old))
     except BaseException:
         for lock in locks:
             lock.stop()
@@ -161,7 +161,7 @@ def _rename_root(old: Path, new: Path) -> None:
             lock.stop()
 
 
-def _take_root_lock(root: Path, old: Path) -> RootLock:
+def _start_root_lock(root: Path, old: Path) -> RootLock:
     try:
         return RootLock(root, root / STATE_DIRECTORY)
     except OSError as exc:
