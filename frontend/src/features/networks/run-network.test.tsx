@@ -2002,10 +2002,10 @@ test("a solve option's help button shows its description, which the dialog asks 
 	// Assert
 	expect(help).toHaveAttribute("aria-expanded", "true");
 	expect(
-		dialog.getByText(
-			"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
-		),
-	).toBeVisible();
+		await screen.findByRole("dialog", { name: "Solver" }),
+	).toHaveTextContent(
+		"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
+	);
 });
 
 test("HiGHS-only options are unavailable for another solver, and are not posted for it", async () => {
@@ -2487,20 +2487,24 @@ test("Method's help button shows the chosen method's description", async () => {
 
 	// Assert
 	expect(
-		dialog.getByText(
-			"Finds the dispatch, and the capacities marked extendable, that meet demand at the least total cost.",
-		),
-	).toBeVisible();
+		await screen.findByRole("dialog", { name: "Method" }),
+	).toHaveTextContent(
+		"Finds the dispatch, and the capacities marked extendable, that meet demand at the least total cost.",
+	);
 
 	// Act
+	await userEvent.keyboard("{Escape}");
 	await choose(dialog, "Method", "Power flow");
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "About Method" }),
+	);
 
 	// Assert
 	expect(
-		dialog.getByText(
-			"Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep.",
-		),
-	).toBeVisible();
+		await screen.findByRole("dialog", { name: "Method" }),
+	).toHaveTextContent(
+		"Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep.",
+	);
 });
 
 test("choosing Power flow shows its options in place of optimize's, and posts the method with them", async () => {
