@@ -41,17 +41,14 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
 and every commit in every worktree then fails with "No module named pre_commit". Three
 syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make -C backend
-serve` and the root `make dev` run the first and the last, in `backend/scripts/serve.sh`. Run
-`make -C backend install` in the main checkout to put it back. Do not judge a commit by filtering its output for
-`Failed` alone; check that the commit exists.
+serve` and the root `make dev` run the first and the last, in `backend/scripts/serve.sh`.
+`make install` or `make -C backend install` run in a worktree repoints the hook at that
+worktree's venv instead. Run `make -C backend install` in the main checkout to put it
+back. Do not judge a commit by filtering its output for `Failed` alone; check that the
+commit exists.
 
-**In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`,
-`make -C frontend install` and `make -C desktop install`.** `make install` and `make -C
-backend install` there repoint the shared hook at the worktree's venv; run `make -C
-backend install` in the main checkout to put it back.
-
-**The checks a change must pass are `make check`** at the root, which includes `make -C
-frontend-sdk drift`.
+**In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`, then
+`make -C <dir> install` for `frontend-sdk`, `frontend`, `frontend-next` and `desktop`.**
 
 ## Secrets
 
@@ -63,6 +60,7 @@ frontend-sdk drift`.
 
 ## Conventions
 
+- **A change must pass `make check` at the root.**
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/`, `frontend/` or `desktop/`.
 - Branch off `main`; open PRs against `main`.

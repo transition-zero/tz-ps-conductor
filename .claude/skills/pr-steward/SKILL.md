@@ -314,7 +314,8 @@ run, lowest stack rung first.
    contract is involved. Check that every hunk of the PR's own diff survived: compare
    `git diff <fork> <old head>` with `git diff origin/<base> HEAD`, where `<fork>` is
    `git merge-base <old head> origin/<base>` taken before step 2 (the
-   `tz-skills:stack` diff check). A difference outside the resolved hunks is a stop, handled like a same-logic conflict.
+   `tz-skills:stack` diff check). A difference outside the resolved hunks is a stop,
+   handled like a same-logic conflict.
 5. Push with a lease on the head you read: a rebased draft needs it, and a merged PR's
    push is a fast-forward the lease still guards. Comment once naming the base commit
    brought in, each resolved file and how, and the checks run. Cascade the rungs above
