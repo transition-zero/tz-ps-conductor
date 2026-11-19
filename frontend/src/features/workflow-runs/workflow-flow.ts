@@ -150,12 +150,7 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 		title,
 		aside: node.id,
 		lines: [
-			...("input" in node
-				? [line(readInputName(scope, node), node.input)]
-				: []),
-			...Object.entries(node.keywords ?? {}).map(([name, value]) =>
-				line(name, value),
-			),
+			...buildGivenLines(node, scope).filter((held) => !gaps.has(held.name)),
 			...[...gaps].map((parameter) => ({
 				name: parameter,
 				value: NO_VALUE,
@@ -286,6 +281,16 @@ function buildBranch(
 
 function line(name: string, value: WorkflowValue | null | undefined): FlowLine {
 	return { name, value: formatWorkflowValue(value ?? null) };
+}
+
+/** Each argument the node holds, under the name the step gives it. */
+function buildGivenLines(node: WorkflowStepNode, scope: Scope): FlowLine[] {
+	return [
+		...("input" in node ? [line(readInputName(scope, node), node.input)] : []),
+		...Object.entries(node.keywords ?? {}).map(([name, value]) =>
+			line(name, value),
+		),
+	];
 }
 
 /** The step's own name for its first positional parameter, so a node names the argument
