@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "release_plan.py"
+_SCRIPT = BACKEND / "ci_scripts" / "release_plan.py"
 
 
 def _plan(bump: str, prerelease: str, tags: list[str]) -> dict[str, str]:

@@ -16,20 +16,53 @@ test.afterEach(() => {
 	rmSync(scratch, { recursive: true, force: true });
 });
 
+/** Each install its own `userData`. */
+function fileFor(name: string): string {
+	return path.join(scratch, name, "preferences.json");
+}
+
 test("takes the update channel from the version until one is chosen", () => {
 	// Arrange
-	const release = new Preferences(file, "1.2.0");
-	const nightly = new Preferences(file, "1.2.1-nightly.20261019");
-	const candidate = new Preferences(file, "1.3.0-rc.2");
-	const beta = new Preferences(file, "1.3.0-beta.1");
+	const versions = [
+		"1.2.0",
+		"1.2.1-nightly.20261019",
+		"1.3.0-rc.2",
+		"1.3.0-beta.1",
+	];
 
 	// Act
-	const channels = [release, nightly, candidate, beta].map(
-		(preferences) => preferences.updateChannel,
+	const channels = versions.map(
+		(version) => new Preferences(fileFor(version), version).updateChannel,
 	);
 
 	// Assert
 	expect(channels).toEqual(["stable", "nightly", "rc", "beta"]);
+});
+
+test("keeps a nightly install on Nightly once it updates to a stable release", () => {
+	// Arrange
+	new Preferences(file, "1.2.4-nightly.20261118");
+
+	// Act
+	const updated = new Preferences(file, "1.3.0");
+
+	// Assert
+	expect(updated.updateChannel).toBe("nightly");
+});
+
+test("moves a release candidate or beta install to Stable once it updates to the stable release", () => {
+	// Arrange
+	for (const version of ["1.3.0-rc.2", "1.3.0-beta.1"]) {
+		new Preferences(fileFor(version), version);
+	}
+
+	// Act
+	const channels = ["1.3.0-rc.2", "1.3.0-beta.1"].map(
+		(version) => new Preferences(fileFor(version), "1.3.0").updateChannel,
+	);
+
+	// Assert
+	expect(channels).toEqual(["stable", "stable"]);
 });
 
 test("keeps the update channel chosen across launches", () => {

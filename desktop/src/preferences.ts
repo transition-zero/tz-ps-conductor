@@ -23,6 +23,14 @@ export class Preferences {
 		this.#file = file;
 		this.#defaultChannel = channelOf(currentVersion) ?? "stable";
 		this.#stored = read(file);
+		// The Nightly channel also takes stable releases, so without this a nightly user
+		// who never chose would read Stable from the next stable release they install.
+		if (
+			this.#stored.updateChannel === undefined &&
+			this.#defaultChannel === "nightly"
+		) {
+			this.#write({ updateChannel: "nightly" });
+		}
 	}
 
 	get updateChannel(): UpdateChannel {
