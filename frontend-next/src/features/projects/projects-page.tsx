@@ -188,6 +188,7 @@ export function ProjectsPage() {
 						searchBox={searchBox}
 						projects={data.items}
 						sort={sort}
+						search={search}
 						onSortChange={(next) =>
 							void navigate({
 								search: (prev) => ({ ...prev, sort: next, page: undefined }),

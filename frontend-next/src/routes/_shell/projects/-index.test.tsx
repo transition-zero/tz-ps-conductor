@@ -566,9 +566,6 @@ test("a project without a description has a blank Description cell", async () =>
 	expect(
 		screen.getByTestId(gridTestId.cell("bare", "description")),
 	).toHaveTextContent(/^$/);
-	expect(
-		screen.getByTestId(gridTestId.cell("told", "description")).firstChild,
-	).toHaveAttribute("title", "Least-cost pathway to 2040");
 });
 
 test("a row opens its project, and a new order starts at the first page", async () => {
@@ -704,6 +701,35 @@ test("ticks are dropped by a new page, a new search and a switch to cards", asyn
 	await tickRow("p4");
 	await userEvent.click(screen.getByRole("button", { name: "Cards" }));
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+});
+
+test("a new search clears the ticks before its rows arrive", async () => {
+	// Arrange
+	await openTable();
+	await tickRow("p1");
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/projects", async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held;
+		}),
+	);
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search projects" }),
+		"p4",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
+	);
+	expect(requests.some((params) => params.has("search"))).toBe(false);
+	release();
+	await waitFor(() => expect(rowNames()).toContain("p40"));
 });
 
 test("the dialog lists the projects with their networks and counts them", async () => {

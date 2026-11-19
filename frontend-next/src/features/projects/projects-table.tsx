@@ -48,14 +48,7 @@ function NameCell({ data }: Cell) {
 }
 
 function DescriptionCell({ value }: Cell<string>) {
-	return (
-		<span
-			title={value || undefined}
-			className="block truncate text-muted-foreground"
-		>
-			{value}
-		</span>
-	);
+	return <span className="block truncate text-muted-foreground">{value}</span>;
 }
 
 function UpdatedCell({ value }: Cell<string>) {
@@ -71,12 +64,14 @@ function ActionsCell({ data }: Cell) {
 
 export function ProjectsTable({
 	projects,
+	search,
 	sort,
 	onSortChange,
 	searchBox,
 }: {
 	projects: Project[];
 	searchBox: RefObject<HTMLInputElement | null>;
+	search: string | undefined;
 	sort: ListProjectsSort | undefined;
 	onSortChange: (sort: ListProjectsSort | undefined) => void;
 }) {
@@ -107,6 +102,8 @@ export function ProjectsTable({
 
 	const dialogOpen = confirming.open;
 	const clear = () => grid.current?.deselectAll();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new search must clear the ticks before its rows load
+	useEffect(() => grid.current?.deselectAll(), [search]);
 	useEffect(() => {
 		if (ticked.length === 0 || dialogOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
