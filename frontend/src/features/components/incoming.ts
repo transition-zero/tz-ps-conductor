@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import type { IncomingField } from "./draft/draft";
 
 // `tokens` maps a type name to its url token.
@@ -29,9 +29,7 @@ export async function readIncomingFields(
 	tokens: ReadonlyMap<string, string>,
 ): Promise<IncomingField[]> {
 	return incomingFields(
-		await queryClient.fetchQuery(
-			getGetFrameworkComponentTypeQueryOptions(framework, type),
-		),
+		await queryClient.fetchQuery(componentTypeQueryOptions(framework, type)),
 		tokens,
 	);
 }

@@ -23,6 +23,7 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import {
 	type Problem,
@@ -55,7 +56,6 @@ import {
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { SectionLabel } from "#/ui/components/page-header";
-import { Textarea } from "#/ui/components/textarea";
 import { changeDetails } from "../change-details";
 import {
 	ChangeList,
@@ -521,7 +521,7 @@ export function SaveVersionDialog({
 						<Label htmlFor="version-description">Description</Label>
 						<span className="text-muted-foreground text-xs">optional</span>
 					</div>
-					<Textarea
+					<DescriptionTextarea
 						id="version-description"
 						value={description}
 						disabled={busy}
