@@ -21,7 +21,6 @@ export const BADGE_TEXT_PX = 9;
 export const TRANSFORMER_PX = 16;
 export const ARROW_PX = 13;
 
-// Shapes the map draws that no component type has, on ComponentGlyph's 12-unit grid.
 export const MAP_GLYPHS: Record<string, string> = {
 	arrow: "M0 1.4 12 6 0 10.6z",
 };

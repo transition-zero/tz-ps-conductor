@@ -89,10 +89,23 @@ function MapDouble({
 
 export { MapDouble as Map };
 
+function assertScalarProperties(props: SourceProps) {
+	const data = (props as { data?: unknown }).data as
+		| { features?: { properties?: Record<string, unknown> }[] }
+		| undefined;
+	for (const feature of data?.features ?? [])
+		for (const [key, value] of Object.entries(feature.properties ?? {}))
+			if (value !== null && typeof value === "object")
+				throw new Error(
+					`Source ${String(props.id)} gives property ${key} a ${Array.isArray(value) ? "array" : "object"}, which MapLibre's GeoJSON source turns into a string.`,
+				);
+}
+
 export function Source({
 	children,
 	...props
 }: SourceProps & { children?: ReactNode }) {
+	assertScalarProperties(props);
 	useContext(Drawing).sources.set(String(props.id), props);
 	return <>{children}</>;
 }
