@@ -880,7 +880,6 @@ const UK = networkMap({
 	lines: [{ name: "l1", bus0: "Birmingham", bus1: "Manchester" }],
 });
 
-// A hundred buses a degree apart over Germany, as dense as SciGRID-DE at country zoom.
 const GERMANY_BUSES = Array.from({ length: 100 }, (_, i) => ({
 	name: `b${String(i).padStart(3, "0")}`,
 	x: 6 + (i % 10),
@@ -969,7 +968,6 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 	}
 });
 
-// A hundred buses packed so tight they split only far beyond three levels in.
 const PACKED = networkMap({
 	buses: Array.from({ length: 100 }, (_, i) => ({
 		name: `b${String(i).padStart(3, "0")}`,

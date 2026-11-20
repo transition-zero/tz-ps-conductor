@@ -167,7 +167,6 @@ export type MapFormat = {
 	buses: (count: number) => string;
 };
 
-// Buses at identical coordinates, drawn as one.
 type Spot = {
 	id: string;
 	at: Position;
@@ -261,7 +260,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
-	// A leg between buses at one spot is inside its marker, so it is not drawn.
 	const branches: Branch[] = [];
 	for (const row of rows) {
 		const from = spotOf.get(row.from);
@@ -422,7 +420,6 @@ type Gathered = { buses: number; mw: number };
 
 export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
 	if (network.buses <= SMALL_NETWORK_BUSES) return null;
-	// `reduce` adds into flat numbers: supercluster shares and mutates nested values.
 	return new Supercluster<SpotPoint, Gathered>({
 		radius: CLUSTER_RADIUS_PX,
 		maxZoom: CLUSTER_MAX_ZOOM,
