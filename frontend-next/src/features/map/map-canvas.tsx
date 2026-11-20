@@ -1,0 +1,166 @@
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useLingui } from "@lingui/react/macro";
+import {
+	AttributionControl,
+	type ErrorEvent,
+	type LngLatBoundsLike,
+	type MapLayerMouseEvent,
+	Map as MapLibre,
+	type MapRef,
+} from "@vis.gl/react-maplibre";
+import type { FitBoundsOptions } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { type RefObject, useCallback } from "react";
+import { drawGlyph, quietBasemap } from "@/features/map/basemap";
+import {
+	BASEMAP_FALLBACK,
+	BASEMAP_INK,
+	BASEMAP_STYLE,
+	MAP_FONT,
+	MAX_ZOOM,
+} from "@/features/map/constants";
+import type { drawZoom } from "@/features/map/draw-zoom";
+import { INTERACTIVE } from "@/features/map/map-hits";
+import { type MapInk, MapLayers } from "@/features/map/map-layers";
+import type { MapHover } from "@/features/map/map-tooltip";
+import { useDarkMode } from "@/hooks/use-dark-mode";
+
+const mapLib = import("maplibre-gl").then((lib) => {
+	lib.setWorkerUrl(workerUrl);
+	return lib;
+});
+
+function readInk(): MapInk {
+	const css = getComputedStyle(document.documentElement);
+	const value = (name: string) => css.getPropertyValue(`--${name}`).trim();
+	return {
+		foreground: value("foreground"),
+		halo: value("card"),
+		muted: value("muted-foreground"),
+		border: value("border-strong"),
+		bus: value("type-node"),
+		link: value("type-link"),
+		transformer: value("type-transformer"),
+		generator: value("type-generator"),
+		load: value("type-load"),
+		storageUnit: value("type-storage-unit"),
+		store: value("type-store"),
+		selected: value("ring"),
+	};
+}
+
+export function MapCanvas({
+	map,
+	basemap,
+	bounds,
+	fitOptions,
+	drawn,
+	live,
+	cursor,
+	mapEvents,
+	onZoom,
+	onIdle,
+	onLoad,
+	onError,
+}: {
+	map: RefObject<MapRef | null>;
+	basemap: { attempt: number; failed: boolean };
+	bounds?: LngLatBoundsLike;
+	fitOptions: () => FitBoundsOptions;
+	drawn: ReturnType<typeof drawZoom>;
+	live: (MapHover & { drawn: ReturnType<typeof drawZoom> }) | null;
+	cursor?: string;
+	mapEvents: {
+		onMouseMove: (event: MapLayerMouseEvent) => void;
+		onMouseDown: () => void;
+		onMouseUp: (event: MapLayerMouseEvent) => void;
+		onMouseOut: () => void;
+		onMoveStart: () => void;
+		onClick: (event: MapLayerMouseEvent) => void;
+	};
+	onZoom: (zoom: number) => void;
+	onIdle: () => void;
+	onLoad: () => void;
+	onError: (event: ErrorEvent) => void;
+}) {
+	const { t } = useLingui();
+	const dark = useDarkMode();
+	const attach = useCallback(
+		(ref: MapRef | null) => {
+			map.current = ref;
+			if (ref === null) return;
+			const instance = ref.getMap();
+			onZoom(Math.floor(instance.getZoom()));
+			instance.keyboard.disableRotation();
+			instance.touchZoomRotate.disableRotation();
+			const controls = instance
+				.getContainer()
+				.querySelector(".maplibregl-control-container");
+			const keepBrowserMenu = (event: Event) => event.stopPropagation();
+			controls?.addEventListener("contextmenu", keepBrowserMenu);
+			instance.setMissingStyleImageResolver((id) => {
+				const glyph = drawGlyph(id);
+				if (glyph !== null)
+					instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
+			});
+			return () => {
+				map.current = null;
+				instance.setMissingStyleImageResolver(null);
+				controls?.removeEventListener("contextmenu", keepBrowserMenu);
+			};
+		},
+		[map, onZoom],
+	);
+	return (
+		<MapLibre
+			key={`${basemap.attempt}:${basemap.failed}`}
+			ref={attach}
+			mapLib={mapLib}
+			mapStyle={
+				basemap.failed
+					? BASEMAP_FALLBACK
+					: BASEMAP_STYLE[dark ? "dark" : "light"]
+			}
+			transformStyle={(_, next) =>
+				quietBasemap(
+					next,
+					BASEMAP_INK[
+						document.documentElement.classList.contains("dark")
+							? "dark"
+							: "light"
+					],
+				)
+			}
+			transformRequest={(url, type) =>
+				type === "Glyphs" ? { url: url.replace(`${MAP_FONT},`, "") } : undefined
+			}
+			locale={{
+				"Map.Title": t`Map`,
+				"AttributionControl.ToggleAttribution": t`Toggle attribution`,
+				"AttributionControl.MapFeedback": t`Map feedback`,
+			}}
+			initialViewState={{
+				bounds,
+				get fitBoundsOptions() {
+					return fitOptions();
+				},
+			}}
+			maxZoom={MAX_ZOOM}
+			maxPitch={0}
+			dragRotate={false}
+			touchPitch={false}
+			attributionControl={false}
+			style={{ position: "absolute", inset: 0 }}
+			interactiveLayerIds={INTERACTIVE}
+			cursor={cursor}
+			{...mapEvents}
+			onIdle={onIdle}
+			onZoom={(event) => onZoom(Math.floor(event.viewState.zoom))}
+			onLoad={onLoad}
+			onError={onError}
+		>
+			<AttributionControl position="bottom-left" compact />
+			<MapLayers drawn={drawn} ink={readInk()} hovered={live} />
+		</MapLibre>
+	);
+}

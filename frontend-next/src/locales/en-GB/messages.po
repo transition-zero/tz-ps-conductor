@@ -486,7 +486,7 @@ msgstr "{total} series removed"
 msgid "{typeName} \"{0}\" no longer exists."
 msgstr "{typeName} \"{0}\" no longer exists."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
@@ -935,7 +935,7 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
@@ -1295,7 +1295,7 @@ msgstr "Does not equal"
 msgid "Done"
 msgstr "Done"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
 
@@ -1428,11 +1428,11 @@ msgid "Every unit"
 msgstr "Every unit"
 
 #: src/features/map/map-controls.tsx
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
@@ -1819,8 +1819,9 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/map/map-canvas.tsx
 #: src/features/map/map-controls.tsx
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Map"
 msgstr "Map"
@@ -1829,7 +1830,7 @@ msgstr "Map"
 msgid "Map above, table below"
 msgstr "Map above, table below"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-canvas.tsx
 msgid "Map feedback"
 msgstr "Map feedback"
 
@@ -1837,11 +1838,11 @@ msgstr "Map feedback"
 msgid "Map only"
 msgstr "Map only"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "Map tiles didn't load"
 msgstr "Map tiles didn't load"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Map, full view"
 msgstr "Map, full view"
 
@@ -1926,7 +1927,7 @@ msgstr "Network {name}, switch network"
 msgid "Network at a glance"
 msgstr "Network at a glance"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Network map"
 msgstr "Network map"
 
@@ -2489,7 +2490,7 @@ msgstr "Report a bug"
 msgid "Reset"
 msgstr "Reset"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Resize table"
 msgstr "Resize table"
 
@@ -2513,7 +2514,7 @@ msgstr "restored from {from}"
 msgid "Results"
 msgstr "Results"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2941,7 +2942,7 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "This device can't draw the map"
 msgstr "This device can't draw the map"
 
@@ -3015,7 +3016,7 @@ msgstr "To"
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
@@ -3058,7 +3059,7 @@ msgstr "Try again"
 msgid "Try again."
 msgstr "Try again."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
 

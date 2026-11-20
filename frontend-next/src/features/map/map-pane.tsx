@@ -1,0 +1,181 @@
+import { useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, type RefObject, useRef } from "react";
+import type { PanelImperativeHandle } from "react-resizable-panels";
+import { TooltipButton } from "@/components/tooltip-button";
+import { useInspector } from "@/features/inspector/use-inspector";
+import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
+import { useMapLayout } from "@/features/map/use-map-layout";
+import { settleTable } from "@/features/map/utils";
+import {
+	NetworkCrumb,
+	ProjectCrumb,
+	VersionBadge,
+} from "@/features/shell/crumbs";
+import tzIcon from "@/features/shell/tz-icon.svg";
+import { trapTab } from "@/lib/trap-tab";
+import { cn } from "@/lib/utils";
+import { Minimize2Icon } from "@/ui/icons";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@/ui/resizable";
+
+export function MapPane({
+	project,
+	name,
+	full,
+	split,
+	menuOpen,
+	section,
+	attachPane,
+	table,
+	children,
+	onExitFull,
+}: {
+	project: string;
+	name: string;
+	full: boolean;
+	split: boolean;
+	menuOpen: boolean;
+	section: RefObject<HTMLElement | null>;
+	attachPane: (element: HTMLDivElement | null) => void;
+	table: (open: boolean) => ReactNode;
+	children: ReactNode;
+	onExitFull: () => void;
+}) {
+	const { t } = useLingui();
+	const height = useMapLayout((state) => state.height);
+	const tablePanel = useRef<PanelImperativeHandle | null>(null);
+	return (
+		<section
+			ref={section}
+			tabIndex={-1}
+			{...(full && { role: "dialog", "aria-modal": true })}
+			aria-label={full ? t`Map, full view` : t`Network map`}
+			onKeyDown={(event) => {
+				if (event.key === "Escape" && !menuOpen) {
+					const open = useInspector.getState().target;
+					if (open) open.onClose();
+					else if (full) onExitFull();
+				}
+				if (full && event.key === "Tab") trapTab(event.currentTarget, event);
+			}}
+			className={cn(
+				"flex flex-1 flex-col bg-background outline-none",
+				full && "fixed inset-0 z-50",
+			)}
+		>
+			{full && (
+				<MapPaneBar
+					project={project}
+					name={name}
+					container={section}
+					onExit={onExitFull}
+				/>
+			)}
+			<ResizablePanelGroup
+				orientation="vertical"
+				className={cn("min-h-0 flex-1", full && "border-t")}
+				onLayoutChanged={(layout, meta) => {
+					const size = tablePanel.current?.getSize();
+					const share = layout["table-pane"];
+					if (!meta.isUserInteraction || !size || share === undefined) return;
+					const settled = settleTable(
+						(share / size.asPercentage) * size.inPixels,
+					);
+					if (settled.split === false) {
+						tablePanel.current?.resize(TABLE_PX.default);
+						section.current?.focus();
+					}
+					useMapLayout.setState(settled);
+				}}
+			>
+				<ResizablePanel id="map-pane" minSize={MAP_MIN_PX} className="flex">
+					<div ref={attachPane} className="@container relative flex-1">
+						{children}
+					</div>
+				</ResizablePanel>
+				{split && (
+					<>
+						<ResizableHandle
+							withHandle
+							aria-label={t`Resize table`}
+							title={t`Drag to resize · double-click to reset`}
+							disableDoubleClick
+							onDoubleClick={() => {
+								tablePanel.current?.resize(TABLE_PX.default);
+								useMapLayout.setState({ height: TABLE_PX.default });
+							}}
+						/>
+						<ResizablePanel
+							id="table-pane"
+							panelRef={tablePanel}
+							defaultSize={height}
+							minSize={TABLE_PX.min}
+							maxSize={TABLE_MAX}
+							groupResizeBehavior="preserve-pixel-size"
+							className="flex flex-col"
+						>
+							{table(true)}
+						</ResizablePanel>
+					</>
+				)}
+			</ResizablePanelGroup>
+			{!split && table(false)}
+		</section>
+	);
+}
+
+export function MapPaneBar({
+	project,
+	name,
+	container,
+	onExit,
+}: {
+	project: string;
+	name: string;
+	container: RefObject<HTMLElement | null>;
+	onExit: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+			<div className="flex min-w-0 flex-1 items-center gap-2">
+				<Link
+					to="/"
+					aria-label={t`Conductor`}
+					className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
+				>
+					<img
+						src={tzIcon}
+						alt=""
+						className="size-5.5 dark:brightness-0 dark:invert"
+					/>
+				</Link>
+				<ProjectCrumb project={project} inNetwork container={container} />
+				<NetworkCrumb project={project} name={name} container={container} />
+				<VersionBadge project={project} name={name} container={container} />
+				<span
+					aria-hidden
+					className="shrink-0 text-xl font-extralight text-border-strong"
+				>
+					/
+				</span>
+				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
+			</div>
+			<TooltipButton
+				variant="ghost"
+				label={t`Exit full view (Esc)`}
+				aria-label={undefined}
+				side="bottom"
+				container={container}
+				onClick={onExit}
+			>
+				<Minimize2Icon />
+				{t`Exit full view`}
+			</TooltipButton>
+		</div>
+	);
+}
