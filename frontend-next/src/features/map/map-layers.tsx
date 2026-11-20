@@ -104,8 +104,8 @@ export function MapLayers({
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
-						"line-color": ["case", SELECTED, ink.selected, ink.foreground],
-						"line-opacity": ["case", SELECTED, 1, 0.32],
+						"line-color": ink.foreground,
+						"line-opacity": 0.32,
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
 					}}
@@ -125,8 +125,8 @@ export function MapLayers({
 					id="link-lines"
 					type="line"
 					paint={{
-						"line-color": ["case", SELECTED, ink.selected, ink.link],
-						"line-opacity": ["case", SELECTED, 1, 0.65],
+						"line-color": ink.link,
+						"line-opacity": 0.65,
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
 						"line-dasharray": [3, 2.5],
