@@ -40,15 +40,19 @@ function StartCard({
 export function StartCards({
 	onImport,
 	onBlank,
+	heading = true,
 }: {
 	onImport?: () => void;
 	onBlank?: () => void;
+	heading?: boolean;
 }) {
 	const { t } = useLingui();
 	return (
 		<div>
-			<h2 className="text-lg font-semibold">{t`Build your first network`}</h2>
-			<div className="mt-4 flex flex-wrap gap-3">
+			{heading && (
+				<h2 className="mb-4 text-lg font-semibold">{t`Build your first network`}</h2>
+			)}
+			<div className="flex flex-wrap gap-3">
 				<StartCard
 					icon={<FileUpIcon strokeWidth={1.5} />}
 					title={t`Import a network`}
