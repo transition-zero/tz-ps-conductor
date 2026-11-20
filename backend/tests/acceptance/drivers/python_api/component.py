@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tz_ps_composer import DuplicateComponentError, Network, Project
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor import DuplicateComponentError, Network, Project
+from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tz_ps_models import ComponentModel
