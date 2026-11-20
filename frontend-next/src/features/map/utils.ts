@@ -37,8 +37,6 @@ type Marker = {
 	badge: Position;
 };
 
-// Without a version it reads the current map, for a network that has no version id,
-// and that map can change.
 export function networkMapQueryOptions(
 	project: string,
 	name: string,
@@ -51,13 +49,14 @@ export function networkMapQueryOptions(
 		{
 			query: {
 				retryOnMount: false,
-				...(version === undefined ? {} : { staleTime: "static" as const }),
+				...(version === undefined
+					? {}
+					: { staleTime: "static" as const, gcTime: Number.POSITIVE_INFINITY }),
 			},
 		},
 	);
 }
 
-// The design's padding, shrunk in a pane too small to hold it.
 export function fitPadding(width: number, height: number) {
 	return {
 		top: Math.min(90, height * 0.12),
@@ -67,7 +66,6 @@ export function fitPadding(width: number, height: number) {
 	};
 }
 
-// PyPSA defaults x and y to 0, so an unset coordinate is 0 and (0, 0) means never set.
 export function isPlausible(x: number | null, y: number | null) {
 	const lon = x ?? 0;
 	const lat = y ?? 0;
@@ -422,9 +420,6 @@ export function drawNetwork(
 	};
 }
 
-// Draws a glyph from the 12-unit grid of ComponentGlyph into a MapLibre image id'd
-// `<glyph>|<colour>|<fill or outline>|<halo>`. The halo is in the id because a change
-// of style keeps the images already drawn.
 export function drawGlyph(id: string) {
 	const [glyph = "", color = "", mode, halo = ""] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;

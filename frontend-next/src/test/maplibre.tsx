@@ -14,8 +14,6 @@ import {
 } from "react";
 import { vi } from "vitest";
 
-// Stands in for @vis.gl/react-maplibre, which needs WebGL. It records what the page
-// asks the map to draw and lets a test fire the map's events.
 function drawing() {
 	return {
 		sources: new globalThis.Map<string, SourceProps>(),
@@ -23,7 +21,6 @@ function drawing() {
 	};
 }
 
-// What the mounted map draws, so a remounted map's layers never mix with its predecessor's.
 const Drawing = createContext(drawing());
 
 function createDouble() {
@@ -35,7 +32,6 @@ function createDouble() {
 	};
 	return {
 		props: undefined as MapProps | undefined,
-		// The props the mounted map was built with, as MapLibre reads initialViewState.
 		built: undefined as MapProps | undefined,
 		mounts: 0,
 		...drawing(),
