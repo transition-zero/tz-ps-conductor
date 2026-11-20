@@ -15,9 +15,15 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Scope
-from tz_ps_http.routes import get_export_executor_dependency
 
-from tests.support.api_client import PROJECT, build_client, create_project, get, network_url
+from tests.support.api_client import (
+    PROJECT,
+    build_client,
+    create_project,
+    get,
+    network_url,
+    set_export_executor,
+)
 from tests.support.file_transfers import (
     EXAMPLE,
     FRAMEWORK_BY_FORMAT,
@@ -108,7 +114,8 @@ def held_exports() -> HeldExports:
 @pytest.fixture
 def held_client(held_exports: HeldExports) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        held = build_client(stack, {get_export_executor_dependency: lambda: held_exports})
+        held = build_client(stack)
+        set_export_executor(stack.enter_context(pytest.MonkeyPatch.context()), held_exports)
         create_project(held)
         yield held
 

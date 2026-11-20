@@ -1,27 +1,25 @@
-"""Helpers the HTTP steps modules share.
-
-No step definitions here on purpose: every step module is star-imported into one
-namespace, so a wording defined twice silently overwrites and breaks the whole suite.
-"""
-
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 from tz_ps_models import HandoverKeys, ObjectKey
+from tz_ps_ports import ExportExecutor, ImportExecutor
+from tz_ps_runner import Runner
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH, BuiltTemplate
 from tests.support.waits import TIMEOUT_SECONDS
+from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
@@ -37,25 +35,11 @@ DISPATCH_PER_SNAPSHOT = (30.0, 20.0)
 _TERMINAL = ("succeeded", "failed", "cancelled")
 
 
-def build_client(
-    stack: ExitStack,
-    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
-    allowed_origins: Sequence[str] = (),
-) -> TestClient:
+def build_client(stack: ExitStack, allowed_origins: Sequence[str] = ()) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
-    app = build_overridden_app(overrides, allowed_origins)
-    return stack.enter_context(TestClient(app, raise_server_exceptions=False))
-
-
-def build_overridden_app(
-    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
-    allowed_origins: Sequence[str] = (),
-) -> FastAPI:
     app = build_app(allowed_origins=allowed_origins)
-    for dependency, replacement in (overrides or {}).items():
-        app.dependency_overrides[dependency] = replacement
-    return app
+    return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
 def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]) -> None:
@@ -63,16 +47,33 @@ def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]) 
     clear_dependencies()
 
 
-# Through the config, not a dependency override, so the app's runner shares the routes'
-# backend.
 def build_client_on(
-    stack: ExitStack,
-    monkeypatch: pytest.MonkeyPatch,
-    storage: Mapping[str, object],
-    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
+    stack: ExitStack, monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]
 ) -> TestClient:
     use_storage(monkeypatch, storage)
-    return build_client(stack, overrides)
+    return build_client(stack)
+
+
+# Before the client starts: the app's start-up builds the runner once and keeps it.
+def set_runner(monkeypatch: pytest.MonkeyPatch, runner: Runner) -> None:
+    monkeypatch.setattr(dependencies, "build_runner", lambda **_: runner)
+
+
+# The three below go after the client starts, so the runner the app starts keeps the real
+# warehouse and executors and only the routes reach the replacement.
+def set_warehouse(monkeypatch: pytest.MonkeyPatch, warehouse: object) -> None:
+    persistence = dataclasses.replace(
+        dependencies.get_persistence(), warehouse=cast(Warehouse, warehouse)
+    )
+    monkeypatch.setattr(dependencies, "get_persistence", lambda: persistence)
+
+
+def set_import_executor(monkeypatch: pytest.MonkeyPatch, executor: ImportExecutor) -> None:
+    monkeypatch.setattr(dependencies, "DbosImportExecutor", lambda store: executor)
+
+
+def set_export_executor(monkeypatch: pytest.MonkeyPatch, executor: ExportExecutor) -> None:
+    monkeypatch.setattr(dependencies, "DbosExportExecutor", lambda store: executor)
 
 
 def build_config(

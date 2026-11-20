@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_datawarehouse import DurableRunStore
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE, FailureReason
 
 from tests.acceptance.dsl.templates import (
@@ -31,6 +30,7 @@ from tests.support.api_client import (
     patch,
     poll_until_terminal,
     post,
+    set_runner,
     store_dispatch_network,
 )
 from tests.support.stub_runner import (
@@ -56,7 +56,8 @@ def _build_solved_client(
     stack: ExitStack, run_store: DurableRunStore, solved: SolvedResult
 ) -> TestClient:
     runner = build_stub_runner(run_store, solved)
-    return build_client(stack, {get_runner_dependency: lambda: runner})
+    set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+    return build_client(stack)
 
 
 def _read_body(response: Response, status: int = 200) -> Any:

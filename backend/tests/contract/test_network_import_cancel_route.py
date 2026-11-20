@@ -4,7 +4,7 @@ import functools
 import json
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,7 +14,7 @@ import pytest
 from dbos import WorkflowStatusString
 from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import StorageTimeoutError
-from tz_ps_http.routes import get_import_executor_dependency
+from tz_ps_durable_runner import DbosImportExecutor
 
 import tz_ps_composer.network as network_module
 from tests.support.api_client import (
@@ -26,6 +26,7 @@ from tests.support.api_client import (
     network_url,
     networks_url,
     patch,
+    set_import_executor,
 )
 from tests.support.file_transfers import (
     EXAMPLE,
@@ -47,7 +48,6 @@ from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_import_executor,
     get_import_staging_space,
     get_import_store,
 )
@@ -111,10 +111,8 @@ def import_gates(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ImportGates]:
     gates.let_everything_go()
 
 
-def _start(
-    stack: ExitStack, overrides: dict[Callable[..., object], Callable[..., object]]
-) -> TestClient:
-    client = build_client(stack, overrides)
+def _start(stack: ExitStack) -> TestClient:
+    client = build_client(stack)
     assert create_project(client).status_code == 201
     return client
 
@@ -122,7 +120,7 @@ def _start(
 @pytest.fixture
 def gated_client(import_gates: _ImportGates) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _start(stack, {})
+        yield _start(stack)
 
 
 @pytest.fixture
@@ -135,7 +133,7 @@ def one_at_a_time_client(
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     with ExitStack() as stack:
-        yield _start(stack, {})
+        yield _start(stack)
 
 
 @pytest.fixture
@@ -146,13 +144,15 @@ def held_imports() -> HeldImports:
 @pytest.fixture
 def held_client(held_imports: HeldImports) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _start(stack, {get_import_executor_dependency: lambda: held_imports})
+        client = _start(stack)
+        set_import_executor(stack.enter_context(pytest.MonkeyPatch.context()), held_imports)
+        yield client
 
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _start(stack, {})
+        yield _start(stack)
 
 
 def _find_workflow_id(import_id: str) -> str | None:
@@ -263,7 +263,7 @@ def test_a_queued_import_is_cancelled_before_it_starts_and_never_starts(
     # Act
     response = cancel_import(held_client, import_id)
     for held in held_imports.import_ids:
-        get_import_executor().submit_import(held)
+        DbosImportExecutor(get_import_store()).submit_import(held)
     _wait_for_workflow_end(import_id)
 
     # Assert

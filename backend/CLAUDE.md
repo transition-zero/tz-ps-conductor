@@ -108,6 +108,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   production code that should break it, make that change, watch that test fail, then
   restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
   fixture fails to tell two things apart.
+- **An in-process route test replaces a dependency by patching, with `monkeypatch`, what
+  `tz_ps_composer.dependencies` builds it from,** never with `app.dependency_overrides`
+  (owner, #1303 decision 14). The routes import each `get_x()` by name, so a patch of the
+  `get_x()` a route calls reaches nothing.
 - **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
   the only one that installs Calliope. `conftest.py` marks a test `calliope` when its
   file's path holds `calliope`; a test in another file takes `@pytest.mark.calliope`, and

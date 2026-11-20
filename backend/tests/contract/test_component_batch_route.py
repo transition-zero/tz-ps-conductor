@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_datawarehouse import NetworkWarehouse, Warehouse
-from tz_ps_http.routes import get_warehouse_dependency
 
 from tests.support.api_client import (
     NETWORK,
@@ -21,6 +20,7 @@ from tests.support.api_client import (
     create_project,
     get,
     network_url,
+    set_warehouse,
 )
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
@@ -61,13 +61,14 @@ class _NetworksMovedOnBeforeASeriesWrite:
 
     def __init__(self, networks: NetworkWarehouse) -> None:
         self._networks = networks
+        self._warehouse = get_warehouse()
         self.written: list[str] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._networks, name)
 
     def write_series(self, *args: Any, **kwargs: Any) -> Any:
-        holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+        holder = Project.build_factory(self._warehouse, get_series_staging_space()).get(PROJECT)
         held = holder.get_network(NETWORK)
         held.remove_component("Generator", "gas")
         self.written.append(holder.save_network(held, title="another writer").version_id)
@@ -121,11 +122,10 @@ def _count_versions(client: TestClient) -> int:
     return len(response.json()["items"])
 
 
-def _wrap_networks(client: TestClient, networks: object) -> None:
+def _wrap_networks(monkeypatch: pytest.MonkeyPatch, networks: object) -> None:
     warehouse = get_warehouse()
     wrapped = Warehouse(networks=cast(NetworkWarehouse, networks), projects=warehouse.projects)
-    app: Any = client.app
-    app.dependency_overrides[get_warehouse_dependency] = lambda: wrapped
+    set_warehouse(monkeypatch, wrapped)
 
 
 def _save_below_http(change: Any) -> None:
@@ -154,7 +154,7 @@ def test_a_batch_takes_one_network_write(
     client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
     _create_network(client)
     counting = _CountingNetworks(get_warehouse().networks)
-    _wrap_networks(client, counting)
+    _wrap_networks(monkeypatch, counting)
 
     # Act
     response = _send(
@@ -190,7 +190,7 @@ def test_a_form_with_series_takes_one_network_write(
     _create_network(client, ("t0", "t1"))
     assert _send(client, {"operations": _DISPATCH}).status_code == 200
     counting = _CountingNetworks(get_warehouse().networks)
-    _wrap_networks(client, counting)
+    _wrap_networks(monkeypatch, counting)
     versions = _count_versions(client)
 
     # Act
@@ -302,7 +302,7 @@ def test_a_components_change_the_network_no_longer_fits_answers_409_version_conf
     client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
     _create_network(client, ("t0", "t1"))
     assert _send(client, {"operations": _DISPATCH}).status_code == 200
-    _wrap_networks(client, _NetworksMovedOnBeforeASeriesWrite(get_warehouse().networks))
+    _wrap_networks(monkeypatch, _NetworksMovedOnBeforeASeriesWrite(get_warehouse().networks))
 
     # Act
     response = _send_with_series(
@@ -343,7 +343,7 @@ def test_a_form_under_an_if_match_that_loses_to_another_writer_answers_412(
     assert _send(client, {"operations": _DISPATCH}).status_code == 200
     read = _read_version_id(client)
     racing = _NetworksMovedOnBeforeASeriesWrite(get_warehouse().networks)
-    _wrap_networks(client, racing)
+    _wrap_networks(monkeypatch, racing)
 
     # Act
     response = _send_with_series(client, batch, series, if_match=read)

@@ -21,7 +21,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import ObjectKey
 from tz_ps_runner import Runner
 
@@ -39,6 +38,7 @@ from tests.support.api_client import (
     poll_until_terminal,
     post,
     put,
+    set_runner,
     store_dispatch_network,
     use_storage,
 )
@@ -58,7 +58,8 @@ _JSON_READS = {
 
 
 def _build_solved_client(stack: ExitStack, runner: Runner) -> TestClient:
-    client = build_client(stack, {get_runner_dependency: lambda: runner})
+    set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+    client = build_client(stack)
     store_dispatch_network(client)
     run_id: str = post(client, f"{network_url()}/runs").json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
