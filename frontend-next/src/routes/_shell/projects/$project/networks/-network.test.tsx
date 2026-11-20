@@ -4,6 +4,7 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -28,6 +29,7 @@ function notFound() {
 
 beforeEach(() => {
 	server.use(
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
 				name: String(params.name),
@@ -83,7 +85,9 @@ test("clicking History opens the network's versions", async () => {
 	await userEvent.click(await screen.findByRole("link", { name: "History" }));
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions`);
 });
 
@@ -209,7 +213,6 @@ test.each([
 	["/components", "Components"],
 	["/components/Bus", "Components"],
 	["/visualisation", "Visualisation"],
-	["/versions", "History"],
 	["/solve", "Solve"],
 	["/versions/v1/components", "Components"],
 	["/versions/v1/components/Bus", "Components"],
@@ -269,7 +272,9 @@ test("History on its own page is the one tab selected", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
 });
 

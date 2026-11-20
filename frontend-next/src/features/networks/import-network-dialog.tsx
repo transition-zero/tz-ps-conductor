@@ -21,7 +21,10 @@ import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	getGetProjectQueryKey,
+	getListProjectsQueryKey,
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
@@ -75,6 +78,9 @@ function landImported(queryClient: QueryClient, imported: NetworkImport) {
 	void queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() });
 	void queryClient.invalidateQueries({
 		queryKey: getListNetworksQueryKey(imported.project),
+	});
+	void queryClient.invalidateQueries({
+		queryKey: getGetProjectQueryKey(imported.project),
 	});
 }
 

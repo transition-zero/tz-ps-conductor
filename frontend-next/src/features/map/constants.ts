@@ -3,6 +3,38 @@ export const BASEMAP_STYLE = {
 	dark: "https://tiles.openfreemap.org/styles/dark",
 };
 
+export const BASEMAP_INK = {
+	light: {
+		land: "#fafaf8",
+		water: "#d4dadc",
+		country: "#8a99a4",
+		city: "#697b89",
+		halo: "#fafaf8",
+	},
+	dark: {
+		land: "#0e0e0e",
+		water: "#2c353c",
+		country: "#8a8a8a",
+		city: "#b4bcc2",
+		halo: "#0e0e0e",
+	},
+};
+
+export const BASEMAP_LABELS: Record<string, "country" | "capital" | "city"> = {
+	label_country_1: "country",
+	label_country_2: "country",
+	label_country_3: "country",
+	place_country_major: "country",
+	place_country_minor: "country",
+	place_country_other: "country",
+	label_city_capital: "capital",
+	place_city_large: "capital",
+	label_city: "city",
+	place_city: "city",
+};
+
+export const BASEMAP_DETAIL_MIN_ZOOM = 7;
+
 export const BASEMAP_FALLBACK = {
 	version: 8 as const,
 	sources: {},
