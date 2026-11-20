@@ -72,6 +72,7 @@ _RULE_BROKEN = re.compile(
     rf"the (?P<attribute>\S+) of {_NAMED_COMPONENT} breaks a rule: (?P<message>.+)"
 )
 _HOLDING = re.compile(r"(?P<attribute>\S+) (?P<value>.+)")
+_HOLDING_BREAK = re.compile(r'"|(?:, | and )(?=[A-Za-z_]\w* )')
 _ATTRIBUTE_REFUSALS: tuple[tuple[re.Pattern[str], AttributeRefusal], ...] = (
     (re.compile(rf"{_NAMED_COMPONENT} lacks an? (?P<attribute>\w+)"), "missing"),
     (re.compile(rf"{_NAMED_COMPONENT} has no attribute (?P<attribute>\w+)"), "unknown"),
@@ -540,12 +541,28 @@ def parse_holdings(text: str | None) -> dict[str, object]:
     if text is None:
         return {}
     holdings: dict[str, object] = {}
-    for piece in re.split(r", | and ", text):
+    for piece in _split_holdings(text):
         held = _HOLDING.fullmatch(piece)
         if held is None:
             raise ValueError(f"{piece!r} is not an attribute and its value")
         holdings[held["attribute"]] = parse_value(held["value"])
     return holdings
+
+
+def _split_holdings(text: str) -> list[str]:
+    # A separator ends a holding only outside quotes and before the next attribute's name,
+    # so a series, a curve and a quoted text keep their own commas and "and".
+    pieces: list[str] = []
+    start = 0
+    is_quoted = False
+    for found in _HOLDING_BREAK.finditer(text):
+        if found.group() == '"':
+            is_quoted = not is_quoted
+        elif not is_quoted:
+            pieces.append(text[start : found.start()])
+            start = found.end()
+    pieces.append(text[start:])
+    return pieces
 
 
 def parse_curve(text: str) -> Curve:

@@ -29,9 +29,25 @@ def confirm_rules_broken(expected: Sequence[RuleBroken], found: Sequence[tuple[s
     message is the start of the one found."""
     wanted = sorted((rule.location, rule.message) for rule in expected)
     held = sorted(found)
-    matched = len(wanted) == len(held) and all(
-        location == found_location and message.startswith(start)
-        for (location, start), (found_location, message) in zip(wanted, held, strict=True)
-    )
-    if not matched:
+    if len(wanted) != len(held) or not _match_each_start(wanted, held):
         raise AssertionError(f"expected the refusal to name {wanted}, found {held}")
+
+
+def _match_each_start(wanted: Sequence[tuple[str, str]], held: Sequence[tuple[str, str]]) -> bool:
+    # Longest start first: the messages one start matches hold every message a longer start
+    # of it matches, so a short start such as "must" cannot take the one message only the
+    # longer start fits.
+    unmatched = list(held)
+    for location, start in sorted(wanted, key=lambda rule: -len(rule[1])):
+        match = next(
+            (
+                problem
+                for problem in unmatched
+                if problem[0] == location and problem[1].startswith(start)
+            ),
+            None,
+        )
+        if match is None:
+            return False
+        unmatched.remove(match)
+    return True
