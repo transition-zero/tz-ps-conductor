@@ -13,7 +13,7 @@ from tz_ps_models import (
 from tz_ps_models.errors import InvalidNetworkValuesError
 from tz_ps_models.values import is_curve_value
 
-from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
+from tests.acceptance.drivers.attribute_refusals import confirm_rules_broken, is_attribute_refusal
 from tests.acceptance.drivers.interfaces import ComponentEdit
 from tests.acceptance.drivers.python_api.project import get_project
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         Curve,
         EditKind,
         ReferrerKind,
+        RuleBroken,
         WriteWarning,
     )
 
@@ -130,7 +131,7 @@ class PythonComponentDriver:
         try:
             held.update_component_name(component_type, name, new_name)
             self._save(held, project, network)
-        except (DuplicateComponentError, VersionConflictError) as refusal:
+        except _REFUSALS as refusal:
             self._refusal = refusal
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
@@ -303,6 +304,19 @@ class PythonComponentDriver:
         ]
         if len(found) != 1 or not is_attribute_refusal(location, cause, *found[0]):
             raise AssertionError(f"expected one refusal at {location} for {cause}, found {found}")
+
+    def confirm_refused_for_rules(self, problems: Sequence[RuleBroken]) -> None:
+        refusal, edit = self._refusal, self._edit_refused
+        if isinstance(refusal, InvalidNetworkValuesError):
+            found = [(problem.location, problem.message) for problem in refusal.problems]
+        elif isinstance(refusal, InvalidComponentAttributesError) and edit is not None:
+            found = [
+                (f"{edit.component_type}.{edit.name}.{failure.attribute}", failure.message)
+                for failure in refusal.failures
+            ]
+        else:
+            raise AssertionError(f"expected a refusal naming {list(problems)}, found {refusal!r}")
+        confirm_rules_broken(problems, found)
 
     def confirm_referrers(
         self, kind: ReferrerKind, references: Sequence[ComponentReference]

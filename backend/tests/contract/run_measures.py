@@ -7,7 +7,11 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.acceptance.dsl.templates import build_snapshots
+from tests.acceptance.dsl.templates import (
+    CALLIOPE_NOTEBOOK,
+    CALLIOPE_NOTEBOOK_DEMAND,
+    build_snapshots,
+)
 from tests.acceptance.support.alias import build_aliases
 from tests.acceptance.support.server import ComposerServer
 from tests.support.http_networks import (
@@ -16,6 +20,7 @@ from tests.support.http_networks import (
     create_network,
     create_project,
     solve,
+    write_series,
 )
 
 _UNITS = [
@@ -141,3 +146,38 @@ def test_the_measures_of_a_run_that_does_not_exist_are_404_run_not_found(
 
     # Assert
     assert_problem(response, httpx.codes.NOT_FOUND, "run-not-found")
+
+
+_CALLIOPE_UNITS = [
+    ("optimal_capacity", "power"),
+    ("supply", "energy"),
+    ("withdrawal", "energy"),
+    ("capex", "cost"),
+    ("opex", "cost"),
+]
+
+
+@pytest.mark.calliope
+def test_a_query_naming_no_measure_answers_every_calliope_measure_in_order_with_its_unit(
+    composer_server: ComposerServer, request: pytest.FixtureRequest
+) -> None:
+    # Arrange
+    _, demand_name, demand_attribute = CALLIOPE_NOTEBOOK_DEMAND
+    components = [
+        {"component_type": component_type, "name": name, **attributes}
+        for component_type, name, attributes in CALLIOPE_NOTEBOOK
+    ]
+    with httpx.Client(base_url=f"{composer_server.url}api") as client:
+        project = create_project(client, build_aliases(request.config), "calliope-measures")
+        path = create_network(
+            client, project, "baseline", _SNAPSHOTS, components, framework="Calliope"
+        )
+        item = f"tech_nodes/{demand_attribute}/{demand_name}"
+        write_series(client, path, item, [1000.0] * len(_SNAPSHOTS))
+        run = _SolvedRun(client, solve(client, path, {}))
+
+        # Act
+        measures = _read_measures(run.query({}))
+
+    # Assert
+    assert [(held["name"], held["unit"]) for held in measures["measures"]] == _CALLIOPE_UNITS

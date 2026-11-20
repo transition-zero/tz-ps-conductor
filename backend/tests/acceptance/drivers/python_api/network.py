@@ -47,6 +47,7 @@ from tests.acceptance.drivers.interfaces import (
     ConstraintEntry,
     DerivedValueEntry,
     ExpressionProblem,
+    QuantityCount,
 )
 from tests.acceptance.drivers.python_api.listing import (
     find_network_summary,
@@ -119,6 +120,7 @@ class PythonNetworkDriver:
         self._noted: VersionId | None = None
         self._preview: ReadPreview | None = None
         self._check: dict[str, list[ExpressionProblem]] | None = None
+        self._counted: dict[str, list[QuantityCount]] | None = None
 
     def has_network(
         self,
@@ -356,7 +358,7 @@ class PythonNetworkDriver:
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
         if self._check is None:
-            raise AssertionError("expected a check of derived values, found none")
+            raise AssertionError("expected a check, found none")
         found = self._check.get(name)
         if found != list(problems):
             raise AssertionError(
@@ -434,6 +436,27 @@ class PythonNetworkDriver:
         ):
             raise AssertionError(
                 f"expected a refusal naming the repeated name {name!r}, found {refusal!r}"
+            )
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        self._start_action()
+        checked = self._get_project().check_constraints(self._name, _build_constraints(constraints))
+        self._check = {entry.name: [] for entry in constraints}
+        for problem in checked.problems:
+            self._check.setdefault(problem.name, []).append(describe_problem(problem))
+        self._counted = {entry.name: [] for entry in constraints}
+        for count in checked.quantities:
+            self._counted.setdefault(count.name, []).append(
+                QuantityCount(count.quantity, count.position, count.variables, count.constants)
+            )
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        if self._counted is None:
+            raise AssertionError("expected a check of constraints, found none")
+        found = self._counted.get(name)
+        if found != list(counts):
+            raise AssertionError(
+                f"expected the check to count {list(counts)} for {name!r}, found {found}"
             )
 
     def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None:

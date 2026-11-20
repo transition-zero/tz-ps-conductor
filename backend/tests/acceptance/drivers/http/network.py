@@ -22,7 +22,7 @@ from tests.acceptance.drivers.derived_value_results import (
     get_preview,
 )
 from tests.acceptance.drivers.http.api import HttpDriver, expect
-from tests.acceptance.drivers.interfaces import ExpressionProblem
+from tests.acceptance.drivers.interfaces import ExpressionProblem, QuantityCount
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 
 if TYPE_CHECKING:
@@ -86,6 +86,7 @@ class HttpNetworkDriver(HttpDriver):
         self._check: dict[str, list[dict[str, Any]]] | None = None
         self._sent_derived_values: list[str] = []
         self._sent_constraints: list[str] = []
+        self._counted: dict[str, list[QuantityCount]] | None = None
 
     def has_network(
         self,
@@ -333,7 +334,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
         if self._check is None:
-            raise AssertionError("expected a check of derived values, found none")
+            raise AssertionError("expected a check, found none")
         found = self._check.get(name)
         expected = [asdict(problem) for problem in problems]
         if found != expected:
@@ -456,6 +457,35 @@ class HttpNetworkDriver(HttpDriver):
         ):
             raise AssertionError(
                 f"expected a refusal naming the repeated name {name!r}, found {messages}"
+            )
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        self._start_action()
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/constraints:check",
+            json={"constraints": [asdict(entry) for entry in constraints]},
+        )
+        expect(response, httpx.codes.OK)
+        checked = response.json()["constraints"]
+        self._check = {held["name"]: held["problems"] for held in checked}
+        self._counted = {
+            held["name"]: [
+                QuantityCount(
+                    count["quantity"], count["position"], count["variables"], count["constants"]
+                )
+                for count in held["quantities"]
+            ]
+            for held in checked
+        }
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        if self._counted is None:
+            raise AssertionError("expected a check of constraints, found none")
+        found = self._counted.get(name)
+        if found != list(counts):
+            raise AssertionError(
+                f"expected the check to count {list(counts)} for {name!r}, found {found}"
             )
 
     def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None:

@@ -1,57 +1,17 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
-import pytest
 from httpx import Response
-from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel, ComponentType, Framework
+from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import (
-    create_network,
-    create_project,
-    network_url,
-)
+from tests.steps.api_client import network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
-from tests.support.stub_frameworks import DeclaringFramework
 
 
 def _constraints_url(project: str = "acme", network: str = "baseline") -> str:
     return f"{network_url(project, network)}/constraints"
-
-
-class _PlainFramework(DeclaringFramework):
-    def __init__(self, name: str) -> None:
-        super().__init__(name, (ComponentType(name="Bus", url_token="buses", framework_name=name),))
-
-    def build_component(self, data: dict[str, Any]) -> ComponentModel:
-        return ComponentModel.model_validate(data)
-
-
-@given(
-    parsers.parse(
-        'project "{project}" holds network "{network}" on a stub framework "{framework}" '
-        "that takes no constraints"
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    monkeypatch: pytest.MonkeyPatch,
-    project: str,
-    network: str,
-    framework: str,
-) -> None:
-    stub = _PlainFramework(framework)
-    installed = {item.normalised_name: item for item in Framework.list_frameworks()}
-    monkeypatch.setattr(
-        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
-    )
-    client = _client(lifecycle_context)
-    create_project(client, project)
-    created = create_network(client, project, network, framework)
-    assert created.status_code == 201, created.text
 
 
 @when(
@@ -76,10 +36,26 @@ def _(
     lifecycle_context.response = response
 
 
-@then(parsers.re(r"the network reports the constraints (?P<constraints>\[.*\])$"))
+@when(parsers.re(r"the constraints (?P<constraints>\[.*\]) are checked against the network$"))
 def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{_constraints_url()}:check",
+        {"constraints": json.loads(constraints)},
+    )
+
+
+@then("the check reports")
+def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
     body = _body(lifecycle_context)
-    assert body["constraints"] == json.loads(constraints), body
+    assert body == json.loads(docstring), body
+
+
+@then(parsers.parse('the check warns "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
+    problems = _body(lifecycle_context)["constraints"][0]["problems"]
+    expected = {"severity": "warning", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems
 
 
 @then(parsers.parse('the refusal locates "{location}" from {position:d} to {end:d}'))

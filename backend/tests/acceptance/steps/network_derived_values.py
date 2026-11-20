@@ -73,13 +73,15 @@ def _confirm_derived_values_refused_as_repeated(dsl: Dsl, name: str) -> None:
     dsl.network.confirm_derived_values_refused_as_repeated(name)
 
 
-@then(parsers.re(r'the check finds nothing wrong with derived value "(?P<name>[^"]+)"'))
+@then(
+    parsers.re(r'the check finds nothing wrong with (?:derived value|constraint) "(?P<name>[^"]+)"')
+)
 def _confirm_check_found_nothing(dsl: Dsl, name: str) -> None:
     dsl.network.confirm_check_found_nothing(name)
 
 
 @then(
-    parsers.re(rf'the check finds derived value "(?P<name>[^"]+)" wrong {_PROBLEM}'),
+    parsers.re(rf'the check finds (?:derived value|constraint) "(?P<name>[^"]+)" wrong {_PROBLEM}'),
     converters={"position": int, "end": int},
 )
 def _confirm_check_found(dsl: Dsl, name: str, position: int, end: int, message: str) -> None:
@@ -87,7 +89,7 @@ def _confirm_check_found(dsl: Dsl, name: str, position: int, end: int, message: 
 
 
 @then(
-    parsers.re(rf'the check warns of derived value "(?P<name>[^"]+)" {_PROBLEM}'),
+    parsers.re(rf'the check warns of (?:derived value|constraint) "(?P<name>[^"]+)" {_PROBLEM}'),
     converters={"position": int, "end": int},
 )
 def _confirm_check_warned(dsl: Dsl, name: str, position: int, end: int, message: str) -> None:

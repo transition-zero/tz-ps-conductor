@@ -205,6 +205,31 @@ def test_a_repeated_constraint_name_is_refused_at_the_list(
     assert "cap" in error["message"]
 
 
+def test_a_calliope_constraint_the_check_refuses_is_422_invalid_constraints_at_its_expression(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    project = create_project(client, aliases, "calliope-constraints")
+    components = [
+        {"component_type": "Node", "name": "region1"},
+        {"component_type": "Tech", "name": "ccgt", "base_tech": "supply"},
+        {"component_type": "TechNode", "name": "ccgt@region1", "tech": "ccgt", "node": "region1"},
+    ]
+    path = create_network(client, project, "baseline", _SNAPSHOTS, components, framework="Calliope")
+    before = read_current_version(client, path)
+    broken = {"name": "broken", "expression": "sum(TechNode.flow_cap) + sum(Generator.p_nom) <= 5"}
+
+    # Act
+    response = _write(client, path, {"constraints": [broken]})
+
+    # Assert
+    problem = assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-constraints")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.constraints.0.expression"
+    assert (error["position"], error["end"]) == (29, 38)
+    assert read_current_version(client, path) == before
+
+
 def test_a_constraints_write_to_a_network_that_does_not_exist_is_404_network_not_found(
     client: httpx.Client, aliases: Aliases
 ) -> None:
@@ -285,3 +310,58 @@ def test_the_constraint_vocabulary_of_a_framework_this_deployment_lacks_is_404(
 
     # Assert
     assert_problem(response, httpx.codes.NOT_FOUND, "framework-not-found")
+
+
+def test_a_check_answers_each_constraint_with_its_problems_and_its_counts(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    path = _create(client, aliases)
+    sent = [
+        {"name": "fine", "expression": "sum(Generator.p_nom) <= 5"},
+        {"name": "typo", "expression": "sum(Link.p) <= 5"},
+    ]
+
+    # Act
+    response = client.post(f"{path}/constraints:check", json={"constraints": sent})
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    assert response.json() == {
+        "constraints": [
+            {
+                "name": "fine",
+                "problems": [],
+                "quantities": [
+                    {"quantity": "Generator.p_nom", "position": 4, "variables": 0, "constants": 1}
+                ],
+            },
+            {
+                "name": "typo",
+                "problems": [
+                    {
+                        "severity": "error",
+                        "message": "`Link.p` is a result, which a constraint can't use.",
+                        "position": 9,
+                        "end": 10,
+                    }
+                ],
+                "quantities": [],
+            },
+        ]
+    }
+
+
+def test_a_check_on_a_network_that_does_not_exist_is_404_network_not_found(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    project = create_project(client, aliases, "constraints")
+
+    # Act
+    response = client.post(
+        f"/projects/{project}/networks/ghost/constraints:check", json={"constraints": []}
+    )
+
+    # Assert
+    assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
