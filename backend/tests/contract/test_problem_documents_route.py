@@ -233,7 +233,8 @@ def _run_a_write_with_a_stale_if_match(client: TestClient) -> Response:
     read = create_network(client).json()["version_id"]
     if_match = {"If-Match": f'"{read}"'}
     buses = components_url("buses")
-    client.post(buses, json={"component_type": "Bus", "name": "zone_1"}, headers=if_match)
+    first = client.post(buses, json={"component_type": "Bus", "name": "zone_1"}, headers=if_match)
+    assert first.status_code == 201, first.text
     response: Response = client.post(
         buses, json={"component_type": "Bus", "name": "zone_2"}, headers=if_match
     )

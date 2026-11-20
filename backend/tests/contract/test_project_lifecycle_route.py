@@ -252,9 +252,10 @@ def test_describing_a_project_that_does_not_exist_is_refused(client: TestClient)
 def test_a_renamed_project_is_read_under_its_new_name(backend_client: TestClient) -> None:
     # Arrange
     client = backend_client
-    created_at, updated_at = _read_times(_read_body(create_project(client), 201))
+    created_at, _ = _read_times(_read_body(create_project(client), 201))
     _describe(client, _DESCRIPTION)
     create_network(client)
+    _, updated_at = _read_times(_read_body(get(client, _project_url()), 200))
     _wait_for_the_next_second()
 
     # Act
