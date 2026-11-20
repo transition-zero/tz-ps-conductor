@@ -1251,4 +1251,68 @@ describe("a sheet", () => {
 		// Assert
 		await waitFor(() => expect(header.style.width).toBe(fitted));
 	});
+
+	test("a column with neither colId nor field still exports its own value", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[
+					{ colId: "name", field: "name", headerName: "name" },
+					{
+						headerName: "code",
+						valueGetter: ({ data }) => data?.id,
+						exportValue: (plant) => `code-${plant.id}`,
+					},
+				]}
+				rows={PLANTS.slice(0, 1)}
+			/>,
+		);
+		await screen.findByText("Alqueva");
+
+		// Act
+		act(() =>
+			ref.current?.exportCsv({ fileName: "plants", allColumns: false }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","code"',
+			'"Alqueva","code-p1"',
+		]);
+	});
+
+	test("Reset column widths puts a column with no width of its own back to the grid's default", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[{ colId: "name", field: "name", headerName: "name" }]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		const opened = header.style.width;
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 400, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 420, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: 420, clientY: 10 });
+		await waitFor(() => expect(header.style.width).not.toBe(opened));
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() => expect(header.style.width).toBe(opened));
+	});
 });

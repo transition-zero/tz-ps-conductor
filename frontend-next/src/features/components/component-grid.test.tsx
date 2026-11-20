@@ -4,7 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -199,6 +199,33 @@ test("when a newer version's series fail to read, the card says so and Columns a
 	expect(await screen.findByText("No series.")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+test("a series of one step and a curve of one point read in the singular", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: GENERATOR_FIELDS },
+		rows: {
+			generators: [generator("Z3 wind", { marginal_cost: { "0": 1 } })],
+		},
+		series: { generators: { p_max_pu: { "Z3 wind": 1 } } },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("Z3 wind", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent(/^Series · 1 step$/);
+	expect(cell("Z3 wind", "marginal_cost")).toHaveTextContent(
+		/^Curve · 1 point$/,
+	);
 });
 
 test("a text field holding NaN shows NaN, while a number's NaN default is a dash", async () => {
@@ -992,6 +1019,40 @@ describe("Export", () => {
 		expect(downloads[0]?.fileName).toBe("generators-filtered.csv");
 	});
 
+	test("Export counts one row in the singular", async () => {
+		// Arrange
+		arrange({
+			fields: { generators: GENERATOR_FIELDS },
+			rows: { generators: [generator("Z1 gas")] },
+		});
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		expect(await screen.findByText("All 1 row")).toBeVisible();
+	});
+
+	test("a filter counts the rows it keeps of the type's one row in the singular", async () => {
+		// Arrange
+		arrange({
+			fields: { generators: GENERATOR_FIELDS },
+			rows: { generators: [generator("Z1 gas")] },
+		});
+		await open();
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: "Filter rows" }),
+			"gas",
+		);
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		expect(await screen.findByText("Filtered: 1 of 1 row")).toBeVisible();
+	});
+
 	test("a curve exports as the label the import skips", async () => {
 		// Arrange
 		arrange({
@@ -1051,9 +1112,10 @@ test("an empty type draws its columns, says it holds none, and gives its descrip
 test("while the rows load, Columns and Export wait", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			delay("infinite"),
-		),
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answered");
+		}),
 	);
 
 	// Act

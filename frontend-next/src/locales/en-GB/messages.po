@@ -325,6 +325,10 @@ msgstr "{only} at every snapshot"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
+#: src/features/components/component-grid.tsx
+msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
+msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
 msgstr "{s}s"
@@ -350,6 +354,10 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/components/component-grid.tsx
+msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
+msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
+
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -361,6 +369,14 @@ msgstr "{total, plural, one {# input series uses this axis, so it cannot be repl
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
+
+#: src/features/components/export-menu.tsx
+msgid "{total, plural, one {All # row} other {All # rows}}"
+msgstr "{total, plural, one {All # row} other {All # rows}}"
+
+#: src/features/components/export-menu.tsx
+msgid "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
+msgstr "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{total} series added"
@@ -487,10 +503,6 @@ msgstr "After"
 #: src/features/networks/constraints-card.tsx
 msgid "All {0}"
 msgstr "All {0}"
-
-#: src/features/components/export-menu.tsx
-msgid "All {of} rows"
-msgstr "All {of} rows"
 
 #: src/features/networks/network-facts.tsx
 msgid "All components"
@@ -1000,10 +1012,6 @@ msgstr "Current version"
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
-#: src/features/components/component-grid.tsx
-msgid "Curve · {count} points"
-msgstr "Curve · {count} points"
-
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -1329,10 +1337,6 @@ msgstr "Filter…"
 #: src/features/components/components-page.tsx
 msgid "Filtered view: {count} of {of} {lower}"
 msgstr "Filtered view: {count} of {of} {lower}"
-
-#: src/features/components/export-menu.tsx
-msgid "Filtered: {rows} of {of} rows"
-msgstr "Filtered: {rows} of {of} rows"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filtering operator"
@@ -2356,10 +2360,6 @@ msgstr "Send feedback"
 #: src/features/history/compare-table.tsx
 msgid "Series"
 msgstr "Series"
-
-#: src/features/components/component-grid.tsx
-msgid "Series · {count} steps"
-msgstr "Series · {count} steps"
 
 #: src/features/history/compare-table.tsx
 msgid "Series added"
