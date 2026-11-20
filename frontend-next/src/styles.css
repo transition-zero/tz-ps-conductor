@@ -234,3 +234,21 @@
 		@apply font-sans overscroll-none;
 	}
 }
+
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib {
+	background-color: color-mix(in srgb, var(--card) 50%, transparent);
+	color: var(--foreground);
+}
+
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
+	background-color: var(--card);
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.dark .maplibregl-ctrl-attrib a {
+	color: color-mix(in srgb, var(--foreground) 75%, transparent);
+}
+
+.dark .maplibregl-ctrl-attrib-button {
+	filter: invert(1);
+}
