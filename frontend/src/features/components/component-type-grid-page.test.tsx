@@ -1084,6 +1084,35 @@ test("a port-family member a row sets gets a column of its own", async () => {
 	);
 });
 
+test("a port-family member shows no help, since its base's describes the base's port", async () => {
+	// Arrange
+	arrange({
+		description: {
+			...LINK,
+			fields: LINK.fields.map((each) =>
+				each.name === "bus1"
+					? { ...each, description: "The first bus the link feeds." }
+					: each,
+			),
+		},
+		rows: [
+			component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	const base = await screen.findByTestId(gridTestId.headerCell("bus1"));
+	const member = await screen.findByTestId(gridTestId.headerCell("bus2"));
+	expect(
+		await within(base).findByRole("button", { name: "About Bus1" }),
+	).toBeInTheDocument();
+	expect(within(member).queryByRole("button", { name: /^About / })).toBeNull();
+});
+
 test("a port-family member takes no rank from its base, so one a row leaves empty has no column", async () => {
 	// Arrange
 	arrange({

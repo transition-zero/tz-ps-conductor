@@ -116,6 +116,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     assert project["entry-points"] == {
         "tz_ps_conductor.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
         "tz_ps_conductor.network_file_formats": {"pypsa-netcdf": "tz_ps_files_pypsa:PyPSANetCDF"},
+        "tz_ps_conductor.demo_data": {"conductor": "tz_ps_demo_data:build_demo_project"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_conductor.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_conductor.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
@@ -247,7 +248,9 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize(
+    "version", ["1.2.3", "0.1.1.dev20261005", "1.3.0rc1", "1.3.0b12", "0.0.0+pr459.596f3f9"]
+)
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 

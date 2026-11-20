@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { ProblemMapping } from "#/features/forms/problem";
 import { problemSlug, readProblem } from "#/features/forms/problem";
@@ -30,7 +31,6 @@ import { Button } from "#/ui/components/button";
 import { Dialog, DialogContent, DialogFooter } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { Textarea } from "#/ui/components/textarea";
 import type { SeriesAddress } from "./series-read";
 import { ifMatch, settle } from "./series-write";
 
@@ -384,7 +384,7 @@ export const VersionTextFields = withFieldGroup({
 								</span>
 							</FieldLabel>
 							<FieldControl error={refusal.fields.description} place="top-end">
-								<Textarea
+								<DescriptionTextarea
 									id={`${idPrefix}-description`}
 									value={field.state.value}
 									placeholder="What changed and why"
