@@ -8,6 +8,8 @@ import {
 	BASEMAP_INK,
 	GLYPH_HALO,
 	MAP_FONT,
+	MAP_FONT_BOLD,
+	MAP_FONT_BOLD_FACES,
 	MAP_FONT_FACES,
 } from "@/features/map/constants";
 
@@ -174,18 +176,26 @@ describe("quietBasemap", () => {
 		expect(layer("building")).toBeDefined();
 	});
 
-	test("declares Figtree for the map's own text", () => {
+	test("declares regular and bold Figtree for the map's own text", () => {
 		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
 		// Assert
 		expect(quiet["font-faces"]?.[MAP_FONT]).toEqual(MAP_FONT_FACES);
+		expect(quiet["font-faces"]?.[MAP_FONT_BOLD]).toEqual(MAP_FONT_BOLD_FACES);
 		expect(
-			MAP_FONT_FACES.map((face) => face.url.split("/").at(-1)?.split("?")[0]),
+			[...MAP_FONT_FACES, ...MAP_FONT_BOLD_FACES].map(
+				(face) => face.url.split("/").at(-1)?.split("?")[0],
+			),
 		).toEqual([
 			"figtree-latin-wght-normal.woff2",
 			"figtree-latin-ext-wght-normal.woff2",
+			"figtree-latin-700-normal.woff2",
+			"figtree-latin-ext-700-normal.woff2",
 		]);
+		expect(MAP_FONT_BOLD_FACES.map((face) => face["unicode-range"])).toEqual(
+			MAP_FONT_FACES.map((face) => face["unicode-range"]),
+		);
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {

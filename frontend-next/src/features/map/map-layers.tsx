@@ -13,7 +13,7 @@ import {
 	GLYPH_PX,
 	HIT_PX,
 	HOVER_OPACITY,
-	MAP_FONT,
+	MAP_FONT_BOLD,
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -42,7 +42,7 @@ const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
 const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
 
-const FONT = [MAP_FONT, "Noto Sans Bold"];
+const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 
 export function MapLayers({
 	drawn,

@@ -17,6 +17,7 @@ import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	MAP_FONT,
+	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/draw-zoom";
@@ -132,7 +133,13 @@ export function MapCanvas({
 				)
 			}
 			transformRequest={(url, type) =>
-				type === "Glyphs" ? { url: url.replace(`${MAP_FONT},`, "") } : undefined
+				type === "Glyphs"
+					? {
+							url: url
+								.replace(`${MAP_FONT_BOLD},`, "")
+								.replace(`${MAP_FONT},`, ""),
+						}
+					: undefined
 			}
 			locale={{
 				"Map.Title": t`Map`,
