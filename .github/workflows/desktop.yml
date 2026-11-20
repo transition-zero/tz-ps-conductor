@@ -241,12 +241,18 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then
             # The image installs the service disabled.
             pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
-            "$PGBIN/pg_isready" -h localhost -t 60
-            export PGUSER=postgres PGPASSWORD=root
-            "$PGBIN/createdb" -h localhost conductor
+            bin="$PGBIN/"
           else
             sudo systemctl start postgresql.service
-            pg_isready -h localhost -t 60
+            bin=""
+          fi
+          # One pg_isready answers at once while the server is still starting.
+          for _ in {1..30}; do "${bin}pg_isready" -h localhost -q && break; sleep 2; done
+          "${bin}pg_isready" -h localhost
+          if [[ $RUNNER_OS == Windows ]]; then
+            export PGUSER=postgres PGPASSWORD=root
+            "${bin}createdb" -h localhost conductor
+          else
             sudo -u postgres psql -c "CREATE ROLE conductor LOGIN PASSWORD 'conductor'"
             sudo -u postgres createdb -O conductor conductor
             PGUSER=conductor PGPASSWORD=conductor

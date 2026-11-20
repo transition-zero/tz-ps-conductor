@@ -56,8 +56,8 @@ from pathlib import Path
 from ${BUNDLED_EXTENSION} import BUNDLED_EXTENSIONS, load_postgres
 connection = duckdb.connect(config={"custom_extension_repository": "http://127.0.0.1:9"})
 load_postgres(connection)
-(path,) = connection.execute("SELECT install_path FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'").fetchone()
-assert Path(path).is_relative_to(BUNDLED_EXTENSIONS), path
+loaded, path = connection.execute("SELECT loaded, install_path FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'").fetchone()
+assert loaded and Path(path).is_relative_to(BUNDLED_EXTENSIONS), path
 `;
 
 /** Downloads into `cache` once; a file already there is checked like a fresh one. */

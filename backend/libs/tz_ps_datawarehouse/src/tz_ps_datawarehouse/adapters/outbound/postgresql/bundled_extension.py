@@ -1,6 +1,5 @@
-"""DuckDB's ``postgres`` extension, from the folder the desktop installer carries when
-there is one. That bundle is read-only (an AppImage) or signed (macOS), so a session that
-finds the folder loads from it and never installs or downloads."""
+"""The desktop installer's bundle is read-only (an AppImage) or signed (macOS), so a
+session that finds the bundled folder loads from it and never installs or downloads."""
 
 from __future__ import annotations
 
