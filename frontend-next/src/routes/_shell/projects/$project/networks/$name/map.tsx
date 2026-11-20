@@ -25,6 +25,7 @@ export const Route = createFileRoute(
 	},
 	component: CurrentMap,
 	pendingComponent: () => null,
+	pendingMinMs: 0,
 });
 
 function CurrentMap() {
