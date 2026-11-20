@@ -21,6 +21,7 @@ from tests.acceptance.drivers.derived_value_results import (
     CalculatedValue,
     confirm_cells,
     confirm_problem,
+    confirm_row_total,
     confirm_total,
     find_calculated,
 )
@@ -559,6 +560,36 @@ class HttpRunDriver(HttpDriver):
 
     def confirm_calculated_total(self, name: str, total: float) -> None:
         confirm_total(find_calculated(self._list_calculated(), name), total)
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        component_type, held_by, attribute = output
+        outputs = self._get_results()["outputs"]
+        value = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(held_by)
+        if not isinstance(value, int | float):
+            raise AssertionError(f"expected {output} to hold one number, found {value!r}")
+        confirm_row_total(find_calculated(self._list_calculated(), name), component, value)
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        objective = self._get_results()["objective"]
+        confirm_row_total(find_calculated(self._list_calculated(), name), None, objective)
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        rows = self._query_groups(measure, filters, [group_by], over_time=over_time)
+        found = sorted(str(group) for (group,) in rows)
+        if found != sorted(groups):
+            raise AssertionError(
+                f"expected {measure} by {group_by} to have groups {sorted(groups)}, found {found}"
+            )
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None:
         found = find_calculated(self._list_calculated(), name).unit
