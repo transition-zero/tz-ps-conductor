@@ -353,6 +353,27 @@ test("a field held as a time series shows a Time series badge in place of its st
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
+test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
+	// Arrange
+	await openMap();
+	const zoom = () =>
+		screen.getByRole("button", { name: "Zoom in", hidden: true }).parentElement;
+	const closed = zoom()?.className;
+
+	// Act
+	click("buses", named("buses", "North"));
+	await inspector("North");
+
+	// Assert
+	expect(closed).not.toContain("@max-sm:hidden");
+	expect(zoom()).toHaveClass("@max-sm:hidden");
+	expect(
+		screen
+			.getByRole("complementary", { name: "North" })
+			.closest("[class*='@max-sm:w-auto']"),
+	).not.toBeNull();
+});
+
 test("every field is read-only and there is no Delete", async () => {
 	// Arrange
 	await openMap();
