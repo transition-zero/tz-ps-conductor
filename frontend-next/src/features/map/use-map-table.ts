@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import type { DataGridHandle } from "@/components/data-grid";
 import type { MapType } from "@/features/map/constants";
+import type { Selection } from "@/features/map/utils";
 
 type MapTableState = {
 	type: MapType;
-	reveal: string | null;
+	reveal: Selection | null;
 	grid: DataGridHandle | null;
 };
 

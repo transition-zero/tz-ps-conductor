@@ -945,3 +945,67 @@ test("a compact grid draws shorter rows than the default", async () => {
 	// Assert
 	await waitFor(async () => expect(await heightOf()).toBeLessThan(tall));
 });
+
+test("the selected row reads as selected, follows selectRow, and holds when rows arrive", async () => {
+	// Arrange
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			selectedRowId="p2"
+		/>,
+	);
+	const rowOf = (id: string) => screen.findByTestId(gridTestId.rowNode(id));
+	await waitFor(async () =>
+		expect(await rowOf("p2")).toHaveAttribute("aria-selected", "true"),
+	);
+
+	// Act
+	act(() => grid.current?.selectRow("p3"));
+
+	// Assert
+	expect(await rowOf("p3")).toHaveAttribute("aria-selected", "true");
+	expect(await rowOf("p2")).toHaveAttribute("aria-selected", "false");
+
+	// Act
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[...PLANTS].reverse()}
+			selectedRowId="p1"
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await rowOf("p1")).toHaveAttribute("aria-selected", "true"),
+	);
+});
+
+test("scrollTo is not acknowledged until its row is there", async () => {
+	// Arrange
+	const onScrolledTo = vi.fn();
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			scrollTo="gone"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Assert
+	expect(onScrolledTo).not.toHaveBeenCalled();
+});

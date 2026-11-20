@@ -14,7 +14,6 @@ import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/g
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { beforeEach, expect, test } from "vitest";
 import { watchScroll } from "@/components/data-grid/testing";
-import { PICKED_ROW } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
@@ -351,8 +350,8 @@ test("a map click in Split switches the tab, highlights and scrolls to the row, 
 
 	// Assert
 	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
-	expect(await row("Lines", "n-c")).toHaveClass(PICKED_ROW);
-	expect(await row("Lines", "l00")).not.toHaveClass(PICKED_ROW);
+	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
+	expect(await row("Lines", "l00")).toHaveAttribute("aria-selected", "false");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
@@ -383,7 +382,7 @@ test("only the name cell flies the map, fitting a line's ends", async () => {
 		expect.objectContaining({ maxZoom: 8 }),
 	);
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
-	expect(line).toHaveClass(PICKED_ROW);
+	expect(line).toHaveAttribute("aria-selected", "true");
 	expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
 });
 
@@ -641,7 +640,7 @@ test("a map click on a load named after a bus scrolls the Loads tab to the load"
 	// Assert
 	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
 	const load = await row("Loads", "Capital");
-	expect(load).toHaveClass(PICKED_ROW);
+	expect(load).toHaveAttribute("aria-selected", "true");
 	const top = Number(/translateY\((\d+)/.exec(load.style.transform)?.[1]);
 	expect(top).toBeGreaterThan(0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
@@ -657,7 +656,7 @@ test("Back moves the table to the earlier selection's tab", async () => {
 		expect(router.state.location.search).toEqual({ selected: "buses/North" }),
 	);
 	click("branch-lines", named("branches", "n-c"));
-	expect(await row("Lines", "n-c")).toHaveClass(PICKED_ROW);
+	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 
 	// Act
 	await act(() => router.history.back());
@@ -666,7 +665,7 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	await waitFor(() =>
 		expect(tab(/^Buses/)).toHaveAttribute("aria-pressed", "true"),
 	);
-	expect(await row("Buses", "North")).toHaveClass(PICKED_ROW);
+	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 });
 
 test("a shared link opens Split on its selection's tab", async () => {
@@ -682,7 +681,7 @@ test("a shared link opens Split on its selection's tab", async () => {
 
 	// Assert
 	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
-	expect(await row("Lines", "n-c")).toHaveClass(PICKED_ROW);
+	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
@@ -802,4 +801,72 @@ test("Columns hides and shows a column", async () => {
 
 	// Assert
 	expect(await within(grid).findByText("v_nom kV")).toBeInTheDocument();
+});
+
+test("a load clicked again after switching tabs by hand scrolls the Loads tab, not the one shown", async () => {
+	// Arrange
+	await openSplit();
+	await row("Buses", "Capital");
+	const marker = (
+		mapDouble.sources.get("markers") as unknown as {
+			data: { features: DrawnFeature[] };
+		}
+	).data.features.find(
+		(f) => f.properties.bus === "Capital" && f.properties.type === "load",
+	);
+	click("markers", marker);
+	await row("Loads", "Capital");
+	await userEvent.click(tab(/^Buses/));
+	await row("Buses", "Capital");
+	const scrolled = watchScroll();
+
+	// Act
+	click("markers", marker);
+
+	// Assert
+	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
+	const load = await row("Loads", "Capital");
+	const top = Number(/translateY\((\d+)/.exec(load.style.transform)?.[1]);
+	expect(top).toBeGreaterThan(0);
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
+});
+
+test("a reveal waiting for its tab's rows is dropped when Back clears the selection", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "lines") await held;
+			const items = ROWS[String(params.type)] ?? [];
+			return {
+				version_id: "v2",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const { router } = await openSplit();
+	await row("Buses", "North");
+	click("branch-lines", named("branches", "n-c"));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" }),
+	);
+	const scrolled = watchScroll();
+
+	// Act
+	await act(() => router.history.back());
+	await waitFor(() => expect(router.state.location.search).toEqual({}));
+	release();
+
+	// Assert
+	const line = await row("Lines", "n-c");
+	expect(line).toHaveAttribute("aria-selected", "false");
+	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1]);
+	expect(top).toBeGreaterThan(0);
+	expect(Math.max(0, ...scrolled)).toBeLessThan(top);
 });

@@ -502,10 +502,15 @@ export function MapView({
 			<ResizablePanelGroup
 				orientation="vertical"
 				className={cn("min-h-0 flex-1", full && "border-t")}
-				onLayoutChanged={(_, meta) => {
-					const size = table.current?.getSize().inPixels;
-					if (meta.isUserInteraction && size !== undefined)
-						useMapLayout.setState(settleTable(size));
+				onLayoutChanged={(layout, meta) => {
+					const group = pane.current?.closest<HTMLElement>(
+						"[data-slot=resizable-panel-group]",
+					);
+					const share = layout["table-pane"];
+					if (!meta.isUserInteraction || !group || share === undefined) return;
+					const settled = settleTable((share / 100) * group.offsetHeight);
+					useMapLayout.setState(settled);
+					if (settled.split === false) section.current?.focus();
 				}}
 			>
 				<ResizablePanel id="map-pane" className="flex">

@@ -24,7 +24,6 @@ import {
 	MAP_TYPE_GLYPH,
 	MAP_TYPES,
 	type MapType,
-	PICKED_ROW,
 } from "@/features/map/constants";
 import { MapColumns } from "@/features/map/map-columns";
 import { useMapTable } from "@/features/map/use-map-table";
@@ -65,6 +64,8 @@ const RowActions = createContext<MapTableRow | null>(null);
 const rowName = (row: ComponentBody) => row.name;
 
 const NONE: ReadonlySet<string> = new Set();
+
+const ROW_CLASSES = { "group/row": () => true };
 
 const registerGrid = (grid: DataGridHandle | null) =>
 	useMapTable.setState({ grid });
@@ -300,13 +301,6 @@ export function MapTable({
 		],
 		[fields, hidden, shown, yes, no],
 	);
-	const rowClasses = useMemo(
-		() => ({
-			"group/row": () => true,
-			[PICKED_ROW]: (row: ComponentBody) => row.name === picked,
-		}),
-		[picked],
-	);
 	const actions = useMemo(
 		() => ({ type, inspected, container, onFly, onInspect }),
 		[type, inspected, container, onFly, onInspect],
@@ -416,7 +410,8 @@ export function MapTable({
 						<RowActions value={actions}>
 							<DataGrid
 								ref={registerGrid}
-								scrollTo={reveal}
+								selectedRowId={picked}
+								scrollTo={reveal?.type === type ? reveal.name : null}
 								onScrolledTo={clearReveal}
 								aria-label={label[type]}
 								className="rounded-none border-0"
@@ -424,7 +419,7 @@ export function MapTable({
 								columns={columns}
 								rows={listed}
 								rowId={rowName}
-								rowClasses={rowClasses}
+								rowClasses={ROW_CLASSES}
 								empty={
 									loading ? (
 										<div className="flex flex-col gap-3 p-4">
