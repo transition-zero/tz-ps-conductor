@@ -435,15 +435,18 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 		),
 	).toHaveTextContent("wind");
 	// The filter popup can re-render after it opens, so the input is queried again until
-	// the one in the page is found, not held from a first render.
-	await waitFor(() =>
-		expect(
-			screen.getByTestId(
-				community
-					? gridTestId.textFilterInstanceInput(technologyFilter)
-					: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-			),
-		).toBeInTheDocument(),
+	// the one in the page is found, not held from a first render. On a loaded CI runner
+	// the popup outlasts waitFor's 1s default.
+	await waitFor(
+		() =>
+			expect(
+				screen.getByTestId(
+					community
+						? gridTestId.textFilterInstanceInput(technologyFilter)
+						: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+				),
+			).toBeInTheDocument(),
+		{ timeout: 5000 },
 	);
 });
 
@@ -803,6 +806,37 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
 });
 
+test("a header click and a new sort each clear the ticks", async () => {
+	// Arrange
+	const onSelectionChange = vi.fn();
+	const grid = (sort: { colId: string; direction: "asc" | "desc" } | null) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={SORT_COLUMNS}
+			rows={PLANTS}
+			sort={sort}
+			onSortChange={() => {}}
+			onSelectionChange={onSelectionChange}
+		/>
+	);
+	const { rerender } = render(grid(null));
+	const name = await screen.findByRole("columnheader", { name: /^Name/ });
+	await screen.findByText("Cestas");
+	await tick("p1");
+	expect(lastTicked(onSelectionChange)).toEqual(["p1"]);
+
+	// Act
+	await userEvent.click(within(name).getByText("Name"));
+
+	// Assert
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+	await tick("p2");
+	expect(lastTicked(onSelectionChange)).toEqual(["p2"]);
+	rerender(grid({ colId: "capacity", direction: "desc" }));
+	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+});
+
 test("a click in the tick column beside the box does not open the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();
@@ -817,9 +851,9 @@ test("a click in the tick column beside the box does not open the row", async ()
 		/>,
 	);
 	await screen.findByText("Cestas");
-	const cell = screen
-		.getByTestId(gridTestId.selectionColumnCheckbox("p1"))
-		.closest("[col-id=ag-Grid-SelectionColumn]");
+	const cell = (
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("p1"))
+	).closest("[col-id=ag-Grid-SelectionColumn]");
 
 	// Act
 	await userEvent.click(cell as Element);

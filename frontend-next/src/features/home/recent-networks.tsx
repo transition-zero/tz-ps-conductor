@@ -1,16 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { NetworksTable } from "@/features/networks/networks-table";
-import { Skeleton } from "@/ui/skeleton";
+import {
+	NetworksTable,
+	NetworksTableSkeleton,
+} from "@/features/networks/networks-table";
 import {
 	HomeSection,
 	HomeSectionError,
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
-
-const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `network-${i}`);
 
 export const recentNetworksQueryOptions = () =>
 	getListAllNetworksQueryOptions(
@@ -32,16 +32,7 @@ export function RecentNetworks() {
 			) : data ? (
 				<NetworksTable networks={data.items} />
 			) : (
-				<div className="overflow-hidden rounded-xl border bg-card">
-					{PLACEHOLDERS.map((key) => (
-						<div
-							key={key}
-							className="flex h-12 items-center border-b px-3 last:border-b-0"
-						>
-							<Skeleton className="h-4 w-full" />
-						</div>
-					))}
-				</div>
+				<NetworksTableSkeleton />
 			)}
 		</HomeSection>
 	);
