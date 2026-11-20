@@ -4,7 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { delay, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -152,6 +152,40 @@ test("a cell shows its value and an unset field its default", async () => {
 		"text-foreground-faint",
 		"italic",
 	);
+});
+
+test("when a newer version's series fail to read, the card says so and Columns and Export wait", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v8") {
+				throw HttpResponse.json(
+					{ title: "Unavailable", status: 503, detail: "No series." },
+					{ status: 503 },
+				);
+			}
+			return { version_id: version ?? "v7", series: SERIES };
+		}),
+	);
+	const { queryClient } = await open();
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(await screen.findByText("No series.")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
 test("a text field holding NaN shows NaN, while a number's NaN default is a dash", async () => {
@@ -514,6 +548,42 @@ describe("Columns", () => {
 		expect(name).toHaveAttribute("aria-disabled", "true");
 		expect(basics.getByText("2 of 2")).toBeVisible();
 		expect(columns.getByText("7 of 8 shown")).toBeVisible();
+	});
+
+	test("a type with no Basics fields still lists Name under Basics, with no box for the group", async () => {
+		// Arrange
+		arrange({
+			fields: {
+				global_constraints: [
+					field("constant", { group: "constraint", rank: 1 }),
+				],
+			},
+			rows: {
+				global_constraints: [
+					{ component_type: "GlobalConstraint", name: "co2", constant: 1 },
+				],
+			},
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/global_constraints`,
+		});
+		await screen.findByTestId(
+			gridTestId.cell("co2", "name"),
+			{},
+			{ timeout: 5000 },
+		);
+
+		// Act
+		const columns = await openColumns();
+
+		// Assert
+		const basics = within(columns.getByRole("group", { name: "Basics" }));
+		expect(
+			basics.getByRole("checkbox", { name: "Show Name (required)" }),
+		).toBeVisible();
+		expect(
+			basics.queryByRole("checkbox", { name: "Show all Basics columns" }),
+		).toBeNull();
 	});
 
 	test("Default columns goes back to the type's defaults", async () => {

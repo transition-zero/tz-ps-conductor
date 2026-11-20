@@ -2,6 +2,7 @@ import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
+	IRowNode,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
@@ -160,6 +161,16 @@ export function DataGrid<TRow>({
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
 
+	// New callbacks on every render would have the grid read the filter afresh each time.
+	const externalFilter = useMemo(
+		() =>
+			rowFilter && {
+				present: () => true,
+				passes: ({ data }: IRowNode<TRow>) =>
+					data !== undefined && rowFilter(data),
+			},
+		[rowFilter],
+	);
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
@@ -232,16 +243,16 @@ export function DataGrid<TRow>({
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
 				suppressMovableColumns={look === "sheet"}
+				// Only a rendered header can be measured to fit its column.
+				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={
 					fitContent ? ({ api }) => api.autoSizeAllColumns() : undefined
 				}
 				quickFilterText={quickFilter}
-				isExternalFilterPresent={rowFilter && (() => true)}
-				doesExternalFilterPass={
-					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
-				}
+				isExternalFilterPresent={externalFilter?.present}
+				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={
 					onShownChange &&
 					(({ api }) =>

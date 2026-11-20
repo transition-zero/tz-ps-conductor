@@ -53,9 +53,11 @@ export function ColumnChooser({
 					field.name.toLowerCase().includes(needle) ||
 					field.display_name.toLowerCase().includes(needle)),
 		);
-		return members.length === 0
-			? []
-			: [{ group, label: labels[group ?? "other"], fields: members }];
+		// Basics always holds Name while the list is unfiltered.
+		const keep = members.length > 0 || (group === "basics" && needle === "");
+		return keep
+			? [{ group, label: labels[group ?? "other"], fields: members }]
+			: [];
 	});
 	const show = (changed: readonly FieldDescription[], shown: boolean) => {
 		const next = new Set(visible);
@@ -128,22 +130,28 @@ export function ColumnChooser({
 								aria-label={label}
 								className={index > 0 ? "border-t py-1" : "py-1"}
 							>
-								<label
-									htmlFor={`${title}-${label}`}
-									className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
-								>
-									<Checkbox
-										id={`${title}-${label}`}
-										aria-label={t`Show all ${label} columns`}
-										checked={all}
-										indeterminate={!all && count > 0}
-										onCheckedChange={(checked) => show(members, checked)}
-									/>
-									<span className="flex-1 font-medium">{label}</span>
-									<span className="text-xs text-muted-foreground tabular-nums">
-										{t`${counted} of ${of}`}
-									</span>
-								</label>
+								{members.length === 0 ? (
+									<p className="flex h-9 items-center px-2.5 font-medium">
+										{label}
+									</p>
+								) : (
+									<label
+										htmlFor={`${title}-${label}`}
+										className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
+									>
+										<Checkbox
+											id={`${title}-${label}`}
+											aria-label={t`Show all ${label} columns`}
+											checked={all}
+											indeterminate={!all && count > 0}
+											onCheckedChange={(checked) => show(members, checked)}
+										/>
+										<span className="flex-1 font-medium">{label}</span>
+										<span className="text-xs text-muted-foreground tabular-nums">
+											{t`${counted} of ${of}`}
+										</span>
+									</label>
+								)}
 								{group === "basics" && needle === "" && (
 									<label
 										htmlFor={`${title}-name`}

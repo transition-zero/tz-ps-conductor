@@ -34,7 +34,7 @@ import {
 } from "@/features/components/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeNoun } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -152,7 +152,12 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [view, setView] = useState<{ count: number; filtered: boolean }>();
 	const onShownChange = useCallback(
-		(count: number, filtered: boolean) => setView({ count, filtered }),
+		(count: number, filtered: boolean) =>
+			setView((was) =>
+				was?.count === count && was.filtered === filtered
+					? was
+					: { count, filtered },
+			),
 		[],
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
@@ -186,7 +191,7 @@ export function ComponentsPageCard({
 	const counts = network.data?.component_counts ?? {};
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
-	const lower = label.toLowerCase();
+	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
 		(rows.data === undefined && rows.error) ||
@@ -211,6 +216,7 @@ export function ComponentsPageCard({
 	}
 	const current = fresh ?? pair;
 	const loaded = description.data !== undefined && current !== undefined;
+	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
 	const held = current?.held;
 	const series =
@@ -249,7 +255,8 @@ export function ComponentsPageCard({
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
-		grid.current?.exportCsv({
+		if (grid.current === null) return;
+		grid.current.exportCsv({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
@@ -344,7 +351,7 @@ export function ComponentsPageCard({
 					<ColumnChooser
 						fields={listed}
 						visible={visible}
-						disabled={!loaded}
+						disabled={!showsGrid}
 						onChange={choose}
 						onResetWidths={() => grid.current?.resetColumnWidths()}
 					/>
@@ -357,7 +364,7 @@ export function ComponentsPageCard({
 							fields.filter((each) => visible.has(each.name)).length
 						}
 						allColumns={fields.length}
-						disabled={!loaded}
+						disabled={!showsGrid}
 						onExport={exportCsv}
 					/>
 				</div>

@@ -3,13 +3,14 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
+	fireEvent,
 	renderWithQuery as render,
 	// biome-ignore lint/plugin/no-bare-render: the locale test supplies its own I18nProvider.
 	render as renderBare,
@@ -45,6 +46,27 @@ const COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name" },
 	{ field: "capacity", headerName: "Capacity" },
 ];
+
+const keepAllButCestas = (plant: Plant) => plant.id !== "p2";
+
+// Keeps a fresh object of what the grid reports, as a page does.
+function ReportingHost({ onReport }: { onReport: () => void }) {
+	const [, setReport] = useState({});
+	return (
+		<DataGrid
+			aria-label="Plants"
+			look="sheet"
+			rowId={plantId}
+			columns={[{ field: "name", headerName: "Name" }]}
+			rows={PLANTS}
+			rowFilter={keepAllButCestas}
+			onShownChange={(count, filtered) => {
+				onReport();
+				setReport({ count, filtered });
+			}}
+		/>
+	);
+}
 
 afterEach(() => {
 	window.location.hash = "";
@@ -1150,5 +1172,83 @@ describe("a sheet", () => {
 		expect(
 			screen.getByRole("columnheader", { name: "Capacity" }),
 		).not.toHaveClass("ag-header-group-muted");
+	});
+
+	test("a host that keeps what the grid reports settles, with a row filter set", async () => {
+		// Arrange
+		let reports = 0;
+
+		// Act
+		render(<ReportingHost onReport={() => reports++} />);
+		await screen.findByText("Tarifa");
+		await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+		// Assert
+		expect(reports).toBeLessThan(5);
+		expect(screen.queryByText("Cestas")).toBeNull();
+	});
+
+	test("fitted to content, a column far to the right is fitted too", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					...Array.from({ length: 30 }, (_, index) => ({
+						colId: `c${index}`,
+						headerName: `c${index}`,
+						initialWidth: 150,
+					})),
+					{ colId: "far", field: "name", headerName: "far", initialWidth: 150 },
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "far" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("Reset column widths fits a column again after a person resized it", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: 150,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+		const fitted = header.style.width;
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 400, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 420, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: 420, clientY: 10 });
+		await waitFor(() => expect(header.style.width).not.toBe(fitted));
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() => expect(header.style.width).toBe(fitted));
 	});
 });
