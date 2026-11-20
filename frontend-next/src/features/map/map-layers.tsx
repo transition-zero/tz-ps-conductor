@@ -6,6 +6,7 @@ import {
 	BUS_PX,
 	DOT_PX,
 	GLYPH_PX,
+	MAP_FONT,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/utils";
@@ -24,7 +25,7 @@ export type MapInk = {
 	store: string;
 };
 
-const FONT = ["Noto Sans Bold"];
+const FONT = [MAP_FONT, "Noto Sans Bold"];
 
 export function MapLayers({
 	drawn,
@@ -33,8 +34,7 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawZoom>;
 	ink: MapInk;
 }) {
-	const fill = (glyph: string, color: string) =>
-		`${glyph}|${color}|fill|${ink.halo}`;
+	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
 	return (
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
@@ -193,7 +193,6 @@ export function MapLayers({
 							],
 							"|",
 							["case", ["get", "outline"], "outline", "fill"],
-							`|${ink.halo}`,
 						],
 						"icon-size": ["/", ["get", "size"], GLYPH_PX],
 						"icon-offset": [

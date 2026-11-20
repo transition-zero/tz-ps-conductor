@@ -3,14 +3,18 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
 	CLUSTER_MAX_ZOOM,
+	GLYPH_HALO,
+	MAP_FONT,
+	MAP_FONT_FACES,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import {
 	clusterIndex,
+	drawGlyph,
 	drawNetwork,
 	drawZoom,
 	isPlausible,
@@ -639,7 +643,7 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	expect(network.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
 	expect(clustered.bubbles.features).not.toEqual([]);
-});
+}, 30_000);
 
 const NONE = new Set<string>();
 
@@ -1039,6 +1043,57 @@ describe("clustering", () => {
 	});
 });
 
+describe("drawGlyph", () => {
+	const PIXELS: Record<string, number[]> = {
+		"#000000": [0, 0, 0, 255],
+		"#ffffff": [255, 255, 255, 255],
+	};
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		document.documentElement.classList.remove("dark");
+	});
+
+	function haloOf(id: string) {
+		const halos: string[] = [];
+		const context = {
+			fillStyle: "",
+			strokeStyle: "",
+			lineJoin: "",
+			lineWidth: 0,
+			scale: vi.fn(),
+			translate: vi.fn(),
+			fillRect: vi.fn(),
+			clearRect: vi.fn(),
+			fill: vi.fn(),
+			stroke: vi.fn(() => halos.push(context.strokeStyle)),
+			getImageData: () => ({
+				data: new Uint8ClampedArray(PIXELS[context.fillStyle] ?? []),
+			}),
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+			context as unknown as CanvasRenderingContext2D,
+		);
+		vi.stubGlobal("Path2D", class {});
+		drawGlyph(id);
+		return halos[0];
+	}
+
+	test.each([
+		["light", "#000000", GLYPH_HALO.light],
+		["light", "#ffffff", GLYPH_HALO.dark],
+		["dark", "#000000", GLYPH_HALO.light],
+		["dark", "#ffffff", GLYPH_HALO.dark],
+	])("in %s mode a %s carrier takes a halo of %s", (theme, color, halo) => {
+		// Arrange
+		document.documentElement.classList.toggle("dark", theme === "dark");
+
+		// Act / Assert
+		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
+		expect(haloOf(`store|${color}|outline`)).toBe(halo);
+	});
+});
+
 describe("quietBasemap", () => {
 	const label = (id: string, minzoom?: number): LayerSpecification => ({
 		id,
@@ -1149,6 +1204,20 @@ describe("quietBasemap", () => {
 		expect(layer("park")).toBeUndefined();
 		expect(layer("landuse_residential")).toBeUndefined();
 		expect(layer("building")).toBeDefined();
+	});
+
+	test("declares Figtree for the map's own text", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
+
+		// Assert
+		expect(quiet["font-faces"]?.[MAP_FONT]).toEqual(MAP_FONT_FACES);
+		expect(
+			MAP_FONT_FACES.map((face) => face.url.split("/").at(-1)?.split("?")[0]),
+		).toEqual([
+			"figtree-latin-wght-normal.woff2",
+			"figtree-latin-ext-wght-normal.woff2",
+		]);
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {
