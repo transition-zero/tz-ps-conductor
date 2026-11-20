@@ -190,24 +190,24 @@ export function MapTooltip({
 			const box = container.current?.getBoundingClientRect();
 			const x = (box?.left ?? 0) + hover.x + TOOLTIP_GAP_PX;
 			const y = (box?.top ?? 0) + hover.y;
-			return {
-				x,
-				y,
-				left: x,
-				top: y,
-				right: x,
-				bottom: y,
-				width: 0,
-				height: 0,
-			};
+			return new DOMRect(x, y, 0, 0);
 		},
 	};
 	const total = parts.reduce((sum, part) => sum + part.mw, 0);
-	const dot = (color: string) => (
-		<span
-			className="size-2 shrink-0 rounded-full"
-			style={{ backgroundColor: color }}
-		/>
+	const mixRow = (part: (typeof parts)[number], value: string) => (
+		<div
+			key={part.carrier}
+			className="flex items-center justify-between gap-4 text-xs"
+		>
+			<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+				<span
+					className="size-2 shrink-0 rounded-full"
+					style={{ backgroundColor: part.color }}
+				/>
+				<span className="truncate">{part.label}</span>
+			</span>
+			<span className="tabular-nums">{value}</span>
+		</div>
 	);
 
 	return (
@@ -237,18 +237,7 @@ export function MapTooltip({
 				)}
 				{bubble && parts.length > 0 && (
 					<div className="mt-2 flex flex-col gap-1">
-						{parts.map((part) => (
-							<div
-								key={part.carrier}
-								className="flex items-center justify-between gap-4 text-xs"
-							>
-								<span className="flex items-center gap-1.5 text-muted-foreground">
-									{dot(part.color)}
-									<span>{part.label}</span>
-								</span>
-								<span className="tabular-nums">{power(part.mw)}</span>
-							</div>
-						))}
+						{parts.map((part) => mixRow(part, power(part.mw)))}
 					</div>
 				)}
 				{!bubble && parts.length > 0 && (
@@ -271,18 +260,9 @@ export function MapTooltip({
 							))}
 						</div>
 						<div className="mt-2 flex flex-col gap-1">
-							{parts.slice(0, TOOLTIP_ROWS.mix).map((part) => (
-								<div
-									key={part.carrier}
-									className="flex items-center justify-between gap-4 text-xs"
-								>
-									<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-										{dot(part.color)}
-										<span className="truncate">{part.label}</span>
-									</span>
-									<span className="tabular-nums">{t`${number(part.mw)} MW`}</span>
-								</div>
-							))}
+							{parts
+								.slice(0, TOOLTIP_ROWS.mix)
+								.map((part) => mixRow(part, t`${number(part.mw)} MW`))}
 							{parts.length > TOOLTIP_ROWS.mix && (
 								<div className="text-xs text-muted-foreground">
 									{more(parts.length - TOOLTIP_ROWS.mix)}

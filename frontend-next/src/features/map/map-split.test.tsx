@@ -230,7 +230,11 @@ function click(layer: string, feature: DrawnFeature | undefined) {
 			: [],
 	);
 	act(() => {
-		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
+		fireMapEvent("onClick", {
+			point: { x: 200, y: 200 },
+			features: [],
+			originalEvent: { clientX: 200, clientY: 200 },
+		});
 	});
 }
 

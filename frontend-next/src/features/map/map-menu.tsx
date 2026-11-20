@@ -31,7 +31,7 @@ export function MapMenu({
 	container,
 	project,
 	name,
-	version,
+	pinned,
 	onInspect,
 	onShowInTable,
 	onPick,
@@ -42,7 +42,7 @@ export function MapMenu({
 	container: RefObject<HTMLElement | null>;
 	project: string;
 	name: string;
-	version?: string;
+	pinned?: string;
 	onInspect: (selection: Selection) => void;
 	onShowInTable: (bus: string) => void;
 	onPick: (selection: Selection) => void;
@@ -111,7 +111,7 @@ export function MapMenu({
 							<ContextMenuItem
 								render={
 									<Link
-										{...placeLink(project, name, version ?? null, {
+										{...placeLink(project, name, pinned ?? null, {
 											tab: "components",
 											type: menu.selection.type,
 										})}

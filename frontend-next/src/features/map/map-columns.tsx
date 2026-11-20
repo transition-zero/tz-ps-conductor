@@ -1,9 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type FieldDescription,
-	ParameterGroup,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { type RefObject, useId, useState } from "react";
+import { GROUPS } from "@/features/inspector/constants";
 import { useGroupNames } from "@/features/inspector/use-group-names";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
@@ -16,8 +14,6 @@ import {
 	PopoverTrigger,
 } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
-
-const GROUPS = [...Object.values(ParameterGroup), null];
 
 export function MapColumns({
 	fields,

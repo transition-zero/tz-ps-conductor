@@ -3,14 +3,15 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import {
-	type ComponentBody,
-	type ComponentTypeDescription,
+import type {
+	ComponentBody,
+	ComponentTypeDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { GROUPS } from "@/features/inspector/constants";
 import { useGroupNames } from "@/features/inspector/use-group-names";
 import {
 	type InspectorTarget,
@@ -53,7 +54,6 @@ type Row = {
 	usual: boolean;
 };
 
-const GROUPS = [...Object.values(ParameterGroup), null];
 const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 
 const focus = (element: HTMLElement | null) =>
@@ -176,9 +176,7 @@ export function ComponentInspectorPanel({
 		storage_units: t`Storage unit`,
 		stores: t({ message: "Store", context: "component type" }),
 	};
-	const typeName = Object.hasOwn(typeNames, target.type)
-		? typeNames[target.type]
-		: (description.data?.component_type ?? target.type);
+	const typeName = typeNames[target.type] ?? target.type;
 	const groupName = useGroupNames();
 	const shown = useShownValue();
 

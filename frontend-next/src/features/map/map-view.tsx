@@ -238,10 +238,11 @@ export function MapView({
 	const moved = useRef(false);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const index = useMemo(
-		() => clusterIndex(network, selectedBuses(network, selection)),
+	const keep = useMemo(
+		() => selectedBuses(network, selection),
 		[network, selection],
 	);
+	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
 	const [chosen, setChosen] = useState<{
@@ -295,8 +296,8 @@ export function MapView({
 	);
 	const fade = filterFade ?? tabFade;
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff, selection, fade),
-		[network, zoom, index, kindsOff, selection, fade],
+		() => drawZoom(network, zoom, index, kindsOff, selection, fade, keep),
+		[network, zoom, index, kindsOff, selection, fade, keep],
 	);
 	const openInspector = useInspector((state) => state.open);
 	const [menu, setMenu] = useState<{
@@ -552,13 +553,10 @@ export function MapView({
 			<ResizablePanelGroup
 				orientation="vertical"
 				className={cn("min-h-0 flex-1", full && "border-t")}
-				onLayoutChanged={(layout, meta) => {
-					const group = pane.current?.closest<HTMLElement>(
-						"[data-slot=resizable-panel-group]",
-					);
-					const share = layout["table-pane"];
-					if (!meta.isUserInteraction || !group || share === undefined) return;
-					const settled = settleTable((share / 100) * group.offsetHeight);
+				onLayoutChanged={(_, meta) => {
+					const px = table.current?.getSize().inPixels;
+					if (!meta.isUserInteraction || px === undefined) return;
+					const settled = settleTable(px);
 					useMapLayout.setState(settled);
 					if (settled.split === false) section.current?.focus();
 				}}
@@ -671,20 +669,9 @@ export function MapView({
 										}
 										const spot = spotOf(picked.hit);
 										if (spot && spot.names.length > 1) {
-											const rect = map.current
-												?.getContainer()
-												.getBoundingClientRect();
 											setMenu({
 												open: true,
-												target: {
-													at: {
-														x: (rect?.left ?? 0) + event.point.x,
-														y: (rect?.top ?? 0) + event.point.y,
-													},
-													kind: "spot",
-													names: spot.names,
-													title: network.format.buses(spot.names.length),
-												},
+												target: menuAt(event.originalEvent),
 											});
 											return;
 										}
@@ -731,7 +718,7 @@ export function MapView({
 								container={section}
 								project={project}
 								name={name}
-								version={pinned}
+								pinned={pinned}
 								onInspect={inspect}
 								onShowInTable={(bus) => {
 									setFilter(bus);
@@ -903,9 +890,6 @@ export function MapView({
 							id="table-pane"
 							panelRef={table}
 							defaultSize={height}
-							onResize={(_, __, before) => {
-								if (before === undefined) table.current?.resize(height);
-							}}
 							minSize={TABLE_PX.min}
 							maxSize={TABLE_MAX}
 							className="flex flex-col"
@@ -920,7 +904,7 @@ export function MapView({
 	);
 }
 
-export function MapViewBar({
+function MapViewBar({
 	project,
 	name,
 	container,
