@@ -1,3 +1,4 @@
+import { expression } from "@maplibre/maplibre-gl-style-spec";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -926,15 +927,21 @@ test("Clear from the keyboard leaves focus on the map", async () => {
 	);
 });
 
-const FADE = ["get", "fade"];
-
-function readsFade(value: unknown): boolean {
-	if (!Array.isArray(value)) return false;
-	return (
-		(value.length === 2 && value[0] === FADE[0] && value[1] === FADE[1]) ||
-		value.some(readsFade)
-	);
+function evaluate(
+	value: unknown,
+	properties: Record<string, unknown>,
+): unknown {
+	const parsed = expression.createExpression(value, "test");
+	if (parsed.result === "error")
+		throw new Error(parsed.value.map((error) => error.message).join("; "));
+	return parsed.value.evaluate({ zoom: 0 }, { type: "Point", properties });
 }
+
+const PROBES = [false, true].flatMap((selected) =>
+	[false, true].flatMap((kept) =>
+		[false, true].map((shown) => ({ selected, kept, shown, fade: 0 })),
+	),
+);
 
 test("every layer that draws takes its feature's fade, the selection's too", async () => {
 	// Act
@@ -950,38 +957,10 @@ test("every layer that draws takes its feature's fade, the selection's too", asy
 		);
 		expect(opacities.length, id).toBeGreaterThan(0);
 		for (const [key, value] of opacities)
-			expect(value === 0 || readsFade(value), `${id} ${key}`).toBe(true);
+			for (const probe of PROBES)
+				expect(evaluate(value, probe), `${id} ${key}`).toBe(0);
 	}
 });
-
-function evaluate(
-	value: unknown,
-	properties: Record<string, unknown>,
-): unknown {
-	if (!Array.isArray(value)) return value;
-	const [op, ...args] = value;
-	const at = (i: number) => evaluate(args[i], properties);
-	switch (op) {
-		case "get":
-			return properties[args[0]];
-		case "!":
-			return !at(0);
-		case "all":
-			return args.every((_, i) => at(i));
-		case "==":
-			return at(0) === at(1);
-		case ">":
-			return Number(at(0)) > Number(at(1));
-		case "*":
-			return args.reduce((product: number, _, i) => product * Number(at(i)), 1);
-		case "case": {
-			for (let i = 0; i < args.length - 1; i += 2) if (at(i)) return at(i + 1);
-			return at(args.length - 1);
-		}
-		default:
-			return value;
-	}
-}
 
 const RINGS = new Set([
 	"branch-selection",
