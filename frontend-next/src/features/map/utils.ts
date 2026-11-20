@@ -413,7 +413,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	const capacity = new Map<string, number>();
 	const tally = (names: (string | null)[], values: (number | null)[] | null) =>
 		names.forEach((name, i) => {
-			if (name !== null)
+			if (name)
 				capacity.set(name, (capacity.get(name) ?? 0) + (values?.[i] ?? 0));
 		});
 	tally(map.buses.carrier, null);
@@ -421,9 +421,11 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	tally(generators.carrier, generators.p_nom);
 	tally(storage_units.carrier, storage_units.p_nom);
 	tally(map.links.carrier, map.links.p_nom);
-	const legend = [...carriers]
-		.filter(([name]) => capacity.has(name))
-		.map(([name, carrier]) => ({ name, ...carrier }))
+	const legend = [...capacity.keys()]
+		.map((name) => ({
+			name,
+			...(carriers.get(name) ?? { label: name, color: null }),
+		}))
 		.sort((a, b) => (capacity.get(b.name) ?? 0) - (capacity.get(a.name) ?? 0));
 
 	const held = (id: string) => members.get(id)?.members ?? [];

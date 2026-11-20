@@ -1160,6 +1160,22 @@ describe("holds", () => {
 	});
 });
 
+describe("drawNetwork legend", () => {
+	test("lists a carrier in use that no Carrier row declares, under its own name", () => {
+		// Act
+		const { legend } = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54, carrier: "" }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+
+		// Assert
+		expect(legend).toEqual([{ name: "wind", label: "wind", color: null }]);
+	});
+});
+
 describe("quietBasemap", () => {
 	const label = (id: string, minzoom?: number): LayerSpecification => ({
 		id,
