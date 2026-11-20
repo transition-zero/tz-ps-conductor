@@ -150,7 +150,11 @@ export function ComponentsPageCard({
 	const navigate = useNavigate();
 	const grid = useRef<DataGridHandle>(null);
 	const [quickFilter, setQuickFilter] = useState("");
-	const [shown, setShown] = useState<number>();
+	const [view, setView] = useState<{ count: number; filtered: boolean }>();
+	const onShownChange = useCallback(
+		(count: number, filtered: boolean) => setView({ count, filtered }),
+		[],
+	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -191,12 +195,24 @@ export function ComponentsPageCard({
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
-	const loaded =
-		rows.data !== undefined &&
-		description.data !== undefined &&
-		seriesIndex.data !== undefined;
-	const items = rows.data?.items ?? NO_ROWS;
-	const held = seriesIndex.data?.series;
+	// Rows and the series read at their version, kept while a newer pair is read so the
+	// grid keeps its sort, filters and widths; never one version's rows with another's
+	// series.
+	const fresh =
+		rows.data !== undefined && seriesIndex.data !== undefined
+			? { items: rows.data.items, held: seriesIndex.data.series }
+			: undefined;
+	const [pair, setPair] = useState(fresh);
+	if (
+		fresh !== undefined &&
+		(fresh.items !== pair?.items || fresh.held !== pair?.held)
+	) {
+		setPair(fresh);
+	}
+	const current = fresh ?? pair;
+	const loaded = description.data !== undefined && current !== undefined;
+	const items = current?.items ?? NO_ROWS;
+	const held = current?.held;
 	const series =
 		held !== undefined && Object.hasOwn(held, type)
 			? (held[type] ?? NO_SERIES)
@@ -229,10 +245,10 @@ export function ComponentsPageCard({
 		[fields],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
-	const shownRows = shown ?? items.length;
+	const shownRows = view?.count ?? items.length;
+	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
-		const narrowed = shownRows < items.length;
 		grid.current?.exportCsv({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
@@ -306,7 +322,7 @@ export function ComponentsPageCard({
 					</InputGroup>
 					{only.size > 0 && (
 						<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-							{t`Only ${onlyCount} of ${label}`}
+							{t`Only ${onlyCount} ${lower}`}
 							<button
 								type="button"
 								aria-label={t`Show every row`}
@@ -336,6 +352,7 @@ export function ComponentsPageCard({
 					<ExportMenu
 						shown={shownRows}
 						total={items.length}
+						filtered={narrowed}
 						shownColumns={
 							fields.filter((each) => visible.has(each.name)).length
 						}
@@ -368,7 +385,7 @@ export function ComponentsPageCard({
 					series={series}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}
-					onShownChange={setShown}
+					onShownChange={onShownChange}
 					noRows={
 						<div className="mx-auto max-w-110 px-6 py-14 text-center">
 							<p className="font-medium text-foreground">

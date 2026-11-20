@@ -11,6 +11,7 @@ import {
 	ChevronDown,
 	Columns3,
 	MoveHorizontalIcon,
+	RotateCcwIcon,
 	SearchIcon,
 } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -21,7 +22,8 @@ export interface ColumnChooserProps {
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	disabled: boolean;
-	onChange: (visible: ReadonlySet<string>) => void;
+	// Undefined goes back to the type's default columns.
+	onChange: (visible: ReadonlySet<string> | undefined) => void;
 	onResetWidths: () => void;
 }
 
@@ -53,7 +55,7 @@ export function ColumnChooser({
 		);
 		return members.length === 0
 			? []
-			: [{ label: labels[group ?? "other"], fields: members }];
+			: [{ group, label: labels[group ?? "other"], fields: members }];
 	});
 	const show = (changed: readonly FieldDescription[], shown: boolean) => {
 		const next = new Set(visible);
@@ -113,7 +115,7 @@ export function ColumnChooser({
 							{t`No column matches “${needle}”.`}
 						</p>
 					)}
-					{groups.map(({ label, fields: members }, index) => {
+					{groups.map(({ group, label, fields: members }, index) => {
 						const count = members.filter((field) =>
 							visible.has(field.name),
 						).length;
@@ -142,6 +144,24 @@ export function ColumnChooser({
 										{t`${counted} of ${of}`}
 									</span>
 								</label>
+								{group === "basics" && needle === "" && (
+									<label
+										htmlFor={`${title}-name`}
+										title={t`Every component needs a name, so it can't be hidden`}
+										className="flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
+									>
+										<Checkbox
+											id={`${title}-name`}
+											aria-label={t`Show Name (required)`}
+											checked
+											disabled
+										/>
+										<span className="min-w-0 flex-1 truncate">{t`Name`}</span>
+										<span className="shrink-0 text-xs text-muted-foreground">
+											{t`Required`}
+										</span>
+									</label>
+								)}
 								{members.map((field) => {
 									const pinned = field.required === true;
 									const name = field.display_name;
@@ -189,6 +209,15 @@ export function ColumnChooser({
 					>
 						<MoveHorizontalIcon className="text-muted-foreground" />
 						{t`Reset column widths`}
+					</Button>
+					<Button
+						variant="ghost"
+						size="lg"
+						onClick={() => onChange(undefined)}
+						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+					>
+						<RotateCcwIcon className="text-muted-foreground" />
+						{t`Default columns`}
 					</Button>
 				</div>
 			</PopoverContent>

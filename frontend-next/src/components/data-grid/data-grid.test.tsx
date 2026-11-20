@@ -957,7 +957,9 @@ describe("a sheet", () => {
 		);
 
 		// Assert
-		await waitFor(() => expect(onShownChange).toHaveBeenLastCalledWith(2));
+		await waitFor(() =>
+			expect(onShownChange).toHaveBeenLastCalledWith(2, true),
+		);
 	});
 
 	test("exports the rows it shows as CSV, the shown columns or all of them", async () => {
@@ -1094,5 +1096,59 @@ describe("a sheet", () => {
 		const header = await screen.findByRole("columnheader", { name: /^name/ });
 		expect(await within(header).findByTitle("Plant name")).toBeVisible();
 		expect(within(header).getByRole("img", { name: "Locked" })).toBeVisible();
+	});
+
+	test("fitted to content, a column opens at its content's width, not its definition's", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: 150,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("a muted group's header is marked muted", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						groupId: "id",
+						headerName: "Identity",
+						muted: true,
+						children: [{ colId: "name", field: "name", headerName: "name" }],
+					},
+					...GROUPED.slice(1),
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("columnheader", { name: "Identity" }),
+		).toHaveClass("ag-header-group-muted");
+		expect(
+			screen.getByRole("columnheader", { name: "Capacity" }),
+		).not.toHaveClass("ag-header-group-muted");
 	});
 });

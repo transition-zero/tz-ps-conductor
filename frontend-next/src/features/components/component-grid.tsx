@@ -27,7 +27,7 @@ export interface ComponentGridProps {
 	quickFilter: string;
 	rowFilter?: (row: ComponentBody) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number) => void;
+	onShownChange: (count: number, filtered: boolean) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -49,12 +49,13 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-function hasNoValue(value: unknown) {
+// A number field's "NaN" is the framework's word for no value; a text field's is text.
+function hasNoValue(field: FieldDescription, value: unknown) {
 	return (
 		value === null ||
 		value === undefined ||
-		value === "NaN" ||
-		(typeof value === "number" && Number.isNaN(value))
+		(isNumeric(field) &&
+			(value === "NaN" || (typeof value === "number" && Number.isNaN(value))))
 	);
 }
 
@@ -69,7 +70,7 @@ function shownOf(
 	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(value)) return { kind: "none" };
+	if (hasNoValue(field, value)) return { kind: "none" };
 	const text =
 		typeof value === "number"
 			? shownNumber(i18n, value)
@@ -167,7 +168,7 @@ export function ComponentGrid({
 			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) => {
 				const cell = shown(field, data);
 				if (cell.kind === "none") {
-					return <span className="text-muted-foreground">—</span>;
+					return <span className="text-foreground-faint">—</span>;
 				}
 				return (
 					<span
@@ -175,7 +176,7 @@ export function ComponentGrid({
 							cell.kind === "series"
 								? "text-foreground-secondary"
 								: cell.kind === "default"
-									? "text-muted-foreground italic"
+									? "text-foreground-faint italic"
 									: undefined
 						}
 					>
@@ -210,6 +211,7 @@ export function ComponentGrid({
 				groupId: "identity",
 				headerName: t`Identity`,
 				band: GREY_BAND,
+				muted: true,
 				children: [
 					{
 						colId: "name",
@@ -238,6 +240,7 @@ export function ComponentGrid({
 			ref={ref}
 			aria-label={label}
 			look="sheet"
+			fitContent
 			framed={false}
 			columns={columns}
 			rows={rows}

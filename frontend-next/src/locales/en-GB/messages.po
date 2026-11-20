@@ -1031,6 +1031,10 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/features/components/column-chooser.tsx
+msgid "Default columns"
+msgstr "Default columns"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Define"
 msgstr "Define"
@@ -1246,6 +1250,10 @@ msgstr "Every"
 #: src/features/components/component-grid.tsx
 msgid "Every component needs a name"
 msgstr "Every component needs a name"
+
+#: src/features/components/column-chooser.tsx
+msgid "Every component needs a name, so it can't be hidden"
+msgstr "Every component needs a name, so it can't be hidden"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
@@ -1680,6 +1688,7 @@ msgid "Move to project…"
 msgstr "Move to project…"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/column-chooser.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
@@ -1923,8 +1932,8 @@ msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
 #: src/features/components/components-page.tsx
-msgid "Only {onlyCount} of {label}"
-msgstr "Only {onlyCount} of {label}"
+msgid "Only {onlyCount} {lower}"
+msgstr "Only {onlyCount} {lower}"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
@@ -2352,6 +2361,10 @@ msgstr "Show every row"
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show Name (required)"
+msgstr "Show Name (required)"
 
 #: src/features/networks/utils.ts
 msgid "Shunt impedances"

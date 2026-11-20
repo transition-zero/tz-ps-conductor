@@ -68,8 +68,11 @@ interface DataGridProps<TRow> {
 	look?: "list" | "sheet";
 	// Shows only the rows whose cells' text holds it, ignoring case.
 	quickFilter?: string;
-	// How many rows the grid shows, after each filter or change of rows.
-	onShownChange?: (count: number) => void;
+	// How many rows the grid shows, and whether any filter is set, after each filter or
+	// change of rows.
+	onShownChange?: (count: number, filtered: boolean) => void;
+	// Opens each column at its content's width, and Reset column widths fits them again.
+	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
@@ -105,6 +108,7 @@ export function DataGrid<TRow>({
 	look = "list",
 	quickFilter,
 	onShownChange,
+	fitContent = false,
 	rowFilter,
 	rowClasses,
 	onRowOpen,
@@ -135,6 +139,10 @@ export function DataGrid<TRow>({
 			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
 		},
 		resetColumnWidths: () => {
+			if (fitContent) {
+				grid.current?.api?.autoSizeAllColumns();
+				return;
+			}
 			grid.current?.api?.applyColumnState({
 				state: leafColumns(columns).flatMap((column) => {
 					const width = column.initialWidth ?? column.width;
@@ -224,6 +232,11 @@ export function DataGrid<TRow>({
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
 				suppressMovableColumns={look === "sheet"}
+				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
+				// grid that renders no header in time is left hidden.
+				onFirstDataRendered={
+					fitContent ? ({ api }) => api.autoSizeAllColumns() : undefined
+				}
 				quickFilterText={quickFilter}
 				isExternalFilterPresent={rowFilter && (() => true)}
 				doesExternalFilterPass={
@@ -231,7 +244,8 @@ export function DataGrid<TRow>({
 				}
 				onModelUpdated={
 					onShownChange &&
-					(({ api }) => onShownChange(api.getDisplayedRowCount()))
+					(({ api }) =>
+						onShownChange(api.getDisplayedRowCount(), api.isAnyFilterPresent()))
 				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
