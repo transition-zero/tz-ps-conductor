@@ -18,7 +18,6 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
@@ -53,6 +52,7 @@ from tests.support.api_client import (
     network_url,
     poll_until_terminal,
     post,
+    set_runner,
     store_dispatch_network,
 )
 from tests.support.stub_runner import (
@@ -147,7 +147,8 @@ class _ExecutorThatStopsPartWayThroughThePublish:
 
 
 def _build_client_over(stack: ExitStack, runner: Runner) -> TestClient:
-    return build_client(stack, {get_runner_dependency: lambda: runner})
+    set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+    return build_client(stack)
 
 
 def _submit(client: TestClient) -> str:

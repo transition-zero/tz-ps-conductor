@@ -46,7 +46,7 @@ VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
 PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
-SCENARIOS_MODULE = "test_features.py"
+SCENARIOS = Path(__file__).resolve().parent / "acceptance"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -110,7 +110,8 @@ def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pyte
 
 def _collects_every_scenario(config: pytest.Config) -> bool:
     is_narrowed = bool(config.option.keyword or config.option.markexpr)
-    return not is_narrowed and any(Path(arg).name == SCENARIOS_MODULE for arg in config.args)
+    named = {Path(arg).resolve() for arg in config.args}
+    return not is_narrowed and bool(named & {SCENARIOS, SCENARIOS / "test_features.py"})
 
 
 @pytest.fixture(autouse=True)

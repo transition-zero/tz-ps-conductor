@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import ExitStack
 
+import pytest
 from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import RunInput, RunTarget
 from tz_ps_runner import HandoverSpace, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -16,6 +16,7 @@ from tests.support.api_client import (
     get,
     network_url,
     post,
+    set_runner,
     store_dispatch_network,
 )
 from tz_ps_composer.dependencies import get_config, get_persistence, get_warehouse
@@ -50,7 +51,8 @@ def test_a_listed_network_says_its_latest_run_is_queued_until_a_worker_claims_it
     with ExitStack() as stack:
         # Arrange
         runner = _build_queueing_runner()
-        client = build_client(stack, {get_runner_dependency: lambda: runner})
+        set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+        client = build_client(stack)
         store_dispatch_network(client)
         submitted = post(client, f"{network_url()}/runs")
         assert submitted.status_code == 202, submitted.text

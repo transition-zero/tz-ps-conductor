@@ -23,10 +23,11 @@ from tz_ps_datawarehouse import (
     RunRequest,
     SeriesChange,
     SolveResult,
+    StorageConfig,
     VersionConflictError,
     Warehouse,
 )
-from tz_ps_http.routes import get_warehouse_dependency
+from tz_ps_http.app import build_app
 from tz_ps_models import (
     OBJECTIVE,
     UNASSIGNED_PROJECT_TOKEN,
@@ -41,6 +42,9 @@ from tz_ps_models import (
     VersionInfo,
     WorkflowRunRequest,
 )
+from tz_ps_ports import NetworkHandover, ObjectStore, SolveRequest
+from tz_ps_runner import SolverRegistry
+from tz_ps_solver_pypsa import PyPSASolver
 
 from tests.support.api_client import (
     FRAMEWORK,
@@ -51,7 +55,6 @@ from tests.support.api_client import (
     build_client_on,
     build_config,
     build_handover_keys,
-    build_overridden_app,
     components_url,
     create_network,
     create_project,
@@ -64,10 +67,12 @@ from tests.support.api_client import (
     poll_until_terminal,
     post,
     put,
+    set_warehouse,
     store_dispatch_network,
 )
+from tests.support.waits import TIMEOUT_SECONDS
 from tests.support.workflow_run_records import create_workflow_run
-from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer import dependencies, get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -647,6 +652,28 @@ def client(stack: ExitStack) -> TestClient:
 
 
 @pytest.fixture
+def client_with_a_held_solve(stack: ExitStack, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    released = threading.Event()
+
+    class _HeldSolver(PyPSASolver):
+        def solve(self, request: SolveRequest) -> NetworkHandover:
+            released.wait(TIMEOUT_SECONDS)
+            return super().solve(request)
+
+    def build(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
+        solver_dependencies = dependencies.build_solver_dependencies(storage, object_store)
+        solvers = SolverRegistry(solver_dependencies)
+        solvers.add_solver(_HeldSolver(solver_dependencies))
+        return solvers
+
+    monkeypatch.setattr(dependencies, "build_solvers", build)
+    client = build_client(stack)
+    # After the client, so the solve ends before the app stops.
+    stack.callback(released.set)
+    return client
+
+
+@pytest.fixture
 def client_with_bus(client: TestClient) -> TestClient:
     """A stored network holding bus "zone_1"."""
     create_project(client)
@@ -776,7 +803,6 @@ def _is_logged_with_request(path: Path, level: str, name: str, request_id: str) 
         (_run_a_write_with_a_stale_if_match, 412, "precondition-failed"),
         (_run_duplicate_network, 409, "network-exists"),
         (_run_duplicate_project, 409, "project-exists"),
-        (_run_results_before_the_end, 409, "run-unfinished"),
         (_run_results_that_cannot_be_read, 409, "results-expired"),
         (_run_results_of_a_run_that_writes_a_handover, 409, "result-not-stored"),
         (_run_an_objective_no_number_can_hold, 409, "objective-unreportable"),
@@ -803,6 +829,16 @@ def test_each_failure_is_a_problem_document(
 
     # Assert
     _confirm_problem_document(response, status, slug)
+
+
+def test_results_asked_for_before_the_run_ends_are_409_run_unfinished(
+    client_with_a_held_solve: TestClient,
+) -> None:
+    # Act
+    response = _run_results_before_the_end(client_with_a_held_solve)
+
+    # Assert
+    _confirm_problem_document(response, 409, "run-unfinished")
 
 
 def test_storage_that_refuses_its_lock_file_is_reported_as_503_storage_unavailable(
@@ -1100,10 +1136,13 @@ def test_each_record_a_request_makes_names_the_request(log_file: Path, stack: Ex
     assert [line for line in log_file.read_text().splitlines() if "urn:uuid:" in line] == []
 
 
-def test_an_unmapped_failure_s_record_names_the_request(log_file: Path, stack: ExitStack) -> None:
+def test_an_unmapped_failure_s_record_names_the_request(
+    log_file: Path, stack: ExitStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Arrange
     # The unmapped failure is answered outside the middleware that names the request.
-    client = build_client(stack, {get_warehouse_dependency: _BrokenWarehouse})
+    client = build_client(stack)
+    set_warehouse(monkeypatch, _BrokenWarehouse())
 
     # Act
     response = _run_unmapped(client)
@@ -1114,9 +1153,11 @@ def test_an_unmapped_failure_s_record_names_the_request(log_file: Path, stack: E
     assert [line for line in log_file.read_text().splitlines() if "urn:uuid:" in line] == []
 
 
-def test_an_unmapped_failure_under_uvicorn_is_logged_once(log_file: Path, stack: ExitStack) -> None:
+def test_an_unmapped_failure_under_uvicorn_is_logged_once(
+    log_file: Path, stack: ExitStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Arrange
-    app = build_overridden_app({get_warehouse_dependency: _BrokenWarehouse})
+    app = build_app()
     # log_config=None, as tz_ps_app serves it, so uvicorn's records reach our handlers.
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
     served = _ServedApi(server, threading.Thread(target=server.run, daemon=True))
@@ -1126,6 +1167,7 @@ def test_an_unmapped_failure_under_uvicorn_is_logged_once(log_file: Path, stack:
     while not server.started:
         assert served.thread.is_alive() and time.monotonic() < deadline, "uvicorn did not start"
         time.sleep(0.01)
+    set_warehouse(monkeypatch, _BrokenWarehouse())
 
     # Act
     with httpx.Client(base_url=served.url) as client:
@@ -1253,9 +1295,12 @@ def test_a_curve_the_model_refuses_for_another_reason_keeps_one_entry_for_a_bool
     assert _count_versions(client_with_bus) == before
 
 
-def test_a_write_against_a_superseded_version_is_409_version_conflict(stack: ExitStack) -> None:
+def test_a_write_against_a_superseded_version_is_409_version_conflict(
+    stack: ExitStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Arrange
-    client = build_client(stack, {get_warehouse_dependency: _build_superseding_warehouse})
+    client = build_client(stack)
+    set_warehouse(monkeypatch, _build_superseding_warehouse())
 
     # Act
     response = _run_a_component_write(client)
@@ -1264,9 +1309,12 @@ def test_a_write_against_a_superseded_version_is_409_version_conflict(stack: Exi
     _confirm_problem_document(response, 409, "version-conflict")
 
 
-def test_an_error_the_app_does_not_map_says_nothing_about_itself(stack: ExitStack) -> None:
+def test_an_error_the_app_does_not_map_says_nothing_about_itself(
+    stack: ExitStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Arrange
-    client = build_client(stack, {get_warehouse_dependency: _BrokenWarehouse})
+    client = build_client(stack)
+    set_warehouse(monkeypatch, _BrokenWarehouse())
 
     # Act
     response = _run_unmapped(client)
