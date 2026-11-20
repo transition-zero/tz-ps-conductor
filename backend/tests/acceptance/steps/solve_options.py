@@ -15,11 +15,12 @@ def _submit_with_options(dsl: Dsl, datatable: list[list[str]]) -> None:
 
 @when(
     parsers.re(
-        r'the modeller submits a run with solve option "(?P<option>[^"]+)" set to (?P<value>.+)'
+        r'the modeller submits a run (?:with method "(?P<method>[^"]+)" and )?'
+        r'(?:with )?solve option "(?P<option>[^"]+)" set to (?P<value>.+)'
     )
 )
-def _submit_with_option(dsl: Dsl, option: str, value: str) -> None:
-    dsl.run.submit_with_options([(option, json.loads(value))])
+def _submit_with_option(dsl: Dsl, method: str | None, option: str, value: str) -> None:
+    dsl.run.submit_with_options([(option, json.loads(value))], method)
 
 
 @then("the run keeps the solve options it was submitted with")

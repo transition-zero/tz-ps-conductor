@@ -66,6 +66,7 @@ from tests.acceptance.drivers.interfaces import (
 )
 from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.python_api.network import describe_calculated
+from tests.acceptance.drivers.run_logs import confirm_log_line_count
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -223,12 +224,15 @@ class PythonRunDriver:
             return
         raise AssertionError(f"expected the results refused as {reason}, found {result}")
 
-    def confirm_failed(self, reason: str) -> None:
+    def confirm_failed(self, reason: str, detail: str | None = None) -> None:
         attempt = self._read_ended_view().latest_attempt
         outcome = attempt.outcome
         found = None if outcome is None else outcome.failure_reason
         if attempt.status is not JobStatus.FAILED or found is not FailureReason(reason):
             raise AssertionError(f"expected the run to fail as {reason!r}, found {attempt}")
+        error = None if outcome is None else outcome.detail
+        if detail is not None and error != detail:
+            raise AssertionError(f"expected the run's error {detail!r}, found {error!r}")
 
     def confirm_times_in_order(self) -> None:
         view = self._read_ended_view()
@@ -867,14 +871,18 @@ class PythonRunDriver:
         if not statuses or any(status is not JobStatus.SUCCEEDED for status in statuses.values()):
             raise AssertionError(f"expected every run to succeed, found {statuses}")
 
-    def confirm_log_contains(self, text: str) -> None:
+    def confirm_log_lines(self, source: str, text: str, count: int | None) -> None:
         run = self._get_run()
         lines = run.runner.runs.read_log(run.run_id, limit=_WHOLE_LOG).lines
-        solver = [line.text for line in lines if line.source is LogSource.SOLVER]
-        if not any(text in line for line in solver):
-            raise AssertionError(
-                f"expected a line from the solver holding {text!r}, found {solver}"
-            )
+        from_source = [line.text for line in lines if line.source is LogSource(source)]
+        confirm_log_line_count(source, text, count, from_source)
+
+    def confirm_warnings(self, warnings: Sequence[tuple[str, str]]) -> None:
+        found = [
+            (str(warning.type), warning.detail) for warning in self._read_ended_view().run.warnings
+        ]
+        if found != list(warnings):
+            raise AssertionError(f"expected the run to warn of {list(warnings)}, found {found}")
 
     def confirm_method_available(self, project: str, network: str, method: str) -> None:
         found = self._find_method_availability(project, network, method)

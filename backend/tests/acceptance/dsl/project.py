@@ -78,6 +78,16 @@ _BATTERY_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
     ("Generator", "wind", {"bus": "zone_1", "carrier": "wind", "p_nom_extendable": True}),
     ("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
 )
+_GRID_SNAPSHOTS = ("t0", "t1", "t2")
+_CARRIED_LOAD = 50.0
+_LOAD_BEYOND_THE_LINE = 5000.0
+"""A load the grid's line cannot carry at any voltage, so the power flow finds no solution."""
+_GRID_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Bus", "b0", {"v_nom": 110.0}),
+    ("Bus", "b1", {"v_nom": 110.0}),
+    ("Line", "l", {"bus0": "b0", "bus1": "b1", "x": 10.0, "r": 1.0, "s_nom": 100.0}),
+    ("Generator", "slack", {"bus": "b0", "p_nom": 10000.0}),
+)
 _RENAMED_PROJECT = "renamed"
 _UNASSIGNED = "the unassigned project"
 _WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED, "git": WarehouseKind.GIT}
@@ -155,6 +165,22 @@ class ProjectDsl:
         self._has_network(
             optional(framework, default=_FRAMEWORK), optional(snapshots, default=1), spacing, []
         )
+
+    def has_grid(self, not_carried: Sequence[str]) -> None:
+        """The grid's line cannot carry its load at the snapshots ``not_carried`` names."""
+        load = [
+            _LOAD_BEYOND_THE_LINE if snapshot in not_carried else _CARRIED_LOAD
+            for snapshot in _GRID_SNAPSHOTS
+        ]
+        self.has_project()
+        self._save_network(
+            _FRAMEWORK,
+            _GRID_SNAPSHOTS,
+            (*_GRID_COMPONENTS, ("Load", "demand", {"bus": "b1", "p_set": load})),
+        )
+
+    def has_grid_carrying_nowhere(self) -> None:
+        self.has_grid(_GRID_SNAPSHOTS)
 
     def has_calliope_notebook_network(self) -> None:
         self._has_network(_CALLIOPE, _NOTEBOOK_SNAPSHOTS, None, CALLIOPE_NOTEBOOK)

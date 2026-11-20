@@ -1385,8 +1385,9 @@ class RunDriver(Protocol):
         """Reads the results without waiting until the run ends."""
         ...
 
-    def confirm_failed(self, reason: str) -> None:
-        """Waits until the run ends. ``reason`` is a failure reason, as ``infeasible``."""
+    def confirm_failed(self, reason: str, detail: str | None = None) -> None:
+        """Waits until the run ends. ``reason`` is a failure reason, as ``infeasible``.
+        ``detail`` is the run's whole error, or None to leave it unchecked."""
         ...
 
     def confirm_times_in_order(self) -> None:
@@ -1475,9 +1476,14 @@ class RunDriver(Protocol):
         """Waits until every run of the scenario ends."""
         ...
 
-    def confirm_log_contains(self, text: str) -> None:
-        """Waits until the run ends. A line the solver wrote to the run's log holds
-        ``text``."""
+    def confirm_log_lines(self, source: str, text: str, count: int | None) -> None:
+        """Waits until the run ends. ``count`` lines of the run's log from ``source``, as
+        ``solver`` or ``composer``, hold ``text``. None for ``count`` is at least one."""
+        ...
+
+    def confirm_warnings(self, warnings: Sequence[tuple[str, str]]) -> None:
+        """Waits until the run ends. The run warns of exactly ``warnings``, each its type,
+        as ``pf-not-converged``, and its whole detail."""
         ...
 
     def confirm_method_available(self, project: str, network: str, method: str) -> None:

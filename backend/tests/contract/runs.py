@@ -601,16 +601,68 @@ def test_a_key_replayed_after_its_run_was_cancelled_answers_that_run_and_lists_o
     assert [run["id"] for run in network.list_runs()["items"]] == [run_id]
 
 
+@pytest.mark.parametrize("method", ["fix_optimal_capacities", "fix_optimal_dispatch"])
 def test_a_method_that_needs_results_is_409_method_not_applicable_naming_it_and_lists_no_run(
-    network: _Network,
+    network: _Network, method: str
 ) -> None:
     # Act
-    response = network.submit({"method": "fix_optimal_dispatch"})
+    response = network.submit({"method": method})
 
     # Assert
     problem = _assert_problem(response, httpx.codes.CONFLICT, "method-not-applicable")
-    assert (problem["method"], problem["reason"]) == ("fix_optimal_dispatch", "has_results")
+    assert (problem["method"], problem["reason"]) == (method, "has_results")
     assert network.list_runs()["items"] == []
+
+
+def test_a_power_flow_that_does_not_converge_at_a_timestep_is_listed_with_its_warning(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    network = _create_grid(client, _create_project(client, aliases), "grid")
+    run_id = _accept(network.submit({"method": "pf"}))
+    ended = _wait_until_ended(client, run_id)
+
+    # Act
+    listing = network.list_runs()
+
+    # Assert
+    assert ended["status"] == "succeeded", ended
+    [listed] = listing["items"]
+    assert listed["id"] == run_id
+    assert [warning["type"] for warning in listed["warnings"]] == ["pf-not-converged"], listed
+    assert listed["warnings"] == ended["warnings"]
+
+
+def _create_grid(client: httpx.Client, project: str, name: str) -> _Network:
+    """Two buses joined by a line, with a load at "t1" that the line cannot carry at any
+    voltage, so the power flow does not converge there."""
+    body = {"name": name, "framework": "PyPSA", "timesteps": ["t0", "t1", "t2"]}
+    response = client.post(f"/projects/{project}/networks", json=body)
+    assert response.status_code == httpx.codes.CREATED, response.text
+    network = _Network(client, project, name)
+    operations: list[dict[str, Any]] = [
+        {"op": "create", "type": "buses", "name": "b0", "body": {"v_nom": 110.0}},
+        {"op": "create", "type": "buses", "name": "b1", "body": {"v_nom": 110.0}},
+        {
+            "op": "create",
+            "type": "lines",
+            "name": "l",
+            "body": {"bus0": "b0", "bus1": "b1", "x": 10.0, "r": 1.0, "s_nom": 100.0},
+        },
+        {
+            "op": "create",
+            "type": "generators",
+            "name": "slack",
+            "body": {"bus": "b0", "p_nom": 10000.0},
+        },
+        {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "b1"}},
+    ]
+    response = client.post(f"{network.path}/components:batch", json={"operations": operations})
+    assert response.status_code == httpx.codes.OK, response.text
+    series = {"loads": {"p_set": {"demand": [50.0, 5000.0, 50.0]}}}
+    response = client.patch(f"{network.path}/series", json=series)
+    assert response.status_code == httpx.codes.OK, response.text
+    return network
 
 
 @pytest.mark.parametrize("is_solved", [False, True], ids=["unsolved", "solved"])

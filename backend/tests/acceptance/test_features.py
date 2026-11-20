@@ -41,6 +41,8 @@ from tests.acceptance.steps.network_version_restores import *  # noqa: F401, F40
 from tests.acceptance.steps.network_versions import *  # noqa: F401, F403
 from tests.acceptance.steps.output_series_reads import *  # noqa: F401, F403
 from tests.acceptance.steps.piecewise_curves import *  # noqa: F401, F403
+from tests.acceptance.steps.pypsa_fix_methods import *  # noqa: F401, F403
+from tests.acceptance.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_snapshot_weighting_import import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_weighted_solve import *  # noqa: F401, F403
 from tests.acceptance.steps.run_cancellations import *  # noqa: F401, F403
