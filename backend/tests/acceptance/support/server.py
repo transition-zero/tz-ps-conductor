@@ -105,8 +105,8 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
 
 
 def build_server_client(base_url: str) -> httpx.Client:
-    """Its timeout is the suite's hang guard, not httpx's five seconds, and a timeout, while
-    the headers or the body are read, carries the tail of the server's output."""
+    """Its timeout is the suite's hang guard, not httpx's five seconds, and a timeout of a
+    request that is not streamed carries the tail of the server's output."""
     return _ServerClient(base_url=base_url, timeout=TIMEOUT_SECONDS)
 
 
@@ -116,7 +116,7 @@ class _ServerClient(httpx.Client):
         try:
             return super().send(request, **arguments)
         except httpx.TimeoutException as error:
-            error.add_note(_build_output_note(request.url))
+            error.add_note(_build_output_note(error.request.url))
             raise
 
 
