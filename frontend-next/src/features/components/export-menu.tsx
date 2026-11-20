@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Button } from "@/ui/button";
 import {
@@ -14,6 +15,7 @@ import { ChevronDown, Download } from "@/ui/icons";
 export interface ExportMenuProps {
 	shown: number;
 	total: number;
+	filtered: boolean;
 	shownColumns: number;
 	allColumns: number;
 	disabled: boolean;
@@ -23,6 +25,7 @@ export interface ExportMenuProps {
 export function ExportMenu({
 	shown,
 	total,
+	filtered,
 	shownColumns,
 	allColumns,
 	disabled,
@@ -30,7 +33,6 @@ export function ExportMenu({
 }: ExportMenuProps) {
 	const { t, i18n } = useLingui();
 	const rows = i18n.number(shown);
-	const of = i18n.number(total);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -44,9 +46,12 @@ export function ExportMenu({
 			<DropdownMenuContent align="end" className="w-60">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>
-						{shown < total
-							? t`Filtered: ${rows} of ${of} rows`
-							: t`All ${of} rows`}
+						{filtered
+							? plural(total, {
+									one: `Filtered: ${rows} of # row`,
+									other: `Filtered: ${rows} of # rows`,
+								})
+							: plural(total, { one: "All # row", other: "All # rows" })}
 					</DropdownMenuLabel>
 					<DropdownMenuItem onClick={() => onExport(false)}>
 						{t`CSV (shown columns)`}

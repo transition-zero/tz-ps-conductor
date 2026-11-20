@@ -3,16 +3,19 @@ import type {
 	ComponentOutputs,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK, type } from "@/test/components";
 import {
+	cleanup,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -172,4 +175,173 @@ test("Columns lists the outputs only while Results is on, and a choice made with
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
 	expect(leafColumns()).not.toContain("p_nom_max");
+});
+
+test("a type that ranks none of its outputs shows each one whose input shows", async () => {
+	// Arrange
+	const unranked = FIELDS.map((each) =>
+		each.is_output ? { ...each, default_rank: null } : each,
+	);
+	arrange({
+		framework: "calliope",
+		fields: { generators: unranked },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 wind", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(leafColumns()).toContain("p_nom_opt");
+	expect(leafColumns()).not.toContain("p");
+});
+
+test("a column choice kept from before the type had outputs still shows its ranked outputs", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom"]),
+	);
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt", "p"]);
+});
+
+test("unticking every output with Results on keeps them hidden when the page opens again", async () => {
+	// Arrange
+	await open(SOLVED);
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show P nom opt" }),
+	);
+	await userEvent.click(columns.getByRole("checkbox", { name: "Show P" }));
+	cleanup();
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus",
+		"p_nom",
+		"p_nom_max",
+		"p_max_pu",
+	]);
+});
+
+test("an output held for a label sits beside, and shows with, the input held for the same label", async () => {
+	// Arrange
+	const pattern = (family: string) => `^${family}\\[[^\\[\\]]+\\](?![\\s\\S])`;
+	arrange({
+		framework: "calliope",
+		types: [type("tech_nodes", "TechNode", ["technologies", 20], 30, "always")],
+		counts: { tech_nodes: 1 },
+		fields: {
+			tech_nodes: [
+				field("node", { value_type: "string", required: true }),
+				field("flow_cap_max", { group: "capacity", unit: "kW" }),
+				field("flow_cap", {
+					group: "capacity",
+					unit: "kW",
+					pairedInput: "flow_cap_max",
+				}),
+			],
+		},
+		families: {
+			tech_nodes: ["flow_cap_max", "flow_cap"].map((name) => ({
+				name,
+				base: name,
+				input: name === "flow_cap_max",
+				pattern: pattern(name),
+				members: "carriers",
+				references: null,
+			})),
+		},
+		rows: {
+			tech_nodes: [
+				{
+					component_type: "TechNode",
+					name: "ccgt@region1",
+					node: "region1",
+					"flow_cap_max[carriers=power]": 100,
+					"flow_cap_max[carriers=heat]": 50,
+				} as ComponentBody,
+			],
+		},
+		outputs: {
+			tech_nodes: {
+				status: "succeeded",
+				values: { "ccgt@region1": { "flow_cap[carriers=power]": 120 } },
+				series: {},
+			},
+		},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/tech_nodes`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("ccgt@region1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"node",
+		"flow_cap_max[carriers=heat]",
+		"flow_cap_max[carriers=power]",
+		"flow_cap[carriers=power]",
+	]);
+});
+
+test("while the rows load, the Results switch waits", async () => {
+	// Arrange
+	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			delay("infinite"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("switch", { name: "Results" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a column choice that names an output was made with them in view, so an output it leaves out stays hidden", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom", "p_nom_opt"]),
+	);
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]);
 });

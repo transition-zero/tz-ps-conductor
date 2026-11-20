@@ -30,6 +30,7 @@ import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	outputKeysOf,
@@ -40,7 +41,7 @@ import {
 } from "@/features/components/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeNoun } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -155,7 +156,16 @@ export function ComponentsPageCard({
 	const navigate = useNavigate();
 	const grid = useRef<DataGridHandle>(null);
 	const [quickFilter, setQuickFilter] = useState("");
-	const [shown, setShown] = useState<number>();
+	const [view, setView] = useState<{ count: number; filtered: boolean }>();
+	const onShownChange = useCallback(
+		(count: number, filtered: boolean) =>
+			setView((was) =>
+				was?.count === count && was.filtered === filtered
+					? was
+					: { count, filtered },
+			),
+		[],
+	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -187,7 +197,7 @@ export function ComponentsPageCard({
 	const counts = network.data?.component_counts ?? {};
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
-	const lower = label.toLowerCase();
+	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
 		(rows.data === undefined && rows.error) ||
@@ -196,12 +206,30 @@ export function ComponentsPageCard({
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
-	const loaded =
-		rows.data !== undefined &&
-		description.data !== undefined &&
-		seriesIndex.data !== undefined;
-	const items = rows.data?.items ?? NO_ROWS;
-	const held = seriesIndex.data?.series;
+	// Rows and the series read at their version, kept while a newer pair is read so the
+	// grid keeps its sort, filters and widths; never one version's rows with another's
+	// series.
+	const fresh =
+		rows.data !== undefined && seriesIndex.data !== undefined
+			? {
+					items: rows.data.items,
+					held: seriesIndex.data.series,
+					outputs: rows.data.outputs,
+					version: rows.data.version_id,
+				}
+			: undefined;
+	const [pair, setPair] = useState(fresh);
+	if (
+		fresh !== undefined &&
+		(fresh.items !== pair?.items || fresh.held !== pair?.held)
+	) {
+		setPair(fresh);
+	}
+	const current = fresh ?? pair;
+	const loaded = description.data !== undefined && current !== undefined;
+	const showsGrid = !error && loaded;
+	const items = current?.items ?? NO_ROWS;
+	const held = current?.held;
 	const series =
 		held !== undefined && Object.hasOwn(held, type)
 			? (held[type] ?? NO_SERIES)
@@ -213,26 +241,19 @@ export function ComponentsPageCard({
 				: gridFields(description.data, items, series),
 		[description.data, items, series],
 	);
-	const solved = rows.data?.outputs?.status === "succeeded";
+	const solved = current?.outputs?.status === "succeeded";
 	const outputs = useMemo(
-		() => outputsBeside(rows.data?.outputs, NO_SKIP),
-		[rows.data?.outputs],
+		() => outputsBeside(current?.outputs, NO_SKIP),
+		[current?.outputs],
 	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(
-						description.data,
-						fields,
-						outputKeysOf(rows.data?.outputs),
-					),
-		[description.data, fields, rows.data?.outputs],
+				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
+		[description.data, fields, current?.outputs],
 	);
-	const [resultsShown, showResults] = useResultsShown(
-		`${project}/${name}/${version ?? ""}/${type}`,
-		solved,
-	);
+	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputs.series, ...series }),
@@ -245,15 +266,21 @@ export function ComponentsPageCard({
 				: inDeclaredOrder(description.data, shownFields),
 		[description.data, shownFields],
 	);
-	const defaults = useMemo(
+	const defaults = useMemo(() => {
+		const inputs = defaultColumns(fields, items, series);
+		return description.data === undefined
+			? inputs
+			: new Set([
+					...inputs,
+					...defaultOutputs(description.data, withResults, inputs),
+				]);
+	}, [description.data, fields, withResults, items, series]);
+	const outputNames = useMemo(
 		() =>
-			new Set([
-				...defaultColumns(fields, items, series),
-				...withResults
-					.filter((each) => each.is_output && each.default_rank !== null)
-					.map((each) => each.name),
-			]),
-		[fields, withResults, items, series],
+			new Set(
+				withResults.filter((each) => each.is_output).map((each) => each.name),
+			),
+		[withResults],
 	);
 	const pinned = useMemo(
 		() =>
@@ -264,12 +291,20 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
-	const shownRows = shown ?? items.length;
+	const [visible, choose] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+		outputNames,
+		resultsShown,
+	);
+	const shownRows = view?.count ?? items.length;
+	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
-		const narrowed = shownRows < items.length;
-		grid.current?.exportCsv({
+		if (grid.current === null) return;
+		grid.current.exportCsv({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
@@ -342,7 +377,7 @@ export function ComponentsPageCard({
 					</InputGroup>
 					{only.size > 0 && (
 						<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-							{t`Only ${onlyCount} of ${label}`}
+							{t`Only ${onlyCount} ${lower}`}
 							<button
 								type="button"
 								aria-label={t`Show every row`}
@@ -362,12 +397,16 @@ export function ComponentsPageCard({
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
 					{withResults.length > fields.length && (
-						<ResultsSwitch shown={resultsShown} onChange={showResults} />
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={!loaded}
+							onChange={showResults}
+						/>
 					)}
 					<ColumnChooser
 						fields={listed}
 						visible={visible}
-						disabled={!loaded}
+						disabled={!showsGrid}
 						onChange={choose}
 						onResetWidths={() => grid.current?.resetColumnWidths()}
 					/>
@@ -375,11 +414,12 @@ export function ComponentsPageCard({
 					<ExportMenu
 						shown={shownRows}
 						total={items.length}
+						filtered={narrowed}
 						shownColumns={
 							shownFields.filter((each) => visible.has(each.name)).length
 						}
 						allColumns={shownFields.length}
-						disabled={!loaded}
+						disabled={!showsGrid}
 						onExport={exportCsv}
 					/>
 				</div>
@@ -389,8 +429,8 @@ export function ComponentsPageCard({
 					project={project}
 					name={name}
 					type={type}
-					current={network.data?.version_id}
-					solved={solved}
+					current={current?.version}
+					status={current?.outputs?.status}
 				/>
 			)}
 			{error ? (
@@ -417,7 +457,7 @@ export function ComponentsPageCard({
 					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}
-					onShownChange={setShown}
+					onShownChange={onShownChange}
 					noRows={
 						<div className="mx-auto max-w-110 px-6 py-14 text-center">
 							<p className="font-medium text-foreground">

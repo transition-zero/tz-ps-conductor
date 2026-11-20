@@ -34,15 +34,21 @@ function inListOrder(
 		a.display.section.rank - b.display.section.rank ||
 		a.display.rank - b.display.rank;
 	const tokens = new Set(declared.map((type) => type.url_token));
-	const childOf = (type: ComponentTypeSummary, parent: string) =>
-		type.display.parent === parent;
-	return [...declared]
-		.filter(({ display: { parent } }) => parent === null || !tokens.has(parent))
-		.sort(byRank)
-		.flatMap((type) => [
-			type,
-			...declared.filter((each) => childOf(each, type.url_token)).sort(byRank),
-		]);
+	const under = (parent: string | null) =>
+		declared
+			.filter((type) =>
+				parent === null
+					? type.display.parent === null || !tokens.has(type.display.parent)
+					: type.display.parent === parent,
+			)
+			.sort(byRank);
+	const withDescendants = (
+		type: ComponentTypeSummary,
+	): ComponentTypeSummary[] => [
+		type,
+		...under(type.url_token).flatMap(withDescendants),
+	];
+	return under(null).flatMap(withDescendants);
 }
 
 function isListed(
@@ -67,9 +73,14 @@ function listedTokens(
 			)
 			.map(({ url_token }) => url_token),
 	);
-	for (const { url_token, display } of ordered) {
-		if (listed.has(url_token) && display.parent !== null) {
-			listed.add(display.parent);
+	const parentOf = new Map(
+		ordered.map(({ url_token, display }) => [url_token, display.parent]),
+	);
+	for (const token of [...listed]) {
+		let parent = parentOf.get(token);
+		while (parent && !listed.has(parent)) {
+			listed.add(parent);
+			parent = parentOf.get(parent);
 		}
 	}
 	return listed;
@@ -255,13 +266,15 @@ export function defaultColumns(
 // The `only` values of a search as typed: a link writes a value the router would read
 // as a number or a boolean in quotes, and a hand-typed one has none, so `1e3` stays
 // `1e3` rather than becoming 1000. Under a base path the router rewrites the URL as it
-// mounts, writing several values as one JSON array.
+// mounts, writing several values as one JSON array, so a lone array is expanded; one
+// among several is a literal name.
 export function readOnlyNames(searchStr: string): string[] {
-	return new URLSearchParams(searchStr).getAll("only").flatMap((raw) => {
+	const given = new URLSearchParams(searchStr).getAll("only");
+	return given.flatMap((raw) => {
 		try {
 			const parsed: unknown = JSON.parse(raw);
 			if (typeof parsed === "string") return [parsed];
-			if (Array.isArray(parsed)) {
+			if (Array.isArray(parsed) && given.length === 1) {
 				return parsed.map((each) =>
 					typeof each === "string" ? each : JSON.stringify(each),
 				);
@@ -324,22 +337,55 @@ export function outputsBeside(
 	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
 		if (skip.has(name)) continue;
 		for (const [attribute, length] of Object.entries(held)) {
-			series[attribute] = { ...series[attribute], [name]: length };
+			let lengths = series[attribute];
+			if (lengths === undefined) {
+				lengths = Object.create(null) as Record<string, number>;
+				series[attribute] = lengths;
+			}
+			lengths[name] = length;
 		}
 	}
 	return { values, series };
 }
 
 export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
-	return [
-		...Object.values(outputs?.values ?? {}).flatMap(Object.keys),
-		...Object.values(outputs?.series ?? {}).flatMap(Object.keys),
-	];
+	const keys = new Set<string>();
+	for (const held of [
+		...Object.values(outputs?.values ?? {}),
+		...Object.values(outputs?.series ?? {}),
+	]) {
+		for (const key of Object.keys(held)) keys.add(key);
+	}
+	return [...keys];
+}
+
+// The input an output sits beside: for a member of an output family, the member of
+// its paired input's family held for the same label when `inputs` has it, else the
+// paired input itself.
+function pairOf(
+	description: ComponentTypeDescription,
+	output: FieldDescription,
+	inputs: ReadonlySet<string>,
+): string | null {
+	const paired = output.paired_input;
+	if (paired === null) return null;
+	if (description.fields.some((each) => each.name === output.name))
+		return paired;
+	const family = description.port_families.find(
+		(each) => !each.input && new RegExp(each.pattern).test(output.name),
+	);
+	const pairedFamily = description.port_families.find(
+		(each) => each.input && each.base === paired,
+	);
+	if (family === undefined || pairedFamily === undefined) return paired;
+	const member = pairedFamily.name + memberSuffix(family.name, output.name);
+	return inputs.has(member) ? member : paired;
 }
 
 // `inputs` from `gridFields` with the type's outputs among them: each output, then the
-// members of its port family that `keys` names, straight after the input it pairs
-// with and that input's members; an output with no such input last in its group.
+// members of its port family that `keys` names, beside the input it pairs with (a
+// member straight after its input member, the rest after the input's whole family);
+// an output with no such input last in its group.
 export function withOutputs(
 	description: ComponentTypeDescription,
 	inputs: readonly FieldDescription[],
@@ -358,7 +404,7 @@ export function withOutputs(
 		const pattern = new RegExp(family.pattern);
 		return [
 			output,
-			...[...new Set(keys)]
+			...keys
 				.filter((key) => pattern.test(key))
 				.map((key) => ({ key, suffix: memberSuffix(family.name, key) }))
 				.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
@@ -369,14 +415,14 @@ export function withOutputs(
 		];
 	};
 	const named = new Set(inputs.map((each) => each.name));
-	const paired = new Map<string, FieldDescription[]>();
-	const loose: FieldDescription[][] = [];
-	for (const output of outputs) {
-		const input = output.paired_input;
+	const beside = new Map<string, FieldDescription[]>();
+	const loose: FieldDescription[] = [];
+	for (const each of outputs.flatMap(runOf)) {
+		const input = pairOf(description, each, named);
 		if (input !== null && named.has(input)) {
-			paired.set(input, [...(paired.get(input) ?? []), ...runOf(output)]);
+			beside.set(input, [...(beside.get(input) ?? []), each]);
 		} else {
-			loose.push(runOf(output));
+			loose.push(each);
 		}
 	}
 	const families = description.port_families.map((family) => ({
@@ -386,16 +432,42 @@ export function withOutputs(
 	const owner = (each: FieldDescription) =>
 		description.fields.some((one) => one.name === each.name)
 			? each.name
-			: families.find(({ pattern }) => pattern.test(each.name))?.base;
+			: (families.find(({ pattern }) => pattern.test(each.name))?.base ?? "");
 	const placed = inputs.flatMap((each, index) => {
 		const next = inputs[index + 1];
 		const ends = next === undefined || owner(next) !== owner(each);
-		return ends ? [each, ...(paired.get(owner(each) ?? "") ?? [])] : [each];
+		const base = owner(each);
+		return [
+			each,
+			...(each.name === base ? [] : (beside.get(each.name) ?? [])),
+			...(ends ? (beside.get(base) ?? []) : []),
+		];
 	});
-	for (const run of loose) {
-		const group = run[0]?.group;
-		const last = placed.map((each) => each.group).lastIndexOf(group ?? null);
-		placed.splice(last < 0 ? placed.length : last + 1, 0, ...run);
+	for (const each of loose) {
+		const last = placed.map((one) => one.group).lastIndexOf(each.group);
+		placed.splice(last < 0 ? placed.length : last + 1, 0, each);
 	}
 	return placed;
+}
+
+// The ranked outputs; where the type ranks none, each one whose input among `fields`
+// it pairs with is in `inputs`.
+export function defaultOutputs(
+	description: ComponentTypeDescription,
+	fields: readonly FieldDescription[],
+	inputs: ReadonlySet<string>,
+): string[] {
+	const outputs = fields.filter((each) => each.is_output);
+	const ranked = outputs.filter((each) => each.default_rank !== null);
+	const held = new Set(
+		fields.filter((each) => !each.is_output).map((each) => each.name),
+	);
+	return (
+		ranked.length > 0
+			? ranked
+			: outputs.filter((each) => {
+					const input = pairOf(description, each, held);
+					return input !== null && inputs.has(input);
+				})
+	).map((each) => each.name);
 }
