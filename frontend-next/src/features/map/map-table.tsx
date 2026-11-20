@@ -56,7 +56,7 @@ type MapTableRow = {
 	type: MapType;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
-	onFly: (selection: Selection, row: ComponentBody) => void;
+	onFly: (selection: Selection) => void;
 	onInspect: (selection: Selection) => void;
 };
 
@@ -81,9 +81,7 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 			variant="link"
 			size="xs"
 			className="max-w-full px-0"
-			onClick={() =>
-				actions.onFly({ type: actions.type, name: data.name }, data)
-			}
+			onClick={() => actions.onFly({ type: actions.type, name: data.name })}
 		>
 			<span className="truncate">{data.name}</span>
 		</Button>
@@ -166,7 +164,7 @@ export function MapTable({
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
-	onFly: (selection: Selection, row: ComponentBody) => void;
+	onFly: (selection: Selection) => void;
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();

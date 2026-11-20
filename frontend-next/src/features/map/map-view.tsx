@@ -474,15 +474,11 @@ export function MapView({
 		revealSelection(encoded);
 		if (encoded !== selected) onSelect(encoded);
 	};
-	const fly = (next: Selection, row: Record<string, unknown>) => {
+	const fly = (next: Selection) => {
 		useInspector.getState().close();
 		onSelect(`${next.type}/${next.name}`);
 		const buses = new Set(
-			next.type === "buses"
-				? [next.name]
-				: Object.entries(row).flatMap(([key, value]) =>
-						/^bus\d*$/.test(key) && typeof value === "string" ? [value] : [],
-					),
+			network.ports[next.type].find(({ name }) => name === next.name)?.buses,
 		);
 		const points = network.spots
 			.filter((spot) => spot.names.some((bus) => buses.has(bus)))
