@@ -4,6 +4,7 @@ import type {
 	FieldDescription,
 	NetworkMap,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
@@ -14,7 +15,8 @@ import {
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import Supercluster from "supercluster";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
@@ -431,7 +433,7 @@ test("a link to a selection draws it selected, and leaving the map closes the in
 	).toHaveClass("end-3");
 });
 
-test("the selected bus and marker are drawn selected", async () => {
+test("a selected generator draws its marker selected, not its bus", async () => {
 	// Act
 	await openMap(`${NETWORK}/map?selected=generators/wind`);
 
@@ -794,4 +796,234 @@ test("the menu opens inside Full view", async () => {
 	expect(
 		screen.getByRole("dialog", { name: "Map, full view" }),
 	).toContainElement(await screen.findByRole("menu"));
+});
+
+test("clicking the drawn selection with no inspector open opens it, keeping the selection", async () => {
+	// Arrange
+	const { router } = await openMap(`${NETWORK}/map?selected=buses/North`);
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	expect(router.history.length).toBe(1);
+});
+
+test("when the network moves on, an open inspector reads the new version, and says when its component has gone", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getListComponentsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			listed.push(url);
+			const version = url.searchParams.get("version") ?? "v2";
+			const items = (ROWS.buses ?? []).filter(
+				(row) => version === "v2" || row.name !== "North",
+			);
+			return { version_id: version, items, total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	expect(await panel.findByText("Component not found")).toBeVisible();
+	expect(listed.map((url) => url.searchParams.get("version"))).toEqual([
+		"v2",
+		"v3",
+	]);
+});
+
+test("a selection that names no map type, or no component, selects nothing and opens nothing", async () => {
+	// Arrange
+	const { router } = await openMap(`${NETWORK}/map?selected=__proto__/x`);
+	expect(features("buses").some((f) => f.properties.selected)).toBe(false);
+	click("buses", named("buses", "North"));
+	await inspector("North");
+
+	// Act
+	act(() => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "__proto__/x" }),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(screen.getByTestId("map")).toBeVisible();
+	expect(screen.queryByRole("complementary", { name: "x" })).toBeNull();
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+	act(() => router.history.push(`${NETWORK}/map?selected=buses/`));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/" }),
+	);
+	expect(features("buses").some((f) => f.properties.selected)).toBe(false);
+});
+
+async function inspectInFullView() {
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = await inspector("North");
+	await within(panel).findByRole("textbox", { name: /Nominal voltage/ });
+	return panel;
+}
+
+test("closing the inspector returns focus to the map, so a second Esc leaves Full view", async () => {
+	// Arrange
+	await inspectInFullView();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
+});
+
+test("Esc from a map control closes the inspector before Full view", async () => {
+	// Arrange
+	await inspectInFullView();
+	screen.getByRole("button", { name: "Zoom in" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Tab from the inspector's last control stays inside Full view", async () => {
+	// Arrange
+	const panel = await inspectInFullView();
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+	const focusable = [
+		...dialog.querySelectorAll<HTMLElement>("button, input, a[href]"),
+	];
+	const last = focusable.at(-1);
+	expect(panel).toContainElement(last ?? null);
+	last?.focus();
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(document.activeElement).toBe(focusable[0]);
+});
+
+test("a selected generator at a crowded bus draws that bus in full, with its marker", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	const dense = networkMap({
+		buses: DENSE_BUSES,
+		generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
+	});
+
+	// Act
+	await openMap(`${NETWORK}/map?selected=generators/g`, dense);
+
+	// Assert
+	expect(named("buses", "b055")?.properties.full).toBe(true);
+	expect(
+		features("markers")
+			.filter((f) => f.properties.selected)
+			.map((f) => f.properties.bus),
+	).toEqual(["b055"]);
+});
+
+test("the basemap's attribution sits bottom left, clear of the inspector", async () => {
+	// Act
+	await openMap();
+
+	// Assert
+	expect(mapDouble.props?.attributionControl).toBe(false);
+	expect(mapDouble.attribution).toMatchObject({
+		position: "bottom-left",
+		compact: true,
+	});
+});
+
+test("an inspector read that finds no network shows the not-found page", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/network-not-found",
+					title: "Not found",
+					status: 404,
+				},
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("selecting another component at the same buses keeps the cluster index", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	const load = vi.spyOn(Supercluster.prototype, "load");
+	onTestFinished(() => load.mockRestore());
+	const dense = networkMap({
+		buses: DENSE_BUSES,
+		generators: [
+			{ name: "g1", bus: "b055", p_nom: 10 },
+			{ name: "g2", bus: "b055", p_nom: 20 },
+		],
+	});
+	const { router } = await openMap(
+		`${NETWORK}/map?selected=generators/g1`,
+		dense,
+	);
+	const before = load.mock.calls.length;
+
+	// Act
+	act(() => router.history.push(`${NETWORK}/map?selected=generators/g2`));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({
+			selected: "generators/g2",
+		}),
+	);
+
+	// Assert
+	expect(load.mock.calls.length).toBe(before);
 });

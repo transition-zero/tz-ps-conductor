@@ -1,4 +1,5 @@
 import type {
+	AttributionControlProps,
 	LayerProps,
 	MapProps,
 	MapRef,
@@ -38,6 +39,7 @@ function createDouble() {
 	};
 	return {
 		props: undefined as MapProps | undefined,
+		attribution: undefined as AttributionControlProps | undefined,
 		// The props the mounted map was built with, as MapLibre reads initialViewState.
 		built: undefined as MapProps | undefined,
 		mounts: 0,
@@ -114,5 +116,10 @@ export function Source({
 
 export function Layer(props: LayerProps) {
 	useContext(Drawing).layers.set(String(props.id), props);
+	return null;
+}
+
+export function AttributionControl(props: AttributionControlProps) {
+	mapDouble.attribution = props;
 	return null;
 }
