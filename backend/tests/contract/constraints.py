@@ -205,6 +205,31 @@ def test_a_repeated_constraint_name_is_refused_at_the_list(
     assert "cap" in error["message"]
 
 
+def test_a_calliope_constraint_the_check_refuses_is_422_invalid_constraints_at_its_expression(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    project = create_project(client, aliases, "calliope-constraints")
+    components = [
+        {"component_type": "Node", "name": "region1"},
+        {"component_type": "Tech", "name": "ccgt", "base_tech": "supply"},
+        {"component_type": "TechNode", "name": "ccgt@region1", "tech": "ccgt", "node": "region1"},
+    ]
+    path = create_network(client, project, "baseline", _SNAPSHOTS, components, framework="Calliope")
+    before = read_current_version(client, path)
+    broken = {"name": "broken", "expression": "sum(TechNode.flow_cap) + sum(Generator.p_nom) <= 5"}
+
+    # Act
+    response = _write(client, path, {"constraints": [broken]})
+
+    # Assert
+    problem = assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-constraints")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.constraints.0.expression"
+    assert (error["position"], error["end"]) == (29, 38)
+    assert read_current_version(client, path) == before
+
+
 def test_a_constraints_write_to_a_network_that_does_not_exist_is_404_network_not_found(
     client: httpx.Client, aliases: Aliases
 ) -> None:

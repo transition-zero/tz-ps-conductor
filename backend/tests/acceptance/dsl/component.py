@@ -12,8 +12,10 @@ from tests.acceptance.drivers.interfaces import (
     Curve,
     EditKind,
     ReferrerKind,
+    RuleBroken,
     WriteWarning,
 )
+from tests.acceptance.dsl.templates import CALLIOPE_NOTEBOOK
 
 if TYPE_CHECKING:
     from tests.acceptance.dsl.root import Dsl
@@ -22,20 +24,30 @@ COMPONENT_TYPES = {
     "bus": "Bus",
     "carrier": "Carrier",
     "generator": "Generator",
+    "global": "Global",
     "global constraint": "GlobalConstraint",
     "line": "Line",
     "line type": "LineType",
     "link": "Link",
     "load": "Load",
+    "node": "Node",
     "process": "Process",
     "shape": "Shape",
     "store": "Store",
     "tech": "Tech",
+    "tech node": "TechNode",
     "transformer": "Transformer",
 }
+TYPE_WORD = "|".join(sorted(COMPONENT_TYPES, key=len, reverse=True))
+"""Every word for a component type, longest first, so that ``tech node`` is not read as
+``tech``."""
+
 _DEFAULTS: dict[str, dict[str, object]] = {
     "Generator": {"p_nom": 100.0, "marginal_cost": 50.0},
+    "Tech": {"base_tech": "supply"},
 }
+_TECH_NODE = "TechNode"
+_TRANSMISSION = "transmission"
 # The value of the port a link or a process converts through, which an extra port's value
 # is set beside: efficiency2 grows from a link's efficiency, rate2 from a process's rate1.
 _PORT_DEFAULTS: dict[str, dict[str, object]] = {
@@ -49,13 +61,18 @@ _REFUSALS: dict[str, ComponentRefusal] = {
     "the network does not hold it": "not held",
     "a value is not one its attribute takes": "invalid value",
 }
-_COMPONENT = r'(\w+) "([^"]+)"'
+_COMPONENT = rf'({TYPE_WORD}) "([^"]+)"'
 _NEEDED = re.compile(rf"(?P<referrers>{_COMPONENT}(?:(?:, | and ){_COMPONENT})*) needs? it")
 _UNRESOLVED = re.compile(
     rf'{_COMPONENT} names (?P<referred_type>\w+) "(?P<referred>[^"]+)"'
     r"(?: through (?P<port>\w+))?, which the network does not hold"
 )
-_NAMED_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_NAMED_COMPONENT = rf'(?P<component_type>{TYPE_WORD}) "(?P<name>[^"]+)"'
+_RULE_BROKEN = re.compile(
+    rf"the (?P<attribute>\S+) of {_NAMED_COMPONENT} breaks a rule: (?P<message>.+)"
+)
+_HOLDING = re.compile(r"(?P<attribute>\S+) (?P<value>.+)")
+_HOLDING_BREAK = re.compile(r'"|(?:, | and )(?=[A-Za-z_]\w* )')
 _ATTRIBUTE_REFUSALS: tuple[tuple[re.Pattern[str], AttributeRefusal], ...] = (
     (re.compile(rf"{_NAMED_COMPONENT} lacks an? (?P<attribute>\w+)"), "missing"),
     (re.compile(rf"{_NAMED_COMPONENT} has no attribute (?P<attribute>\w+)"), "unknown"),
@@ -96,12 +113,22 @@ class ComponentDsl:
         carrier: str | None = None,
     ) -> None:
         held_type = COMPONENT_TYPES[component_type]
-        attributes = dict(_DEFAULTS.get(held_type, {}))
+        attributes = _build_defaults(held_type, name)
         if bus is not None:
             attributes["bus"] = bus
         if carrier is not None:
             attributes["carrier"] = carrier
         self._driver.has_component(*self._network, held_type, name, attributes)
+
+    def has_holding(self, component_type: str, name: str, holdings: str) -> None:
+        """``holdings`` is as ``ensure_feasibility false and math "milp: null"``."""
+        held_type = COMPONENT_TYPES[component_type]
+        attributes = {**_build_defaults(held_type, name), **parse_holdings(holdings)}
+        self._driver.has_component(*self._network, held_type, name, attributes)
+
+    def has_transmission_tech(self, name: str, link_from: str, link_to: str) -> None:
+        attributes = {"base_tech": _TRANSMISSION, "link_from": link_from, "link_to": link_to}
+        self._driver.has_component(*self._network, "Tech", name, attributes)
 
     def has_inactive_extendable_generator(self, name: str, carrier: str, bus: str) -> None:
         attributes = {"bus": bus, "carrier": carrier, "p_nom_extendable": True, "active": False}
@@ -136,6 +163,23 @@ class ComponentDsl:
         if bus is not None:
             added["bus"] = bus
         self._driver.add(*self._network, COMPONENT_TYPES[component_type], name, added)
+
+    def add_holding(self, component_type: str, name: str, holdings: str | None = None) -> None:
+        held_type = COMPONENT_TYPES[component_type]
+        attributes = {**_build_defaults(held_type, name), **parse_holdings(holdings)}
+        self._driver.add(*self._network, held_type, name, attributes)
+
+    def add_tech_node(self, name: str, tech: str, node: str) -> None:
+        self._driver.add(*self._network, _TECH_NODE, name, {"tech": tech, "node": node})
+
+    def add_calliope_notebook(self) -> None:
+        """Each component of the two-region notebook network, one write each, in the order
+        the notebook writes them."""
+        for component_type, name, attributes in CALLIOPE_NOTEBOOK:
+            self._driver.add(*self._network, component_type, name, attributes)
+
+    def change_to_hold(self, component_type: str, name: str, holdings: str) -> None:
+        self.change(component_type, name, parse_holdings(holdings))
 
     def add_with_ports(
         self,
@@ -210,6 +254,18 @@ class ComponentDsl:
             added["bus"] = bus
         added.update(attributes or {})
         self._planned.append(ComponentEdit("add", held_type, name, added))
+
+    def plan_add_holding(self, component_type: str, name: str, holdings: str | None) -> None:
+        held_type = COMPONENT_TYPES[component_type]
+        attributes = {**_build_defaults(held_type, name), **parse_holdings(holdings)}
+        self._planned.append(ComponentEdit("add", held_type, name, attributes))
+
+    def plan_add_tech_node(self, name: str, tech: str, node: str, holdings: str | None) -> None:
+        attributes = {"tech": tech, "node": node, **parse_holdings(holdings)}
+        self._planned.append(ComponentEdit("add", _TECH_NODE, name, attributes))
+
+    def plan_change_to_hold(self, component_type: str, name: str, holdings: str) -> None:
+        self.plan_change(component_type, name, parse_holdings(holdings))
 
     def plan_add_with_ports(self, component_type: str, name: str, buses: Sequence[str]) -> None:
         held_type = COMPONENT_TYPES[component_type]
@@ -296,6 +352,12 @@ class ComponentDsl:
         )
         self._driver.confirm_refers_to(*self._network, "Shape", name, "idx", component)
 
+    def confirm_held(self, component_type: str, name: str, attribute: str, value: str) -> None:
+        """``value`` is the modeller's words for it, as ``parse_value`` reads them."""
+        self._driver.confirm_refers_to(
+            *self._network, COMPONENT_TYPES[component_type], name, attribute, parse_value(value)
+        )
+
     def confirm_value(self, component_type: str, name: str, attribute: str, value: float) -> None:
         self._driver.confirm_refers_to(
             *self._network, COMPONENT_TYPES[component_type], name, attribute, value
@@ -376,6 +438,13 @@ class ComponentDsl:
                 unresolved["port"],
             )
             return
+        broken = _RULE_BROKEN.fullmatch(reason)
+        if broken is not None:
+            location = self.build_location(
+                broken["component_type"], broken["name"], broken["attribute"]
+            )
+            self._driver.confirm_refused_for_rules([RuleBroken(location, broken["message"])])
+            return
         for pattern, cause in _ATTRIBUTE_REFUSALS:
             refused = pattern.fullmatch(reason)
             if refused is not None:
@@ -384,6 +453,21 @@ class ComponentDsl:
                 )
                 return
         self._driver.confirm_refused(_REFUSALS[reason])
+
+    def confirm_refused_for_rules(self, table: Sequence[Sequence[str]]) -> None:
+        """``table`` names its columns ``component``, ``attribute`` and ``message``; each
+        component is as ``tech node "ccgt@region1"``."""
+        header, *rows = table
+        if list(header) != ["component", "attribute", "message"]:
+            raise ValueError(f"a rule table names component, attribute and message, not {header}")
+        problems = []
+        for component, attribute, message in rows:
+            named = re.fullmatch(_NAMED_COMPONENT, component)
+            if named is None:
+                raise ValueError(f"{component!r} is not a component type and a quoted name")
+            location = self.build_location(named["component_type"], named["name"], attribute)
+            problems.append(RuleBroken(location, message))
+        self._driver.confirm_refused_for_rules(problems)
 
     def confirm_warned_of_nothing(self) -> None:
         self._driver.confirm_warned([])
@@ -451,6 +535,36 @@ def parse_value(text: str) -> object:
     return float(text)
 
 
+def parse_holdings(text: str | None) -> dict[str, object]:
+    """``base_tech "transmission", link_from "region1" and flow_cap_max 10``, each value as
+    ``parse_value`` reads it."""
+    if text is None:
+        return {}
+    holdings: dict[str, object] = {}
+    for piece in _split_holdings(text):
+        held = _HOLDING.fullmatch(piece)
+        if held is None:
+            raise ValueError(f"{piece!r} is not an attribute and its value")
+        holdings[held["attribute"]] = parse_value(held["value"])
+    return holdings
+
+
+def _split_holdings(text: str) -> list[str]:
+    # A separator ends a holding only outside quotes and before the next attribute's name,
+    # so a series, a curve and a quoted text keep their own commas and "and".
+    pieces: list[str] = []
+    start = 0
+    is_quoted = False
+    for found in _HOLDING_BREAK.finditer(text):
+        if found.group() == '"':
+            is_quoted = not is_quoted
+        elif not is_quoted:
+            pieces.append(text[start : found.start()])
+            start = found.end()
+    pieces.append(text[start:])
+    return pieces
+
+
 def parse_curve(text: str) -> Curve:
     """``0.0:0.0, 500.0:400.0`` as each breakpoint's output and value, in that order."""
     return [(float(output), value) for output, value in map(_split_breakpoint, text.split(", "))]
@@ -459,6 +573,15 @@ def parse_curve(text: str) -> Curve:
 def _split_breakpoint(text: str) -> tuple[str, float]:
     output, value = text.split(":")
     return output, float(value)
+
+
+def _build_defaults(held_type: str, name: str) -> dict[str, object]:
+    """A tech node named tech@node names that tech and that node."""
+    defaults = dict(_DEFAULTS.get(held_type, {}))
+    if held_type == _TECH_NODE and "@" in name:
+        tech, node = name.split("@", 1)
+        defaults.update(tech=tech, node=node)
+    return defaults
 
 
 def _build_ported(

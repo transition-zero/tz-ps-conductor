@@ -388,3 +388,18 @@ def test_a_calliope_component_with_a_bracketed_attribute_conforms_to_the_contrac
     ):
         rooted = {"$ref": f"#/components/schemas/{schema}", "components": contract["components"]}
         Draft202012Validator(rooted).validate(checked)
+
+
+def test_the_calliope_component_types_are_listed_in_url_token_order_with_their_tokens(
+    client: httpx.Client,
+) -> None:
+    # Act
+    items = _read(client, "/frameworks/calliope/component-types").json()["items"]
+
+    # Assert
+    assert [(item["component_type"], item["url_token"]) for item in items] == [
+        ("Global", "globals"),
+        ("Node", "nodes"),
+        ("TechNode", "tech_nodes"),
+        ("Tech", "techs"),
+    ]

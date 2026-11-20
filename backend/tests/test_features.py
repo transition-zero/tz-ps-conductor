@@ -8,11 +8,7 @@ from tests.steps.api_contract_conformance import *  # noqa: F401, F403
 from tests.steps.api_lifecycle import *  # noqa: F401, F403
 from tests.steps.api_problem_documents import *  # noqa: F401, F403
 from tests.steps.app_version import *  # noqa: F401, F403
-from tests.steps.calliope_components import *  # noqa: F401, F403
-from tests.steps.calliope_constraints import *  # noqa: F401, F403
-from tests.steps.calliope_measures import *  # noqa: F401, F403
 from tests.steps.calliope_solve import *  # noqa: F401, F403
-from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
@@ -30,7 +26,6 @@ from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_import_cancellations import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
 from tests.steps.network_timesteps import *  # noqa: F401, F403
-from tests.steps.network_validation import *  # noqa: F401, F403
 from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
