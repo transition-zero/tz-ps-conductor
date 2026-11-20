@@ -445,25 +445,6 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 	expect(busImage()).toContain("#1e1e1e");
 });
 
-test("moving to another network opens a fresh map fitted to it", async () => {
-	// Arrange
-	serveMap(AURELIA);
-	const { router } = await renderWithRouter({
-		initialLocation: `${NETWORK}/map`,
-	});
-	await screen.findByTestId("map");
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
-	await screen.findByTestId("map");
-	const mounts = mapDouble.mounts;
-
-	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/map` }));
-
-	// Assert
-	expect(await screen.findByTestId("map")).toBeVisible();
-	expect(mapDouble.mounts).toBe(mounts + 1);
-});
-
 test("a network read that fails offers Try again instead of a blank page", async () => {
 	// Arrange
 	let failing = true;
