@@ -374,8 +374,11 @@ function pairOf(
 	const family = description.port_families.find(
 		(each) => !each.input && new RegExp(each.pattern).test(output.name),
 	);
-	if (family === undefined) return paired;
-	const member = paired + memberSuffix(family.name, output.name);
+	const pairedFamily = description.port_families.find(
+		(each) => each.input && each.base === paired,
+	);
+	if (family === undefined || pairedFamily === undefined) return paired;
+	const member = pairedFamily.name + memberSuffix(family.name, output.name);
 	return inputs.has(member) ? member : paired;
 }
 
@@ -447,8 +450,8 @@ export function withOutputs(
 	return placed;
 }
 
-// The ranked outputs; where the type ranks none, each one whose input among `inputs`
-// it pairs with.
+// The ranked outputs; where the type ranks none, each one whose input among `fields`
+// it pairs with is in `inputs`.
 export function defaultOutputs(
 	description: ComponentTypeDescription,
 	fields: readonly FieldDescription[],
@@ -456,11 +459,14 @@ export function defaultOutputs(
 ): string[] {
 	const outputs = fields.filter((each) => each.is_output);
 	const ranked = outputs.filter((each) => each.default_rank !== null);
+	const held = new Set(
+		fields.filter((each) => !each.is_output).map((each) => each.name),
+	);
 	return (
 		ranked.length > 0
 			? ranked
 			: outputs.filter((each) => {
-					const input = pairOf(description, each, inputs);
+					const input = pairOf(description, each, held);
 					return input !== null && inputs.has(input);
 				})
 	).map((each) => each.name);
