@@ -404,7 +404,10 @@ function drawChart(
 	const lastStep =
 		xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1;
 	let dragging = false;
-	let pointed: number | undefined;
+	const stepAt = (index: number | null | undefined) =>
+		index === null || index === undefined
+			? undefined
+			: (kept[index] ?? (tailed ? last : undefined));
 	let bandBox: HTMLDivElement | undefined;
 
 	const paintBand = (u: uPlot) => {
@@ -565,13 +568,8 @@ function drawChart(
 				],
 				setCursor: [
 					(u) => {
-						const index = u.cursor.idx;
-						pointed =
-							index === null || index === undefined
-								? undefined
-								: (kept[index] ?? (tailed ? last : undefined));
 						on.onHover(
-							dragging ? undefined : pointed,
+							dragging ? undefined : stepAt(u.cursor.idx),
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},
@@ -602,12 +600,13 @@ function drawChart(
 		pressedAt = event.clientX;
 		on.onHover(undefined, 0);
 	};
+	// From the click's own position: a plot redrawn under a still pointer has no hover.
 	const click = (event: MouseEvent) => {
-		if (
-			Math.abs(event.clientX - pressedAt) < MIN_DRAG &&
-			pointed !== undefined
-		) {
-			on.onStepClick(pointed);
+		const step = stepAt(
+			plot.posToIdx(event.clientX - plot.over.getBoundingClientRect().left),
+		);
+		if (Math.abs(event.clientX - pressedAt) < MIN_DRAG && step !== undefined) {
+			on.onStepClick(step);
 		}
 	};
 	plot.over.addEventListener("click", click);

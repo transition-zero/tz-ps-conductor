@@ -795,13 +795,18 @@ export function ComponentTypeGridPage({
 								(field) => series[field.name]?.[sourced.row.key] !== undefined,
 							)
 							.map((field) => field.name),
-						draftOnly: fields
-							.filter(
-								(field) =>
-									series[field.name]?.[sourced.row.key] !== undefined &&
-									indexed[field.name]?.[sourced.row.key] === undefined,
-							)
-							.map((field) => field.name),
+						// Unknown until the index is read; with no index, every series is
+						// read from the server.
+						draftOnly: seriesIndex.isPending
+							? undefined
+							: fields
+									.filter(
+										(field) =>
+											seriesIndex.isSuccess &&
+											series[field.name]?.[sourced.row.key] !== undefined &&
+											indexed[field.name]?.[sourced.row.key] === undefined,
+									)
+									.map((field) => field.name),
 					}
 				}
 				incoming={incoming}

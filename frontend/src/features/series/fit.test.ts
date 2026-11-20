@@ -2,6 +2,7 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extende
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseCsv } from "./csv";
 import {
+	exactFit,
 	type FitChoices,
 	fitSeries,
 	fitSummary,
@@ -765,4 +766,66 @@ test("a label axis's own labels count as a pasted column of times", () => {
 	// Assert
 	expect(timed).toBe(true);
 	expect(holdsTimes(table, readAxis(["2030-01-01T00:00"]))).toBe(false);
+});
+
+function table(text: string) {
+	const read = readSeriesTable(text);
+	if ("problem" in read) {
+		throw new Error(read.problem);
+	}
+	return read;
+}
+
+test("an axis numbered 0, 1, 2 takes a pasted row of numbers for values, not a time", () => {
+	// Arrange
+	const axis = readAxis(["0", "1", "2"]);
+
+	// Act
+	const lone = holdsTimes(table("1\t0.5"), axis);
+	const headed = holdsTimes(table("Timestep\tES1-solar\n0\t0.4"), axis);
+
+	// Assert
+	expect(lone).toBe(false);
+	expect(headed).toBe(true);
+});
+
+test("a header naming a component with a number heads the table above a row with a time", () => {
+	// Arrange
+	const read = table(
+		"Timestep\t123\n2030-01-01T00:00\t0.5\n2030-01-01T01:00\t0.6",
+	);
+
+	// Act
+	const fitted = exactFit(
+		read,
+		readAxis(["2030-01-01T00:00", "2030-01-01T01:00"]),
+	);
+
+	// Assert
+	expect(fitted?.map(({ header, values }) => [header, values])).toEqual([
+		["123", [0.5, 0.6]],
+	]);
+});
+
+test("a row with a spreadsheet's date in it is never folded into a second header", () => {
+	// Act
+	const read = table("power;time\n;13/01/2030 00:00\n3;13/01/2030 01:00");
+
+	// Assert
+	expect(read.rows.map(({ cells }) => cells)).toEqual([
+		["power", "time"],
+		["", "13/01/2030 00:00"],
+		["3", "13/01/2030 01:00"],
+	]);
+});
+
+test("an exact fit finds a label axis's time column wherever it sits", () => {
+	// Act
+	const fitted = exactFit(
+		table("Value\tTimestep\n0.4\tpeak\n0.5\toff-peak"),
+		readAxis(["peak", "off-peak"]),
+	);
+
+	// Assert
+	expect(fitted?.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
 });

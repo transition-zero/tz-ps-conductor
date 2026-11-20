@@ -331,10 +331,26 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 	);
 }
 
+// A first row naming the time column above a row with a time names its columns too,
+// though a component's name, such as `123`, reads as a value.
+function headsTimes(
+	first: readonly string[],
+	second: readonly string[] | undefined,
+): boolean {
+	return (second ?? []).some(
+		(_, index) =>
+			readsAsTime(cell(second ?? [], index)) &&
+			cell(first, index) !== "" &&
+			!readsAsTime(cell(first, index)),
+	);
+}
+
 /** The first row's names, when it holds no value and no time. */
 export function tableHeaders(table: CsvTable): string[] | undefined {
-	const first = table.rows[0];
-	return first !== undefined && isHeader(first.cells, table.delimiter)
+	const [first, second] = table.rows;
+	return first !== undefined &&
+		(isHeader(first.cells, table.delimiter) ||
+			headsTimes(first.cells, second?.cells))
 		? Array.from({ length: table.columns }, (_, index) =>
 				cell(first.cells, index),
 			)
@@ -358,7 +374,11 @@ export function readSeriesTable(text: string): CsvRead {
 		second === undefined ||
 		third === undefined ||
 		!isHeader(first.cells, table.delimiter) ||
-		!isHeader(second.cells, table.delimiter)
+		!isHeader(second.cells, table.delimiter) ||
+		// A spreadsheet's date in the body's time column makes the second row data.
+		readsAsTime(
+			cell(second.cells, timeColumnOf({ ...table, rows: table.rows.slice(2) })),
+		)
 	) {
 		return table;
 	}
@@ -451,7 +471,10 @@ export function exactFit(
 ): FittedColumn[] | undefined {
 	const positional = byTimestep(table, axis.labels);
 	const parsed = positional ?? table;
-	const time = positional === undefined ? timeColumnOf(parsed) : 0;
+	const time =
+		positional === undefined
+			? (timedColumn(parsed, axis) ?? timeColumnOf(parsed))
+			: 0;
 	const blank = blankColumns(parsed);
 	const values = Array.from(
 		{ length: parsed.columns },
@@ -477,14 +500,26 @@ export function exactFit(
 		: undefined;
 }
 
-// A label axis's own labels count as times.
-export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
-	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
+// A label axis's own labels count as times, but a number only under a header row, as
+// an axis numbered 0, 1, 2… would otherwise take any pasted whole number for a time.
+function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
+	const headed = tableHeaders(table) !== undefined;
+	const row = table.rows[headed ? 1 : 0];
 	const labels = axis.kind === "labels" ? new Set(axis.labels) : undefined;
-	return Array.from({ length: table.columns }, (_, index) => {
+	const found = Array.from({ length: table.columns }, (_, index) => {
 		const text = cell(row?.cells ?? [], index);
-		return readsAsTime(text) || labels?.has(text) === true;
-	}).some(Boolean);
+		return (
+			readsAsTime(text) ||
+			(labels?.has(text) === true &&
+				(headed || readValue(text, table.delimiter) === undefined))
+		);
+	}).indexOf(true);
+	return found === -1 ? undefined : found;
+}
+
+// A table with a column of times beside its values.
+export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
+	return table.columns > 1 && timedColumn(table, axis) !== undefined;
 }
 
 function rowList(rows: readonly number[]): string {
@@ -1066,11 +1101,6 @@ function filledSameWay(
 		: `${formatCount(count)} ${what}s ${verb[1]}, so they are filled the same way.`;
 }
 
-/**
- * The fit's notes in plain sentences, in the order the dialog shows them. With a
- * `column` they include what its own gaps and ends needed; without one, only what holds
- * for the whole file.
- */
 // True where every timestep takes the source's own value at it: nothing converted,
 // matched, filled, held, merged or left out.
 export function isExactFit(fit: Fit, column: FittedColumn): boolean {
@@ -1097,6 +1127,11 @@ export function isExactFit(fit: Fit, column: FittedColumn): boolean {
 	);
 }
 
+/**
+ * The fit's notes in plain sentences, in the order the dialog shows them. With a
+ * `column` they include what its own gaps and ends needed; without one, only what holds
+ * for the whole file.
+ */
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
 	const the = fit.source === undefined ? "the file" : "the source network";

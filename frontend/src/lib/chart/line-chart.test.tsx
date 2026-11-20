@@ -145,6 +145,31 @@ test("a click on the plot names the step under the pointer, and a drag names non
 	expect(onStepClick.mock.calls).toEqual([[2]]);
 });
 
+test("a click with no pointer move before it names the step it lands on", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const onStepClick = vi.fn();
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={["low", "mid", "high", "top"]}
+			values={[1, 2, 3, 4]}
+			label="p_max_pu"
+			onStepClick={onStepClick}
+		/>,
+	);
+	await settle();
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+
+	// Act
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(onStepClick.mock.calls).toEqual([[2]]);
+});
+
 test("dragging across the plot zooms to that range and Reset zoom restores the whole series", async () => {
 	// Arrange
 	const user = userEvent.setup();

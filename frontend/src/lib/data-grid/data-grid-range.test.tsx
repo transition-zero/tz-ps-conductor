@@ -68,6 +68,22 @@ function renderRangeGrid(
 	);
 }
 
+// jsdom has no layout: a viewport from 0 to 300 pixels down with a 40-pixel header.
+function placeViewport() {
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
+		if (this.classList.contains("ag-grid-viewport")) {
+			return new DOMRect(0, 0, 400, 300);
+		}
+		return this.classList.contains("ag-header")
+			? new DOMRect(0, 0, 400, 40)
+			: measure.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = measure;
+	});
+}
+
 // The range as its highlight shows it, in the order the grid shows its rows and
 // columns. A single cell is never highlighted.
 async function highlighted(): Promise<CellRange | undefined> {
@@ -97,14 +113,15 @@ async function highlighted(): Promise<CellRange | undefined> {
 }
 
 describe("selecting", () => {
-	test("a drag held below the grid's last visible row goes on down the rows", async () => {
+	test("a drag held just below the rows goes on down them, frame after frame", async () => {
 		// Arrange
+		placeViewport();
 		renderRangeGrid();
 		await screen.findByTestId(gridTestId.cell("p3", "name"));
-		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 10 });
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
 
 		// Act
-		fireEvent.mouseMove(window, { clientY: 500 });
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 310 });
 
 		// Assert
 		await waitFor(async () =>
@@ -116,23 +133,50 @@ describe("selecting", () => {
 		fireEvent.mouseUp(window);
 	});
 
-	test("a drag held inside the rows shown does not scroll on", async () => {
+	test("a drag held over the sticky header goes on up the rows", async () => {
 		// Arrange
-		const measure = Element.prototype.getBoundingClientRect;
-		Element.prototype.getBoundingClientRect = function () {
-			return this.classList.contains("ag-grid-viewport")
-				? new DOMRect(0, 0, 400, 300)
-				: measure.call(this);
-		};
-		onTestFinished(() => {
-			Element.prototype.getBoundingClientRect = measure;
-		});
+		placeViewport();
 		renderRangeGrid();
 		await screen.findByTestId(gridTestId.cell("p3", "name"));
-		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 10 });
+		fireEvent.mouseDown(cell("p3", "name"), { button: 0, clientY: 200 });
 
 		// Act
-		fireEvent.mouseMove(window, { clientY: 290 });
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 30 });
+
+		// Assert
+		await waitFor(async () =>
+			expect(await highlighted()).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["name"],
+			}),
+		);
+		fireEvent.mouseUp(window);
+	});
+
+	test("a drag whose button was let go outside the window does not scroll on", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 0, clientY: 400 });
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(await highlighted()).toBeUndefined();
+	});
+
+	test("a drag held inside the rows shown does not scroll on", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 290 });
 
 		// Assert
 		await new Promise((resolve) => setTimeout(resolve, 100));

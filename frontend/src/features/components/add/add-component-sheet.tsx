@@ -86,12 +86,13 @@ export interface AddComponentProps {
 }
 
 // `row` is as the draft shows it; `series` names the fields it holds a series for,
-// which a component body cannot carry, and `draftOnly` those the network has not saved.
+// which a component body cannot carry, and `draftOnly` those the network has not saved,
+// undefined until the series index is read.
 export interface SheetSource {
 	mode: "duplicate" | "edit";
 	row: DraftRow;
 	series: readonly string[];
-	draftOnly: readonly string[];
+	draftOnly: readonly string[] | undefined;
 }
 
 type Texts = Readonly<Record<string, string>>;
@@ -371,7 +372,7 @@ function AddComponentForm({
 		{ project: scope.project, network: scope.network, type },
 		source?.row.key ?? "",
 		source?.mode === "duplicate" ? source.series : NO_ATTRIBUTES,
-		source?.draftOnly ?? NO_ATTRIBUTES,
+		source?.mode === "duplicate" ? source.draftOnly : NO_ATTRIBUTES,
 		fallbacks,
 		network.timesteps ?? NO_ATTRIBUTES,
 	);

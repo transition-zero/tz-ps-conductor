@@ -28,7 +28,7 @@ export function useSourceSeries(
 	address: { project: string; network: string; type: string },
 	component: string,
 	attributes: readonly string[],
-	draftOnly: readonly string[],
+	draftOnly: readonly string[] | undefined,
 	fallbacks: Readonly<Record<string, ExtendedFloat | undefined>>,
 	timesteps: readonly string[],
 ): SourceSeries {
@@ -37,7 +37,9 @@ export function useSourceSeries(
 	const whole = (attribute: string) =>
 		draft?.values?.[type]?.[attribute]?.[component];
 	const saved = (attribute: string) =>
-		whole(attribute) === undefined && !draftOnly.includes(attribute);
+		draftOnly !== undefined &&
+		whole(attribute) === undefined &&
+		!draftOnly.includes(attribute);
 	const reads = useQueries({
 		queries: attributes.map((attribute) => ({
 			...seriesQueryOptions({ ...address, attribute, component }),
@@ -53,6 +55,9 @@ export function useSourceSeries(
 			{ values: readonly ExtendedFloat[]; axis: AxisFingerprint }
 		> = {};
 		const failed: string[] = [];
+		if (draftOnly === undefined) {
+			return { state: "reading" };
+		}
 		for (const [index, attribute] of attributes.entries()) {
 			const read = reads[index];
 			if (saved(attribute) && read?.isPending === true) {

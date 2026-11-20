@@ -318,6 +318,11 @@ export function useCellRange<TRow>({
 		// A drag held above or below the rows shown goes on along the rows, faster the
 		// further out the pointer is, so it reaches rows not yet shown.
 		function onWindowMouseMove(event: MouseEvent) {
+			// A button let go outside the window sends no mouseup.
+			if ((event.buttons & 1) === 0) {
+				dragging.current = false;
+				pointerY = undefined;
+			}
 			if (!dragging.current) {
 				return;
 			}

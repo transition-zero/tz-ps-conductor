@@ -1,4 +1,5 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { writeSeriesDraft } from "#/features/components/draft/store";
@@ -398,6 +399,63 @@ test("a duplicate keeps the series that read when another cannot be read, and na
 			sheet.getByTestId(gridTestId.cell("2", "ES1-solar 2")),
 		).toHaveTextContent("0.7"),
 	);
+});
+
+test("a duplicate opened before the series index arrives waits for it, then copies the saved series with its edits", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await held;
+			return {
+				version_id: "v-7",
+				series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
+			};
+		}),
+	);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.9" } } } },
+	});
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	const add = form.getByRole("button", { name: "Add to draft" });
+	expect(add).toBeDisabled();
+
+	// Act
+	release();
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Open the p_max_pu series of ES1-solar 2",
+		}),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: /ES1-solar 2/ }),
+	);
+	await waitFor(() =>
+		expect(
+			sheet.getByTestId(gridTestId.cell("2", "ES1-solar 2")),
+		).toHaveTextContent("0.7"),
+	);
+	expect(
+		sheet.getByTestId(gridTestId.cell("0", "ES1-solar 2")),
+	).toHaveTextContent("0.9");
 });
 
 test("a held series is drawn as a chart in the sheet", async () => {
