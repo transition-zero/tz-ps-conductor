@@ -1776,6 +1776,10 @@ msgstr "Open history"
 msgid "Open History"
 msgstr "Open History"
 
+#: src/features/map/map-menu.tsx
+msgid "Open in inspector"
+msgstr "Open in inspector"
+
 #: src/features/networks/networks-table.tsx
 msgid "Open lines"
 msgstr "Open lines"
@@ -1787,6 +1791,10 @@ msgstr "Open map"
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
+
+#: src/features/map/map-menu.tsx
+msgid "Open row in Components"
+msgstr "Open row in Components"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Open table"
@@ -2041,6 +2049,42 @@ msgstr "Search networks"
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
+
+#: src/features/map/map-menu.tsx
+msgid "Select"
+msgstr "Select"
+
+#: src/features/map/map-menu.tsx
+msgid "Select bus"
+msgstr "Select bus"
+
+#: src/features/map/map-menu.tsx
+msgid "Select generator"
+msgstr "Select generator"
+
+#: src/features/map/map-menu.tsx
+msgid "Select line"
+msgstr "Select line"
+
+#: src/features/map/map-menu.tsx
+msgid "Select link"
+msgstr "Select link"
+
+#: src/features/map/map-menu.tsx
+msgid "Select load"
+msgstr "Select load"
+
+#: src/features/map/map-menu.tsx
+msgid "Select storage unit"
+msgstr "Select storage unit"
+
+#: src/features/map/map-menu.tsx
+msgid "Select store"
+msgstr "Select store"
+
+#: src/features/map/map-menu.tsx
+msgid "Select transformer"
+msgstr "Select transformer"
 
 #: src/components/selection-bar.tsx
 msgid "Selected"
@@ -2568,6 +2612,10 @@ msgstr "You can close this. The import carries on and you will be told when it i
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/map/map-menu.tsx
+msgid "Zoom here"
+msgstr "Zoom here"
 
 #: src/features/map/map-view.tsx
 msgid "Zoom in"

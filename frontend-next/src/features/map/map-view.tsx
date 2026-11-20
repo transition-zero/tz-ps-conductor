@@ -8,6 +8,7 @@ import {
 	type MapRef,
 	type Point,
 } from "@vis.gl/react-maplibre";
+import type { PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
 	type KeyboardEvent,
@@ -28,6 +29,7 @@ import {
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import { MapLegend } from "@/features/map/map-legend";
+import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import {
@@ -38,6 +40,7 @@ import {
 	fitPadding,
 	holds,
 	parseSelected,
+	type Selection,
 	selectedBuses,
 	selectionOf,
 } from "@/features/map/utils";
@@ -50,6 +53,7 @@ import tzIcon from "@/features/shell/tz-icon.svg";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 import {
 	LocateFixedIcon,
 	Maximize2Icon,
@@ -155,6 +159,7 @@ export function MapView({
 	project,
 	name,
 	version,
+	pinned,
 	selected,
 	onSelect,
 }: {
@@ -162,6 +167,7 @@ export function MapView({
 	project: string;
 	name: string;
 	version: string;
+	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
 }) {
@@ -200,6 +206,7 @@ export function MapView({
 		[network, zoom, index, kindsOff, selection],
 	);
 	const openInspector = useInspector((state) => state.open);
+	const [menu, setMenu] = useState<MapMenuTarget | null>(null);
 	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -243,6 +250,93 @@ export function MapView({
 			instance.setMissingStyleImageResolver(null);
 		};
 	}, []);
+	// Not event.features, which can hold the last feature hovered.
+	const pickAt = (
+		point: PointLike,
+	):
+		| { bubble: MapGeoJSONFeature }
+		| { hit: NonNullable<ReturnType<typeof readHits>> }
+		| null => {
+		const ref = map.current;
+		if (ref === null) return null;
+		const [bubble] = ref.getLayer("bubbles")
+			? ref.queryRenderedFeatures(point, { layers: ["bubbles"] })
+			: [];
+		if (bubble) return { bubble };
+		const hit = readHits(
+			network,
+			drawn,
+			ref.queryRenderedFeatures(point, {
+				layers: SELECTABLE.filter((id) => ref.getLayer(id)),
+			}),
+		);
+		return hit ? { hit } : null;
+	};
+	const spotOf = (hit: {
+		layer: string;
+		properties: Record<string, unknown>;
+	}) =>
+		hit.layer === "buses" || hit.layer === "bus-dots"
+			? network.spotById.get(String(hit.properties.name ?? ""))
+			: undefined;
+	const zoomInto = (bubble: MapGeoJSONFeature) => {
+		const ref = map.current;
+		const expansion = bubble.properties.expansion;
+		const now = ref?.getZoom() ?? 0;
+		if (
+			ref === null ||
+			bubble.geometry.type !== "Point" ||
+			typeof expansion !== "number" ||
+			expansion <= now
+		)
+			return;
+		ref.easeTo({
+			center: bubble.geometry.coordinates as [number, number],
+			zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
+		});
+	};
+	const inspect = (next: Selection) => {
+		if (pane.current)
+			openInspector({
+				project,
+				name,
+				version,
+				type: next.type,
+				component: next.name,
+				container: pane.current,
+				onClose: () => onSelect(undefined),
+			});
+		const encoded = `${next.type}/${next.name}`;
+		if (encoded !== selected) onSelect(encoded);
+	};
+	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
+		const rect = pane.current?.getBoundingClientRect();
+		if (!(event instanceof MouseEvent) || rect === undefined) return null;
+		const at = { x: event.clientX, y: event.clientY };
+		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
+		if (picked === null) return null;
+		if ("bubble" in picked)
+			return {
+				at,
+				kind: "bubble",
+				title: network.format.buses(Number(picked.bubble.properties.buses)),
+				onZoom: () => zoomInto(picked.bubble),
+			};
+		const spot = spotOf(picked.hit);
+		if (spot && spot.names.length > 1)
+			return {
+				at,
+				kind: "spot",
+				names: spot.names,
+				title: network.format.buses(spot.names.length),
+			};
+		const selection = selectionOf(
+			network,
+			picked.hit.layer,
+			picked.hit.properties,
+		);
+		return selection && { at, kind: "component", selection };
+	};
 	const bounds = network.bounds ?? undefined;
 	const unplotted = network.hidden;
 
@@ -274,119 +368,121 @@ export function MapView({
 				ref={pane}
 				className={cn("@container relative flex-1", full && "border-t")}
 			>
-				<MapLibre
-					key={`${basemap.attempt}:${basemap.failed}`}
-					ref={attach}
-					mapLib={mapLib}
-					mapStyle={
-						basemap.failed
-							? BASEMAP_FALLBACK
-							: BASEMAP_STYLE[dark ? "dark" : "light"]
-					}
-					locale={{
-						"Map.Title": t`Map`,
-						"AttributionControl.ToggleAttribution": t`Toggle attribution`,
-						"AttributionControl.MapFeedback": t`Map feedback`,
-					}}
-					initialViewState={{
-						bounds,
-						// A getter, read when the map is built: by then the pane has its size.
-						get fitBoundsOptions() {
-							return fitOptions();
-						},
-					}}
-					maxZoom={MAX_ZOOM}
-					maxPitch={0}
-					dragRotate={false}
-					touchPitch={false}
-					attributionControl={{ compact: true }}
-					style={{ position: "absolute", inset: 0 }}
-					interactiveLayerIds={INTERACTIVE}
-					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
-					onMouseMove={(event) => {
-						pointer.current = event.point;
-						if (event.originalEvent.buttons !== 0) setHover(null);
-						else hoverAt(event.point, event.features ?? []);
-					}}
-					onMouseDown={() => setHover(null)}
-					onMouseUp={(event) => {
-						pointer.current = event.point;
-					}}
-					onMouseOut={() => {
-						pointer.current = null;
-						setHover(null);
-					}}
-					onMoveStart={() => setHover(null)}
-					onIdle={() => {
-						const ref = map.current;
-						if (pointer.current === null || ref === null) return;
-						hoverAt(
-							pointer.current,
-							ref.queryRenderedFeatures(pointer.current, {
-								layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
-							}),
-						);
-					}}
-					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
-					onClick={(event) => {
-						// Not event.features, which can hold the last feature hovered.
-						const ref = map.current;
-						if (ref === null) return;
-						const [bubble] = ref.getLayer("bubbles")
-							? ref.queryRenderedFeatures(event.point, { layers: ["bubbles"] })
-							: [];
-						if (bubble === undefined) {
-							const hit = readHits(
-								network,
-								drawn,
-								ref.queryRenderedFeatures(event.point, {
-									layers: SELECTABLE.filter((id) => ref.getLayer(id)),
-								}),
-							);
-							const next = hit
-								? selectionOf(network, hit.layer, hit.properties)
-								: undefined;
-							if (next === null) return;
-							const encoded = next && `${next.type}/${next.name}`;
-							if (next === undefined || encoded === selected) {
-								if (selected !== undefined) onSelect(undefined);
-								return;
-							}
-							if (pane.current)
-								openInspector({
-									project,
-									name,
-									version,
-									type: next.type,
-									component: next.name,
-									container: pane.current,
-									onClose: () => onSelect(undefined),
-								});
-							onSelect(encoded);
-							return;
-						}
-						const expansion = bubble.properties.expansion;
-						const now = ref.getZoom();
-						if (
-							bubble.geometry.type !== "Point" ||
-							typeof expansion !== "number" ||
-							expansion <= now
-						)
-							return;
-						ref.easeTo({
-							center: bubble.geometry.coordinates as [number, number],
-							zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
-						});
-					}}
-					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-					onError={() =>
-						setBasemap((was) =>
-							was.loaded || was.failed ? was : { ...was, failed: true },
-						)
+				<ContextMenu
+					open={menu !== null}
+					onOpenChange={(open, details) =>
+						setMenu(open ? menuAt(details.event) : null)
 					}
 				>
-					<MapLayers drawn={drawn} ink={readInk()} />
-				</MapLibre>
+					<ContextMenuTrigger render={<div className="absolute inset-0" />}>
+						<MapLibre
+							key={`${basemap.attempt}:${basemap.failed}`}
+							ref={attach}
+							mapLib={mapLib}
+							mapStyle={
+								basemap.failed
+									? BASEMAP_FALLBACK
+									: BASEMAP_STYLE[dark ? "dark" : "light"]
+							}
+							locale={{
+								"Map.Title": t`Map`,
+								"AttributionControl.ToggleAttribution": t`Toggle attribution`,
+								"AttributionControl.MapFeedback": t`Map feedback`,
+							}}
+							initialViewState={{
+								bounds,
+								// A getter, read when the map is built: by then the pane has its size.
+								get fitBoundsOptions() {
+									return fitOptions();
+								},
+							}}
+							maxZoom={MAX_ZOOM}
+							maxPitch={0}
+							dragRotate={false}
+							touchPitch={false}
+							attributionControl={{ compact: true }}
+							style={{ position: "absolute", inset: 0 }}
+							interactiveLayerIds={INTERACTIVE}
+							cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
+							onMouseMove={(event) => {
+								pointer.current = event.point;
+								if (event.originalEvent.buttons !== 0) setHover(null);
+								else hoverAt(event.point, event.features ?? []);
+							}}
+							onMouseDown={() => setHover(null)}
+							onMouseUp={(event) => {
+								pointer.current = event.point;
+							}}
+							onMouseOut={() => {
+								pointer.current = null;
+								setHover(null);
+							}}
+							onMoveStart={() => setHover(null)}
+							onIdle={() => {
+								const ref = map.current;
+								if (pointer.current === null || ref === null) return;
+								hoverAt(
+									pointer.current,
+									ref.queryRenderedFeatures(pointer.current, {
+										layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+									}),
+								);
+							}}
+							onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
+							onClick={(event) => {
+								const picked = pickAt(event.point);
+								if (picked === null) {
+									if (selected !== undefined) onSelect(undefined);
+									return;
+								}
+								if ("bubble" in picked) {
+									zoomInto(picked.bubble);
+									return;
+								}
+								const spot = spotOf(picked.hit);
+								if (spot && spot.names.length > 1) {
+									const rect = pane.current?.getBoundingClientRect();
+									setMenu({
+										at: {
+											x: (rect?.left ?? 0) + event.point.x,
+											y: (rect?.top ?? 0) + event.point.y,
+										},
+										kind: "spot",
+										names: spot.names,
+										title: network.format.buses(spot.names.length),
+									});
+									return;
+								}
+								const next = selectionOf(
+									network,
+									picked.hit.layer,
+									picked.hit.properties,
+								);
+								if (next === null) return;
+								if (`${next.type}/${next.name}` === selected)
+									onSelect(undefined);
+								else inspect(next);
+							}}
+							onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
+							onError={() =>
+								setBasemap((was) =>
+									was.loaded || was.failed ? was : { ...was, failed: true },
+								)
+							}
+						>
+							<MapLayers drawn={drawn} ink={readInk()} />
+						</MapLibre>
+					</ContextMenuTrigger>
+					<MapMenu
+						menu={menu}
+						container={section}
+						project={project}
+						name={name}
+						version={pinned}
+						onInspect={inspect}
+						onSelect={(next) => onSelect(`${next.type}/${next.name}`)}
+					/>
+				</ContextMenu>
 				{live && <MapTooltip hover={live} network={network} index={index} />}
 				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
 					<ShowOnMap

@@ -19,6 +19,7 @@ import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -198,12 +199,16 @@ function features(id: string) {
 const named = (id: string, name: string) =>
 	features(id).find((f) => f.properties.name === name);
 
-function click(layer: string, feature: DrawnFeature | undefined) {
+function under(layer: string, feature: DrawnFeature | undefined) {
 	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
 		feature && (options as { layers: string[] }).layers.includes(layer)
 			? [{ ...feature, layer: { id: layer } }]
 			: [],
 	);
+}
+
+function click(layer: string, feature: DrawnFeature | undefined) {
+	under(layer, feature);
 	act(() => {
 		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
 	});
@@ -587,4 +592,206 @@ test("a selected line's buses never join a bubble", async () => {
 		"b055",
 	]);
 	expect(named("branches", "l")?.properties.selected).toBe(true);
+});
+
+function rightClick(layer: string, feature: DrawnFeature | undefined) {
+	under(layer, feature);
+	fireEvent.contextMenu(screen.getByTestId("map"), {
+		clientX: 200,
+		clientY: 200,
+	});
+}
+
+const items = (menu: HTMLElement) =>
+	within(menu)
+		.getAllByRole("menuitem")
+		.map((item) => item.textContent);
+
+test("right-clicking a bus offers Open in inspector, Select bus and Open row in Components", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	rightClick("buses", named("buses", "North"));
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(within(menu).getByText("North")).toBeVisible();
+	expect(items(menu)).toEqual([
+		"Open in inspector",
+		"Select bus",
+		"Open row in Components",
+	]);
+	expect(
+		within(menu).getByRole("menuitem", { name: "Open row in Components" }),
+	).toHaveAttribute("href", "/projects/gb/networks/zonal/components/buses");
+});
+
+test.each([
+	["a line", "branch-hits", "branches", "n-c", "Select line", "lines"],
+	[
+		"a transformer",
+		"branch-hits",
+		"branches",
+		"t",
+		"Select transformer",
+		"transformers",
+	],
+	["a link", "link-lines", "links", "hvdc", "Select link", "links"],
+])(
+	"right-clicking %s offers the same, for its type",
+	async (_, layer, source, name, select, token) => {
+		// Arrange
+		await openMap();
+
+		// Act
+		rightClick(layer, named(source, name));
+
+		// Assert
+		const menu = await screen.findByRole("menu");
+		expect(items(menu)).toEqual([
+			"Open in inspector",
+			select,
+			"Open row in Components",
+		]);
+		expect(
+			within(menu).getByRole("menuitem", { name: "Open row in Components" }),
+		).toHaveAttribute(
+			"href",
+			`/projects/gb/networks/zonal/components/${token}`,
+		);
+	},
+);
+
+test("right-clicking a marker offers its largest component, and an earlier version's row link stays on that version", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/versions/v1/map`, { ...SMALL, version_id: "v1" });
+	const marker = features("markers").find(
+		(f) => f.properties.bus === "North" && f.properties.type === "generator",
+	);
+
+	// Act
+	rightClick("markers", marker);
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(within(menu).getByText("big wind")).toBeVisible();
+	expect(items(menu)).toContain("Select generator");
+	expect(
+		within(menu).getByRole("menuitem", { name: "Open row in Components" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/v1/components/generators",
+	);
+});
+
+test("Open in inspector selects the component and opens its inspector", async () => {
+	// Arrange
+	const { router } = await openMap();
+	rightClick("branch-hits", named("branches", "n-c"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Open in inspector" }),
+	);
+
+	// Assert
+	expect(await inspector("n-c")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("Select bus selects without opening the inspector", async () => {
+	// Arrange
+	const { router } = await openMap();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/North" }),
+	);
+	expect(named("buses", "North")?.properties.selected).toBe(true);
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+});
+
+test("right-clicking a bubble offers Zoom here, which zooms in as a click does", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(`${NETWORK}/map`, networkMap({ buses: DENSE_BUSES }));
+	const [bubble] = features("bubbles");
+	rightClick("bubbles", bubble);
+
+	// Act
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu).getByText(`${bubble?.properties.buses} buses`),
+	).toBeVisible();
+	expect(items(menu)).toEqual(["Zoom here"]);
+	await userEvent.click(
+		within(menu).getByRole("menuitem", { name: "Zoom here" }),
+	);
+
+	// Assert
+	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
+		center: bubble?.geometry.coordinates,
+		zoom: Math.min(Number(bubble?.properties.expansion), 5),
+	});
+});
+
+test("right-clicking the empty map opens no menu", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	rightClick("none", undefined);
+
+	// Assert
+	await act(() => Promise.resolve());
+	expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("clicking buses at one spot lists them, and choosing one opens its inspector", async () => {
+	// Arrange
+	const { router } = await openMap();
+
+	// Act
+	click("buses", named("buses", "Twin A"));
+	const menu = await screen.findByRole("menu");
+	expect(within(menu).getByText("2 buses")).toBeVisible();
+	expect(items(menu)).toEqual(["Twin A", "Twin B"]);
+	await userEvent.click(within(menu).getByRole("menuitem", { name: "Twin B" }));
+
+	// Assert
+	expect(await inspector("Twin B")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/Twin B" });
+});
+
+test("right-clicking buses at one spot lists them too", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	rightClick("bus-dots", named("buses", "Twin A"));
+
+	// Assert
+	expect(items(await screen.findByRole("menu"))).toEqual(["Twin A", "Twin B"]);
+});
+
+test("the menu opens inside Full view", async () => {
+	// Arrange
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+
+	// Act
+	rightClick("buses", named("buses", "North"));
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Map, full view" }),
+	).toContainElement(await screen.findByRole("menu"));
 });
