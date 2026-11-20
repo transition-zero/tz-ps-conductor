@@ -49,7 +49,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
   - **Full:** a hexagon with its name and its markers on an arc above it. A bus is full when it is unclustered and nothing else sits within about 64 px.
   - **Dot:** otherwise.
 
-  A network of 60 buses or fewer draws every bus in full.
+  A network of 60 buses or fewer, counting buses without coordinates, draws every bus in full.
 - **A line** is a solid line in one colour. Once zoomed in, its thickness follows `s_nom`.
 - **Parallel lines** between the same two buses are offset so each shows.
 - **A transformer** is a short line with a transformer symbol at its midpoint. The symbol only shows when the transformer's two buses are both drawn in full.
@@ -71,8 +71,8 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
 Nearby buses are gathered by on-screen distance at the current zoom, not by the zoom number (decision 9):
 
 - A five-bus UK network does not cluster at country zoom. SciGRID-DE does.
-- A **bubble** shows its bus count and is sized by installed MW. It has no carrier ring.
-- Clustering stops at one fixed zoom. The build tunes it on SciGRID-DE and PyPSA-Eur.
+- A **bubble** shows its bus count and is sized by installed MW, never smaller than its count needs. It has no carrier ring.
+- Clustering gathers buses within 52 px and stops after zoom 9, tuned on SciGRID-DE and PyPSA-Eur.
 - **Lines inside one bubble** are hidden.
 - **Lines between two ends** are drawn as one merged line, where an end is a bubble or a lone bus:
   - Its thickness (1–4 px) follows the summed `s_nom` of its lines and transformers plus the summed `p_nom` of its links.
