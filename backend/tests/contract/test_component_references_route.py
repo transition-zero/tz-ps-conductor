@@ -6,7 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     NETWORK,
     PROJECT,
     build_client,

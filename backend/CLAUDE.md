@@ -79,7 +79,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
-To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
+To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/contract/test_cors_route.py`.
 
 ### The gate
 
@@ -108,6 +108,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   production code that should break it, make that change, watch that test fail, then
   restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
   fixture fails to tell two things apart.
+- **An in-process route test replaces a dependency by patching, with `monkeypatch`, what
+  `tz_ps_composer.dependencies` builds it from,** never with `app.dependency_overrides`
+  (owner, #1303 decision 14). The routes import each `get_x()` by name, so a patch of the
+  `get_x()` a route calls reaches nothing.
 - **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
   the only one that installs Calliope. `conftest.py` marks a test `calliope` when its
   file's path holds `calliope`; a test in another file takes `@pytest.mark.calliope`, and
@@ -147,9 +151,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/test_log_export.py` does.
 - **BDD acceptance tests:** app-level behaviour that crosses components, or is a
   user-visible workflow, is a Gherkin scenario, described before it is built. **A new or
-  changed feature goes in `tests/acceptance/`.** `tests/features/` holds only the
-  features not yet converted. Unit tests, including those under `libs/*/tests/`, stay
-  plain pytest.
+  changed feature goes in `tests/acceptance/`,** the only Gherkin suite. Unit tests,
+  including those under `libs/*/tests/`, stay plain pytest.
 
   `tests/acceptance/` uses the four-layer model of acceptance tests from Dave Farley
   (*Continuous Delivery*):
@@ -190,20 +193,17 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
   `/atdd` applies the same rules for TZ engineers.
 
-  Star-import each new steps module in its suite's `test_features.py`; its comment says
-  why. **All step modules of a suite share one namespace,** so a duplicate fixture name
-  or step wording silently overwrites another across the suite: give state fixtures
-  feature-specific names (`series_context`), and define shared wording once. In
-  `tests/features/`, HTTP and library scenarios share no driver: an HTTP scenario names
-  the status code, media type and problem slug it expects.
+  Star-import each new steps module in `tests/acceptance/test_features.py`; its comment
+  says why. **All step modules of the suite share one namespace,** so a duplicate fixture
+  name or step wording silently overwrites another across the suite: give state fixtures
+  feature-specific names (`series_context`), and define shared wording once.
 
-  **A scenario in `tests/features/` names its warehouse by what it keeps, never by its
+  **A route test in `tests/contract/` names its warehouse by what it keeps, never by its
   adapter:** `versioned` or `unversioned`, through the `storage_by_backend` fixture. A
-  step that writes its own config lays it over `default_storage` with
-  `api_client.build_config`, or its scenario leaves the run's warehouse. A scenario that
-  fails under `--versioned-warehouse=postgresql` until a later part of the PostgreSQL
-  warehouse is built is a line of `tests/postgresql_expected_failures.txt`, under its
-  reason.
+  test that writes its own config lays it over `default_storage` with
+  `api_client.build_config`, or it leaves the run's warehouse. A test that fails under
+  `--versioned-warehouse=postgresql` until a later part of the PostgreSQL warehouse is
+  built is a line of `tests/postgresql_expected_failures.txt`, under its reason.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse contract
   suite reads `keeps_every_version` and asserts the fixed answers a `NON_VERSIONED` backend
   gives.
@@ -358,7 +358,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 ### HTTP resources
 
 `contracts/openapi/core-api.yaml` states each route's path, body, status codes and
-problem types, and `tests/features/api_contract_conformance.feature` fails when the
+problem types, and `tests/contract/api_contract_conformance.py` fails when the
 routes and the contract disagree. Each route's `description` in `tz_ps_http/routes.py`
 and the docstrings of the `Project` and `Network` methods it calls say the rest. This
 section keeps only what none of them states.

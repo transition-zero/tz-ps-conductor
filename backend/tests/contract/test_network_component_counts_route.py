@@ -4,7 +4,14 @@ from contextlib import ExitStack
 
 from tz_ps_models import ComponentModel, NetworkModel
 
-from tests.steps.api_client import NETWORK, PROJECT, build_client, create_project, get, network_url
+from tests.support.api_client import (
+    NETWORK,
+    PROJECT,
+    build_client,
+    create_project,
+    get,
+    network_url,
+)
 from tz_ps_composer.dependencies import get_warehouse
 
 
