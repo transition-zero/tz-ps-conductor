@@ -640,6 +640,7 @@ export function drawZoom(
 	index: ReturnType<typeof clusterIndex>,
 	hidden: ReadonlySet<MapKind> = new Set(),
 	selected: Selection | null = null,
+	keep: ReadonlySet<string> = new Set(),
 ) {
 	const picked = (type: string, name: string) =>
 		selected?.type === type && selected.name === name;
@@ -705,7 +706,6 @@ export function drawZoom(
 	near.finish();
 	const crowded = ([x, y]: Position) =>
 		near.within(x, y, FULL_SPACING_PX).length > 1;
-	const keep = selectedBuses(network, selected);
 	const full = new Set(
 		lone
 			.filter(
