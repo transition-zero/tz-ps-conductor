@@ -487,13 +487,10 @@ export function MapView({
 			<ResizablePanelGroup
 				orientation="vertical"
 				className={cn("min-h-0 flex-1", full && "border-t")}
-				onLayoutChanged={(layout, meta) => {
-					const group = pane.current?.closest<HTMLElement>(
-						"[data-slot=resizable-panel-group]",
-					);
-					const share = layout["table-pane"];
-					if (!meta.isUserInteraction || !group || share === undefined) return;
-					const settled = settleTable((share / 100) * group.offsetHeight);
+				onLayoutChanged={(_, meta) => {
+					const px = table.current?.getSize().inPixels;
+					if (!meta.isUserInteraction || px === undefined) return;
+					const settled = settleTable(px);
 					useMapLayout.setState(settled);
 					if (settled.split === false) section.current?.focus();
 				}}
