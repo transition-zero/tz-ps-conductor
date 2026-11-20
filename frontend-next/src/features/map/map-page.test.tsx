@@ -17,6 +17,7 @@ import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAP_FONT,
+	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { MapPage } from "@/features/map/map-page";
@@ -474,7 +475,7 @@ test("the plain background drawn after a basemap failure stays the same style ac
 	expect(mapDouble.props?.mapStyle).toBe(fallback);
 });
 
-test("the map's own text is set in Figtree, falling back to the style's glyphs", async () => {
+test("the map's own text is set in bold Figtree, falling back to the style's glyphs", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -485,17 +486,21 @@ test("the map's own text is set in Figtree, falling back to the style's glyphs",
 		const layout = (layer as { layout?: Record<string, unknown> }).layout;
 		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
 	});
-	const glyphs = mapDouble.props?.transformRequest?.(
-		`https://example.test/fonts/${MAP_FONT},Noto Sans Bold/0-255.pbf`,
-		"Glyphs" as ResourceType,
+	const glyphs = [MAP_FONT_BOLD, MAP_FONT].map((font) =>
+		mapDouble.props?.transformRequest?.(
+			`https://example.test/fonts/${font},Noto Sans Bold/0-255.pbf`,
+			"Glyphs" as ResourceType,
+		),
 	);
 
 	// Assert
 	expect(texts.length).toBeGreaterThan(0);
-	for (const font of texts) expect(font).toEqual([MAP_FONT, "Noto Sans Bold"]);
-	expect(glyphs).toEqual({
-		url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf",
-	});
+	for (const font of texts)
+		expect(font).toEqual([MAP_FONT_BOLD, "Noto Sans Bold"]);
+	expect(glyphs).toEqual([
+		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
+		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
+	]);
 });
 
 test("a change of theme draws the map in the stylesheet's dark type colours", async () => {

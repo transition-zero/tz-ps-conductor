@@ -24,6 +24,7 @@ import {
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
 	MAP_FONT,
+	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
@@ -223,7 +224,11 @@ export function MapView({
 					}
 					transformRequest={(url, type) =>
 						type === "Glyphs"
-							? { url: url.replace(`${MAP_FONT},`, "") }
+							? {
+									url: url
+										.replace(`${MAP_FONT_BOLD},`, "")
+										.replace(`${MAP_FONT},`, ""),
+								}
 							: undefined
 					}
 					locale={{
