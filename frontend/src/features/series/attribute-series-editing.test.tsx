@@ -730,6 +730,29 @@ test("a refusal names the column it concerns", async () => {
 	).toBeInTheDocument();
 });
 
+test("a paste on the page with no cell selected opens Import a sheet with the pasted rows", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		["timestep\tES1-solar", ...LABELS.map((label) => `${label}\t0.4`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Import 1 series" }),
+	).toBeEnabled();
+});
+
 test("a click on the chart moves the grid to that timestep", async () => {
 	// Arrange
 	const restoreBox = stubChartBox(600, 160);

@@ -71,6 +71,7 @@ import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
 import { seriesHeader, writeSeriesCsv } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
+import { usePastedFile } from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -285,6 +286,8 @@ function SeriesBoard({
 		sources,
 	});
 	const [uploading, setUploading] = useState(false);
+	const [pasted, setPasted] = useState<File>();
+	const area = useRef<HTMLDivElement>(null);
 	const [copying, setCopying] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [unsaved, setUnsaved] = useState<{
@@ -305,6 +308,15 @@ function SeriesBoard({
 		cellCount > 0 && !created
 			? setUnsaved({ action, step: "ask" })
 			: proceed(action);
+	usePastedFile(
+		area,
+		readOnly
+			? undefined
+			: (file) => {
+					setPasted(file);
+					begin("load");
+				},
+	);
 	const baseVersion = draft?.baseVersion ?? network.version_id;
 	const base =
 		baseVersion == null
@@ -348,7 +360,7 @@ function SeriesBoard({
 		(held === undefined || saved !== undefined);
 
 	return (
-		<>
+		<div ref={area} className="contents">
 			<PanelHeader
 				network={network}
 				field={field}
@@ -545,8 +557,14 @@ function SeriesBoard({
 						held={saved}
 						fallback={column.fallback}
 						{...(created && { intoDraft })}
+						{...(pasted !== undefined && { pasted })}
 						open={uploading}
-						onOpenChange={setUploading}
+						onOpenChange={(open) => {
+							setUploading(open);
+							if (!open) {
+								setPasted(undefined);
+							}
+						}}
 					/>
 					<CopySeriesDialog
 						network={network}
@@ -559,7 +577,7 @@ function SeriesBoard({
 					/>
 				</>
 			)}
-		</>
+		</div>
 	);
 }
 

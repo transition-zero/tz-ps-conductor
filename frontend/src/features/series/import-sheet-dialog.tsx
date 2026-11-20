@@ -76,6 +76,8 @@ interface ImportSheetDialogProps {
 	held: Readonly<Record<string, number>>;
 	// The version the index was read at, which the write must still find current.
 	version: string;
+	// A paste read as the file, as a drop is.
+	pasted?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -136,6 +138,7 @@ function ImportSheet({
 	unsaved = NO_NAMES,
 	held,
 	version,
+	pasted,
 	over,
 	receive,
 	onSubmittingChange,
@@ -262,6 +265,12 @@ function ImportSheet({
 		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	useEffect(() => {
+		if (pasted !== undefined) {
+			load(pasted);
+		}
+	}, [pasted]);
 
 	const { file, table, time, targets, years, between, finer } = useStore(
 		form.store,

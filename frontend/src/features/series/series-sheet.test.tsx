@@ -115,6 +115,27 @@ test("an input series on the current version opens the editable panel, read at t
 	expect(sheet.queryByRole("link", { name: /in grid$/ })).toBeNull();
 });
 
+test("a paste into the sheet with no cell selected opens Load from CSV with the pasted rows", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+
+	// Act
+	await userEvent.paste(
+		["time\tpv", ...LABELS.map((label, index) => `${label}\t${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog", { name: /^Load / }));
+	expect(
+		await dialog.findByRole("button", { name: "Load 3 values" }),
+	).toBeEnabled();
+});
+
 test("a held series is drawn as a chart in the sheet", async () => {
 	// Arrange
 	arrangeSeries();

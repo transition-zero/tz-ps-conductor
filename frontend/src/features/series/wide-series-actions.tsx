@@ -6,7 +6,7 @@ import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { savedName } from "#/features/components/draft/record";
 import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { readProblem } from "#/features/forms/problem";
@@ -16,6 +16,7 @@ import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
+import { usePastedFile } from "./pasted-file";
 import type { SeriesCells } from "./series-draft";
 import { outputTable } from "./track-series";
 
@@ -132,6 +133,7 @@ export function ImportSheetButton({
 	unsaved,
 	held,
 	version,
+	pasteScope,
 }: {
 	network: Network;
 	type: string;
@@ -141,8 +143,21 @@ export function ImportSheetButton({
 	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
+	// Where a paste no grid takes opens the dialog with the pasted rows.
+	pasteScope: RefObject<HTMLElement | null>;
 }) {
 	const [open, setOpen] = useState(false);
+	const [pasted, setPasted] = useState<File>();
+	usePastedFile(
+		pasteScope,
+		(network.timesteps ?? []).length === 0
+			? undefined
+			: (file) => {
+					setPasted(file);
+					setOpen(true);
+				},
+		true,
+	);
 	return (
 		<>
 			<Button
@@ -163,8 +178,14 @@ export function ImportSheetButton({
 				{...(unsaved !== undefined && { unsaved })}
 				held={held}
 				version={version}
+				{...(pasted !== undefined && { pasted })}
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) {
+						setPasted(undefined);
+					}
+				}}
 			/>
 		</>
 	);

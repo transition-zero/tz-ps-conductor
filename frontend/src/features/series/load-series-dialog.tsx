@@ -63,6 +63,8 @@ interface LoadSeriesDialogProps {
 	// Where given, the loaded series goes back to the form that opened the dialog, which
 	// shows it, so nothing is written or announced.
 	intoForm?: (values: ExtendedFloat[]) => void;
+	// A paste read as the file, as a drop is.
+	pasted?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -197,6 +199,7 @@ function LoadSeries({
 	fallback,
 	intoDraft,
 	intoForm,
+	pasted,
 	over,
 	receive,
 	onSubmittingChange,
@@ -301,6 +304,12 @@ function LoadSeries({
 		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	useEffect(() => {
+		if (pasted !== undefined) {
+			load(pasted);
+		}
+	}, [pasted]);
 
 	const { file, table, time, value, years, between, finer } = useStore(
 		form.store,

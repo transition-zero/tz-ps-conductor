@@ -945,6 +945,7 @@ function SeriesSetBoard({
 
 	const [range, setRange] = useState<CellRange>();
 	const grid = useRef<DataGridHandle>(null);
+	const board = useRef<HTMLDivElement>(null);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (selected: CellRange): DataGridMenuItem[] =>
@@ -969,7 +970,7 @@ function SeriesSetBoard({
 
 	return (
 		<>
-			<PageBody>
+			<PageBody ref={board}>
 				{header}
 				{filters}
 				{failed.isError ? (
@@ -1065,6 +1066,7 @@ function SeriesSetBoard({
 												unsaved={[...created]}
 												held={held}
 												version={indexVersion}
+												pasteScope={board}
 											/>
 										)}
 									</>
