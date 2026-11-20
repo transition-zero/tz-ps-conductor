@@ -584,7 +584,14 @@ export function MapView({
 						}}
 					/>
 				</ContextMenu>
-				{live && <MapTooltip hover={live} network={network} index={index} />}
+				{live && (
+					<MapTooltip
+						hover={live}
+						network={network}
+						index={index}
+						container={pane}
+					/>
+				)}
 				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
 					<ShowOnMap
 						hidden={kindsOff}
@@ -640,10 +647,10 @@ export function MapView({
 				</div>
 				<div
 					className={cn(
-						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
+						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float transition-all ease-out-quint motion-reduce:transition-none",
 						inspecting
-							? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
-							: "end-3",
+							? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
+							: "end-3 duration-400",
 					)}
 				>
 					<Button
