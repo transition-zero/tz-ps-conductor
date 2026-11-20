@@ -6,6 +6,7 @@ from tests.acceptance.steps.calliope_components import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_constraints import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_file_imports import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_measures import *  # noqa: F401, F403
+from tests.acceptance.steps.calliope_solve import *  # noqa: F401, F403
 from tests.acceptance.steps.capabilities import *  # noqa: F401, F403
 from tests.acceptance.steps.component_change_sets import *  # noqa: F401, F403
 from tests.acceptance.steps.component_handles import *  # noqa: F401, F403

@@ -24,7 +24,7 @@ class TemplateComponent:
 
 @dataclass(frozen=True)
 class Reference:
-    """What PyPSA answers for a template, solved by PyPSA alone."""
+    """What the template's framework answers for it, solved by that framework alone."""
 
     objective: float | None = None
     prices: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
@@ -691,7 +691,17 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "unequal weightings": _UNEQUAL_WEIGHTINGS,
     "varying weightings": _VARYING_WEIGHTINGS,
     "national scale": FileTemplate(
-        "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc"
+        "Calliope",
+        BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc",
+        reference=Reference(objective=277048.47863920795),
+    ),
+    "urban scale": FileTemplate(
+        "Calliope",
+        BACKEND / "tests" / "fixtures" / "calliope" / "urban_scale.nc",
+        reference=Reference(objective=842.337196706969),
+    ),
+    "transmission only": FileTemplate(
+        "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "transmission_only_outputs.nc"
     ),
 }
 

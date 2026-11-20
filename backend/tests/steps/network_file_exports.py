@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pypsa
 import pytest
@@ -18,9 +19,18 @@ from starlette.requests import ClientDisconnect
 from starlette.types import Message, Scope
 from tz_ps_http.routes import get_export_executor_dependency
 
-from tests.steps.api_client import build_client, get
+from tests.steps.api_client import (
+    build_client,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    poll_until_terminal,
+    post,
+    put,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tests.steps.calliope_solve import CalliopeSolveContext
 from tests.steps.network_file_uploads import FRAMEWORK_BY_FORMAT, PYPSA_NETCDF, _upload
 from tests.support.network_files import FIXTURES, read_upload
 from tests.support.waits import wait_until
@@ -350,3 +360,115 @@ def _(export_context: ExportContext, calliope_solve_context: CalliopeSolveContex
 @then("no export is waiting")
 def _(held_exports: HeldExports) -> None:
     assert held_exports.export_ids == []
+
+
+_NOTEBOOK_TIMESTEPS = tuple(f"2005-01-0{day} {hour:02d}:00" for day in (1, 2) for hour in range(24))
+_NOTEBOOK_DEMAND = "demand_power@region2"
+_CALLIOPE_URL_TOKENS = {
+    "Global": "globals",
+    "Node": "nodes",
+    "Tech": "techs",
+    "TechNode": "tech_nodes",
+}
+# The notebook's two-region model: a gas plant in region1 serving demand in region2 over
+# one transmission line, so ac has no TechNode. Calliope builds no model without an input
+# that varies over time, so the demand is written as a series after the components.
+_NOTEBOOK_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "Global", "name": "global", "objective": "min_cost_optimisation"},
+    {"component_type": "Node", "name": "region1", "latitude": 40.0, "longitude": -2.0},
+    {"component_type": "Node", "name": "region2", "latitude": 40.0, "longitude": 1.0},
+    {
+        "component_type": "Tech",
+        "name": "ccgt",
+        "base_tech": "supply",
+        "carrier_out[carriers=power]": True,
+        "flow_out_eff": 0.5,
+        "cost_flow_cap[costs=monetary]": 750.0,
+        "cost_flow_out[costs=monetary]": 0.02,
+    },
+    {
+        "component_type": "Tech",
+        "name": "demand_power",
+        "base_tech": "demand",
+        "carrier_in[carriers=power]": True,
+    },
+    {
+        "component_type": "Tech",
+        "name": "ac",
+        "base_tech": "transmission",
+        "carrier_in[carriers=power]": True,
+        "carrier_out[carriers=power]": True,
+        "link_from": "region1",
+        "link_to": "region2",
+        "flow_cap_max": 10000.0,
+    },
+    {
+        "component_type": "TechNode",
+        "name": "ccgt@region1",
+        "tech": "ccgt",
+        "node": "region1",
+        "flow_cap_max": 30000.0,
+    },
+    {
+        "component_type": "TechNode",
+        "name": _NOTEBOOK_DEMAND,
+        "tech": "demand_power",
+        "node": "region2",
+    },
+)
+
+
+@dataclass
+class CalliopeSolveContext:
+    run: dict[str, Any] = field(default_factory=dict)
+
+
+@pytest.fixture
+def calliope_solve_context() -> CalliopeSolveContext:
+    return CalliopeSolveContext()
+
+
+@given("the notebook network with its demand as a series, as the two-region notebook builds it")
+def _(lifecycle_context: LifecycleContext) -> None:
+    if lifecycle_context.client is None:
+        lifecycle_context.client = build_client(lifecycle_context.stack)
+    client = lifecycle_context.client
+    assert create_project(client).status_code == 201
+    created = create_network(client, framework="calliope", timesteps=_NOTEBOOK_TIMESTEPS)
+    assert created.status_code == 201, created.json()
+    for body in _NOTEBOOK_COMPONENTS:
+        url = components_url(_CALLIOPE_URL_TOKENS[body["component_type"]])
+        written = post(client, url, body)
+        assert written.status_code == 201, written.json()
+    url = f"{network_url()}/series/tech_nodes/sink_use_equals/{_NOTEBOOK_DEMAND}"
+    demand = put(client, url, {"values": [1000.0] * len(_NOTEBOOK_TIMESTEPS)})
+    assert demand.status_code == 200, demand.json()
+
+
+@given(parsers.re(r"Global ensure_feasibility (?P<setting>true|false)$"))
+def _(lifecycle_context: LifecycleContext, setting: str) -> None:
+    operation = {
+        "op": "update",
+        "type": "globals",
+        "name": "global",
+        "body": {"ensure_feasibility": setting == "true"},
+    }
+    patched = post(
+        _client(lifecycle_context),
+        f"{network_url()}/components:batch",
+        {"operations": [operation]},
+    )
+    assert patched.status_code == 200, patched.json()
+
+
+@when("a client submits a run for the Calliope network and polls it to completion")
+def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    submitted = post(_client(lifecycle_context), f"{network_url()}/runs")
+    assert submitted.status_code == 202, submitted.json()
+    run_id = submitted.json()["id"]
+    calliope_solve_context.run = poll_until_terminal(_client(lifecycle_context), run_id).json()
+
+
+@then("the Calliope run succeeds")
+def _(calliope_solve_context: CalliopeSolveContext) -> None:
+    assert calliope_solve_context.run["status"] == "succeeded", calliope_solve_context.run
