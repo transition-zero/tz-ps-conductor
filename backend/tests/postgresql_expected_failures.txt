@@ -12,11 +12,15 @@ test_a_run_solved_before_its_network_is_renamed_still_reports_its_results
 test_every_version_moves_with_the_network_and_the_rename_is_a_version_of_its_own
 
 ## the PostgreSQL warehouse keeps no run values yet (decision 29 of the expressions design)
+test_a_calliope_constraint_with_a_row_per_snapshot_keeps_its_written_left_side_in_each_snapshot
+test_a_calliope_run_lists_a_constraint_it_kept_no_values_of_by_cell_with_no_value_slack_or_dual
+test_a_calliope_run_reports_where_a_constraint_with_a_row_per_snapshot_binds_with_a_dual_in_each_snapshot
+test_a_calliope_runs_builtins_come_from_its_own_solve
+test_a_calliope_runs_measures_group_and_filter_by_each_components_tech_and_node
+test_a_derived_value_reads_a_measure_and_a_reference_one_step_away
+test_components_of_different_types_that_share_a_name_are_counted_apart
+test_the_builtins_give_pypsas_own_numbers
 test_a_cell_a_component_leaves_at_one_timestep_is_a_gap_in_that_timesteps_place
-test_a_change_of_the_derived_values_keeps_a_solves_run_values
-test_a_derived_value_reads_measures_and_a_reference_one_step_away
-test_components_of_different_types_that_share_a_name_stay_separate_rows
-test_the_builtins_give_pypsas_own_numbers_on_the_threenode_network
 test_a_constraint_with_a_row_per_component_reports_each_components_dual_and_whether_it_binds
 test_a_constraint_with_a_row_per_timestep_reports_a_dual_and_whether_it_binds_at_each_one
 test_a_measure_over_time_holds_each_groups_value_in_each_snapshot
@@ -24,15 +28,8 @@ test_a_measure_is_summed_over_the_components_of_each_carrier_and_bus
 test_a_capacity_holds_one_value_for_the_whole_run_and_none_in_each_snapshot
 test_a_measure_narrowed_to_one_carrier_holds_only_that_carriers_components
 test_a_link_supplies_the_bus_it_delivers_into_and_withdraws_from_the_bus_it_draws_on
-test_a_versioned_warehouse_keeps_the_measures_a_run_computes
-test_a_calliope_run_lists_a_constraint_it_kept_no_percell_values_of_with_no_dual
-test_a_calliope_constraint_with_a_row_per_timestep_keeps_its_written_left_side_at_each_timestep
 test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant beside a variable-Generator.p_nom + 5 >= 45-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
 test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant alone on the left-45 <= Generator.p_nom + 5-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
-test_a_calliope_run_reports_where_a_pertimestep_constraint_binds_with_a_value_slack_and_dual_at_each_timestep
-test_a_calliope_runs_measures_and_capacity_factor_come_from_its_own_solve
-test_a_calliope_runs_measures_are_in_calliopes_own_units_unscaled
-test_a_calliope_runs_measures_group_and_filter_by_each_technodes_tech_and_node
 test_a_sum_over_time_of_a_power_is_an_energy
 test_a_sum_over_time_of_an_energy_times_a_price_is_counted_once
 test_the_total_of_a_powers_row_is_an_energy
