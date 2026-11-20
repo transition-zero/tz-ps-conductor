@@ -28,6 +28,15 @@ import {
 	toColDefs,
 } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
+import {
+	type PastedCell,
+	type PasteTarget,
+	pastedCells,
+} from "@/components/data-grid/paste";
+import {
+	type DataGridMenuItem,
+	RangeMenu,
+} from "@/components/data-grid/range-menu";
 import { gridEdition } from "@/components/data-grid/register";
 import {
 	gridTheme,
@@ -100,6 +109,14 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
 	// browser, whose own use of it is to bookmark the page.
 	onCellRangeFillDown?: (range: CellRange) => void;
+	// Space on a range of two or more cells. Answers whether it took the key; if not,
+	// Space goes on to the focused cell as usual.
+	onCellRangeSpace?: (range: CellRange) => boolean;
+	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
+	// top-left or the focused cell, and how many fell past the grid's edge.
+	onPaste?: (cells: PastedCell[], dropped: number) => void;
+	// The page's groups of items in the range's right-click menu, after the grid's own.
+	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -148,6 +165,9 @@ export function DataGrid<TRow>({
 	cellRange = false,
 	onCellRangeClear,
 	onCellRangeFillDown,
+	onCellRangeSpace,
+	onPaste,
+	menuItems,
 	ref,
 }: DataGridProps<TRow>) {
 	const { t } = useLingui();
@@ -171,7 +191,14 @@ export function DataGrid<TRow>({
 			),
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
+		onSpace: onCellRangeSpace,
 	});
+	const paste =
+		onPaste &&
+		((text: string, target: PasteTarget) => {
+			const { cells, dropped } = pastedCells(text, target);
+			onPaste(cells, dropped);
+		});
 	const defaultColumn = useMemo(
 		() =>
 			range.cellClassRules === undefined
@@ -270,10 +297,22 @@ export function DataGrid<TRow>({
 		return <>{empty}</>;
 	}
 
-	return (
+	const area = (
 		<div
 			data-grid=""
 			ref={range.attach}
+			onPaste={
+				paste &&
+				((event) => {
+					const target = range.pasteTarget();
+					const typing =
+						event.target instanceof HTMLInputElement ||
+						event.target instanceof HTMLTextAreaElement;
+					if (target === undefined || typing) return;
+					event.preventDefault();
+					paste(event.clipboardData.getData("text/plain"), target);
+				})
+			}
 			className={cn(
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
@@ -381,6 +420,21 @@ export function DataGrid<TRow>({
 				}}
 			/>
 		</div>
+	);
+
+	return cellRange ? (
+		<RangeMenu
+			area={area}
+			current={range.current}
+			pasteTarget={range.pasteTarget}
+			onCopy={() => range.copy(false)}
+			onPaste={paste}
+			onClear={onCellRangeClear}
+			onFillDown={onCellRangeFillDown}
+			groups={menuItems}
+		/>
+	) : (
+		area
 	);
 }
 

@@ -14,6 +14,7 @@ import {
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
 import { columnId, type DataGridColumn } from "@/components/data-grid/columns";
+import type { PasteTarget } from "@/components/data-grid/paste";
 
 export interface CellRange {
 	rowIds: string[];
@@ -99,6 +100,15 @@ function reported(api: GridApi, store: CellRangeStore): CellRange | undefined {
 	return rangeOf(api, store) ?? focusedRange(api);
 }
 
+function shownFrom(api: GridApi, rowIndex: number): string[] {
+	const ids: string[] = [];
+	for (let index = rowIndex; index < api.getDisplayedRowCount(); index++) {
+		const id = api.getDisplayedRowAtIndex(index)?.id;
+		if (id !== undefined) ids.push(id);
+	}
+	return ids;
+}
+
 function cellText<TRow>(
 	api: GridApi<TRow>,
 	rowId: string,
@@ -144,6 +154,7 @@ interface CellRangeOptions<TRow> {
 	onCopied: (cells: number, copied: boolean) => void;
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
+	onSpace: ((range: CellRange) => boolean) | undefined;
 }
 
 const EDGES = {
@@ -160,6 +171,7 @@ export function useCellRange<TRow>({
 	onCopied,
 	onClear,
 	onFillDown,
+	onSpace,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
 		cellRangeStore(() => rangeColumnIds(api()), {
@@ -167,9 +179,9 @@ export function useCellRange<TRow>({
 			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
 		}),
 	);
-	const latest = useRef({ columns, onCopied, onClear, onFillDown });
+	const latest = useRef({ columns, onCopied, onClear, onFillDown, onSpace });
 	useLayoutEffect(() => {
-		latest.current = { columns, onCopied, onClear, onFillDown };
+		latest.current = { columns, onCopied, onClear, onFillDown, onSpace };
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
@@ -290,6 +302,26 @@ export function useCellRange<TRow>({
 			dragging.current = false;
 		}
 
+		// Off the range's columns the event stops here, so the menu around the grid
+		// never opens. Outside the range the clicked cell becomes the range, as in a
+		// spreadsheet.
+		function onContextMenu(event: MouseEvent) {
+			const grid = api();
+			const coord = rangeCell(event);
+			if (grid === undefined || coord === undefined) {
+				event.stopPropagation();
+				return;
+			}
+			const shown = store.rectangle();
+			const inside =
+				shown?.rowIndices.includes(coord.rowIndex) &&
+				shown.colIds.includes(coord.colId);
+			if (!inside) {
+				grid.setFocusedCell(coord.rowIndex, coord.colId);
+				changed(store.startAt(coord));
+			}
+		}
+
 		function onKeyDown(event: KeyboardEvent) {
 			const grid = api();
 			if (
@@ -302,7 +334,16 @@ export function useCellRange<TRow>({
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
 			const key = event.key.toLowerCase();
 			const step = ARROWS[event.key];
-			const { onClear: clear, onFillDown: fillDown } = latest.current;
+			const {
+				onClear: clear,
+				onFillDown: fillDown,
+				onSpace: space,
+			} = latest.current;
+			// A single cell's Space is the cell's own, as a true/false cell flips with it.
+			const spaced =
+				space !== undefined && !command && event.key === " "
+					? rangeOf(grid, store)
+					: undefined;
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
@@ -317,6 +358,12 @@ export function useCellRange<TRow>({
 			) {
 				const range = reported(grid, store);
 				if (range !== undefined) clear(range);
+			} else if (
+				spaced !== undefined &&
+				spaced.rowIds.length * spaced.colIds.length > 1 &&
+				space?.(spaced) === true
+			) {
+				// Taken by `space`.
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
@@ -360,6 +407,39 @@ export function useCellRange<TRow>({
 					changed(store.clear());
 				}
 			},
+			copy(headers: boolean) {
+				const grid = api();
+				if (grid !== undefined) copyRange(grid, headers);
+			},
+			// The range, or else the focused cell: what the menu acts on.
+			current(): CellRange | undefined {
+				const grid = api();
+				return grid === undefined ? undefined : reported(grid, store);
+			},
+			pasteTarget(): PasteTarget | undefined {
+				const grid = api();
+				if (grid === undefined) return undefined;
+				const range = rangeOf(grid, store);
+				const top = store.rectangle()?.rowIndices[0];
+				const start =
+					range === undefined || top === undefined
+						? focusedCoord(grid)
+						: { rowIndex: top, colId: range.colIds[0] ?? "" };
+				const rowId =
+					start === undefined
+						? undefined
+						: grid.getDisplayedRowAtIndex(start.rowIndex)?.id;
+				if (start === undefined || rowId === undefined) return undefined;
+				const ids = rangeColumnIds(grid);
+				return {
+					at: { rowId, colId: start.colId },
+					rows: shownFrom(grid, start.rowIndex),
+					columns: ids.includes(start.colId)
+						? ids.slice(ids.indexOf(start.colId))
+						: [],
+					range,
+				};
+			},
 			// Native listeners on the element around the grid. The key listener captures,
 			// so a key the range takes never reaches the grid's own navigation.
 			attach(element: HTMLElement | null) {
@@ -367,11 +447,13 @@ export function useCellRange<TRow>({
 				element.addEventListener("mousedown", onMouseDown);
 				element.addEventListener("mouseover", onMouseOver);
 				element.addEventListener("keydown", onKeyDown, true);
+				element.addEventListener("contextmenu", onContextMenu);
 				window.addEventListener("mouseup", onMouseUp);
 				return () => {
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
+					element.removeEventListener("contextmenu", onContextMenu);
 					window.removeEventListener("mouseup", onMouseUp);
 				};
 			},

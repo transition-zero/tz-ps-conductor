@@ -13,6 +13,7 @@ import {
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { CellRange, PastedCell } from "@/components/data-grid";
 import type { DraftRow } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
@@ -485,12 +486,6 @@ export function referenceTargets(
 	});
 }
 
-export interface GridCell {
-	rowId: string;
-	colId: string;
-	text: string;
-}
-
 export interface CellWrite {
 	row: DraftRow;
 	field: string;
@@ -505,7 +500,7 @@ export interface SkippedCells {
 
 // A name is never written, and is not listed. A deleted row is listed once.
 export function planCells(
-	cells: readonly GridCell[],
+	cells: readonly PastedCell[],
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
@@ -564,7 +559,7 @@ export function filledCells(
 	{ rowIds, colIds }: { rowIds: readonly string[]; colIds: readonly string[] },
 	rows: readonly DraftRow[],
 	series: TypeSeries,
-): GridCell[] {
+): PastedCell[] {
 	const [first, ...below] = rowIds;
 	const source = rows.find((row) => row.key === first);
 	if (source === undefined) return [];
@@ -573,5 +568,61 @@ export function filledCells(
 		return text === undefined
 			? []
 			: below.map((rowId) => ({ rowId, colId, text }));
+	});
+}
+
+export const isTrueFalse = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
+
+// The range's true/false cells, all ticked or all unticked; "toggle" ticks them unless
+// every one it can change is ticked already.
+export function tickedCells(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	mode: boolean | "toggle",
+): PastedCell[] {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const columns = fields.filter(
+		(each) => isTrueFalse(each) && colIds.includes(each.name),
+	);
+	const changeable = rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row === undefined || row.status === "deleted") return [];
+		return columns
+			.filter((each) => cellText(row, each.name, series) !== undefined)
+			.map((each) => ({ row, field: each }));
+	});
+	const ticked =
+		mode !== "toggle"
+			? mode
+			: !changeable.every(
+					({ row, field }) =>
+						(isSet(row.body, field.name)
+							? row.body[field.name]
+							: field.default) === true,
+				);
+	return rowIds.flatMap((rowId) =>
+		columns.map((each) => ({
+			rowId,
+			colId: each.name,
+			text: String(ticked),
+		})),
+	);
+}
+
+// Each cell of the range the draft changes, back to its saved value.
+export function revertedCells(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+): CellWrite[] {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	return rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row?.status !== "updated") return [];
+		return row.changed
+			.filter((field) => colIds.includes(field))
+			.map((field) => ({ row, field, value: row.saved?.[field] ?? null }));
 	});
 }

@@ -31,3 +31,45 @@ export async function writeClipboard(text: string): Promise<boolean> {
 		return copyByCommand(text);
 	}
 }
+
+// A quote opens a quoted cell only at the cell's start, as a spreadsheet reads it.
+export function fromTsv(text: string): string[][] {
+	const rows: string[][] = [];
+	let row: string[] = [];
+	let cell = "";
+	let index = 0;
+	while (index < text.length) {
+		if (cell === "" && text[index] === '"') {
+			index++;
+			while (index < text.length) {
+				if (text[index] === '"') {
+					if (text[index + 1] !== '"') break;
+					index++;
+				}
+				cell += text[index];
+				index++;
+			}
+			index++;
+			continue;
+		}
+		const char = text[index];
+		if (char === "\t") {
+			row.push(cell);
+			cell = "";
+		} else if (char === "\n" || char === "\r") {
+			row.push(cell);
+			rows.push(row);
+			row = [];
+			cell = "";
+			if (char === "\r" && text[index + 1] === "\n") index++;
+		} else {
+			cell += char;
+		}
+		index++;
+	}
+	if (cell !== "" || row.length > 0) {
+		row.push(cell);
+		rows.push(row);
+	}
+	return rows;
+}

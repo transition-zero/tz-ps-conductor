@@ -69,6 +69,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
+#. placeholder {0}: reverted.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
+msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
@@ -152,6 +157,10 @@ msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {
 #: src/components/data-grid/data-grid.tsx
 msgid "{cells, plural, one {Copied # cell} other {Copied # cells}}"
 msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
 
 #: src/features/history/compare-versions.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
@@ -246,6 +255,10 @@ msgstr "{count, plural, one {minute} other {minutes}}"
 msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
@@ -285,6 +298,10 @@ msgstr "{days}d ago"
 #: src/features/networks/imported-tile.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{dropped, plural, one {# pasted cell past the last row left out.} other {# pasted cells past the last row left out.}}"
+msgstr "{dropped, plural, one {# pasted cell past the last row left out.} other {# pasted cells past the last row left out.}}"
 
 #: src/features/components/type-list.tsx
 msgid "{edited} edited in your draft"
@@ -747,6 +764,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/delete-networks-dialog.tsx
@@ -835,6 +853,10 @@ msgstr "Choose file"
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Clear"
+msgstr "Clear"
 
 #: src/features/projects/projects-page.tsx
 msgid "Clear search"
@@ -971,6 +993,10 @@ msgstr "Copied from"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Copy"
+msgstr "Copy"
 
 #: src/features/networks/copy-network-picker.tsx
 msgid "Copy a network"
@@ -1131,6 +1157,10 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#: src/components/data-grid/range-menu.tsx
+msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Create network"
 msgstr "Create network"
@@ -1215,6 +1245,7 @@ msgid "Define"
 msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
+#: src/components/data-grid/range-menu.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1542,6 +1573,10 @@ msgstr "Feedback opened on GitHub"
 #: src/features/history/compare-table.tsx
 msgid "Field"
 msgstr "Field"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Fill down"
+msgstr "Fill down"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
@@ -2186,6 +2221,10 @@ msgstr "Nothing changed."
 msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Nothing pasted: those cells can't take that value"
+msgstr "Nothing pasted: those cells can't take that value"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."
@@ -2322,6 +2361,10 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Paste"
+msgstr "Paste"
 
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
@@ -2703,6 +2746,18 @@ msgstr "Series in the way"
 msgid "Series removed"
 msgstr "Series removed"
 
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set"
+msgstr "Set"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set selected cells"
+msgstr "Set selected cells"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Set selected cells…"
+msgstr "Set selected cells…"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"
@@ -2794,6 +2849,10 @@ msgstr "some ticked"
 #: src/features/shell/restore-version.tsx
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
+
+#: src/features/components/use-range-writes.tsx
+msgid "Space"
+msgstr "Space"
 
 #: src/features/components/use-group-labels.ts
 msgid "SPORES"
@@ -3005,6 +3064,10 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Tick"
+msgstr "Tick"
+
 #: src/components/data-grid/locale-text.ts
 msgid "ticked"
 msgstr "ticked"
@@ -3097,6 +3160,10 @@ msgstr "Unit"
 #: src/features/components/use-group-labels.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Untick"
+msgstr "Untick"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
@@ -3198,6 +3265,7 @@ msgstr "V{shown} · Draft · {short}"
 msgid "v{staleOn}"
 msgstr "v{staleOn}"
 
+#: src/features/components/set-cells-dialog.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"

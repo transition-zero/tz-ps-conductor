@@ -446,7 +446,11 @@ export function ComponentGrid({
 				cellRange
 				onCellRangeClear={writes?.clear}
 				onCellRangeFillDown={writes?.fillDown}
+				onCellRangeSpace={writes?.space}
+				onPaste={writes?.paste}
+				menuItems={writes?.menuItems}
 			/>
+			{writes?.dialog}
 		</EditScopeContext>
 	);
 }
