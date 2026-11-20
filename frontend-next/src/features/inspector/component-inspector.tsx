@@ -11,6 +11,7 @@ import {
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { TooltipButton } from "@/components/tooltip-button";
 import {
 	type InspectorTarget,
 	useInspector,
@@ -331,15 +332,16 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					</h2>
 					<Badge variant="secondary">{typeName}</Badge>
 				</div>
-				<Button
+				<TooltipButton
 					variant="ghost"
 					size="icon-sm"
-					aria-label={t`Close`}
-					title={t`Close`}
+					label={t`Close`}
+					side="left"
+					container={target.container}
 					onClick={target.onClose}
 				>
 					<XIcon />
-				</Button>
+				</TooltipButton>
 			</div>
 			<ScrollArea className="min-h-0 flex-1">{content}</ScrollArea>
 		</aside>
