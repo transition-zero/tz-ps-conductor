@@ -254,7 +254,6 @@ export function DataGrid<TRow>({
 							? undefined
 							: ONE_ROW
 				}
-				onFirstDataRendered={({ api }) => arrived(api)}
 				onRowDataUpdated={({ api }) => {
 					if (onSelectionChange) api.deselectAll();
 					arrived(api);
