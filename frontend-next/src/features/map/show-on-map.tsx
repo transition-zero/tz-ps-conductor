@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useId } from "react";
 import type { MapKind } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { typeLabel } from "@/features/networks/utils";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { LayersIcon } from "@/ui/icons";
@@ -25,16 +26,20 @@ export function ShowOnMap({
 }) {
 	const { t } = useLingui();
 	const id = useId();
-	const rows: [MapKind, string, string | null][] = [
-		["buses", t`Buses`, "node"],
-		["lines", t`Lines`, "line"],
-		["links", t`Links`, "link"],
-		["transformers", t`Transformers`, "transformer"],
-		["generators", t`Generators`, "generator"],
-		["loads", t`Loads`, "load"],
-		["storage_units", t`Storage units`, "storage_unit"],
-		["stores", t`Stores`, null],
-		["names", t`Bus names`, "node"],
+	const glyph = (name: string) => (
+		<ComponentGlyph glyph={name} className="size-3" />
+	);
+	const store = <StoreGlyph className="size-3" />;
+	const rows: [MapKind, string, ReactNode][] = [
+		["buses", typeLabel("buses"), glyph("node")],
+		["lines", typeLabel("lines"), glyph("line")],
+		["links", typeLabel("links"), glyph("link")],
+		["transformers", typeLabel("transformers"), glyph("transformer")],
+		["generators", typeLabel("generators"), glyph("generator")],
+		["loads", typeLabel("loads"), glyph("load")],
+		["storage_units", typeLabel("storage_units"), glyph("storage_unit")],
+		["stores", typeLabel("stores"), store],
+		["names", t`Bus names`, glyph("node")],
 	];
 	return (
 		<Popover>
@@ -71,7 +76,7 @@ export function ShowOnMap({
 					)}
 				</div>
 				<ScrollArea className="flex min-h-0 flex-col">
-					{rows.map(([kind, label, glyph]) => (
+					{rows.map(([kind, label, icon]) => (
 						<div
 							key={kind}
 							className="group/kind flex h-8 items-center gap-2 rounded-md px-2 hover:bg-accent"
@@ -90,11 +95,7 @@ export function ShowOnMap({
 										onHiddenChange(next);
 									}}
 								/>
-								{glyph === null ? (
-									<StoreGlyph className="size-3" />
-								) : (
-									<ComponentGlyph glyph={glyph} className="size-3" />
-								)}
+								{icon}
 								{label}
 							</label>
 							<Button

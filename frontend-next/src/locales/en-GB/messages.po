@@ -688,7 +688,6 @@ msgid "Bus names"
 msgstr "Bus names"
 
 #: src/features/map/map-legend.tsx
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Buses"
@@ -1431,7 +1430,6 @@ msgstr "Full view"
 msgid "Generator"
 msgstr "Generator"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Generators"
@@ -1660,7 +1658,6 @@ msgstr "Like"
 msgid "Line"
 msgstr "Line"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Lines"
@@ -1670,7 +1667,6 @@ msgstr "Lines"
 msgid "Link"
 msgstr "Link"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
@@ -1693,7 +1689,6 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
@@ -2497,7 +2492,6 @@ msgstr "Stopped"
 msgid "Storage unit"
 msgstr "Storage unit"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
@@ -2512,7 +2506,6 @@ msgctxt "component type"
 msgid "Store"
 msgstr "Store"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Stores"
 msgstr "Stores"
@@ -2723,7 +2716,6 @@ msgstr "Toggle attribution"
 msgid "Transformer"
 msgstr "Transformer"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Transformers"
 msgstr "Transformers"
