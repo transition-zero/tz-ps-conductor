@@ -35,6 +35,9 @@ from tests.steps.framework_hook import *  # noqa: F401, F403
 from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.frameworks_methods import *  # noqa: F401, F403
+
+# Serves main's network_search_and_sort.feature until #2383 converts it and removes this.
+from tests.steps.main_bridge import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
