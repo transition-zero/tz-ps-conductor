@@ -66,8 +66,3 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("the response carries no body")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _response(lifecycle_context).content == b""
-
-
-@then("the ETag is the one the first read was served")
-def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
-    assert _response(lifecycle_context).headers["ETag"] == _first_etag(framework_read_context)

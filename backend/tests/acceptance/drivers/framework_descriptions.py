@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from tz_ps_pypsa.registry import load_registry_document
 
+from tests.acceptance.drivers.interfaces import VocabularyQuantity
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -55,6 +57,15 @@ class FrameworkChecks(ABC):
     @abstractmethod
     def _list_methods(self, framework: str) -> list[Description]:
         """Each method with its descriptions, and its options' names under ``options``."""
+
+    @abstractmethod
+    def _is_taking_constraints(self, framework: str) -> bool: ...
+
+    @abstractmethod
+    def _find_constraint_vocabulary(self, framework: str) -> Description | None:
+        """The ``quantities``, each a ``name``, a ``kind`` and its ``filter_keys``, the
+        vocabulary's ``filter_keys`` and the measures' ``measure_keys``, or None when the
+        framework is not installed."""
 
     def confirm_installed(self, framework: str, version: str) -> None:
         installed = self._list_installed()
@@ -333,6 +344,80 @@ class FrameworkChecks(ABC):
             raise AssertionError(
                 f"expected method {method!r} described as {description!r}, found {held!r}"
             )
+
+    def confirm_takes_constraints(self, framework: str) -> None:
+        if not self._is_taking_constraints(framework):
+            raise AssertionError(f"expected {framework} to take custom constraints, found not")
+
+    def confirm_vocabulary_includes(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        listed = {held.name: held for held in self._list_quantities(framework)}
+        missing = [held for held in quantities if listed.get(held.name) != held]
+        if missing:
+            found = [listed.get(held.name) for held in missing]
+            raise AssertionError(f"expected the {framework} quantities {missing}, found {found}")
+
+    def confirm_vocabulary_lists(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        listed = self._list_quantities(framework)
+        if listed != list(quantities):
+            raise AssertionError(
+                f"expected the {framework} quantities {list(quantities)}, found {listed}"
+            )
+
+    def confirm_vocabulary_names_none(self, framework: str, names: Sequence[str]) -> None:
+        named = [held.name for held in self._list_quantities(framework) if held.name in names]
+        if named:
+            raise AssertionError(f"expected {framework} to name none of {names}, found {named}")
+
+    def confirm_vocabulary_order(self, framework: str, component_types: Sequence[str]) -> None:
+        listed = self._list_quantities(framework)
+        found = [(held.name.split(".")[0], held.kind) for held in listed]
+        rank = {"variable": 0, "input": 1}
+        expected = sorted(
+            found,
+            key=lambda held: (
+                component_types.index(held[0]) if held[0] in component_types else -1,
+                rank[held[1]],
+            ),
+        )
+        types = list(dict.fromkeys(component_type for component_type, _ in found))
+        if types != list(component_types) or found != expected:
+            raise AssertionError(
+                f"expected the quantities of {list(component_types)} in that order, each "
+                f"type's variables first, found {[held.name for held in listed]}"
+            )
+
+    def confirm_vocabulary_filter_keys(self, framework: str, keys: Sequence[str]) -> None:
+        found = self._get_constraint_vocabulary(framework)["filter_keys"]
+        if found != list(keys):
+            raise AssertionError(f"expected {framework} to filter by {list(keys)}, found {found}")
+
+    def confirm_measure_keys(self, framework: str, keys: Sequence[str]) -> None:
+        found = self._get_constraint_vocabulary(framework)["measure_keys"]
+        if found != list(keys):
+            raise AssertionError(
+                f"expected {framework}'s measures to group by {list(keys)}, found {found}"
+            )
+
+    def confirm_vocabulary_not_installed(self, framework: str) -> None:
+        found = self._find_constraint_vocabulary(framework)
+        if found is not None:
+            raise AssertionError(f"expected {framework!r} not installed, found {found}")
+
+    def _get_constraint_vocabulary(self, framework: str) -> Description:
+        found = self._find_constraint_vocabulary(framework)
+        if found is None:
+            raise AssertionError(f"expected {framework!r} installed, found it is not")
+        return found
+
+    def _list_quantities(self, framework: str) -> list[VocabularyQuantity]:
+        return [
+            VocabularyQuantity(held["name"], held["kind"], tuple(held["filter_keys"]))
+            for held in self._get_constraint_vocabulary(framework)["quantities"]
+        ]
 
     def _read(self, framework: str, component_type: str) -> Description:
         found = self._find_component_type(framework, component_type)

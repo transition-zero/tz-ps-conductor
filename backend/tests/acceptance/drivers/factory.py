@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.acceptance.drivers.http.capability import HttpCapabilityDriver
 from tests.acceptance.drivers.http.component import HttpComponentDriver
 from tests.acceptance.drivers.http.framework import HttpFrameworkDriver
 from tests.acceptance.drivers.http.import_ import HttpImportDriver
@@ -17,6 +18,7 @@ from tests.acceptance.drivers.http.run import HttpRunDriver
 from tests.acceptance.drivers.http.series import HttpSeriesDriver
 from tests.acceptance.drivers.http.workflow import HttpWorkflowDriver
 from tests.acceptance.drivers.interfaces import (
+    CapabilityDriver,
     ComponentDriver,
     FrameworkDriver,
     ImportDriver,
@@ -27,6 +29,7 @@ from tests.acceptance.drivers.interfaces import (
     SeriesDriver,
     WorkflowDriver,
 )
+from tests.acceptance.drivers.python_api.capability import PythonCapabilityDriver
 from tests.acceptance.drivers.python_api.component import PythonComponentDriver
 from tests.acceptance.drivers.python_api.framework import PythonFrameworkDriver
 from tests.acceptance.drivers.python_api.import_ import PythonImportDriver
@@ -57,6 +60,7 @@ class Drivers:
     series: SeriesDriver
     workflow: WorkflowDriver
     framework: FrameworkDriver
+    capability: CapabilityDriver
 
 
 def read_protocol(environment: Mapping[str, str]) -> AcceptanceProtocol:
@@ -92,6 +96,7 @@ def build_drivers(
             PythonSeriesDriver(),
             PythonWorkflowDriver(),
             PythonFrameworkDriver(),
+            PythonCapabilityDriver(),
         )
     server = start_server()
     url = server.url
@@ -105,4 +110,5 @@ def build_drivers(
         HttpSeriesDriver(url),
         HttpWorkflowDriver(),
         HttpFrameworkDriver(url),
+        HttpCapabilityDriver(url),
     )

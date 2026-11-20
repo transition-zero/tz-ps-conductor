@@ -80,6 +80,19 @@ class PythonFrameworkDriver(FrameworkChecks):
             for held in get_runner().list_methods(Framework.get(framework).name)
         ]
 
+    def _is_taking_constraints(self, framework: str) -> bool:
+        return Framework.get(framework).supports_constraints
+
+    def _find_constraint_vocabulary(self, framework: str) -> Description | None:
+        try:
+            found = Framework.get(framework)
+        except UnknownFrameworkError:
+            return None
+        return {
+            **found.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": list(found.measure_keys),
+        }
+
 
 def _build_description(declared: ComponentType, every: tuple[ComponentType, ...]) -> Description:
     return {
