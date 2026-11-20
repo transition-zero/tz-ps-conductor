@@ -356,6 +356,29 @@ class RunDsl:
     def confirm_constraint_binding(self, name: str) -> None:
         self._driver.confirm_constraint_binding(name)
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        self._driver.confirm_constraint_not_binding(name)
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        self._driver.confirm_constraint_dual(name)
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        self._driver.confirm_constraint_value(name, value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        self._driver.confirm_constraint_slack_below(name, bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        self._driver.confirm_constraint_value_in_each_snapshot(name, value, slack, snapshots)
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        self._driver.confirm_constraint_binding_in(name, binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        self._driver.confirm_constraint_without_cells(name)
+
     def confirm_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
         self._driver.confirm_share(
             _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share

@@ -174,6 +174,28 @@ def test_a_calliope_create_that_breaks_a_network_rule_is_422_located_at_the_comp
     assert _count_versions(calliope_network) == before
 
 
+def test_a_calliope_global_math_naming_composer_constraints_is_422_located_at_its_math(
+    calliope_network: _Network,
+) -> None:
+    # Arrange
+    before = _count_versions(calliope_network)
+
+    # Act
+    response = calliope_network.client.post(
+        f"{calliope_network.path}/components/globals",
+        json={
+            "component_type": "Global",
+            "name": "global",
+            "math": "composer_constraints: null",
+        },
+    )
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-network-values")
+    assert [error["location"] for error in response.json()["errors"]] == ["Global.global.math"]
+    assert _count_versions(calliope_network) == before
+
+
 def test_a_calliope_rename_of_a_tech_alone_is_422_at_its_tech_node_and_with_it_is_200(
     calliope_network: _Network,
 ) -> None:

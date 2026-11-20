@@ -1536,6 +1536,29 @@ class RunDriver(Protocol):
 
     def confirm_constraint_binding(self, name: str) -> None: ...
 
+    def confirm_constraint_not_binding(self, name: str) -> None: ...
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        """The constraint has one row, and its dual is a finite number."""
+        ...
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None: ...
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        """The value is above 0, and the slack is ``bound`` less the value."""
+        ...
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None: ...
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        """The constraint has a row per snapshot, binds in ``binding`` of them, and has a
+        finite dual in each."""
+        ...
+
+    def confirm_constraint_without_cells(self, name: str) -> None: ...
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
