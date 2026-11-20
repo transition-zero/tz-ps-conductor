@@ -224,13 +224,13 @@ export function MapView({
 					style={{ position: "absolute", inset: 0 }}
 					interactiveLayerIds={["bubbles"]}
 					cursor={cursor}
-					onMouseEnter={() => setCursor("pointer")}
-					onMouseLeave={() => setCursor(undefined)}
 					onMouseMove={(event) => {
 						pointer.current = event.point;
+						setCursor(event.features?.length ? "pointer" : undefined);
 					}}
 					onMouseOut={() => {
 						pointer.current = null;
+						setCursor(undefined);
 					}}
 					onIdle={() => {
 						const ref = map.current;

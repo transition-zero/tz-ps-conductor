@@ -1140,13 +1140,18 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
+	const [bubble] = features("bubbles");
+
 	// Act
 	act(() => {
-		fireMapEvent("onMouseEnter", {});
+		fireMapEvent("onMouseMove", {
+			point: { x: 10, y: 10 },
+			features: [bubble],
+		});
 	});
 	const hovered = mapDouble.props?.cursor;
 	act(() => {
-		fireMapEvent("onMouseLeave", {});
+		fireMapEvent("onMouseMove", { point: { x: 90, y: 90 }, features: [] });
 	});
 
 	// Assert
@@ -1162,8 +1167,10 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 	await screen.findByTestId("map");
 	const [bubble] = features("bubbles");
 	act(() => {
-		fireMapEvent("onMouseEnter", {});
-		fireMapEvent("onMouseMove", { point: { x: 10, y: 10 } });
+		fireMapEvent("onMouseMove", {
+			point: { x: 10, y: 10 },
+			features: [bubble],
+		});
 	});
 
 	// Act
@@ -1184,6 +1191,32 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 		{ x: 10, y: 10 },
 		{ layers: ["bubbles"] },
 	);
+});
+
+test("a bubble redrawn under a still pointer gives up the cursor on the next move off it", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const [bubble] = features("bubbles");
+	act(() => {
+		fireMapEvent("onMouseMove", { point: { x: 10, y: 10 }, features: [] });
+	});
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+	const redrawn = mapDouble.props?.cursor;
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseMove", { point: { x: 90, y: 90 }, features: [] });
+	});
+
+	// Assert
+	expect(redrawn).toBe("pointer");
+	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
 test("a pointer that has left the map takes no cursor from a later redraw", async () => {
