@@ -1068,8 +1068,13 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
 	]);
-	expect(filter("buses")).toEqual(["get", "full"]);
+	expect(filter("buses")).toEqual([
+		"all",
+		["get", "full"],
+		["!", ["get", "kept"]],
+	]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
 	});
@@ -1216,6 +1221,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		"all",
 		["!", ["get", "full"]],
 		[">", ["get", "buses"], 1],
+		["!", ["get", "kept"]],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
 	expect(labels.layout["text-variable-anchor"]).toEqual([
@@ -2702,6 +2708,7 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
 	]);
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",

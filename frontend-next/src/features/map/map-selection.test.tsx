@@ -1662,7 +1662,7 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	const [bubble] = features("bubbles");
 	const marker = features("markers").find((f) => f.properties.selected);
 	const stack: [string, DrawnFeature | undefined][] = [
-		["markers-selected", marker],
+		["markers-kept", marker],
 		["bubbles", bubble],
 	];
 
@@ -1675,6 +1675,72 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	expect(screen.getByRole("tooltip")).toHaveTextContent("g");
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 	expect(await inspector("g")).toBeVisible();
+});
+
+test("the selection and its kept buses are drawn above the bubbles and their counts", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(
+		`${NETWORK}/map?selected=generators/g`,
+		networkMap({
+			buses: DENSE_BUSES,
+			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
+		}),
+	);
+
+	// Act
+	const order = [...mapDouble.layers.keys()];
+
+	// Assert
+	const top = Math.max(
+		order.indexOf("bubbles"),
+		order.indexOf("bubble-counts"),
+	);
+	const above = [
+		"branch-selection",
+		"branch-selected",
+		"link-selection",
+		"link-selected",
+		"transformer-symbols-selected",
+		"link-arrows-selected",
+		"bus-dots-kept",
+		"bus-dot-labels-kept",
+		"bus-kept",
+		"bus-selection",
+		"markers-kept",
+		"marker-counts-kept",
+		"marker-ring",
+	];
+	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
+	expect(
+		features("markers").find((f) => f.properties.selected)?.properties.kept,
+	).toBe(true);
+});
+
+test("a click on a kept bus where it overlaps a bubble picks the bus", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(
+		`${NETWORK}/map?selected=generators/g`,
+		networkMap({
+			buses: DENSE_BUSES,
+			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
+		}),
+	);
+	const [bubble] = features("bubbles");
+	const bus = features("buses").find((f) => f.properties.kept);
+	const stack: [string, DrawnFeature | undefined][] = [
+		["bus-kept", bus],
+		["bubbles", bubble],
+	];
+
+	// Act
+	underAll(stack);
+	clickAt();
+
+	// Assert
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
+	expect(await inspector("b055")).toBeVisible();
 });
 
 test("hover and click agree that a selected line's halo above a bubble wins", async () => {

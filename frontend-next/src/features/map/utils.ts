@@ -879,7 +879,18 @@ export function drawZoom(
 		),
 		branches: stamped(lines),
 		links: stamped(links),
-		symbols: stamped(symbols),
+		symbols: stamped(
+			symbols.map((symbol) => ({
+				...symbol,
+				properties: {
+					...symbol.properties,
+					selected: picked(
+						`${symbol.properties.type}s`,
+						symbol.properties.name,
+					),
+				},
+			})),
+		),
 		merged: collection(mergedLines),
 		markers: stamped(
 			network.markers
@@ -891,6 +902,10 @@ export function drawZoom(
 					...marker,
 					properties: {
 						...marker.properties,
+						kept:
+							network.spotById
+								.get(marker.properties.bus)
+								?.names.some((name) => keep.has(name)) ?? false,
 						selected:
 							network.members
 								.get(marker.properties.id)
