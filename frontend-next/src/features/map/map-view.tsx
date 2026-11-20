@@ -57,7 +57,6 @@ import {
 	PlusIcon,
 } from "@/ui/icons";
 
-// MapLibre finds its worker beside its own module, which Vite's bundles move.
 const mapLib = import("maplibre-gl").then((lib) => {
 	lib.setWorkerUrl(workerUrl);
 	return lib;
@@ -449,7 +448,6 @@ export function MapView({
 							}}
 							initialViewState={{
 								bounds,
-								// A getter, read when the map is built: by then the pane has its size.
 								get fitBoundsOptions() {
 									return fitOptions();
 								},
@@ -544,11 +542,12 @@ export function MapView({
 								else inspect(next);
 							}}
 							onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-							onError={() =>
-								setBasemap((was) =>
-									was.loaded || was.failed ? was : { ...was, failed: true },
-								)
-							}
+							onError={() => {
+								if (basemap.loaded || basemap.failed) return;
+								if (section.current?.contains(document.activeElement))
+									section.current.focus();
+								setBasemap((was) => ({ ...was, failed: true }));
+							}}
 						>
 							<AttributionControl position="bottom-left" compact />
 							<MapLayers drawn={drawn} ink={readInk()} />
@@ -684,30 +683,30 @@ export function MapViewBar({
 	const { t } = useLingui();
 	return (
 		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
-			<Link
-				to="/"
-				aria-label={t`Conductor`}
-				className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
-			>
-				<img
-					src={tzIcon}
-					alt=""
-					className="size-5.5 dark:brightness-0 dark:invert"
-				/>
-			</Link>
-			<ProjectCrumb project={project} inNetwork container={container} />
-			<NetworkCrumb project={project} name={name} container={container} />
-			<VersionBadge project={project} name={name} container={container} />
-			<span aria-hidden className="text-xl font-extralight text-border-strong">
-				/
-			</span>
-			<span className="px-2.5 text-sm font-medium">{t`Map`}</span>
-			<Button
-				variant="ghost"
-				className="ms-auto"
-				title={t`Exit full view (Esc)`}
-				onClick={onExit}
-			>
+			<div className="flex min-w-0 flex-1 items-center gap-2">
+				<Link
+					to="/"
+					aria-label={t`Conductor`}
+					className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
+				>
+					<img
+						src={tzIcon}
+						alt=""
+						className="size-5.5 dark:brightness-0 dark:invert"
+					/>
+				</Link>
+				<ProjectCrumb project={project} inNetwork container={container} />
+				<NetworkCrumb project={project} name={name} container={container} />
+				<VersionBadge project={project} name={name} container={container} />
+				<span
+					aria-hidden
+					className="shrink-0 text-xl font-extralight text-border-strong"
+				>
+					/
+				</span>
+				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
+			</div>
+			<Button variant="ghost" title={t`Exit full view (Esc)`} onClick={onExit}>
 				<Minimize2Icon />
 				{t`Exit full view`}
 			</Button>

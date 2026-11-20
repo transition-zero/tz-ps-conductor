@@ -2628,3 +2628,66 @@ test("Show on map draws Stores as the outlined storage pill the map uses", async
 	expect(path).toHaveAttribute("fill", "none");
 	expect(path?.getAttribute("class")).toContain("stroke-type-store");
 });
+
+test("Esc closes Full view after a basemap failure replaces a map that had focus", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const canvas = screen.getByTestId("map");
+	canvas.tabIndex = 0;
+	canvas.focus();
+
+	// Act
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
+});
+
+test("an earlier version's map is kept after it has gone unused past the cache's timer", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	serveMap(AURELIA);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1/map`,
+	});
+	await screen.findByTestId("map");
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
+	await screen.findByTestId("map");
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+	vi.useRealTimers();
+	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(
+		requested.filter((url) => url.searchParams.get("version") === "v1"),
+	).toHaveLength(1);
+});
+
+test("a branch's and a link's hover band sit on their offset strokes", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const offset = (id: string) =>
+		(mapDouble.layers.get(id) as { paint: Record<string, unknown> }).paint[
+			"line-offset"
+		];
+	expect(offset("branch-hits")).toEqual(offset("branch-lines"));
+	expect(offset("link-hits")).toEqual(offset("link-lines"));
+	expect(offset("branch-lines")).toEqual(["get", "offsetInPixels"]);
+});

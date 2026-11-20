@@ -1316,14 +1316,24 @@ test("a selected marker is ringed, the ring centred on the marker", async () => 
 		layout: Record<string, unknown>;
 	};
 	expect(ring.filter).toEqual(["get", "selected"]);
-	expect(ring.layout["icon-offset"]).toEqual(["get", "ring"]);
+	expect(ring.layout["icon-offset"]).toEqual([
+		"semiliteral",
+		[
+			["number", ["get", "ringXInIconUnits"]],
+			["number", ["get", "ringYInIconUnits"]],
+		],
+	]);
 	const marker = features("markers").find((f) => f.properties.selected);
 	const properties = marker?.properties ?? {};
 	const size = Number(properties.size);
-	const [x, y] = properties.offset as [number, number];
-	const [rx, ry] = properties.ring as [number, number];
-	expect(rx).toBeCloseTo((x * size) / (size + 6));
-	expect(ry).toBeCloseTo((y * size) / (size + 6));
+	const x = Number(properties.offsetXInIconUnits);
+	const y = Number(properties.offsetYInIconUnits);
+	expect(Number(properties.ringXInIconUnits)).toBeCloseTo(
+		(x * size) / (size + 6),
+	);
+	expect(Number(properties.ringYInIconUnits)).toBeCloseTo(
+		(y * size) / (size + 6),
+	);
 });
 
 test("Select closes an open inspector and keeps the new selection", async () => {
@@ -1736,7 +1746,7 @@ test("a version route named other than by its id keeps the inspector open, and a
 	);
 });
 
-test("an inspector's rows at a fixed version never go stale", async () => {
+test("an inspector's rows at a fixed version never go stale and are never dropped from the cache", async () => {
 	// Arrange
 	const { queryClient } = await openMap();
 
@@ -1751,4 +1761,5 @@ test("an inspector's rows at a fixed version never go stale", async () => {
 		predicate: (query) => String(query.queryKey[0]).includes("/components/"),
 	});
 	expect(rows?.options).toHaveProperty("staleTime", "static");
+	expect(rows?.options).toHaveProperty("gcTime", Number.POSITIVE_INFINITY);
 });
