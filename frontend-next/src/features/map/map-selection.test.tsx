@@ -1391,7 +1391,10 @@ test("Esc with the menu open closes only the menu, in Full view with an inspecto
 	click("buses", named("buses", "North"));
 	await inspector("North");
 	rightClick("branch-hits", named("branches", "n-c"));
-	await screen.findByRole("menu");
+	const menu = await screen.findByRole("menu");
+	await waitFor(() =>
+		expect(menu).toContainElement(document.activeElement as HTMLElement),
+	);
 
 	// Act
 	await userEvent.keyboard("{Escape}");
