@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -1588,7 +1589,11 @@ def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]]
         "bus": lambda attribute: attribute in ("x", "y"),
         "load": lambda attribute: attribute == "p_set",
         "link": lambda attribute: (
-            attribute == "carrier" or (attribute.startswith("bus") and attribute[3:].isdigit())
+            attribute == "carrier"
+            or (
+                attribute.startswith("bus")
+                and re.fullmatch("0|[1-9][0-9]*", attribute[3:]) is not None
+            )
         ),
     }
     components = sorted(
@@ -1623,7 +1628,13 @@ class TestGetDocumentWithColumns:
             {"name": "base", "component_type": "load", "bus": "east", "p_set": 40.0},
             {"name": "chp", "component_type": "Link", "bus0": "north", "bus1": "east"},
             {"name": "electrolyser", "component_type": "Link", "bus0": "north", "bus2": "east"},
-            {"name": "hvdc", "component_type": "Link", "bus10": "east", "busbar": "north"},
+            {
+                "name": "hvdc",
+                "component_type": "Link",
+                "bus10": "east",
+                "bus02": "east",
+                "busbar": "north",
+            },
         ]
         for body in bodies:
             network.add_or_replace(ComponentModel(**body))
