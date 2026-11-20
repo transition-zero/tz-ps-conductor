@@ -59,8 +59,6 @@ import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
 import { trackSeriesWritten } from "./track-series";
 
-const PREVIEW_DAYS = 7;
-
 const NO_NAMES: readonly string[] = [];
 
 interface ImportSheetDialogProps {
@@ -576,7 +574,6 @@ function ImportSheet({
 								noun={noun.one}
 								labels={axis.labels}
 								row={rows.get(index)}
-								step={axis.kind === "dated" ? axis.step : 0}
 								onTarget={setTarget}
 							/>
 						))}
@@ -652,7 +649,6 @@ const ColumnRow = memo(function ColumnRow({
 	noun,
 	labels,
 	row,
-	step,
 	onTarget,
 }: {
 	index: number;
@@ -662,14 +658,9 @@ const ColumnRow = memo(function ColumnRow({
 	noun: string;
 	labels: readonly string[];
 	row: Row | undefined;
-	step: number;
 	onTarget: (index: number, target: string) => void;
 }) {
 	const [picking, setPicking] = useState(false);
-	const preview =
-		step > 0
-			? Math.max(2, Math.round((PREVIEW_DAYS * 86_400_000) / step))
-			: 168;
 	return (
 		<li
 			aria-label={name}
@@ -680,12 +671,7 @@ const ColumnRow = memo(function ColumnRow({
 			</span>
 			<div className="hidden md:block">
 				{row?.kind === "ready" && (
-					<LazyChart
-						labels={labels}
-						values={row.column.values}
-						steps={preview}
-						label={`First week of ${name}`}
-					/>
+					<LazyChart labels={labels} values={row.column.values} label={name} />
 				)}
 			</div>
 			<Select
@@ -758,12 +744,10 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 function LazyChart({
 	labels,
 	values,
-	steps,
 	label,
 }: {
 	labels: readonly string[];
 	values: readonly ExtendedFloat[];
-	steps: number;
 	label: string;
 }) {
 	const host = useRef<HTMLDivElement>(null);
@@ -790,7 +774,6 @@ function LazyChart({
 					values={values}
 					label={label}
 					height={40}
-					initialSteps={steps}
 				/>
 			)}
 		</div>

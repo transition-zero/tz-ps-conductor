@@ -304,7 +304,7 @@ test("hovering several lines lists each line's value at the timestep", async () 
 	expect(tip).toHaveTextContent("ES1-wind0.8");
 });
 
-test("the span shown names the zoomed steps, not the padding either side of them", async () => {
+test("opens on the whole series, its span naming the steps and not the padding past them", async () => {
 	// Arrange
 	restoreBox = stubChartBox(WIDTH, 160);
 	const labels = hourly(48);
@@ -315,14 +315,13 @@ test("the span shown names the zoomed steps, not the padding either side of them
 			labels={labels}
 			lines={[{ name: "ES1-solar", values: labels.map(() => 0.2) }]}
 			label="p_max_pu of the page"
-			initialSteps={24}
 		/>,
 	);
 	await settle();
 
 	// Assert
 	expect(
-		screen.getByText("Showing 1 Jan 2030 to 1 Jan 2030 · drag to zoom"),
+		screen.getByText("Showing 1 Jan 2030 to 2 Jan 2030 · drag to zoom"),
 	).toBeInTheDocument();
 });
 

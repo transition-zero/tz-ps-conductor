@@ -49,8 +49,6 @@ import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
-const PREVIEW_DAYS = 3;
-
 interface LoadSeriesDialogProps {
 	network: Network;
 	address: SeriesAddress;
@@ -545,14 +543,6 @@ function LoadSeries({
 								: "The file's points and the fitted series"
 						}
 						height={150}
-						initialSteps={
-							fitted.axis.kind === "dated" && fitted.axis.step > 0
-								? Math.max(
-										2,
-										Math.round((PREVIEW_DAYS * 86_400_000) / fitted.axis.step),
-									)
-								: undefined
-						}
 					/>
 				</figure>
 			)}

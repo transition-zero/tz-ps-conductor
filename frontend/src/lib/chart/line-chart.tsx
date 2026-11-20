@@ -43,8 +43,6 @@ type LineChartProps = {
 	points?: ChartPoints;
 	// Draws the x axis as positions even where the labels read as dates.
 	isPositional?: boolean;
-	// Opens zoomed to this many leading steps.
-	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
 	compact?: boolean;
 	// A translucent band over these steps, from `from` to `to` inclusive, behind the
@@ -81,7 +79,6 @@ export function LineChart({
 	height = 160,
 	points,
 	isPositional,
-	initialSteps,
 	compact = false,
 	highlight,
 	onStepClick,
@@ -138,7 +135,6 @@ export function LineChart({
 			colours,
 			height,
 			points,
-			initialSteps,
 			compact,
 			() => bandNow.current,
 			{
@@ -160,17 +156,7 @@ export function LineChart({
 		reset.current = chart.reset;
 		repaintBand.current = chart.repaintBand;
 		return chart.destroy;
-	}, [
-		series,
-		labels,
-		shownLines,
-		colours,
-		height,
-		points,
-		initialSteps,
-		compact,
-		theme,
-	]);
+	}, [series, labels, shownLines, colours, height, points, compact, theme]);
 	useEffect(() => {
 		bandNow.current = band;
 		repaintBand.current();
@@ -390,7 +376,6 @@ function drawChart(
 	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
-	initialSteps: number | undefined,
 	compact: boolean,
 	band: () => [number, number] | undefined,
 	on: {
@@ -412,10 +397,7 @@ function drawChart(
 		ticks: { stroke: token("--border"), width: 1 },
 	};
 	const last = xs.length - 1;
-	let zoom: [number, number] | undefined =
-		initialSteps !== undefined && initialSteps < xs.length
-			? [xs[0] as number, xs[initialSteps - 1] as number]
-			: undefined;
+	let zoom: [number, number] | undefined;
 	let kept: number[] = [];
 	// The view carries one extra point a step past the last, so the last step has width.
 	let tailed = false;
@@ -653,9 +635,6 @@ function drawChart(
 		on.onZoom(false);
 	}
 	redraw();
-	if (zoom !== undefined) {
-		on.onZoom(true);
-	}
 
 	const observer = new ResizeObserver(() => {
 		plot.setSize({ width: width(), height });

@@ -692,7 +692,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	).toHaveClass("sticky", "-bottom-4");
 });
 
-test("the preview's y range fits the values in the visible window, not the whole file", async () => {
+test("the preview opens on the whole file, its y range reaching the last values", async () => {
 	// Arrange
 	const hours = Array.from({ length: 120 }, (_, index) =>
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
@@ -714,8 +714,7 @@ test("the preview's y range fits the values in the visible window, not the whole
 	// Assert
 	const chart = dialog.getByRole("img", { name: "The loaded series" });
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
-	expect(high).toBeGreaterThan(2);
-	expect(high).toBeLessThan(10);
+	expect(high).toBeGreaterThanOrEqual(1000);
 });
 
 test("a loaded file sends series_uploaded once, with the component type and no name", async () => {
