@@ -1427,6 +1427,7 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#: src/features/map/map-controls.tsx
 #: src/features/map/map-view.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
@@ -1498,7 +1499,7 @@ msgstr "First snapshot"
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Fit to network"
 msgstr "Fit to network"
 
@@ -1519,7 +1520,7 @@ msgstr "From"
 msgid "From version"
 msgstr "From version"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Full view"
 msgstr "Full view"
 
@@ -1720,7 +1721,7 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Layout"
 msgstr "Layout"
 
@@ -1818,12 +1819,13 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/map/map-controls.tsx
 #: src/features/map/map-view.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Map"
 msgstr "Map"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Map above, table below"
 msgstr "Map above, table below"
 
@@ -1831,7 +1833,7 @@ msgstr "Map above, table below"
 msgid "Map feedback"
 msgstr "Map feedback"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Map only"
 msgstr "Map only"
 
@@ -2750,7 +2752,7 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Split"
 msgstr "Split"
 
@@ -3280,10 +3282,10 @@ msgstr "yyyy-mm-dd"
 msgid "Zoom here"
 msgstr "Zoom here"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Zoom in"
 msgstr "Zoom in"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Zoom out"
 msgstr "Zoom out"
