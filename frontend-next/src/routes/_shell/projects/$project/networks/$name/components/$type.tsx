@@ -1,10 +1,38 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Placeholder } from "@/features/shell/placeholder";
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import {
+	ComponentsPage,
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
+} from "@/features/components/components-page";
+import { loadComponentTypes } from "@/features/components/utils";
 import { readComponentTypeSearch } from "@/features/shell/tab-links";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/components/$type",
 )({
 	validateSearch: readComponentTypeSearch,
-	component: () => <Placeholder page="components" />,
+	beforeLoad: async ({ context, params }) => {
+		const { network, types } = await loadComponentTypes(
+			context.queryClient,
+			params.project,
+			params.name,
+		);
+		if (!types.some(({ url_token }) => url_token === params.type)) {
+			throw notFound();
+		}
+		return { framework: network.framework };
+	},
+	// Not awaited: the page draws its list and card while the rows load.
+	loader: ({ context: { queryClient, framework }, params }) => {
+		void queryClient.prefetchQuery(
+			componentTypeQueryOptions(framework, params.type),
+		);
+		void queryClient.prefetchQuery(
+			componentRowsQueryOptions(params.project, params.name, params.type),
+		);
+	},
+	component: function Components() {
+		const { project, name, type } = Route.useParams();
+		return <ComponentsPage project={project} name={name} type={type} />;
+	},
 });

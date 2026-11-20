@@ -20,6 +20,7 @@ import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
 import { gridTheme, noRowsGridTheme } from "@/components/data-grid/theme";
+import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
@@ -44,6 +45,8 @@ interface DataGridProps<TRow> {
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
+	// False draws no border of its own, for a grid that fills a card.
+	framed?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
@@ -73,6 +76,7 @@ export function DataGrid<TRow>({
 	rowId,
 	empty,
 	fitRows = false,
+	framed = true,
 	rowClasses,
 	onRowOpen,
 	sort,
@@ -153,11 +157,11 @@ export function DataGrid<TRow>({
 	return (
 		<div
 			data-grid=""
-			className={
-				fitRows
-					? "overflow-hidden rounded-xl border border-border bg-card"
-					: "min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card"
-			}
+			className={cn(
+				"overflow-hidden bg-card",
+				!fitRows && "min-h-0 flex-1",
+				framed && "rounded-xl border border-border",
+			)}
 		>
 			<AgGridReact<TRow>
 				ref={grid}

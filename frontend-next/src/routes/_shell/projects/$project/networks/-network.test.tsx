@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -5,6 +6,10 @@ import {
 	getGetNetworkVersionResponseMock,
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -25,8 +30,35 @@ function notFound() {
 	);
 }
 
+const BUSES = {
+	component_type: "Bus",
+	url_token: "buses",
+	field_count: 1,
+	display: {
+		glyph: "node",
+		rank: 10,
+		visibility: "always",
+		section: { slug: "nodes", rank: 10 },
+		parent: null,
+	},
+} as const;
+
 beforeEach(() => {
 	server.use(
+		getListFrameworkComponentTypesMockHandler({ items: [BUSES] }),
+		getGetFrameworkComponentTypeMockHandler({
+			...BUSES,
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		}),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
 		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -86,12 +118,10 @@ test("clicking History opens the network's versions", async () => {
 
 test("a component type opens under Components", async () => {
 	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/Bus` });
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Components" }),
-	).toBeVisible();
+	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["Components"]);
 });
 
@@ -137,15 +167,13 @@ test("under a base path, the current version's id redirects to the tab under the
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/Bus?x=1#rows`,
+		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/buses?x=1#rows`,
 	});
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Components" }),
-	).toBeVisible();
+	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(router.history.location.href).toBe(
-		`/tz-ps-composer${NETWORK}/components/Bus?x=1#rows`,
+		`/tz-ps-composer${NETWORK}/components/buses?x=1#rows`,
 	);
 	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
 		"href",
@@ -200,13 +228,9 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 
 test.each([
 	["/map", "Map"],
-	["/components", "Components"],
-	["/components/Bus", "Components"],
 	["/visualisation", "Visualisation"],
 	["/solve", "Solve"],
 	["/versions/v1/map", "Map"],
-	["/versions/v1/components", "Components"],
-	["/versions/v1/components/Bus", "Components"],
 	["/versions/v1/visualisation", "Visualisation"],
 ])(
 	"%s shows the %s placeholder under the network's tabs",

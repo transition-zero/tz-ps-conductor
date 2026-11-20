@@ -50,6 +50,14 @@ export function typeLabel(token: string): string {
 		nodes: t`Nodes`,
 		techs: t`Techs`,
 		tech_nodes: t`Tech nodes`,
+		shunt_impedances: t`Shunt impedances`,
+		line_types: t`Line types`,
+		processes: t`Processes`,
+		transformer_types: t`Transformer types`,
+		carriers: t`Carriers`,
+		global_constraints: t`Global constraints`,
+		shapes: t`Shapes`,
+		globals: t`Globals`,
 	};
 	return known[token] ?? tokenLabel(token);
 }

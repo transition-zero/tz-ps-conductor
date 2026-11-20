@@ -459,6 +459,10 @@ msgstr "Added"
 msgid "Advanced"
 msgstr "Advanced"
 
+#: src/features/components/type-list.tsx
+msgid "Advanced fields"
+msgstr "Advanced fields"
+
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -552,6 +556,10 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
+#: src/features/components/type-list.tsx
+msgid "Branches"
+msgstr "Branches"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -598,6 +606,10 @@ msgstr "Cancelled"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgid "Carriers"
+msgstr "Carriers"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -712,9 +724,12 @@ msgstr "Complete"
 msgid "Component"
 msgstr "Component"
 
+#: src/features/components/type-list.tsx
+msgid "Component types"
+msgstr "Component types"
+
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Components"
 msgstr "Components"
 
@@ -1271,6 +1286,14 @@ msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
 
+#: src/features/networks/utils.ts
+msgid "Global constraints"
+msgstr "Global constraints"
+
+#: src/features/networks/utils.ts
+msgid "Globals"
+msgstr "Globals"
+
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
 msgstr "Go to Home"
@@ -1467,6 +1490,10 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/networks/utils.ts
+msgid "Line types"
+msgstr "Line types"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Lines"
@@ -1563,6 +1590,7 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#: src/features/components/type-list.tsx
 #: src/features/networks/network-card.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/shell/network-tabs.tsx
@@ -1702,6 +1730,7 @@ msgstr "No time axis for now. You can add one later."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/components/type-list.tsx
 #: src/features/networks/utils.ts
 msgid "Nodes"
 msgstr "Nodes"
@@ -1836,6 +1865,10 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/components/type-list.tsx
+msgid "Other"
+msgstr "Other"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
@@ -1895,6 +1928,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgid "Processes"
+msgstr "Processes"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-destination-fields.tsx
@@ -2131,6 +2168,10 @@ msgstr "Series removed"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#: src/features/networks/utils.ts
+msgid "Shapes"
+msgstr "Shapes"
+
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
 msgstr "Show all types"
@@ -2138,6 +2179,10 @@ msgstr "Show all types"
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
+
+#: src/features/networks/utils.ts
+msgid "Shunt impedances"
+msgstr "Shunt impedances"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
@@ -2199,6 +2244,10 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/components/type-list.tsx
+msgid "Storage"
+msgstr "Storage"
+
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
@@ -2222,6 +2271,10 @@ msgstr "Succeeded"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
+#: src/features/components/type-list.tsx
+msgid "Supply and demand"
+msgstr "Supply and demand"
+
 #: src/features/history/compare-versions.tsx
 msgid "Swap Base and Compare"
 msgstr "Swap Base and Compare"
@@ -2238,9 +2291,17 @@ msgstr "Table"
 msgid "Tech nodes"
 msgstr "Tech nodes"
 
+#: src/features/components/type-list.tsx
+msgid "Technologies"
+msgstr "Technologies"
+
 #: src/features/networks/utils.ts
 msgid "Techs"
 msgstr "Techs"
+
+#: src/features/components/components-page.tsx
+msgid "The {lower} could not be read"
+msgstr "The {lower} could not be read"
 
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
@@ -2392,6 +2453,10 @@ msgstr "To"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
+
+#: src/features/networks/utils.ts
+msgid "Transformer types"
+msgstr "Transformer types"
 
 #: src/features/networks/utils.ts
 msgid "Transformers"
