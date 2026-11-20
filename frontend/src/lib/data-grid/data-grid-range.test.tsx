@@ -141,6 +141,37 @@ describe("selecting", () => {
 		expect(cell("p1", "capacity")).not.toHaveClass(CELL_RANGE_CLASS);
 	});
 
+	test("Shift+click selects down a column whose id holds an apostrophe", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const changes: (CellRange | undefined)[] = [];
+		renderRangeGrid({
+			columns: [
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+				},
+			],
+			onCellRangeChange: (range) => changes.push(range),
+		});
+		await screen.findByText("Tarifa");
+
+		// Act
+		await user.click(screen.getByText("Alqueva"));
+		await user.keyboard("{Shift>}");
+		await user.click(screen.getByText("Tarifa"));
+		await user.keyboard("{/Shift}");
+
+		// Assert
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["A'Chruach"],
+			}),
+		);
+	});
+
 	test("onCellRangeChange gives the page the rectangle after each change, and undefined once it ends", async () => {
 		// Arrange
 		const user = userEvent.setup();
