@@ -2228,6 +2228,39 @@ test("in a short pane the tooltip is kept to the room on its side of the pointer
 	expect(room()).toBe("231px");
 });
 
+test("a tall tooltip opens on the side with more room in the window, kept to it", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this === document.documentElement ? 800 : 320;
+		},
+	);
+	const card = (element: HTMLElement) =>
+		element.firstElementChild?.getAttribute("role") === "tooltip";
+	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return card(this) ? 150 : 0;
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return card(this) ? 300 : 0;
+		},
+	);
+	await openTips();
+
+	// Act
+	await hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
+
+	// Assert
+	expect(placed()[0]).toBe("bottom");
+	expect(room()).toBe("531px");
+});
+
 test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
 	// Arrange
 	await openTips();

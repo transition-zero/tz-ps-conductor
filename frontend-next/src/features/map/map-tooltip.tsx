@@ -223,7 +223,11 @@ export function MapTooltip({
 				align="start"
 				sideOffset={TOOLTIP_GAP_PX}
 				alignOffset={0}
-				collisionAvoidance={{ side: "none", align: "shift" }}
+				collisionAvoidance={{
+					side: "flip",
+					align: "shift",
+					fallbackAxisSide: "none",
+				}}
 				style={{ maxWidth: Math.min(room, hover.width) }}
 				className="pointer-events-none max-h-(--available-height) w-auto min-w-37.5 overflow-hidden px-3.5 py-3 wrap-break-word data-open:animate-none data-closed:animate-none"
 			>
