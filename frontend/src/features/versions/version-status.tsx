@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { useRunMethod } from "#/features/runs/run-method";
 import { StatusPill } from "#/ui/components/status";

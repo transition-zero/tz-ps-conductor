@@ -48,7 +48,7 @@ _SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
 _RENAME_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.PRECONDITION_FAILED}
 _COPY_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.NOT_FOUND}
 _MISSING_VERSION = "no-such-version"
-_SORTS = {"name": "name", "last updated first": "-updated_at"}
+_SORTS = {"name": "name", "last updated first": "-updated_at", "last updated last": "updated_at"}
 _TIMESTEP_REFUSALS = {
     httpx.codes.CONFLICT,
     httpx.codes.PRECONDITION_FAILED,

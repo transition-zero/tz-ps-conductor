@@ -8,7 +8,7 @@ from tz_ps_models import ImportOutcome, ImportStatus
 
 
 class ImportSteps(Protocol):
-    """Satisfied structurally by ``tz_ps_composer.NetworkImports``. The workflow goes on
+    """Satisfied structurally by ``tz_ps_conductor.NetworkImports``. The workflow goes on
     from ``mark_running`` and ``mark_saving`` only while they answer ``running``."""
 
     def mark_running(self, import_id: str) -> ImportStatus: ...

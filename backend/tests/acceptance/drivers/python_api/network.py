@@ -55,21 +55,21 @@ from tests.acceptance.drivers.python_api.listing import (
 )
 from tests.acceptance.drivers.python_api.project import find_library_name, get_project
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
-from tz_ps_composer import (
+from tz_ps_conductor import (
     Network,
     NetworkNotSolvedError,
     Project,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
 )
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import discover_frameworks
-from tz_ps_composer.project import run_in_project
-from tz_ps_composer.series_patch import SeriesItem
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import discover_frameworks
+from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.series_patch import SeriesItem
 
 if TYPE_CHECKING:
-    from tz_ps_expressions import Cells
     from tz_ps_models import NetworkRecord, VersionInfo
+    from tz_ps_models.expressions import Cells
 
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
@@ -83,11 +83,15 @@ if TYPE_CHECKING:
         Weighting,
     )
     from tests.acceptance.dsl.templates import NetworkTemplate
-    from tz_ps_composer.version_comparison import VersionComparison, WeightingSummary
+    from tz_ps_conductor.version_comparison import VersionComparison, WeightingSummary
 
 _TITLE = "acceptance"
 _MISSING_VERSION = "no-such-version"
-_ORDERS = {"name": NetworkOrder.NAME, "last updated first": NetworkOrder.LAST_UPDATED_FIRST}
+_ORDERS = {
+    "name": NetworkOrder.NAME,
+    "last updated first": NetworkOrder.LAST_UPDATED_FIRST,
+    "last updated last": NetworkOrder.LAST_UPDATED_LAST,
+}
 
 # The words of a series whose length is not the network's count of timesteps.
 _MISFIT_LENGTH = "but the network has"

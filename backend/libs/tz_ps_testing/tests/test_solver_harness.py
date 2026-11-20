@@ -31,7 +31,7 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _TIMESTEPS = ["2030-01-01T00:00:00", "2030-01-01T01:00:00"]
 _REPORT = Report(

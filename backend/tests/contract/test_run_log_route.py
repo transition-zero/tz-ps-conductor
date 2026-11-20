@@ -29,7 +29,7 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import _object_store, _with_output
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_warehouse
 
 Order = Callable[[SolveRequest], NetworkHandover | None]
 
@@ -243,7 +243,7 @@ def test_a_recovered_attempt_starts_its_log_again(scripted: _Scripted) -> None:
 
     # Assert
     lines = _list_lines(page)
-    assert [source for source, _ in lines] == ["composer", "solver"], page
+    assert [source for source, _ in lines] == ["conductor", "solver"], page
     assert lines[1] == ("solver", "second try"), page
     job_id = scripted.run_store.get_latest_job(run_id).job_id
     assert page["attempt"] == {"job_id": job_id, "attempt": 1, "restart": 1}, page

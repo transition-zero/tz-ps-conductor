@@ -8,6 +8,11 @@ on:
         type: choice
         options: [major, minor, patch]
         required: true
+      prerelease:
+        description: Publish a pre-release on its own update channel, numbered on from the last of its label (vX.Y.Z-rc.N), from any branch; none is a release, from main only
+        type: choice
+        options: [none, rc, beta]
+        default: none
       dry_run:
         description: Build and smoke-test only, keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
@@ -26,49 +31,59 @@ defaults:
     shell: bash
 
 jobs:
-  version:
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      app_version: ${{ steps.plan.outputs.app_version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      prune: ${{ steps.plan.outputs.prune }}
     steps:
       - name: Refuse a release from a branch other than main
-        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        if: ${{ !inputs.dry_run && inputs.prerelease == 'none' && github.ref != 'refs/heads/main' }}
         run: |
-          echo "::error::A release runs from main. A dry run may run from any branch."
+          echo "::error::A release runs from main. A pre-release or a dry run may run from any branch."
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Compute the next version from the newest release tag
-        id: next
+      - name: Plan the version from the remote's tags
+        id: plan
         env:
           BUMP: ${{ inputs.bump }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          version=$(git ls-remote --tags --refs origin 'refs/tags/v*' \
+          git ls-remote --tags --refs origin 'refs/tags/v*' \
             | sed 's#.*refs/tags/##' \
-            | python3 backend/ci_scripts/next_version.py --bump "$BUMP")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Next version: $version" >> "$GITHUB_STEP_SUMMARY"
+            | python3 backend/ci_scripts/release_plan.py --bump "$BUMP" --prerelease "$PRERELEASE" \
+            > "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+          {
+            echo '```'
+            cat "$RUNNER_TEMP/plan"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build:
-    needs: version
+    needs: plan
     uses: ./.github/workflows/build-wheel.yml
     with:
-      version: ${{ needs.version.outputs.version }}
+      version: ${{ needs.plan.outputs.version }}
 
   desktop:
-    needs: [version, build]
+    needs: [plan, build]
     uses: ./.github/workflows/desktop.yml
     with:
-      version: ${{ needs.version.outputs.version }}
-      wheel_version: ${{ needs.version.outputs.version }}
+      version: ${{ needs.plan.outputs.app_version }}
+      wheel_version: ${{ needs.plan.outputs.version }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
 
   release:
-    needs: [version, build, desktop]
+    needs: [plan, build, desktop]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -79,7 +94,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tz-ps-composer-${{ needs.version.outputs.version }}
+          name: tz-ps-conductor-${{ needs.plan.outputs.version }}
           path: ${{ runner.temp }}/release/dist
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -91,22 +106,57 @@ jobs:
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.
+      # A pre-release is never GitHub's latest release, which a stable install reads.
       - name: Tag the commit and release the wheel, the sdist and the desktop app
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v${{ needs.version.outputs.version }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          PRERELEASE: ${{ inputs.prerelease != 'none' && '--prerelease' || '' }}
         run: |
           gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
-            --jq .body > "$RUNNER_TEMP/generated.md"
+            ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
           python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
             --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* --target "$GITHUB_SHA" --title "$TAG" \
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* $PRERELEASE --target "$GITHUB_SHA" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+  prune:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run && inputs.prerelease == 'none' && needs.plan.outputs.prune != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # The release and its tag are deleted apart, each "already gone" counting as done,
+      # so a re-run of this job, which keeps the plan's list, finishes a partial prune.
+      - name: Delete the release's own pre-releases, with their tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRUNE: ${{ needs.plan.outputs.prune }}
+        run: |
+          for tag in $PRUNE; do
+            if [[ "$tag" != v*-rc.* && "$tag" != v*-beta.* ]]; then
+              echo "::error::$tag is not a pre-release tag; refusing to delete it."
+              exit 1
+            fi
+            if ! out=$(gh release delete "$tag" --yes 2>&1) && [[ $out != *"release not found"* ]]; then
+              echo "$out" >&2
+              exit 1
+            fi
+            if ! out=$(gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" 2>&1) \
+              && [[ $out != *"Reference does not exist"* ]]; then
+              echo "$out" >&2
+              exit 1
+            fi
+          done
 
   deploy-pages:
     needs: release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && inputs.prerelease == 'none' }}
     uses: ./.github/workflows/deploy-pages.yml
     permissions:
       contents: read

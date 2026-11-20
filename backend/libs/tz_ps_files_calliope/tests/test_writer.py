@@ -11,7 +11,7 @@ import pytest
 import xarray as xr
 import yaml
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
+from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE
 from tz_ps_calliope.export import SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_files_calliope import CalliopeNetCDF
@@ -182,19 +182,19 @@ def test_a_new_import_of_the_file_gives_no_warning(
     assert _list_warnings(caplog) == []
 
 
-def _remove_composer_attribute(inputs: xr.Dataset) -> xr.Dataset:
+def _remove_conductor_attribute(inputs: xr.Dataset) -> xr.Dataset:
     changed = inputs.copy()
-    del changed.attrs[COMPOSER_ATTRIBUTE]
+    del changed.attrs[CONDUCTOR_ATTRIBUTE]
     return changed
 
 
-def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_with_a_warning(
+def test_a_file_with_the_constraints_maths_and_no_conductor_attribute_imports_with_a_warning(
     tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
     written = tmp_path / "national.nc"
     CalliopeNetCDF().write(_load_national_scale(_CAP), written)
-    path = rewrite_calliope_file(written, inputs=_remove_composer_attribute)
+    path = rewrite_calliope_file(written, inputs=_remove_conductor_attribute)
 
     # Act
     with caplog.at_level(logging.WARNING):
@@ -204,7 +204,7 @@ def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_wit
     (warning,) = _list_warnings(caplog)
     assert (imported.constraints, warning.location) == ((), "constraints")
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
-    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+    assert f"`{CONDUCTOR_ATTRIBUTE}`" in warning.message
 
 
 def _without_the_constraints_maths(decoded: dict[str, Any]) -> dict[str, Any]:
@@ -215,7 +215,7 @@ def _without_the_constraints_maths(decoded: dict[str, Any]) -> dict[str, Any]:
 
 def _drop_constraint_inputs(inputs: xr.Dataset) -> xr.Dataset:
     return inputs.drop_vars(
-        [str(name) for name in inputs.data_vars if str(name).startswith("composer_")]
+        [str(name) for name in inputs.data_vars if str(name).startswith("conductor_")]
     )
 
 
@@ -249,8 +249,53 @@ def test_a_file_whose_constraints_maths_was_removed_imports_without_them_and_war
     # Assert
     (warning,) = _list_warnings(caplog)
     assert (imported.constraints, warning.location) == ((), "constraints")
-    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
+    assert f"`{CONDUCTOR_ATTRIBUTE}`" in warning.message
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
+
+
+def _as_before_the_rename(inputs: xr.Dataset) -> xr.Dataset:
+    changed = inputs.rename(
+        {
+            name: f"composer_{str(name).removeprefix('conductor_')}"
+            for name in inputs.data_vars
+            if str(name).startswith("conductor_")
+        }
+    )
+    changed.attrs["composer"] = changed.attrs.pop(CONDUCTOR_ATTRIBUTE)
+    return changed
+
+
+def _config_as_before_the_rename(decoded: dict[str, Any]) -> dict[str, Any]:
+    init = decoded.get("init", {})
+    extra = [name.replace("conductor_", "composer_") for name in init.get("extra_math", [])]
+    return {**decoded, "init": {**init, "extra_math": extra}}
+
+
+def _math_as_before_the_rename(attributes: dict[str, Any]) -> dict[str, Any]:
+    return {**attributes, "math": attributes["math"].replace("conductor_", "composer_")}
+
+
+def test_a_file_from_before_the_rename_imports_without_its_constraints_maths_and_warns(
+    tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    written = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP), written)
+    path = rewrite_calliope_file(
+        written,
+        inputs=_as_before_the_rename,
+        config=_config_as_before_the_rename,
+        attributes=_math_as_before_the_rename,
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = _import_again(path)
+
+    # Assert
+    (warning,) = _list_warnings(caplog)
+    assert imported == _load_national_scale()
+    assert "`composer_constraints`" in warning.message
 
 
 def _with_t_timesteps(model: NetworkModel) -> NetworkModel:

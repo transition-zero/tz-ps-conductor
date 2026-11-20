@@ -46,9 +46,9 @@ from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.solver_harness import SolverHarness
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
-from tz_ps_composer import dependencies
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
+from tz_ps_conductor.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
     SOLVER_ADAPTERS_ENTRY_POINT_GROUP,
@@ -68,8 +68,8 @@ from tz_ps_composer.dependencies import (
     stop_persistence,
     stop_runner,
 )
-from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.errors import InvalidConfigError
+from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
 
 _THREAD_COUNT = 8
 
@@ -99,14 +99,17 @@ def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) ->
 
 
 def test_the_default_root_and_config_directory_are_the_same_folder() -> None:
-    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == ("~/tz-ps-composer", "~/tz-ps-composer")
+    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == (
+        "~/tz-ps-conductor",
+        "~/tz-ps-conductor",
+    )
 
 
 class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Home is redirected so the default ~/tz-ps-composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz-ps-conductor/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
         clear_dependencies()
@@ -127,6 +130,38 @@ class TestGetConfig:
 
         assert get_config(StorageConfig).resolved_root_path == tmp_path / "data"
 
+    def test_the_config_is_read_from_tz_ps_conductor_config(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        monkeypatch.setenv(
+            "TZ_PS_CONDUCTOR_CONFIG", json.dumps({"storage": {"root_path": str(tmp_path)}})
+        )
+        clear_dependencies()
+
+        # Act
+        config = get_config(StorageConfig)
+
+        # Assert
+        assert config.resolved_root_path == tmp_path
+
+    def test_the_name_from_before_the_rename_has_no_effect(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        monkeypatch.delenv("TZ_PS_CONDUCTOR_CONFIG", raising=False)
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG", json.dumps({"storage": {"root_path": str(tmp_path)}})
+        )
+        _redirect_home(monkeypatch, tmp_path / "home")
+        clear_dependencies()
+
+        # Act
+        config = get_config(StorageConfig)
+
+        # Assert
+        assert config.root_path == DEFAULT_ROOT_PATH
+
     def test_a_key_nobody_wrote_falls_back_to_defaults(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
@@ -146,7 +181,7 @@ class TestGetConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         home = tmp_path / "home"
-        default_directory = home / "tz-ps-composer"
+        default_directory = home / "tz-ps-conductor"
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
@@ -206,7 +241,7 @@ def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _read_log(root: Path) -> str:
-    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+    return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
 
 
 class TestWarehouseKindFallback:
@@ -379,7 +414,7 @@ class TestBuildLoggingConfig:
 
         config = build_logging_config()
 
-        expected = str(tmp_path / "logs" / "tz-ps-composer.log")
+        expected = str(tmp_path / "logs" / "tz-ps-conductor.log")
         assert config.file == FileLoggingConfig(path=expected, level="INFO")
 
     def test_a_null_file_turns_file_logging_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -398,13 +433,13 @@ class TestBuildLoggingConfig:
 
         # Act
         configure_logging(build_logging_config())
-        logging.getLogger("tz_ps_composer.dependencies").debug("a debug line")
-        for handler in logging.getLogger("tz_ps_composer").handlers:
+        logging.getLogger("tz_ps_conductor.dependencies").debug("a debug line")
+        for handler in logging.getLogger("tz_ps_conductor").handlers:
             handler.flush()
 
         # Assert
-        written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
-        assert " DEBUG tz_ps_composer.dependencies a debug line" in written
+        written = (tmp_path / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
+        assert " DEBUG tz_ps_conductor.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}
@@ -512,7 +547,7 @@ class TestGetRunner:
             left_at_launch.append(left.exists())
             start_durable_runtime(runtime)
 
-        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+        monkeypatch.setattr("tz_ps_conductor.durability.start_durable_runtime", record_then_launch)
 
         # Act
         build_runner()
@@ -534,7 +569,7 @@ class TestGetRunner:
             left_at_launch.append(left.parent.exists())
             start_durable_runtime(runtime)
 
-        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+        monkeypatch.setattr("tz_ps_conductor.durability.start_durable_runtime", record_then_launch)
 
         # Act
         build_runner()
@@ -722,13 +757,13 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
     """
     import logging
 
-    from tz_ps_composer.logging_config import (
+    from tz_ps_conductor.logging_config import (
         LoggingConfig,
         clear_logging_handlers,
         configure_logging,
     )
 
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     clear_logging_handlers()
     try:
         configure_logging(
@@ -737,11 +772,11 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
             )
         )
         logging.getLogger("tz_ps_pypsa.dynamics").warning("dropped 5 row(s)")
-        logging.getLogger("tz_ps_composer.dependencies").warning("framework failed to load")
+        logging.getLogger("tz_ps_conductor.dependencies").warning("framework failed to load")
         logging.getLogger("tz_ps_datawarehouse.x").warning("warehouse warning")
         for handler in logging.getLogger("tz_ps_datawarehouse").handlers:
             handler.flush()
-        for name in ("tz_ps_pypsa", "tz_ps_composer"):
+        for name in ("tz_ps_pypsa", "tz_ps_conductor"):
             for handler in logging.getLogger(name).handlers:
                 handler.flush()
     finally:
@@ -760,7 +795,7 @@ def test_every_package_that_logs_is_configured() -> None:
     """
     import subprocess
 
-    from tz_ps_composer.logging_config import _list_logger_names
+    from tz_ps_conductor.logging_config import _list_logger_names
 
     found = subprocess.run(
         [
@@ -815,7 +850,7 @@ def _list_packages_without_a_null_handler(backend: Path) -> list[str]:
 
     shipped = sorted(
         path.name
-        for path in [backend / "src" / "tz_ps_composer", *backend.glob("libs/*/src/tz_ps_*")]
+        for path in [backend / "src" / "tz_ps_conductor", *backend.glob("libs/*/src/tz_ps_*")]
         if path.name != "tz_ps_testing"
     )
     assert len(shipped) > 1
@@ -837,12 +872,12 @@ def test_discovering_no_frameworks_at_all_says_so(
     import importlib.metadata
     import logging
 
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [])
     monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
 
-    with caplog.at_level(logging.WARNING, logger="tz_ps_composer.dependencies"):
+    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.dependencies"):
         dependencies.discover_frameworks()
 
     assert "no framework" in caplog.text.lower()
@@ -857,7 +892,7 @@ def test_a_framework_that_fails_to_load_is_reported_and_skipped(
     import logging
     from types import SimpleNamespace
 
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     def _raise() -> None:
         raise RuntimeError("boom")
@@ -867,7 +902,7 @@ def test_a_framework_that_fails_to_load_is_reported_and_skipped(
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [broken])
     monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
 
-    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.dependencies"):
+    with caplog.at_level(logging.ERROR, logger="tz_ps_conductor.dependencies"):
         dependencies.discover_frameworks()
 
     assert "broken" in caplog.text
@@ -881,7 +916,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     # A framework that fails to load is reported by discover_frameworks, so
     # configuring the sink afterwards would send that record to bare stderr -
     # the exact fault the sink configuration exists to fix.
-    from tz_ps_composer import dependencies
+    from tz_ps_conductor import dependencies
 
     order: list[str] = []
     monkeypatch.setattr(
@@ -1107,7 +1142,7 @@ def test_a_solver_adapter_that_fails_to_load_is_reported_and_skipped(
     monkeypatch.setattr(importlib.metadata, "entry_points", find)
 
     # Act
-    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.dependencies"):
+    with caplog.at_level(logging.ERROR, logger="tz_ps_conductor.dependencies"):
         solver = _build_pypsa_solver(tmp_path)
 
     # Assert

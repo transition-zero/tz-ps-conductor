@@ -1,15 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworkVersionsQueryKey,
 	useRestoreNetworkVersion,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryKey } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";

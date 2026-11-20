@@ -6,13 +6,14 @@ from typing import Any, NoReturn
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
-from tz_ps_datawarehouse.adapters.outbound._summaries import build_summary_sort_key
+from tz_ps_datawarehouse.adapters.outbound._summaries import list_summaries_in_order
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     INDEX_FILE_NAME,
     SCHEMA_VERSION,
     IndexedNetwork,
     NetworkIndex,
     RowReplacement,
+    build_summary_page_statements,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     _write_wal_mode as write_wal_mode,
@@ -50,6 +51,24 @@ def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]
     return [(item.summary.key.project, item.summary.key.name) for item in page]
 
 
+@pytest.mark.parametrize("search", ["", "wind"])
+@pytest.mark.parametrize("order", list(NetworkOrder))
+def test_every_order_reads_a_page_from_an_index_without_sorting_the_table(
+    tmp_path: Path, order: NetworkOrder, search: str
+) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    NetworkIndex(path).save_networks([build_indexed("acme", "a")])
+    statement, _, matched = build_summary_page_statements(order, search)
+
+    # Act
+    with sqlite3.connect(path) as connection:
+        plan = connection.execute(f"EXPLAIN QUERY PLAN {statement}", (*matched, 50, 0)).fetchall()
+
+    # Assert
+    assert not [step for step in plan if "TEMP B-TREE" in step[-1]]
+
+
 def test_a_saved_network_lists_by_name_and_newest_first(tmp_path: Path) -> None:
     # Arrange
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
@@ -81,7 +100,7 @@ def test_the_unassigned_project_sorts_as_its_token(tmp_path: Path) -> None:
     index.save_networks([build_indexed("", "n")])
     index.save_networks([build_indexed("Beta", "n")])
     index.save_networks([build_indexed("acme", "n")])
-    assert list_keys(index, NetworkOrder.NAME) == [("Beta", "n"), ("", "n"), ("acme", "n")]
+    assert list_keys(index, NetworkOrder.NAME) == [("", "n"), ("acme", "n"), ("Beta", "n")]
 
 
 @pytest.mark.parametrize("order", list(NetworkOrder))
@@ -106,7 +125,9 @@ def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrd
     # Act
     listed = index.read_summary_page(order, limit=100, offset=0)[0]
     # Assert
-    expected = sorted(saved, key=lambda item: build_summary_sort_key(order)(item.summary))
+    by_key = {item.summary.key: item for item in saved}
+    in_order = list_summaries_in_order([item.summary for item in saved], order)
+    expected = [by_key[summary.key] for summary in in_order]
     assert listed == expected
 
 

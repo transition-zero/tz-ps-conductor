@@ -56,6 +56,13 @@ updates:
       # Held off DuckDB 2 until it has had a patch or two: 2.0.2 is offered when it lands.
       - dependency-name: "duckdb"
         versions: [">=2.0.0, <2.0.2"]
+      # Held at 1.15.1 until #2390 is resolved: the 1.16.0 solve crashes with an
+      # illegal instruction on some Windows CPUs. The two are bumped together, as
+      # their pyproject.toml says.
+      - dependency-name: "highspy"
+        versions: [">=1.16.0"]
+      - dependency-name: "highspy-extras"
+        versions: [">=1.16.0"]
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
@@ -84,15 +91,27 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # The SDK both frontends share: Orval, which generates it, and its tooling.
+  # The SDK both frontends share: the parser's runtime (antlr4ng, antlr4-c3), and the
+  # generators, Orval and antlr-ng, with their tooling. A bump of a production
+  # dependency fails lock-check until `make -C frontend-sdk refresh` runs and both apps'
+  # lockfiles are committed.
   - package-ecosystem: "npm"
     directory: "/frontend-sdk"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, so the
+      # types offer no API that the oldest supported runtime lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: "development"
+      # antlr4-c3 pins antlr4ng exactly, so a lone antlr4ng bump installs a second copy.
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
 
   # The Playwright image of the end-to-end suite, in the one-line Dockerfile that
   # frontend/Makefile and e2e.yml read. It moves with @playwright/test (see above).

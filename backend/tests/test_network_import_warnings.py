@@ -20,20 +20,20 @@ from tz_ps_models import (
     NetworkFileWarning,
 )
 
-import tz_ps_composer.network as network_module
-import tz_ps_composer.network_imports as network_imports_module
+import tz_ps_conductor.network as network_module
+import tz_ps_conductor.network_imports as network_imports_module
 from tests.support.network_files import read_upload
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_staging_space,
     get_network_file_formats,
 )
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.logging_config import add_log_handler
-from tz_ps_composer.network_file_formats import get_importable_format
-from tz_ps_composer.network_imports import MAX_KEPT_WARNINGS, NetworkImports
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.logging_config import add_log_handler
+from tz_ps_conductor.network_file_formats import get_importable_format
+from tz_ps_conductor.network_imports import MAX_KEPT_WARNINGS, NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
 
@@ -206,7 +206,7 @@ def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_ha
 def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str) -> Path:
     # The import job opens the warehouse, which applies the document's logging section, so
     # the levels under test go in the document rather than through caplog.
-    log_file = root / "composer.log"
+    log_file = root / "conductor.log"
     sections = {
         "storage": {"root_path": str(root)},
         "logging": {
@@ -220,7 +220,7 @@ def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str
 
 
 def _read_network_lines(log_file: Path) -> list[str]:
-    prefix = " INFO tz_ps_composer.network "
+    prefix = " INFO tz_ps_conductor.network "
     lines = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
     return [line.partition(prefix)[2] for line in lines if prefix in line]
 

@@ -1,7 +1,7 @@
 # PyPSA capability coverage
 
-This report shows how much of PyPSA `tz_ps_composer` covers. It ports PyPSA's own example
-models, solves each one, and compares the answer with PyPSA's. It lists what the composer
+This report shows how much of PyPSA `tz_ps_conductor` covers. It ports PyPSA's own example
+models, solves each one, and compares the answer with PyPSA's. It lists what Conductor
 cannot express or answers differently (the gaps), and what works without change. Each gap
 below is asserted in a notebook in this directory.
 
@@ -31,10 +31,10 @@ are ported here. 10 need a workflow of dependent solves and are listed under
 ### Read the result
 
 - **A pass** means every comparison matched and every gap is still there.
-- **A failure in a gap section that says "the gap has closed"** means the composer now does
+- **A failure in a gap section that says "the gap has closed"** means Conductor now does
   what the section says it cannot. Turn that section into a comparison with PyPSA, and remove or
   narrow the gap in this report.
-- **Any other failure** means the notebook broke or the composer regressed. Fix that before you
+- **Any other failure** means the notebook broke or Conductor regressed. Fix that before you
   update the report.
 
 ### Update the report
@@ -55,15 +55,15 @@ examples.
 
 ## How each notebook works
 
-Each notebook builds the upstream model through `tz_ps_composer` alone, with no PyPSA
+Each notebook builds the upstream model through `tz_ps_conductor` alone, with no PyPSA
 import, then solves it. It then builds the same model directly in PyPSA and compares the
 objective, the capacities and the time series the example is about. Data comes from
 committed fixtures under `backend/tests/fixtures/pypsa_examples/`, so the notebooks run
 offline. Each fixture has a builder under `backend/ci_scripts/`.
 
-The PyPSA reference solves with `io_api='direct'` and `set_names=False`, as the composer
+The PyPSA reference solves with `io_api='direct'` and `set_names=False`, as Conductor
 does, so HiGHS gets the model by the same route. Where several solutions reach the same
-cost, HiGHS can still return a different one for each, because the composer builds the
+cost, HiGHS can still return a different one for each, because Conductor builds the
 model in a different order. A notebook then compares what every optimal solution shares,
 such as a total or a final value, and not the time series.
 
@@ -71,10 +71,10 @@ A gap is one of four kinds:
 
 | Kind | Meaning |
 |---|---|
-| Wrong answer | The composer accepts the model and solves it, but the answer differs from PyPSA's. |
-| Silent loss | The composer accepts a value and then ignores it, with no warning. |
-| Refused | The composer raises an error for an input PyPSA accepts. |
-| No API | The composer has no way to ask for it. |
+| Wrong answer | Conductor accepts the model and solves it, but the answer differs from PyPSA's. |
+| Silent loss | Conductor accepts a value and then ignores it, with no warning. |
+| Refused | Conductor raises an error for an input PyPSA accepts. |
+| No API | Conductor has no way to ask for it. |
 
 ## Summary
 
@@ -90,7 +90,7 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 | 7 | [Security-constrained optimisation](#7-security-constrained-optimisation) | No API | 1 | None |
 | 8 | [Network analysis: PTDF, BODF, topology](#8-network-analysis) | No API | 1 | Compute in PyPSA |
 | 9 | [Statistics](#9-statistics) | No API | most | Rebuild from prices and dispatch |
-| 10 | [Solve options PyPSA takes and the composer refuses](#10-solve-options) | Refused | 3 | Mostly none needed |
+| 10 | [Solve options PyPSA takes and Conductor refuses](#10-solve-options) | Refused | 3 | Mostly none needed |
 | 11 | [Diagnosis of an infeasible model](#11-diagnosis-of-an-infeasible-model) | No API | 1 | By hand |
 | 12 | [Periodic operating limits as series](#12-periodic-operating-limits) | Refused | 1 | None |
 | 13 | [Import refuses an unnamed network](#13-import-refuses-an-unnamed-network) | Refused | 1 | Pass `name=` |
@@ -104,7 +104,7 @@ A custom constraint on a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
 (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/_custom_constraints.py`). It
 cannot hold for each snapshot, and it cannot pick a time window.
 
-| Example | Upstream constraint | Composer |
+| Example | Upstream constraint | Conductor |
 |---|---|---|
 | power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Without them the model solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure limit by 7.5 MW in a snapshot. |
 | reserve-power | A new `p_reserve` variable and reserve limits for each snapshot | `p_reserve` is refused as an attribute and as a constraint quantity. 1,954 against 2,303. |
@@ -120,10 +120,10 @@ one snapshot. Each matches PyPSA exactly, with duals.
 ### 3. No access to the optimisation model
 
 Upstream examples reach the linopy model through `extra_functionality`, `create_model()` and
-`solve_model()`. The composer has none of these, and `solve(params={'extra_functionality': ...})`
+`solve_model()`. Conductor has none of these, and `solve(params={'extra_functionality': ...})`
 raises `InvalidSolveParamsError`. Solver variables, such as `Link-n_mod`, are not returned.
 
-| Example | Use upstream | Composer |
+| Example | Use upstream | Conductor |
 |---|---|---|
 | power-to-gas-boiler-chp, reserve-power, periodic-operational-limits, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
 | imperfect-competition | Adds a Cournot term to the objective | Matches, because each term is one generator's own output and goes into `marginal_cost_quadratic`. A term that couples two generators has no workaround. |
@@ -157,13 +157,13 @@ left out.
 ### 7. Security-constrained optimisation
 
 There is no `optimize_security_constrained` and no `lpf_contingency`. In scigrid-sclopf the
-composer's N-0 objective is 332,384 against PyPSA's secure 426,153, and its dispatch loads the
+Conductor's N-0 objective is 332,384 against PyPSA's secure 426,153, and its dispatch loads the
 worst line to 68.9 times its rating after an outage, against 1.0.
 
 ### 8. Network analysis
 
 There is no `determine_network_topology`, `calculate_PTDF` or `calculate_BODF`.
-fbmc-building-domain computes the factors in PyPSA and writes the domain into the composer
+fbmc-building-domain computes the factors in PyPSA and writes the domain into Conductor
 as numbers.
 
 ### 9. Statistics
@@ -187,7 +187,7 @@ is correct. Several upstream examples name Gurobi, and the notebooks use HiGHS.
 
 ### 11. Diagnosis of an infeasible model
 
-tracing-infeasibilities: the composer reports `INFEASIBLE` and the detail
+tracing-infeasibilities: Conductor reports `INFEASIBLE` and the detail
 `pypsa solve warning: infeasible`, and nothing about which constraints conflict.
 `compute_infeasibilities=True` changes nothing, because HiGHS cannot compute an irreducible
 infeasible set, and `n.model.format_infeasibilities()` has no equivalent.
@@ -229,16 +229,16 @@ These matched PyPSA exactly and need no change:
   from an imported file, including weightings that differ from each other and from 1.
 - `slice_timesteps` in place of `optimize(snapshots=...)`.
 
-Not composer gaps, though an upstream notebook trips on them:
+Not Conductor gaps, though an upstream notebook trips on them:
 
 - unit-commitment sets `initial_status`. PyPSA 1.4.0 does not declare it and ignores it; the
-  composer refuses it.
+  Conductor refuses it.
 - A Line with `s_nom` and no `x` fails inside PyPSA 1.4.0 itself (`LinAlgError` in voltage
   angle post-processing). demand-supply-bids sets `x=0.01`.
 
 ## Examples left out
 
-These need several dependent solves, so they test a workflow the composer does not offer
+These need several dependent solves, so they test a workflow Conductor does not offer
 rather than one model. Each is itself a gap at the workflow level.
 
 | Example | Why |

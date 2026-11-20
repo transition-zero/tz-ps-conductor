@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import { formatCount, plural } from "#/lib/format-number";
 import { PageSection } from "#/ui/components/page-header";

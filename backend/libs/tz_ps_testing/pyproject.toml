@@ -13,8 +13,11 @@ dependencies = [
     "pytest>=8",
     # A generated workflow module imports its steps by name, so the steps the workflow
     # tests use live in an installed package, this one.
-    "tz-ps-composer-backend",
+    "tz-ps-conductor-backend",
     "tz-ps-workflow",
+    # A network variable names a framework that the registry must hold.
+    "tz-ps-calliope",
+    "tz-ps-pypsa",
     # The fixtures build a run store (sqlite), a warehouse, which reaches duckdb once a
     # series outgrows max_inline_series_length, and PostgreSQL databases (postgresql).
     "tz-ps-datawarehouse[sqlite,postgresql]",
@@ -42,12 +45,14 @@ testing = "tz_ps_testing.workflow_steps"
 
 # The acceptance tests script the solver through the server's own config. The image does
 # not install this package, so it never ships.
-[project.entry-points."tz_ps_composer.solver_adapters"]
+[project.entry-points."tz_ps_conductor.solver_adapters"]
 harness = "tz_ps_testing.solver_harness:build_harnessed_solver"
 
 [tool.uv.sources]
-tz-ps-composer-backend = { workspace = true }
+tz-ps-conductor-backend = { workspace = true }
 tz-ps-workflow = { workspace = true }
+tz-ps-calliope = { workspace = true }
+tz-ps-pypsa = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }

@@ -1,9 +1,9 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(

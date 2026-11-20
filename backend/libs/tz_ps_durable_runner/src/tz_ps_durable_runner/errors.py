@@ -18,7 +18,7 @@ class ExportStepsNotBoundError(RuntimeError):
 
 _NO_WORKFLOW_ENGINE = (
     "the durable runtime was started with no workflow engine; install tz-ps-workflow, "
-    "which announces it in the tz_ps_composer.workflow_runs entry point group"
+    "which announces it in the tz_ps_conductor.workflow_runs entry point group"
 )
 
 

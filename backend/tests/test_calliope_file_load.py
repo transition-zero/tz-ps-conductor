@@ -12,7 +12,7 @@ from tests.support.calliope_files import (
     write_calliope_file,
 )
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _CALLIOPE = "Calliope"
 _SNAPSHOTS = 120

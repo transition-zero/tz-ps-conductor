@@ -3,7 +3,8 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -26,6 +27,7 @@ function notFound() {
 
 beforeEach(() => {
 	server.use(
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
 				name: String(params.name),
@@ -76,7 +78,9 @@ test("clicking History opens the network's versions", async () => {
 	await userEvent.click(await screen.findByRole("link", { name: "History" }));
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions`);
 });
 
@@ -194,27 +198,12 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test("/projects shows its placeholder inside the shell", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Projects" }),
-	).toBeVisible();
-	expect(screen.getByText("Coming soon")).toBeVisible();
-	expect(screen.getByRole("banner")).toBeInTheDocument();
-});
-
 test.each([
-	["", "Overview"],
 	["/map", "Map"],
 	["/components", "Components"],
 	["/components/Bus", "Components"],
 	["/visualisation", "Visualisation"],
-	["/versions", "History"],
 	["/solve", "Solve"],
-	["/versions/v1", "Overview"],
 	["/versions/v1/map", "Map"],
 	["/versions/v1/components", "Components"],
 	["/versions/v1/components/Bus", "Components"],
@@ -264,7 +253,7 @@ test("an earlier version's Overview selects Overview alone", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Overview" }),
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
 	).toBeVisible();
 	expect(selectedTabs()).toEqual(["Overview"]);
 });
@@ -274,7 +263,9 @@ test("History on its own page is the one tab selected", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
 });
 

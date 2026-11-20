@@ -8,6 +8,7 @@ const overrides = createPart({
 	css: `.ag-right-aligned-header .ag-cell-label-container { flex-direction: row-reverse; }
 .ag-right-aligned-header .ag-header-cell-filter-button { margin-inline-start: 6px; }
 .ag-header-cell-text { letter-spacing: 0.02em; }
+.ag-overlay-wrapper > .ag-react-container { width: 100%; }
 .ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }`,
 });
 
@@ -25,15 +26,30 @@ export const gridTheme = themeQuartz.withPart(overrides).withParams({
 	headerFontWeight: 600,
 	headerColumnResizeHandleColor: "transparent",
 	rowHoverColor: "var(--accent)",
+	selectedRowBackgroundColor:
+		"color-mix(in srgb, var(--brand) 7%, transparent)",
+	checkboxBorderRadius: "calc(var(--radius) * 0.4)",
+	checkboxUncheckedBackgroundColor: "var(--card)",
+	checkboxUncheckedBorderColor: "var(--border-strong)",
+	checkboxCheckedBackgroundColor: "var(--brand)",
+	checkboxCheckedBorderColor: "var(--brand)",
+	checkboxCheckedShapeColor: "var(--brand-foreground)",
+	checkboxIndeterminateBackgroundColor: "var(--brand)",
+	checkboxIndeterminateBorderColor: "var(--brand)",
+	checkboxIndeterminateShapeColor: "var(--brand-foreground)",
 	oddRowBackgroundColor: "transparent",
 	menuBackgroundColor: "var(--popover)",
 	menuTextColor: "var(--popover-foreground)",
 	borderRadius: "calc(var(--radius) * 0.6)",
 	wrapperBorder: false,
-	rowHeight: 48,
+	rowHeight: 52,
 	headerHeight: 44,
-	cellHorizontalPadding: 12,
+	cellHorizontalPadding: 16,
 	columnBorder: false,
 	browserColorScheme: "inherit",
 	autoHeightMinBodyHeight: 0,
+});
+
+export const noRowsGridTheme = gridTheme.withParams({
+	autoHeightMinBodyHeight: 240,
 });

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
+import pypsa
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_files_pypsa.pypsa_network import UnexportableValueKindError, build_pypsa_network
@@ -168,3 +170,161 @@ class _HoldingAnUnknownKind:
     parameters = (
         SimpleNamespace(attribute="efficiency", value_kind="mystery", x_values=(), values=(1.0,)),
     )
+
+
+def _mixed_network() -> NetworkModel:
+    """Two generators whose attributes differ, and two loads of which one holds a series.
+
+    `gen_2` sets neither `p_nom` nor `marginal_cost`, and `load_2` holds a series
+    for `p_set` where `load_1` holds a number.
+    """
+    return NetworkModel.model_validate(
+        {
+            "name": "mixed",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("2024-01-01", "2024-01-02"),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {"component_type": "Load", "name": "load_1", "bus": "zone_1", "p_set": 500.0},
+                {
+                    "component_type": "Load",
+                    "name": "load_2",
+                    "bus": "zone_1",
+                    "p_set": (100.0, 200.0),
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "gen_1",
+                    "bus": "zone_1",
+                    "p_nom": 2000.0,
+                    "marginal_cost": 10.0,
+                },
+                {"component_type": "Generator", "name": "gen_2", "bus": "zone_1"},
+            ],
+        }
+    )
+
+
+class TestOneAddForEachComponentType:
+    """PyPSA charges its validation and its frame work once for each ``add`` call.
+
+    A network of a few thousand components took tens of seconds to build with one
+    call for each component.
+    """
+
+    def test_each_type_takes_one_add(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        model = _mixed_network()
+        added = _record_added_types(monkeypatch, model)
+
+        # Act
+        build_pypsa_network(model)
+
+        # Assert
+        assert sorted(added) == ["Bus", "Generator", "Load"]
+
+    def test_a_component_holding_a_curve_takes_an_add_of_its_own(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        model = _two_link_network()
+        added = _record_added_types(monkeypatch, model)
+
+        # Act
+        build_pypsa_network(model)
+
+        # Assert
+        assert sorted(added) == ["Bus", "Link", "Link"]
+
+    def test_a_series_on_a_component_holding_a_curve_survives_the_dynamic_frame(self) -> None:
+        # The bulk frame is assigned before the curve component's own add, so that
+        # add extends the frame rather than the frame replacing its column.
+        pypsa_network = build_pypsa_network(_two_link_network())
+
+        varying = pypsa_network.components["Link"].dynamic["p_max_pu"]
+        assert sorted(varying.columns) == ["curved", "flat"]
+        assert list(varying["curved"]) == pytest.approx([0.8, 0.9])
+        assert list(varying["flat"]) == pytest.approx([0.4, 0.5])
+
+    def test_a_component_holding_a_curve_keeps_its_place_in_the_model_order(self) -> None:
+        # The export writes the static index, so a changed order comes back on a read.
+        pypsa_network = build_pypsa_network(_two_link_network())
+
+        assert list(pypsa_network.links.index) == ["curved", "flat"]
+        columns = pypsa_network.components["Link"].dynamic["p_max_pu"].columns
+        assert list(columns) == ["curved", "flat"]
+
+    def test_an_absent_static_takes_pypsas_own_default(self) -> None:
+        # `gen_2` sets no `p_nom` and no `marginal_cost`, and PyPSA's default for
+        # each is 0, not NaN.
+        pypsa_network = build_pypsa_network(_mixed_network())
+
+        assert pypsa_network.generators.at["gen_2", "p_nom"] == 0.0
+        assert pypsa_network.generators.at["gen_2", "marginal_cost"] == 0.0
+
+    def test_a_component_with_no_series_takes_no_column_in_the_dynamic_frame(self) -> None:
+        # `load_1` holds a number for `p_set`, so only `load_2` earns a column.
+        pypsa_network = build_pypsa_network(_mixed_network())
+
+        assert list(pypsa_network.components["Load"].dynamic["p_set"].columns) == ["load_2"]
+
+    def test_the_component_holding_a_number_keeps_it(self) -> None:
+        pypsa_network = build_pypsa_network(_mixed_network())
+
+        assert pypsa_network.loads.at["load_1", "p_set"] == 500.0
+
+
+def _two_link_network() -> NetworkModel:
+    """Two links of which one holds a curve, so the Link type takes two adds.
+
+    Each link also holds a per-timestep ``p_max_pu``. ``curved`` is the first of the
+    two, where the add of its curve is the last of the type.
+    """
+    return NetworkModel.model_validate(
+        {
+            "name": "two-links",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("h0", "h1"),
+            "components": [
+                {"component_type": "Bus", "name": "gas"},
+                {"component_type": "Bus", "name": "elec"},
+                {
+                    "component_type": "Link",
+                    "name": "curved",
+                    "bus0": "gas",
+                    "bus1": "elec",
+                    "p_nom": 100.0,
+                    "efficiency": {0.0: 0.0, 0.5: 0.50, 1.0: 0.60},
+                    "p_max_pu": (0.8, 0.9),
+                },
+                {
+                    "component_type": "Link",
+                    "name": "flat",
+                    "bus0": "gas",
+                    "bus1": "elec",
+                    "p_nom": 100.0,
+                    "efficiency": 0.55,
+                    "p_max_pu": (0.4, 0.5),
+                },
+            ],
+        }
+    )
+
+
+def _record_added_types(monkeypatch: pytest.MonkeyPatch, model: NetworkModel) -> list[str]:
+    """The component type of each ``pypsa.Network.add`` call, as the calls happen.
+
+    Only the model's own types: ``pypsa.Network()`` adds its standard line and
+    transformer types through the same call.
+    """
+    wanted = {component.component_type for component in model.components}
+    added: list[str] = []
+    original = pypsa.Network.add
+
+    def record(self: pypsa.Network, class_name: str, *args: Any, **kwargs: Any) -> Any:
+        if class_name in wanted:
+            added.append(class_name)
+        return original(self, class_name, *args, **kwargs)
+
+    monkeypatch.setattr(pypsa.Network, "add", record)
+    return added

@@ -1,7 +1,7 @@
 """A solver an acceptance test scripts through the server's own config.
 
-``tz_ps_composer`` applies ``build_harnessed_solver`` to every solver it registers, through the
-``tz_ps_composer.solver_adapters`` entry point. It wraps a solver only when the config
+``tz_ps_conductor`` applies ``build_harnessed_solver`` to every solver it registers, through the
+``tz_ps_conductor.solver_adapters`` entry point. It wraps a solver only when the config
 holds a ``solver_harness`` section naming a control directory, and the image never
 installs this package.
 
@@ -35,7 +35,7 @@ from tz_ps_ports import (
 from tz_ps_solver_support import write_run_values
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import get_config
+from tz_ps_conductor.dependencies import get_config
 
 if TYPE_CHECKING:
     from tz_ps_models import SolveOptions

@@ -1,6 +1,6 @@
 # Frontend
 
-A React SPA for Composer, served from the same origin as the API: in dev through Vite's
+A React SPA for Conductor, served from the same origin as the API: in dev through Vite's
 proxy, otherwise by `tz_ps_app`, which serves the build `make bundle` copied in. No
 authentication, no tenancy, no user concept.
 
@@ -39,13 +39,14 @@ at their locked versions during the add, so the lockfile changes only by it.
   `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers one by rewriting
   the lockfile on every run.
 - `vite dev` and `vite build` regenerate the route tree. The SDK is regenerated in
-  `frontend-sdk/`, with `make -C frontend-sdk api`, after a contract change.
+  `frontend-sdk/`: with `make -C frontend-sdk api` after a change to `contracts/openapi`,
+  and with `make -C frontend-sdk grammar` after one to `contracts/grammar`.
 
 ## Layer rules
 
     routes -> features -> { ui, sdk }
 
-The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+The SDK is the `@tz-ps-conductor/sdk` package, not a directory under `src/`.
 
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
@@ -57,7 +58,7 @@ The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 | `src/test`     | anything                                     |
 
 `biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-conductor/sdk`.
 Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
@@ -83,9 +84,9 @@ Change a row there and in this table together.
 
 ## The SDK
 
-The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+The SDK is `@tz-ps-conductor/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
 generated and refreshed. Import it by the path under its `src/`, without the extension:
-`@tz-ps-composer/sdk/generated/networks/networks`.
+`@tz-ps-conductor/sdk/generated/networks/networks`.
 
 - **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
@@ -207,6 +208,7 @@ them is a review finding. Paths are under `src/`.
 | --- | --- | --- |
 | A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
+| A description's text box, three lines tall before it scrolls | `DescriptionTextarea` | `features/forms/description-textarea` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label; `detail` replaces the chosen file's size | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
@@ -234,7 +236,7 @@ them is a review finding. Paths are under `src/`.
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
 | An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
 | Saving a `Blob` as a file; following a link to a file, so the browser writes it to disk while it arrives | `saveFile`, `downloadFile` | `lib/save-file` |
-| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-composer/sdk/client` |
+| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-conductor/sdk/client` |
 | Polling a job until it succeeds or fails | `settleJob` | `lib/settle-job` |
 | The formats a network's framework exports, from the cache; an export, its toast and its download | `exportableFormatsQueryOptions`; `exportInBackground`, `exportLabel` | `features/capabilities/capabilities`; `features/networks/network-export` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
@@ -252,7 +254,8 @@ them is a review finding. Paths are under `src/`.
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A field's description in a popover from a help button beside its label or in its column header; its backtick and tilde marks as code and subscript | `HelpPopover`, `DescriptionText` | `features/forms/help` |
+| A component type's fields with their descriptions, the one query for them in `features/components` | `componentTypeQueryOptions` | `features/components/component-type` |
 | A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
 | A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |

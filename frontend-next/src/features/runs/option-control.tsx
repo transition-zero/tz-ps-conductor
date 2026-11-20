@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
 import { UNSET_OPTION_VALUE } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";

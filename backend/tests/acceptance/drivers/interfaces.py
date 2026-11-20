@@ -225,7 +225,7 @@ kept ahead of it, is kept twice, or nothing is kept."""
 UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
 
-ListingOrder = Literal["name", "last updated first"]
+ListingOrder = Literal["name", "last updated first", "last updated last"]
 
 SeriesRefusal = Literal["version", "network", "series", "component", "results"]
 """Why a series read, list or sheet is refused: the network holds no such version, the

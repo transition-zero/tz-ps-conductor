@@ -24,9 +24,9 @@ from tests.steps.api_client import (
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.network_files import FIXTURES, read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Network
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     get_import_executor,
     get_import_staging_space,
 )

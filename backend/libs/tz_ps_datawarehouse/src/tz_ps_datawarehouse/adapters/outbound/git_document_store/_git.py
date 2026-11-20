@@ -488,7 +488,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
 
     logger.debug("falling back to bot commit identity")
 
-    _BOT_NAME = "TZ PS Composer"
+    _BOT_NAME = "TZ PS Conductor"
     _BOT_EMAIL = "warehouse@transitionzero.org"
     return CommitIdentity(_BOT_NAME, _BOT_EMAIL)
 

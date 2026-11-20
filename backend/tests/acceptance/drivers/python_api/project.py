@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -28,7 +28,7 @@ class PythonProjectDriver:
 
     def confirm_listed_order(self, order: ListingOrder, projects: Sequence[str]) -> None:
         """The library lists projects in no order, so this checks that the listed records
-        order them so: by name, or by when each was last updated, latest first."""
+        order them so: by name, or by when each was last updated."""
         wanted = set(projects)
         records = sorted(
             (
@@ -38,8 +38,10 @@ class PythonProjectDriver:
             ),
             key=lambda record: record.project.name,
         )
-        if order == "last updated first":
-            records.sort(key=lambda record: record.last_updated_at, reverse=True)
+        if order != "name":
+            records.sort(
+                key=lambda record: record.last_updated_at, reverse=order == "last updated first"
+            )
         listed = [record.project.name for record in records]
         if listed != list(projects):
             raise AssertionError(

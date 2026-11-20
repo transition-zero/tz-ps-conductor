@@ -9,7 +9,7 @@ from tz_ps_models import Framework
 from tz_ps_testing.paths import REPOSITORY
 
 from tests.acceptance.support.alias import Aliases
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor.dependencies import discover_frameworks
 
 _PROBLEM_JSON = "application/problem+json"
 _CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"

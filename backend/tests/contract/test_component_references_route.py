@@ -18,7 +18,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 _ORPHAN_BUS = "Generator.orphan.bus"
 

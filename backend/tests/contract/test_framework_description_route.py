@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentType,
     FieldReference,
@@ -15,6 +14,7 @@ from tz_ps_models import (
     RunMethod,
     StandardType,
 )
+from tz_ps_models.expressions import AttributeKind
 
 from tests.steps.api_client import build_client
 from tests.support.stub_frameworks import (

@@ -27,7 +27,7 @@ from tz_ps_workflow import Branch, Output, Var, Workflow, list_steps
 
 from tests.steps.api_client import build_client, get
 from tests.support.workflow_run_records import EXECUTOR, create_workflow_run
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _STARTED: Final = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
 _ENDED: Final = _STARTED + timedelta(seconds=5)

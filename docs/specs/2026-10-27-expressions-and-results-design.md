@@ -2,6 +2,10 @@
 
 Owner: @jdunkerley
 
+> The frontend's expression code, and its `make grammar`, moved from
+> `frontend/src/lib/expressions/` to `frontend-sdk/src/expressions/` in #2312. The paths
+> below are as they were when this was written.
+
 This epic holds the design. It is the source of the design until the first sub-issue's PR
 commits it to `docs/specs/2026-10-27-expressions-and-results-design.md`; after that the spec is, and
 this body links to it.

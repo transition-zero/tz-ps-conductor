@@ -2,7 +2,7 @@ import { plural, t } from "@lingui/core/macro";
 import { i18n } from "@/i18n";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
+export const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const UNITS = ["minutes", "hours", "days", "months", "years"] as const;
@@ -103,6 +103,48 @@ function parseLabel(value: string): number | undefined {
 	return at.getTime();
 }
 
+const INSTANT =
+	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
+// Wider than parseLabel, which the axis editor relies on: a date alone is midnight,
+// and a zone offset moves the time to UTC.
+export function labelInstant(value: string): number | undefined {
+	const match = INSTANT.exec(value);
+	if (match === null) return undefined;
+	const [, y, mo, d, h = "00", mi = "00", s = "00", fraction = "", zone] =
+		match;
+	const [year, month, day, hour, minute, second] = [y, mo, d, h, mi, s].map(
+		Number,
+	) as [number, number, number, number, number, number];
+	const end = new Date(0);
+	end.setUTCFullYear(year, month, 0);
+	const days = end.getUTCDate();
+	if (
+		month < 1 ||
+		month > 12 ||
+		day < 1 ||
+		day > days ||
+		hour > 23 ||
+		minute > 59 ||
+		second > 59
+	)
+		return undefined;
+	const at = new Date(0);
+	at.setUTCFullYear(year, month - 1, day);
+	at.setUTCHours(
+		hour,
+		minute,
+		second,
+		Math.round(Number(`0.${fraction || "0"}`) * 1000),
+	);
+	if (zone === undefined || /^z$/i.test(zone)) return at.getTime();
+	const [, sign, oh = "00", om = "00"] =
+		/^([+-])(\d{2}):?(\d{2})?$/.exec(zone) ?? [];
+	if (Number(oh) > 23 || Number(om) > 59) return undefined;
+	const offset = (Number(oh) * 60 + Number(om)) * MINUTE;
+	return sign === "-" ? at.getTime() + offset : at.getTime() - offset;
+}
+
 // Past the milliseconds a Date cannot hold, so the digits are compared as text.
 function fractionOf(value: string): string {
 	return LABEL.exec(value)?.[7]?.replace(/0+$/, "") ?? "";
@@ -126,23 +168,33 @@ export function timestepLabel(value: string): string {
 		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
 }
 
-/** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */
+// The server's `_build_timestep_key`: its text groups of any decimal digits, as Python's
+// `\d` reads them, with no calendar check, and a zone compared as written (`Z` and
+// `+0000` as `+00:00`), so 10:00+01:00 is not 09:00Z.
+const DATE_TIME =
+	/^(\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})[T ](\p{Nd}{2}:\p{Nd}{2})(?::(\p{Nd}{2})(?:\.(\p{Nd}+))?)?(Z|[+-]\p{Nd}{2}:?\p{Nd}{2})?$/u;
+
 export function timestepKey(value: string): string {
-	const at = parseLabel(value);
-	return at === undefined ? value : `${at}.${fractionOf(value)}`;
+	const match = DATE_TIME.exec(value);
+	if (match === null) return `text:${value}`;
+	const [, date, minute, second, fraction, zone] = match;
+	const shownZone =
+		zone === "Z"
+			? "+00:00"
+			: zone !== undefined && !zone.includes(":")
+				? `${zone.slice(0, 3)}:${zone.slice(3)}`
+				: (zone ?? "");
+	return [
+		date,
+		minute,
+		second ?? "00",
+		(fraction ?? "").replace(/0+$/, ""),
+		shownZone,
+	].join("|");
 }
 
-/** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
 export function isSameTimestep(first: string, second: string): boolean {
-	if (first === second) {
-		return true;
-	}
-	const at = parseLabel(first);
-	return (
-		at !== undefined &&
-		at === parseLabel(second) &&
-		fractionOf(first) === fractionOf(second)
-	);
+	return first === second || timestepKey(first) === timestepKey(second);
 }
 
 export function isSameAxis(

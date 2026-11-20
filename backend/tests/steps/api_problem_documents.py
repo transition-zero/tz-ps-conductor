@@ -68,10 +68,10 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tests.support.workflow_run_records import create_workflow_run
-from tz_ps_composer import get_runner, get_warehouse
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_runner, get_warehouse
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"

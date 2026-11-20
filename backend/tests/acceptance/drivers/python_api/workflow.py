@@ -22,13 +22,13 @@ from tz_ps_workflow.steps import (
 from tests.acceptance.drivers.python_api.project import get_project
 from tests.acceptance.drivers.solved_values import TOLERANCE
 from tests.support.waits import wait_until
-from tz_ps_composer import get_runner
+from tz_ps_conductor import get_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from tests.acceptance.drivers.interfaces import PassSolve, WorkflowName
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 _GAS: Final = "gas"
 _GAS_KEY: Final = ComponentKey(component_type="Generator", name=_GAS)

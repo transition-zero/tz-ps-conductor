@@ -32,9 +32,9 @@ from tests.steps.api_client import (
     put,
 )
 from tests.steps.api_lifecycle import LifecycleContext
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_runner, get_series_staging_space, get_warehouse
+from tz_ps_conductor.network import Network
 
 FRAMEWORK = "calliope"
 
@@ -195,7 +195,7 @@ def _read_direct_solve(solve: CalliopeSolveContext) -> _DirectSolve:
 
 @dataclass(frozen=True)
 class _DirectValue:
-    """One value of a direct solve's results, where Composer places it: on a component of
+    """One value of a direct solve's results, where Conductor places it: on a component of
     a url token, or in the solved version's metadata when ``token`` is None."""
 
     token: str | None

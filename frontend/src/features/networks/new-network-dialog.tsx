@@ -11,19 +11,19 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useImportNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { useImportNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -32,6 +32,7 @@ import {
 	networkFileFormatsQueryOptions,
 } from "#/features/capabilities/capabilities";
 import { useAppForm } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
@@ -62,7 +63,6 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
-import { Textarea } from "#/ui/components/textarea";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import {
 	COPY_FIELDS,
@@ -183,7 +183,7 @@ export function NewNetworkDialog({
 			}}
 		>
 			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] sm:max-w-xl"
+				className="grid-rows-[minmax(0,1fr)] sm:max-w-xl"
 				{...drop.targetProps}
 			>
 				{open && (
@@ -714,7 +714,7 @@ function NewNetworkForm({
 				<Field data-invalid={refusal.fields.description !== undefined}>
 					<FieldLabel htmlFor="new-network-description">Description</FieldLabel>
 					<FieldControl error={refusal.fields.description} place="top-end">
-						<Textarea
+						<DescriptionTextarea
 							id="new-network-description"
 							rows={2}
 							value={field.state.value}

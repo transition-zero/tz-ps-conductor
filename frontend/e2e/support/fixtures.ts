@@ -1,15 +1,15 @@
 import { test as base } from "@playwright/test";
-import { type ComposerServer, startServer } from "./server";
+import { type ConductorServer, startServer } from "./server";
 import { WorkflowRuns } from "./workflow-run";
 
 interface TestFixtures {
 	isolatedServer: boolean;
-	server: ComposerServer;
+	server: ConductorServer;
 	workflowRuns: WorkflowRuns;
 }
 
 interface WorkerFixtures {
-	workerServer: ComposerServer;
+	workerServer: ConductorServer;
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({

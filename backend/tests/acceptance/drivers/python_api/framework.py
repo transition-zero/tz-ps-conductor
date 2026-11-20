@@ -7,8 +7,8 @@ from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_models.references import list_incoming_references
 
 from tests.acceptance.drivers.framework_descriptions import Description, FrameworkChecks
-from tz_ps_composer import Framework, get_runner
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor import Framework, get_runner
+from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tz_ps_models import ComponentType, ParameterType

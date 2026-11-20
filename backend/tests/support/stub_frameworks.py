@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import tz_ps_models.framework as framework_registry
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -14,6 +13,7 @@ from tz_ps_models import (
     StandardType,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 
 if TYPE_CHECKING:
     import pytest

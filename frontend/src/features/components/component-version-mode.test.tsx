@@ -1,18 +1,18 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentOutputs } from "@tz-ps-conductor/sdk/generated/model/componentOutputs";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -87,7 +87,7 @@ const OLDER_OUTPUTS: ComponentOutputs = {
 	series: { "ES1-ccgt": { p: 3 } },
 };
 
-const COLUMNS_KEY = "composer.columns.PyPSA/generators";
+const COLUMNS_KEY = "conductor.columns.PyPSA/generators";
 const BASE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators";
 

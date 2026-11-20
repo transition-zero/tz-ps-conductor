@@ -5,7 +5,7 @@ its weightings set on `n.snapshot_weightings`, and solved with HiGHS and its own
 options. Every value the template records is computed again under the key it is recorded
 under, from PyPSA 1.4.0's `n.statistics` with `round=0` and `drop_zero=False`, weighted per
 decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`. Nothing here uses
-Composer.
+Conductor.
 
     uv run python -m ci_scripts.compute_template_references          # print them
     uv run python -m ci_scripts.compute_template_references --check  # compare with the recorded
@@ -86,12 +86,15 @@ def solve(template: BuiltTemplate, constraints: Constraints) -> pypsa.Network:
         for name in constraints:
             _CONSTRAINTS[name](n, snapshots)
 
+    params = dict(template.solve_params)
+    if (algorithm := params.pop("algorithm", None)) is not None:
+        params["solver_options"] = {"solver": algorithm}
     status, _ = network.optimize(
         solver_name="highs",
         extra_functionality=add_constraints,
         include_objective_constant=False,
         log_to_console=False,
-        **template.solve_params,
+        **params,
     )
     if status != "ok":
         raise RuntimeError(f"PyPSA did not solve the template with constraints {constraints}")

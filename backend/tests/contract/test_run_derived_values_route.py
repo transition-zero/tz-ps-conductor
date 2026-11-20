@@ -27,7 +27,7 @@ from tests.steps.api_client import (
     post,
     put,
 )
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _TOTAL = {"name": "total", "expression": "sum(Generator.p)"}
 

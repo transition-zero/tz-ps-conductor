@@ -47,7 +47,7 @@ SCHEMA_VERSION = 1
 
 # Raw GitHub cannot list a directory, so the files are named. A name declared in two
 # files keeps its first declaration. `operate` comes last: its parameters exist for
-# operate mode only (`purchased_units` there is a variable in `milp`), and Composer
+# operate mode only (`purchased_units` there is a variable in `milp`), and Conductor
 # runs base mode only.
 BUILTIN_MATH_FILES = ("base", "milp", "spores", "storage_inter_cluster", "operate")
 
@@ -76,12 +76,12 @@ _WHERE_COMPARED_NAME = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*(?:==|!=|<=|>=|<|
 # Their keys are names the author chose, so a sub-expression may be called `where`.
 _NAMED_EXPRESSION_KEYS = frozenset({"sub_expressions", "slices"})
 
-# The four build settings Composer holds as `Global` attributes. Calliope declares them in
+# The four build settings Conductor holds as `Global` attributes. Calliope declares them in
 # its configuration schema, not in a maths file, so they are stated here.
 SETTINGS: dict[str, dict[str, Any]] = {
     "ensure_feasibility": {"dtype": "bool", "default": False},
     "math": {"dtype": "string", "default": None},
-    # Composer runs base mode only.
+    # Conductor runs base mode only.
     "mode": {"dtype": "string", "default": "base", "one_of": ["base"]},
     "objective": {"dtype": "string", "default": "min_cost_optimisation"},
 }

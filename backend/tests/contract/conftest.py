@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from tests.acceptance.support.alias import Aliases, build_aliases
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer
 
 # pytest rewrites the asserts of a module its `test_*.py` pattern names, and these modules
 # are not named so; without this a failed check shows no values. Each module is named, as
@@ -31,8 +31,8 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Mod
 
 
 @pytest.fixture
-def client(composer_server: ComposerServer) -> Iterator[httpx.Client]:
-    with httpx.Client(base_url=f"{composer_server.url}api") as client:
+def client(conductor_server: ConductorServer) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=f"{conductor_server.url}api") as client:
         yield client
 
 

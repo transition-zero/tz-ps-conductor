@@ -1,4 +1,4 @@
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { expect, test } from "vitest";
 import { project, projectPage } from "#/test/fixtures";
 import {

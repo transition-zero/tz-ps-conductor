@@ -22,8 +22,8 @@ from tests.support.file_format_packages import (
 )
 from tests.support.network_files import read_upload
 from tests.support.waits import wait_until
-from tz_ps_composer import NetworkImports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkImports, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_executor,

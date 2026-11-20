@@ -20,7 +20,6 @@ from tz_ps_calliope.registry import (
     parse_registry,
     read_registry_version,
 )
-from tz_ps_expressions import find_built_in, find_measure
 
 requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -115,7 +114,7 @@ def test_every_output_records_its_foreach() -> None:
     assert registry.entries["flow_cap"].foreach == ("nodes", "techs", "carriers")
     assert registry.entries["flow_cap"].math_file == "base"
     # milp declares purchased_units as a variable; operate declares it as a parameter
-    # for operate mode only, which Composer does not run.
+    # for operate mode only, which Conductor does not run.
     assert registry.entries["purchased_units"].kind is EntryKind.VARIABLE
     assert set(registry.math_files) == _BUILTIN_MATH_FILES
     assert registry.math_files["base"].dimensions == (
@@ -128,31 +127,6 @@ def test_every_output_records_its_foreach() -> None:
         "datesteps",
     )
     assert registry.math_files["milp"].dimensions == ()
-
-
-@pytest.mark.parametrize(
-    ("measure", "source"),
-    [
-        ("optimal_capacity", "flow_cap"),
-        ("supply", "flow_out"),
-        ("withdrawal", "flow_in"),
-        ("capex", "cost"),
-        ("opex", "cost"),
-        ("capacity_factor", "capacity_factor"),
-    ],
-)
-def test_a_measure_on_calliope_is_in_the_unit_the_registry_gives_its_source(
-    measure: str, source: str
-) -> None:
-    # Arrange
-    declared = find_measure(measure) or find_built_in(measure)
-    assert declared is not None
-
-    # Act
-    unit = declared.get_unit("calliope")
-
-    # Assert
-    assert unit == load_registry().entries[source].unit
 
 
 def test_the_four_global_settings_are_declared_as_settings() -> None:

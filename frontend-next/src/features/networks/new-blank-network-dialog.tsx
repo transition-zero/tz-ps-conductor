@@ -2,11 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getListNetworksQueryKey,
 	useCreateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useRef, useState } from "react";
 import { nameRefusal, nextNewName } from "@/features/forms/names";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";

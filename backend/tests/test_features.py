@@ -16,6 +16,11 @@ from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
+from tests.steps.demo_data_seed import *  # noqa: F401, F403
+
+# Serves main's network_search_and_sort, workflow_custom_constraints and
+# workflow_network_variables features until #2383 converts them and removes this.
+from tests.steps.main_bridge import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_constraints import *  # noqa: F401, F403
@@ -42,7 +47,10 @@ from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
+from tests.steps.storage_root_move import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_constraints import *  # noqa: F401, F403
+from tests.steps.workflow_network_variables import *  # noqa: F401, F403
 
 scenarios("features")

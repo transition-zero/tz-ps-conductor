@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkResults } from "@tz-ps-composer/sdk/generated/model/networkResults";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkResults } from "@tz-ps-conductor/sdk/generated/model/networkResults";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -13,11 +13,11 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {

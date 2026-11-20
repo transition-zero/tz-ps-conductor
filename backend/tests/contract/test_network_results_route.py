@@ -33,7 +33,7 @@ from tests.steps.api_client import (
     post,
     put,
 )
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 _GAS_FLOOR = {"name": "gas_floor", "expression": 'sum(Generator[name="gas"].p_nom) >= 40'}
 

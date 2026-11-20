@@ -13,7 +13,7 @@ from tests.acceptance.dsl.templates import (
     build_snapshots,
 )
 from tests.acceptance.support.alias import build_aliases
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer
 from tests.support.http_networks import (
     assert_problem,
     build_template_components,
@@ -51,9 +51,11 @@ class _SolvedRun:
 
 
 @pytest.fixture(scope="module")
-def solved(composer_server: ComposerServer, request: pytest.FixtureRequest) -> Iterator[_SolvedRun]:
+def solved(
+    conductor_server: ConductorServer, request: pytest.FixtureRequest
+) -> Iterator[_SolvedRun]:
     """The "two-bus" network, solved once for the module, as no test here changes it."""
-    with httpx.Client(base_url=f"{composer_server.url}api") as client:
+    with httpx.Client(base_url=f"{conductor_server.url}api") as client:
         project = create_project(client, build_aliases(request.config), "measures")
         path = create_network(
             client, project, "two-bus", _SNAPSHOTS, build_template_components("two-bus")
@@ -159,7 +161,7 @@ _CALLIOPE_UNITS = [
 
 @pytest.mark.calliope
 def test_a_query_naming_no_measure_answers_every_calliope_measure_in_order_with_its_unit(
-    composer_server: ComposerServer, request: pytest.FixtureRequest
+    conductor_server: ConductorServer, request: pytest.FixtureRequest
 ) -> None:
     # Arrange
     _, demand_name, demand_attribute = CALLIOPE_NOTEBOOK_DEMAND
@@ -167,7 +169,7 @@ def test_a_query_naming_no_measure_answers_every_calliope_measure_in_order_with_
         {"component_type": component_type, "name": name, **attributes}
         for component_type, name, attributes in CALLIOPE_NOTEBOOK
     ]
-    with httpx.Client(base_url=f"{composer_server.url}api") as client:
+    with httpx.Client(base_url=f"{conductor_server.url}api") as client:
         project = create_project(client, build_aliases(request.config), "calliope-measures")
         path = create_network(
             client, project, "baseline", _SNAPSHOTS, components, framework="Calliope"
