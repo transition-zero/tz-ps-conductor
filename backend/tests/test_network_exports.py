@@ -164,6 +164,38 @@ def test_the_recorded_outcome_deletes_the_input_and_keeps_the_file(
     assert held == [outcome.file_key]
 
 
+def test_a_succeeded_export_has_its_file_until_the_file_is_deleted(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    _run_the_write(exports, export_id)
+    assert exports.has_file(exports.get(export_id)) is True
+
+    # Act
+    exports.discard_file(export_id)
+
+    # Assert
+    assert exports.has_file(exports.get(export_id)) is False
+
+
+def test_an_export_that_has_not_recorded_its_outcome_has_no_file(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    """The write finishes before the outcome is recorded, so the file is there while the
+    export still reads as running."""
+    # Arrange
+    export_id = exports.submit("acme", "iberia", file_format=_PYPSA_NETCDF).export_id
+    exports.mark_running(export_id)
+
+    # Act
+    _write_the_file_uncancelled(exports, export_id)
+
+    # Assert
+    assert get_object_store().exists(ExportSpace(get_object_store()).build_file_key(export_id))
+    assert exports.has_file(exports.get(export_id)) is False
+
+
 def test_a_format_of_another_framework_is_refused_at_submit(
     exports: NetworkExports, register_stub_framework: object
 ) -> None:

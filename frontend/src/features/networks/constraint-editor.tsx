@@ -182,6 +182,15 @@ export function ConstraintEditor({
 		onCursorChange?.(cursor);
 	}, [cursor, onCursorChange]);
 
+	// The list is absolutely placed, so any scrolling container clips it below its edge.
+	useEffect(() => {
+		if (showing) {
+			document
+				.getElementById(`${listId}-${active}`)
+				?.scrollIntoView({ block: "nearest" });
+		}
+	}, [showing, active, listId]);
+
 	useLayoutEffect(() => {
 		if (pendingCursor.current !== undefined && box.current !== null) {
 			box.current.setSelectionRange(
