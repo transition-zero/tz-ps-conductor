@@ -523,6 +523,9 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		branchOf: new Map(
 			branches.map((branch) => [`${branch.type} ${branch.name}`, branch]),
 		),
+		endsOf: new Map(
+			rows.map((row) => [`${row.type} ${row.name}`, [row.from, ...row.to]]),
+		),
 		markers,
 		members,
 		details,
@@ -573,13 +576,10 @@ export function selectionOf(
 export function selectedBuses(network: Network, selected: Selection | null) {
 	if (selected === null) return new Set<string>();
 	if (selected.type === "buses") return new Set([selected.name]);
-	const branch = network.branchOf.get(
+	const ends = network.endsOf.get(
 		`${selected.type.slice(0, -1)} ${selected.name}`,
 	);
-	if (branch)
-		return new Set(
-			branch.legs.flatMap(({ from, to }) => [...from.names, ...to.names]),
-		);
+	if (ends) return new Set(ends.filter((bus) => bus !== ""));
 	for (const group of network.members.values())
 		if (`${group.type}s` === selected.type)
 			for (const member of group.members)

@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound, useSearch } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
@@ -179,6 +179,7 @@ function ComponentInspectorPanel({
 		}),
 		staleTime: "static",
 		gcTime: Number.POSITIVE_INFINITY,
+		placeholderData: keepPreviousData,
 	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
@@ -190,6 +191,7 @@ function ComponentInspectorPanel({
 			component: [target.component],
 		}),
 		staleTime: "static",
+		placeholderData: keepPreviousData,
 	});
 	const held = series.data?.series[target.type] ?? {};
 	const heldHere = new Set(

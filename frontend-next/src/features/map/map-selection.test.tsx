@@ -16,7 +16,7 @@ import {
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
@@ -1500,13 +1500,22 @@ test("Select closes an open inspector and keeps the new selection", async () => 
 	click("buses", named("buses", "North"));
 	await inspector("North");
 	rightClick("branch-hits", named("branches", "n-c"));
+	const menuItem = await screen.findByRole("menuitem", { name: "Select line" });
+	let finish = () => {};
+	const held = vi
+		.spyOn(Element.prototype, "getAnimations")
+		.mockReturnValue([
+			{ finished: new Promise<void>((resolve) => (finish = resolve)) },
+		] as unknown as Animation[]);
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Select line" }),
-	);
+	await userEvent.click(menuItem);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
+	expect(screen.queryByRole("complementary", { name: "n-c" })).toBeNull();
+	held.mockRestore();
+	act(() => finish());
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
@@ -2315,6 +2324,72 @@ test("Back to another selection keeps focus in the inspector, so Esc still close
 	await waitFor(() =>
 		expect(north.contains(document.activeElement)).toBe(true),
 	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("a selected transformer joining buses at one spot keeps that spot out of a bubble", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	const dense = networkMap({
+		buses: [...DENSE_BUSES, { name: "twin", x: 6, y: 47.5 }],
+		transformers: [{ name: "t", bus0: "b000", bus1: "twin" }],
+	});
+
+	// Act
+	await openMap(`${NETWORK}/map?selected=transformers/t`, dense);
+
+	// Assert
+	expect(features("bubbles").length).toBeGreaterThan(0);
+	expect(features("buses")).toHaveLength(1);
+});
+
+test("when the network moves on, a field holding focus keeps it, so Esc still closes the inspector", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	const voltage = await panel.findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await waitFor(() =>
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(document.activeElement).not.toBe(document.body);
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
