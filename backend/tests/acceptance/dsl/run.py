@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
-from tests.acceptance.drivers.interfaces import RunDriver, SeriesKey
+from tests.acceptance.drivers.interfaces import RunDriver, SeriesKey, VersionFinding
 from tests.acceptance.dsl.templates import TEMPLATES, Reference
+from tests.acceptance.support.clock import wait_for_next_second
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -50,6 +51,20 @@ _OUTPUTS: Mapping[str, tuple[SeriesKey, ...]] = {
 }
 """The outputs each word of a share names, in the networks of the templates."""
 
+_FINDINGS: Mapping[str, VersionFinding] = {
+    "solved versions": "solved",
+    "succeeded versions": "succeeded",
+    "versions by the run": "by run",
+    "versions saved from the version solved": "by version solved",
+}
+
+_RUN_POSITIONS: Mapping[str, tuple[int, ...]] = {
+    "no runs": (),
+    "the first run": (0,),
+    "the second run": (1,),
+    "the second run and then the first run": (1, 0),
+}
+
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
 _UNWEIGHTED = "every snapshot weighted 1"
 
@@ -75,19 +90,90 @@ class RunDsl:
     def hold_snapshots(self, snapshots: Sequence[str]) -> None:
         self._snapshots = snapshots
 
-    def solve(self) -> None:
+    def solve(self, *, later: bool = False) -> None:
+        if later:
+            wait_for_next_second()
+        self._driver.solve(*self._build_submission())
+
+    def _build_submission(self) -> tuple[str, str, str, Mapping[str, JsonValue]]:
         held: Mapping[str, JsonValue] = (
             {} if self._template is None else self._template.solve_params
         )
-        self._driver.solve(
+        return (
             self._root.project.name,
             self._root.project.network_name,
             self._framework,
             {**_get_solver_params(self._framework), **held},
         )
 
+    def solve_with_unsaved_component(self, component_type: str, name: str, bus: str) -> None:
+        self._driver.solve_with_unsaved_component(
+            *self._build_submission(), (_COMPONENT_TYPES[component_type], name, {"bus": bus})
+        )
+
+    def confirm_no_new_version(self) -> None:
+        self._driver.confirm_no_new_version()
+
+    def confirm_solve_refused_as_unresolved(
+        self, component_type: str, name: str, referred_type: str, referred: str
+    ) -> None:
+        """The reference is the attribute named for the type it refers to, as ``bus``."""
+        self._driver.confirm_solve_refused(
+            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+        )
+
+    def has_solver_reporting(self, component: str, dispatch: float) -> None:
+        key = (*_parse_component(component), "p")
+        self._driver.has_solver_reporting({key: [dispatch] * len(self._snapshots)})
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        self._driver.has_solver_solving_until_cancelled()
+
+    def submit(self) -> None:
+        self._driver.submit(*self._build_submission())
+
+    def cancel(self) -> None:
+        self._driver.cancel()
+
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()
+
+    def confirm_dispatch(self, component: str, dispatch: float) -> None:
+        self.confirm_output(component, "p", [dispatch] * len(self._snapshots))
+
+    def confirm_cancelled(self) -> None:
+        self._driver.confirm_cancelled()
+
+    def wait_until_solving(self) -> None:
+        self._driver.wait_until_solving()
+
+    def cancel_first(self) -> None:
+        self._driver.cancel_first()
+
+    def confirm_first_cancelled(self) -> None:
+        self._driver.confirm_first_cancelled()
+
+    def confirm_found_only_the_saved_version(self, finding: str) -> None:
+        self._driver.confirm_found_only_the_saved_version(_FINDINGS[finding])
+
+    def confirm_unsolved_versions_name_no_run(self) -> None:
+        self._driver.confirm_unsolved_versions_name_no_run()
+
+    def confirm_no_failed_solved_version(self) -> None:
+        self._driver.confirm_no_failed_solved_version()
+
+    def confirm_no_solved_version(self) -> None:
+        self._driver.confirm_no_solved_version()
+
+    def confirm_listed_as_updated_by_run(self) -> None:
+        self._driver.confirm_listed_as_updated_by_run()
+
+    def confirm_runs_listed(
+        self, runs: str, network: str | None = None, *, old_project: bool = False
+    ) -> None:
+        """None for ``network`` lists every run of the project."""
+        project = self._root.project.name_before_rename if old_project else self._root.project.name
+        self._driver.confirm_runs_listed(project, network, _RUN_POSITIONS[runs])
 
     def confirm_objective_matches_reference(
         self, template: str, constraints: Sequence[str] = ()

@@ -501,8 +501,9 @@ def composer_server(
     """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
     `--versioned-warehouse=postgresql`."""
     root = tmp_path_factory.mktemp("warehouse")
+    solver_harness = tmp_path_factory.mktemp("solver_harness")
     if request.config.getoption(VERSIONED_WAREHOUSE_OPTION) != POSTGRESQL:
-        with start_server(_build_storage(root, WarehouseKind.GIT)) as server:
+        with start_server(_build_storage(root, WarehouseKind.GIT), solver_harness) as server:
             yield server
         return
     from tz_ps_testing.postgresql import create_test_database
@@ -510,7 +511,9 @@ def composer_server(
     database = create_test_database(request.getfixturevalue("postgresql_server"))
     url = next(database)
     try:
-        with start_server(_build_storage(root, WarehouseKind.POSTGRESQL, url)) as server:
+        with start_server(
+            _build_storage(root, WarehouseKind.POSTGRESQL, url), solver_harness
+        ) as server:
             yield server
     finally:
         next(database, None)

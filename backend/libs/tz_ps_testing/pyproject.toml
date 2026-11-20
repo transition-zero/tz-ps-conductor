@@ -25,6 +25,8 @@ dependencies = [
     "tz-ps-local-objectstore",
     "tz-ps-ports",
     "tz-ps-runner",
+    # The solver harness writes a run's empty run values with the real output writer.
+    "tz-ps-solver-support",
 ]
 
 # Registers the fixtures as a plugin, so every suite in the workspace picks them up
@@ -38,6 +40,11 @@ tz_ps_testing = "tz_ps_testing.fixtures"
 [project.entry-points."tz_ps_workflow.steps"]
 testing = "tz_ps_testing.workflow_steps"
 
+# The acceptance tests script the solver through the server's own config. The image does
+# not install this package, so it never ships.
+[project.entry-points."tz_ps_composer.solver_adapters"]
+harness = "tz_ps_testing.solver_harness:build_harnessed_solver"
+
 [tool.uv.sources]
 tz-ps-composer-backend = { workspace = true }
 tz-ps-workflow = { workspace = true }
@@ -47,6 +54,7 @@ tz-ps-durable-runner = { workspace = true }
 tz-ps-local-objectstore = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
+tz-ps-solver-support = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

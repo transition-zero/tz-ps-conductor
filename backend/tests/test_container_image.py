@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -11,8 +12,10 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
-from tz_ps_testing.paths import REPOSITORY
+from tz_ps_testing.paths import BACKEND, REPOSITORY
+from tz_ps_testing.solver_harness import SolverHarnessConfig
 
+from tz_ps_composer.dependencies import SOLVER_ADAPTERS_ENTRY_POINT_GROUP
 from tz_ps_composer.logging_config import LoggingConfig
 
 _DEPLOY = REPOSITORY / "deploy"
@@ -72,6 +75,21 @@ def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> Non
     assert storage["warehouse_kind"] == WarehouseKind.POSTGRESQL.value
     with pytest.raises(ValidationError, match=r"warehouse_settings\.url\s+Field required"):
         StorageConfig.model_validate(storage)
+
+
+def test_the_image_installs_no_solver_harness() -> None:
+    # Arrange
+    manifest = tomllib.loads((BACKEND / "release" / "pyproject.toml").read_text(encoding="utf-8"))
+
+    # Act
+    packages = manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    entry_points = manifest["project"]["entry-points"]
+
+    # Assert
+    assert not any(package.endswith("/tz_ps_testing") for package in packages)
+    assert SOLVER_ADAPTERS_ENTRY_POINT_GROUP not in entry_points
+    for database in _DATABASES:
+        assert SolverHarnessConfig.key not in _read_deploy_config(database)
 
 
 def _read_runtime_instructions() -> list[str]:

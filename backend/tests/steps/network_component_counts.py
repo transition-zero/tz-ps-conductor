@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import json
-from typing import Any
-
 import pytest
-from pytest_bdd import given, parsers, then, when
+from pytest_bdd import given, parsers, when
 from tz_ps_models import ComponentModel, NetworkModel
 
 from tests.steps.api_client import FRAMEWORK, create_project
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.steps.api_lifecycle import LifecycleContext, _client
 from tz_ps_composer.dependencies import get_warehouse
 
 
@@ -55,16 +52,3 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("a network read must build no model")
 
     monkeypatch.setattr(NetworkModel, "model_validate", _refuse)
-
-
-@then(parsers.parse("the network counts its components as {counts}"))
-def _(lifecycle_context: LifecycleContext, counts: str) -> None:
-    body: Any = _body(lifecycle_context)
-    assert body["component_counts"] == json.loads(counts), body
-
-
-@then(parsers.parse("every listed network counts its components as {counts}"))
-def _(lifecycle_context: LifecycleContext, counts: str) -> None:
-    items: Any = _body(lifecycle_context)["items"]
-    assert items, "the listing names no network"
-    assert all(item["component_counts"] == json.loads(counts) for item in items), items

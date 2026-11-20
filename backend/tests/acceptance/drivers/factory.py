@@ -10,20 +10,24 @@ import pytest
 from tests.acceptance.drivers.http.component import HttpComponentDriver
 from tests.acceptance.drivers.http.import_ import HttpImportDriver
 from tests.acceptance.drivers.http.network import HttpNetworkDriver
+from tests.acceptance.drivers.http.network_object import HttpNetworkObjectDriver
 from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.http.run import HttpRunDriver
 from tests.acceptance.drivers.interfaces import (
     ComponentDriver,
     ImportDriver,
     NetworkDriver,
+    NetworkObjectDriver,
     ProjectDriver,
     RunDriver,
 )
 from tests.acceptance.drivers.python_api.component import PythonComponentDriver
 from tests.acceptance.drivers.python_api.import_ import PythonImportDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
+from tests.acceptance.drivers.python_api.network_object import PythonNetworkObjectDriver
 from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
+from tests.acceptance.support.server import ComposerServer
 
 PROTOCOL_VARIABLE = "ACCEPTANCE_PROTOCOL"
 
@@ -40,6 +44,7 @@ class Drivers:
     component: ComponentDriver
     import_: ImportDriver
     run: RunDriver
+    network_object: NetworkObjectDriver
 
 
 def read_protocol(environment: Mapping[str, str]) -> AcceptanceProtocol:
@@ -53,25 +58,33 @@ def read_protocol(environment: Mapping[str, str]) -> AcceptanceProtocol:
         ) from None
 
 
+def find_python_solver_harness(files: Path) -> Path:
+    """The folder the library's solver harness reads its instructions from, which the
+    library's config must name."""
+    return files / "solver_harness"
+
+
 def build_drivers(
-    protocol: AcceptanceProtocol, start_server: Callable[[], str], files: Path
+    protocol: AcceptanceProtocol, start_server: Callable[[], ComposerServer], files: Path
 ) -> Drivers:
-    """`start_server` answers the URL of a running server, and is called only for http.
-    `files` is the folder a driver writes a scenario's files to, outside the system under
-    test."""
+    """`start_server` answers a running server, and is called only for http. `files` is
+    the folder a driver writes a scenario's files to, outside the system under test."""
     if protocol is AcceptanceProtocol.PYTHON:
         return Drivers(
             PythonProjectDriver(),
             PythonNetworkDriver(),
             PythonComponentDriver(),
             PythonImportDriver(files),
-            PythonRunDriver(),
+            PythonRunDriver(find_python_solver_harness(files)),
+            PythonNetworkObjectDriver(),
         )
-    url = start_server()
+    server = start_server()
+    url = server.url
     return Drivers(
         HttpProjectDriver(url),
         HttpNetworkDriver(url),
         HttpComponentDriver(url),
         HttpImportDriver(url, files),
-        HttpRunDriver(url),
+        HttpRunDriver(url, server.solver_harness),
+        HttpNetworkObjectDriver(),
     )

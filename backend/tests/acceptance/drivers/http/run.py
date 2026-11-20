@@ -2,10 +2,18 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import JsonValue
+from tz_ps_testing.solver_harness import (
+    Instruction,
+    SolveUntilCancelled,
+    is_next_run_instructed,
+    is_run_instruction_claimed,
+    write_next_run_instruction,
+)
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.solved_values import (
@@ -17,10 +25,13 @@ from tests.acceptance.drivers.solved_values import (
     confirm_sums_to_total,
     confirm_values,
 )
+from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import SeriesKey
+    from pathlib import Path
+
+    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
@@ -29,43 +40,102 @@ _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
 
 
 class HttpRunDriver(HttpDriver):
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, solver_harness: Path) -> None:
         super().__init__(base_url)
+        self._solver_harness = solver_harness
+        self._instruction: Instruction | None = None
+        self._run_instruction: Instruction | None = None
+        self._run_path: str | None = None
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
         self._network_path = ""
+        self._run_ids: list[str] = []
+
+    def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
+        self._instruction = build_report(outputs)
+
+    def has_solver_solving_until_cancelled(self) -> None:
+        self._instruction = SolveUntilCancelled()
 
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
+        self._send_run(project, network, framework, params)
+        if self._run_path is not None:
+            self._get_run()
+
+    def submit(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._send_run(project, network, framework, params)
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the run submitted, found it refused: {self._refusal.json()}"
+            )
+
+    def _send_run(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
+        self._run_path = None
+        self._run_instruction = None
+        self._run = None
+        self._results = None
+        self._refusal = None
         self._framework = framework
         self._network_path = f"/projects/{project}/networks/{network}"
-        response = self._send(
-            "POST",
-            f"/projects/{project}/networks/{network}/runs",
-            json={"solve_params": dict(params)},
-        )
-        if _is_refused_weighting(response):
-            self._refusal = response
-            return
+        write_next_run_instruction(self._solver_harness, self._instruction)
+        try:
+            response = self._send(
+                "POST",
+                f"/projects/{project}/networks/{network}/runs",
+                json={"solve_params": dict(params)},
+            )
+            if _is_refused_weighting(response):
+                self._refusal = response
+            else:
+                expect(response, httpx.codes.ACCEPTED)
+                self._run_ids.append(response.json()["id"])
+                self._run_path = f"/runs/{self._run_ids[-1]}"
+        finally:
+            if self._run_path is None:
+                write_next_run_instruction(self._solver_harness, None)
+        if self._run_path is not None:
+            self._run_instruction, self._instruction = self._instruction, None
+
+    def solve_with_unsaved_component(
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]],
+    ) -> None:
+        raise NotImplementedError("the http driver has no network object to change before a solve")
+
+    def confirm_no_new_version(self) -> None:
+        raise NotImplementedError("the http driver has no network object to change before a solve")
+
+    def cancel(self) -> None:
+        path = self._get_run_path()
+        if isinstance(self._run_instruction, SolveUntilCancelled):
+            run_id = path.removeprefix("/runs/")
+            wait_until(
+                lambda: self._is_run_claimed(run_id),
+                f"the solver to start the run {run_id!r}",
+            )
+        response = self._send("POST", f"{path}/cancel")
         expect(response, httpx.codes.ACCEPTED)
-        path = f"/runs/{response.json()['id']}"
-        ended: dict[str, Any] = {}
-
-        def has_ended() -> bool:
-            read = self._send("GET", path)
-            expect(read, httpx.codes.OK)
-            ended.update(read.json())
-            return ended["status"] in _RUN_ENDED
-
-        wait_until(has_ended, f"the run of {network!r}")
-        self._run = ended
 
     def confirm_succeeded(self) -> None:
         run = self._get_run()
         if run["status"] != "succeeded":
             raise AssertionError(f"expected the run to succeed, found {run}")
+
+    def confirm_cancelled(self) -> None:
+        run = self._get_run()
+        if run["status"] != "cancelled":
+            raise AssertionError(f"expected the run to be cancelled, found {run}")
 
     def confirm_objective_matches_reference(self, objective: float) -> None:
         found = self._get_results()["objective"]
@@ -186,9 +256,18 @@ class HttpRunDriver(HttpDriver):
                 f"expected an error at {location} naming {label!r}, found {errors}"
             )
 
-    def _get_run(self) -> dict[str, Any]:
-        if self._run is None:
+    def _is_run_claimed(self, run_id: str) -> bool:
+        return is_run_instruction_claimed(self._solver_harness, run_id)
+
+    def _get_run_path(self) -> str:
+        if self._run_path is None:
             raise AssertionError("expected a run of the network, found none")
+        return self._run_path
+
+    def _get_run(self) -> dict[str, Any]:
+        """Waits until the run ends, whatever its outcome."""
+        if self._run is None:
+            self._run = self._wait_until_ended(self._get_run_path())
         return self._run
 
     def _get_results(self) -> dict[str, Any]:
@@ -267,6 +346,114 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
+
+    def cancel_first(self) -> None:
+        response = self._send("POST", f"/runs/{self._get_run_id(0)}/cancel")
+        expect(response, httpx.codes.ACCEPTED)
+
+    def wait_until_solving(self) -> None:
+        path = self._get_run_path()
+
+        def is_solving() -> bool:
+            read = self._send("GET", path)
+            expect(read, httpx.codes.OK)
+            status = read.json()["status"]
+            if status in _RUN_ENDED:
+                raise AssertionError(f"expected the run to start solving, found it {status}")
+            return status == "running" and not is_next_run_instructed(self._solver_harness)
+
+        wait_until(is_solving, f"the run of {self._network_path!r} to start solving")
+
+    def confirm_first_cancelled(self) -> None:
+        run = self._wait_until_ended(f"/runs/{self._get_run_id(0)}")
+        if run["status"] != "cancelled":
+            raise AssertionError(f"expected the first run to be cancelled, found {run}")
+
+    def confirm_found_only_the_saved_version(self, finding: VersionFinding) -> None:
+        run = self._get_run()
+        every_filter: dict[str, dict[str, object]] = {
+            "solved": {"solved": True},
+            "succeeded": {"status": "succeeded"},
+            "by run": {"run_id": run["id"]},
+            "by version solved": {"parent_version_id": run["network"]["version_id"]},
+        }
+        filters = every_filter[finding]
+        found = [version["version_id"] for version in self._list_versions(filters)]
+        if found != [run["output_version_id"]]:
+            raise AssertionError(
+                f"expected the versions found {finding} to be only {run['output_version_id']}, "
+                f"found {found}"
+            )
+
+    def confirm_unsolved_versions_name_no_run(self) -> None:
+        saved = self._get_run()["output_version_id"]
+        every = [version["version_id"] for version in self._list_versions({})]
+        unsolved = self._list_versions({"solved": False})
+        expected = [version for version in every if version != saved]
+        found = [version["version_id"] for version in unsolved]
+        named = [version for version in unsolved if version["authoring_run_id"] is not None]
+        if found != expected or named:
+            raise AssertionError(
+                f"expected the unsolved versions {expected}, none naming a run, found {unsolved}"
+            )
+
+    def confirm_no_failed_solved_version(self) -> None:
+        found = self._list_versions({"solved": True, "status": "failed"})
+        if found:
+            raise AssertionError(f"expected no solved version that failed, found {found}")
+
+    def confirm_no_solved_version(self) -> None:
+        found = self._list_versions({"solved": True})
+        if found:
+            raise AssertionError(f"expected no solved version, found {found}")
+
+    def confirm_listed_as_updated_by_run(self) -> None:
+        run = self._get_run()
+        network: dict[str, Any] = run["network"]
+        response = self._send("GET", f"{self._network_path}/versions/{run['output_version_id']}")
+        expect(response, httpx.codes.OK)
+        saved = response.json()["created_at"]
+        listed = self._find_listed_network(network["project"], network["name"])["updated_at"]
+        if datetime.fromisoformat(listed) != datetime.fromisoformat(saved):
+            raise AssertionError(
+                f"expected the network listed as last updated at {saved}, found {listed}"
+            )
+
+    def confirm_runs_listed(self, project: str, network: str | None, runs: Sequence[int]) -> None:
+        params = (
+            {"project": project} if network is None else {"project": project, "network": network}
+        )
+        response = self._send("GET", "/runs", params=params)
+        expect(response, httpx.codes.OK)
+        found = [run["id"] for run in response.json()["items"]]
+        expected = [self._get_run_id(position) for position in runs]
+        if found != expected:
+            raise AssertionError(f"expected the runs listed as {expected}, found {found}")
+
+    def _get_run_id(self, position: int) -> str:
+        if position >= len(self._run_ids):
+            raise AssertionError(
+                f"expected run {position + 1} of the scenario, found {len(self._run_ids)} runs"
+            )
+        return self._run_ids[position]
+
+    def _wait_until_ended(self, path: str) -> dict[str, Any]:
+        ended: dict[str, Any] = {}
+
+        def has_ended() -> bool:
+            read = self._send("GET", path)
+            expect(read, httpx.codes.OK)
+            ended.update(read.json())
+            return ended["status"] in _RUN_ENDED
+
+        wait_until(has_ended, f"the run {path}")
+        return ended
+
+    def _list_versions(self, filters: Mapping[str, object]) -> list[dict[str, Any]]:
+        response = self._send("GET", f"{self._network_path}/versions", params=dict(filters))
+        expect(response, httpx.codes.OK)
+        versions: list[dict[str, Any]] = response.json()["items"]
+        return versions
 
 
 def _is_refused_weighting(response: httpx.Response) -> bool:

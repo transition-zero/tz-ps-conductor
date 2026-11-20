@@ -33,6 +33,7 @@ class ComposerServer:
     url: str
     pid: int
     storage: Mapping[str, str]
+    solver_harness: Path
 
 
 class _Output:
@@ -68,13 +69,14 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
+def start_server(storage: Mapping[str, str], solver_harness: Path) -> Iterator[ComposerServer]:
     """Starts `tz-ps-composer serve` on the warehouse `storage` names, on a free port, and
-    stops it by closing its standard input, so it exits as the desktop app stops it."""
+    stops it by closing its standard input, so it exits as the desktop app stops it. Its
+    solver takes its instructions from the `solver_harness` folder."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
         cwd=BACKEND,
-        env=_build_environment(storage),
+        env=_build_environment(storage, solver_harness),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -93,7 +95,9 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ComposerServer]:
             raise ServerStartError(
                 f"tz-ps-composer serve exited with {process.returncode}:\n{output.text}"
             )
-        yield ComposerServer(url=output.url, pid=process.pid, storage=storage)
+        yield ComposerServer(
+            url=output.url, pid=process.pid, storage=storage, solver_harness=solver_harness
+        )
     finally:
         _stop(process)
 
@@ -105,7 +109,7 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
+def _build_environment(storage: Mapping[str, str], solver_harness: Path) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -117,6 +121,7 @@ def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
             "http_server": {"host": "127.0.0.1", "port": 0},
             "logging": {"file": None},
             "updates": {"check_releases": False},
+            "solver_harness": {"control_directory": str(solver_harness)},
         }
     )
     environment.update(_build_coverage_environment())
@@ -149,8 +154,12 @@ def _stop(process: subprocess.Popen[str]) -> None:
 
 
 class OwnServers:
-    def __init__(self, stack: ExitStack) -> None:
+    def __init__(self, stack: ExitStack, folder: Path) -> None:
         self._stack = stack
+        self._folder = folder
+        self._started = 0
 
     def start(self, storage: Mapping[str, str]) -> ComposerServer:
-        return self._stack.enter_context(start_server(storage))
+        self._started += 1
+        solver_harness = self._folder / f"solver_harness_{self._started}"
+        return self._stack.enter_context(start_server(storage, solver_harness))
