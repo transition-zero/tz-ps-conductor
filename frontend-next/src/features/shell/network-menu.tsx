@@ -20,6 +20,8 @@ import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { CancelSolve } from "@/features/runs/cancel-solve";
+import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -34,6 +36,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import {
+	CircleStopIcon,
 	CopyIcon,
 	DownloadIcon,
 	EllipsisIcon,
@@ -86,6 +89,11 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
+	const [cancelling, setCancelling] = useState(false);
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		enabled: !readOnly,
+	}).data?.items[0];
 	const drafted = (useDraftRecord(project, name)?.entries.length ?? 0) > 0;
 	const renaming =
 		useIsMutating({
@@ -192,6 +200,12 @@ export function NetworkMenu() {
 					{!readOnly && (
 						<>
 							<DropdownMenuSeparator />
+							{drafted && latest !== undefined && isInFlight(latest) && (
+								<DropdownMenuItem onClick={() => setCancelling(true)}>
+									<CircleStopIcon />
+									{t`Cancel solve`}
+								</DropdownMenuItem>
+							)}
 							{drafted && (
 								<DropdownMenuItem
 									variant="destructive"
@@ -217,6 +231,15 @@ export function NetworkMenu() {
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{latest !== undefined && (
+				<CancelSolve
+					open={cancelling && isInFlight(latest)}
+					onOpenChange={setCancelling}
+					run={latest}
+					project={project}
+					name={name}
+				/>
+			)}
 			<ConfirmDeleteDialog
 				open={deleting}
 				onOpenChange={setDeleting}

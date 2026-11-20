@@ -45,9 +45,11 @@ import {
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
-import { updateDraft } from "@/features/drafts/store";
+import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import type { BatchRefusal } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
@@ -94,6 +96,7 @@ export function componentSeriesQueryOptions(
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
+const NO_REFUSALS: readonly BatchRefusal[] = [];
 
 export interface ComponentsPageProps {
 	project: string;
@@ -211,6 +214,27 @@ export function ComponentsPageCard({
 		seriesIndex.data !== undefined;
 	const items = rows.data?.items ?? NO_ROWS;
 	const draft = useDraft(project, name);
+	const held = useSaveVersion(
+		(state) => state.refused[draftKey(project, name)] ?? NO_REFUSALS,
+	);
+	const refusals = useMemo(
+		() =>
+			version !== undefined || draft === undefined
+				? NO_REFUSALS
+				: held.filter((each) => each.entry.type === type),
+		[held, version, draft, type],
+	);
+	const focus = useSaveVersion((state) => state.focus);
+	const focusCell = useMemo(
+		() =>
+			version === undefined &&
+			focus?.project === project &&
+			focus.name === name &&
+			focus.type === type
+				? { rowId: focus.key, colId: focus.field }
+				: undefined,
+		[focus, version, project, name, type],
+	);
 	const componentType = summary?.component_type ?? "";
 	// An earlier version shows what it saved, without the draft.
 	const draftRows = useMemo(
@@ -230,10 +254,10 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
-	const held = seriesIndex.data?.series;
+	const indexed = seriesIndex.data?.series;
 	const series =
-		held !== undefined && Object.hasOwn(held, type)
-			? (held[type] ?? NO_SERIES)
+		indexed !== undefined && Object.hasOwn(indexed, type)
+			? (indexed[type] ?? NO_SERIES)
 			: NO_SERIES;
 	const fields = useMemo(
 		() =>
@@ -298,6 +322,10 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
+		const clear = (row: DraftRow, field: string) =>
+			useSaveVersion
+				.getState()
+				.clearRefusal(draftKey(project, name), type, row.key, field);
 		const write = (change: Parameters<typeof updateDraft>[3]) =>
 			useDraftUndo
 				.getState()
@@ -311,14 +339,18 @@ export function ComponentsPageCard({
 				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 			),
 			fields: shownFields,
-			edit: (row, field, value) =>
+			edit: (row, field, value) => {
+				clear(row, field);
 				write((current) =>
 					editField(current, { type, name: row.key }, field, value, row.saved),
-				),
-			revert: (row, field) =>
+				);
+			},
+			revert: (row, field) => {
+				clear(row, field);
 				write((current) =>
 					revertField(current, { type, name: row.key }, field),
-				),
+				);
+			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);
 	const shownRows = shown ?? items.length;
@@ -471,6 +503,8 @@ export function ComponentsPageCard({
 					rows={draftRows}
 					series={shownSeries}
 					editing={editing}
+					refusals={refusals}
+					focusCell={focusCell}
 					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}

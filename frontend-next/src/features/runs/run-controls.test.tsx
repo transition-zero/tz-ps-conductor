@@ -14,6 +14,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -435,4 +437,38 @@ test("the ⋯ menu lists the network's actions, with Move to project… and Expo
 		"true",
 		null,
 	]);
+});
+
+test("with a draft, Save and solve keeps the slot while a run is in flight, and Cancel solve moves to the ⋯ menu", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	).toBeVisible();
 });

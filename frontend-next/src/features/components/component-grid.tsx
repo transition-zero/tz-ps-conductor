@@ -28,6 +28,7 @@ import {
 } from "@/features/components/utils";
 import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
+import type { BatchRefusal } from "@/features/drafts/utils";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
@@ -46,7 +47,45 @@ export interface ComponentGridProps {
 	onShownChange: (count: number) => void;
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
+	// The last save's refusals of this type, each shown on its cell.
+	refusals?: readonly BatchRefusal[];
+	focusCell?: { rowId: string; colId: string };
 	ref?: Ref<DataGridHandle>;
+}
+
+const NO_REFUSALS: readonly BatchRefusal[] = [];
+
+// The server's text, as received, on the cell it refused. A refusal of no field is
+// shown on the name.
+function Refused({
+	refusals,
+	row,
+	field,
+	children,
+}: {
+	refusals: readonly BatchRefusal[];
+	row: string;
+	field: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const refusal = refusals.find(
+		(each) => each.entry.name === row && (each.field ?? "name") === field,
+	);
+	if (refusal === undefined) return children;
+	return (
+		<span
+			title={refusal.message}
+			className="flex w-full min-w-0 items-center gap-1 text-destructive"
+		>
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+			/>
+			{children}
+			<span className="sr-only">{t`Refused: ${refusal.message}`}</span>
+		</span>
+	);
 }
 
 const isNumeric = (field: FieldDescription) =>
@@ -170,6 +209,8 @@ export function ComponentGrid({
 	noRows,
 	onShownChange,
 	editing,
+	refusals = NO_REFUSALS,
+	focusCell,
 	ref,
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
@@ -252,7 +293,7 @@ export function ComponentGrid({
 					if (data === undefined) return null;
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
-					const value =
+					const plain =
 						isBool && editing !== undefined && canEdit(data) ? (
 							<Switch
 								aria-label={t`${field.display_name} of ${data.key}`}
@@ -274,6 +315,11 @@ export function ComponentGrid({
 								{cell.text}
 							</span>
 						);
+					const value = (
+						<Refused refusals={refusals} row={data.key} field={field.name}>
+							{plain}
+						</Refused>
+					);
 					if (!changed) return value;
 					return (
 						<span
@@ -345,10 +391,10 @@ export function ComponentGrid({
 						valueGetter: ({ data }) => data?.body.name,
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) =>
 							data === undefined ? null : (
-								<>
+								<Refused refusals={refusals} row={data.key} field="name">
 									{data.status === "created" && <DraftMark />}
 									{data.body.name}
-								</>
+								</Refused>
 							),
 						exportValue: (row) => row.body.name,
 						headerEnd: (
@@ -377,6 +423,7 @@ export function ComponentGrid({
 		editing,
 		editable,
 		tokens,
+		refusals,
 	]);
 
 	return (
@@ -393,6 +440,7 @@ export function ComponentGrid({
 				rowFilter={rowFilter}
 				onShownChange={onShownChange}
 				noRows={noRows}
+				focusCell={focusCell}
 			/>
 		</EditScopeContext>
 	);

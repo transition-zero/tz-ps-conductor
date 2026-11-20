@@ -2,13 +2,33 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { changeCount } from "@/features/drafts/utils";
 import { CancelSolve } from "@/features/runs/cancel-solve";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
 import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { Button, buttonVariants } from "@/ui/button";
-import { PlayIcon } from "@/ui/icons";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuShortcut,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import {
+	ChevronDownIcon,
+	CustomSavePlay,
+	PlayIcon,
+	SaveIcon,
+} from "@/ui/icons";
+
+const ON_MAC =
+	typeof navigator !== "undefined" &&
+	/Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function RunControls({
 	project,
@@ -24,6 +44,10 @@ export function RunControls({
 	const close = (open: boolean) => {
 		if (!open) setDialog(undefined);
 	};
+	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	const openSave = (solve: boolean) =>
+		useSaveVersion.getState().open({ project, name }, solve);
+	useSaveShortcut(() => openSave(false), drafted);
 	return (
 		<>
 			{run && (
@@ -39,7 +63,40 @@ export function RunControls({
 					<RunStatusLabel run={run} />
 				</Link>
 			)}
-			{isInFlight(run) ? (
+			{drafted ? (
+				<span className="inline-flex shrink-0 items-stretch">
+					<Button onClick={() => openSave(true)} className="rounded-e-none">
+						<CustomSavePlay />
+						{t`Save and solve`}
+					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									size="icon"
+									aria-label={t`More ways to save`}
+									className="rounded-s-none border-s-primary-foreground/25"
+								/>
+							}
+						>
+							<ChevronDownIcon />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-70">
+							<DropdownMenuItem onClick={() => openSave(false)}>
+								<SaveIcon />
+								{t`Save version…`}
+								<DropdownMenuShortcut>
+									{ON_MAC ? "⌘S" : "Ctrl+S"}
+								</DropdownMenuShortcut>
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => openSave(true)}>
+								<CustomSavePlay />
+								{t`Save and solve…`}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</span>
+			) : isInFlight(run) ? (
 				<Button variant="outline" onClick={() => setDialog({ cancel: run.id })}>
 					{t`Cancel solve`}
 				</Button>

@@ -181,6 +181,7 @@ msgstr "{components} · no time axis"
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change} other {# changes}}"
 msgstr "{count, plural, one {# change} other {# changes}}"
@@ -493,6 +494,10 @@ msgstr "A project of that name already exists."
 msgid "A tab opened before an update holds them."
 msgstr "A tab opened before an update holds them."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "A version needs a title."
+msgstr "A version needs a title."
+
 #: src/features/runs/help-tooltip.tsx
 msgid "About {label}"
 msgstr "About {label}"
@@ -506,10 +511,15 @@ msgstr "Actions for {0}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
+#: src/features/drafts/utils.ts
+msgid "add {parts}"
+msgstr "add {parts}"
+
 #: src/features/projects/project-details.tsx
 msgid "Add a description"
 msgstr "Add a description"
 
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Add description"
 msgstr "Add description"
@@ -676,6 +686,7 @@ msgstr "Cancel import"
 
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
@@ -1009,6 +1020,10 @@ msgstr "Could not save the description. Try again."
 msgid "Could not save the time axis. Try again."
 msgstr "Could not save the time axis. Try again."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not save the version. Try again."
+msgstr "Could not save the version. Try again."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Could not save the weightings. Try again."
 msgstr "Could not save the weightings. Try again."
@@ -1122,6 +1137,10 @@ msgstr "Delete {count, plural, one {# project} other {# projects}}"
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
+#: src/features/drafts/utils.ts
+msgid "delete {parts}"
+msgstr "delete {parts}"
+
 #: src/features/projects/project-menu.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
@@ -1159,6 +1178,7 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/networks/overview-header.tsx
@@ -1240,6 +1260,10 @@ msgstr "Each series holds one value per snapshot. New labels would leave them wi
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
+
+#: src/features/drafts/utils.ts
+msgid "edit {parts}"
+msgstr "edit {parts}"
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Edit snapshot weightings"
@@ -1491,6 +1515,10 @@ msgstr "Global constraints"
 msgid "Globals"
 msgstr "Globals"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Go to cell"
+msgstr "Go to cell"
+
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
 msgstr "Go to Home"
@@ -1632,6 +1660,8 @@ msgid "just now"
 msgstr "just now"
 
 #: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/solve-form.tsx
 msgid "Keep editing"
 msgstr "Keep editing"
 
@@ -1799,6 +1829,10 @@ msgstr "More pages"
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
+
+#: src/features/runs/run-controls.tsx
+msgid "More ways to save"
+msgstr "More ways to save"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
@@ -2017,6 +2051,10 @@ msgstr "Not started"
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing was saved. Your draft is kept."
+msgstr "Nothing was saved. Your draft is kept."
 
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
@@ -2267,6 +2305,15 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Refused changes"
+msgstr "Refused changes"
+
+#. placeholder {0}: refusal.message
+#: src/features/components/component-grid.tsx
+msgid "Refused: {0}"
+msgstr "Refused: {0}"
+
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "Reload"
@@ -2392,11 +2439,48 @@ msgstr "Running"
 msgid "Save a change or solve it to compare."
 msgstr "Save a change or solve it to compare."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Save a new version"
+msgstr "Save a new version"
+
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/run-controls.tsx
+#: src/features/runs/solve-form.tsx
+msgid "Save and solve"
+msgstr "Save and solve"
+
+#: src/features/runs/run-controls.tsx
+msgid "Save and solve…"
+msgstr "Save and solve…"
+
+#: src/features/runs/solve-form.tsx
+msgid "Save only"
+msgstr "Save only"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Save time axis"
 msgstr "Save time axis"
 
+#. placeholder {0}: i18n.number(next + 1)
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Save v{0}"
+msgstr "Save v{0}"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Save version"
+msgstr "Save version"
+
+#: src/features/runs/run-controls.tsx
+msgid "Save version…"
+msgstr "Save version…"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Saved a new version"
+msgstr "Saved a new version"
+
+#. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(restored.version_number)
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
@@ -2536,6 +2620,10 @@ msgstr "Solve {name}?"
 #: src/features/runs/cancel-solve.tsx
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
+
+#: src/features/runs/solve-form.tsx
+msgid "Solve options"
+msgstr "Solve options"
 
 #: src/components/data-grid/locale-text.ts
 msgid "some ticked"
@@ -2776,6 +2864,10 @@ msgstr "Timestep labels"
 msgid "Timestep labels file"
 msgstr "Timestep labels file"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Title"
+msgstr "Title"
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -2998,6 +3090,10 @@ msgstr "Weightings differ from the spacing."
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Weightings saved"
 msgstr "Weightings saved"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "What changed and why"
+msgstr "What changed and why"
 
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"

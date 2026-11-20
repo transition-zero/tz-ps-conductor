@@ -82,7 +82,22 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// Scrolled to and focused when it is set or changes, and once the rows render.
+	focusCell?: { rowId: string; colId: string };
 	ref?: Ref<DataGridHandle>;
+}
+
+function focusOn<TRow>(
+	api: GridApi<TRow> | undefined,
+	target: { rowId: string; colId: string } | undefined,
+) {
+	const node = target === undefined ? undefined : api?.getRowNode(target.rowId);
+	if (api === undefined || target === undefined || node?.rowIndex == null) {
+		return;
+	}
+	api.ensureNodeVisible(node);
+	api.ensureColumnVisible(target.colId);
+	api.setFocusedCell(node.rowIndex, target.colId);
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -113,6 +128,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	focusCell,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
@@ -151,6 +167,10 @@ export function DataGrid<TRow>({
 	useEffect(() => {
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
+
+	useEffect(() => {
+		focusOn(grid.current?.api, focusCell);
+	}, [focusCell]);
 
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
@@ -244,6 +264,7 @@ export function DataGrid<TRow>({
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				onFirstDataRendered={({ api }) => focusOn(api, focusCell)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
 				onSelectionChanged={

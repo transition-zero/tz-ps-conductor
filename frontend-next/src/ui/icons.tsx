@@ -139,3 +139,24 @@ export function CustomBrokenBulb() {
 		</svg>
 	);
 }
+
+// Lucide's Save, open at the lower right for a solid play mark.
+export const CustomSavePlay = createLucideIcon("custom-save-play", [
+	[
+		"path",
+		{
+			d: "M21 12V8.8a2 2 0 0 0-.6-1.4l-3.8-3.8a2 2 0 0 0-1.4-.6H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7",
+			key: "disk",
+		},
+	],
+	["path", { d: "M7 3v4a1 1 0 0 0 1 1h7", key: "shutter" }],
+	["path", { d: "M7 21v-7a1 1 0 0 1 1-1h4", key: "label" }],
+	[
+		"path",
+		{
+			d: "M15.5 15.2v6.6a.7.7 0 0 0 1.05.6l5.3-3.3a.7.7 0 0 0 0-1.2l-5.3-3.3a.7.7 0 0 0-1.05.6z",
+			fill: "currentColor",
+			key: "play",
+		},
+	],
+]);

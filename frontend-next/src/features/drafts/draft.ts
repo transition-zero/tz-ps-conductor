@@ -1,4 +1,8 @@
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBatch,
+	ComponentBody,
+	ComponentOperation,
+} from "@tz-ps-conductor/sdk/generated/model";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -43,6 +47,12 @@ export const sameKey = (a: EntryKey, b: EntryKey) =>
 
 export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
 	return draft.entries.find((entry) => sameKey(entry, key));
+}
+
+export function currentName(entry: DraftEntry): string {
+	return entry.op === "update" && typeof entry.patch.name === "string"
+		? entry.patch.name
+		: entry.name;
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -162,7 +172,10 @@ export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 }
 
 // The component's own delete, or the cascade that takes it.
-function deletedBy(draft: Draft, key: EntryKey): DeleteEntry | undefined {
+export function deletedBy(
+	draft: Draft,
+	key: EntryKey,
+): DeleteEntry | undefined {
 	const deletes = draft.entries.filter(
 		(entry): entry is DeleteEntry => entry.op === "delete",
 	);
@@ -239,4 +252,46 @@ export function typeCounts(draft: Draft | undefined): Map<string, number> {
 		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
 	}
 	return counts;
+}
+
+const isRename = (entry: DraftEntry) =>
+	entry.op === "update" && "name" in entry.patch;
+
+function toOperation(entry: DraftEntry): ComponentOperation {
+	const { op, type, name } = entry;
+	switch (entry.op) {
+		case "create":
+			return { op, type, name, body: entry.body };
+		case "update":
+			return { op, type, name, body: entry.patch };
+		case "delete":
+			return entry.cascade
+				? { op, type, name, cascade: true }
+				: { op, type, name };
+	}
+}
+
+// Renames go first so that every reference the batch carries already uses the new
+// names, and deletes last, when the server checks referrers. `sources[n]` is the entry
+// operation n came from.
+export function toBatch(
+	draft: Draft,
+	title: string,
+	description: string,
+): { batch: ComponentBatch; sources: EntryKey[] } {
+	const ordered = [
+		...draft.entries.filter(isRename),
+		...draft.entries.filter(
+			(entry) => entry.op !== "delete" && !isRename(entry),
+		),
+		...draft.entries.filter((entry) => entry.op === "delete"),
+	];
+	return {
+		batch: {
+			title,
+			...(description.trim() === "" ? {} : { description }),
+			operations: ordered.map(toOperation),
+		},
+		sources: ordered.map(({ type, name }) => ({ type, name })),
+	};
 }

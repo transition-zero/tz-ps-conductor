@@ -20,7 +20,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FloatingField } from "@/features/runs/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
@@ -49,7 +49,7 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { FieldError, FieldGroup } from "@/ui/field";
-import { PlayIcon } from "@/ui/icons";
+import { CustomSavePlay, PlayIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface Post {
@@ -58,16 +58,28 @@ export interface Post {
 	posting?: boolean;
 }
 
+// Saves the draft before the solve, which then solves the version it saved.
+export interface SaveFirst {
+	heading: string;
+	fields: ReactNode;
+	disabled: boolean;
+	// Resolves to the version saved, or undefined when nothing was saved.
+	save: () => Promise<string | undefined>;
+	onSaveOnly: () => void;
+}
+
 export function SolveForm({
 	project,
 	name,
 	post,
 	onDone,
+	saveFirst,
 }: {
 	project: string;
 	name: string;
 	post: Post;
 	onDone: () => void;
+	saveFirst?: SaveFirst;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -92,15 +104,18 @@ export function SolveForm({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>{t`Solve ${name}?`}</DialogTitle>
-				<DialogDescription>
-					{n !== undefined &&
-						t`This solves v${i18n.number(n)}, the current version of ${name}.`}
-				</DialogDescription>
+				<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
+				{saveFirst === undefined && (
+					<DialogDescription>
+						{n !== undefined &&
+							t`This solves v${i18n.number(n)}, the current version of ${name}.`}
+					</DialogDescription>
+				)}
 			</DialogHeader>
 			{(declared === undefined && !methods.isError) ||
 			(latest.data === undefined && !latest.isError) ? (
 				<div className="flex flex-col gap-4">
+					{saveFirst?.fields}
 					<Skeleton className="h-14" />
 					<Skeleton className="h-14" />
 					<Skeleton className="h-24 rounded-xl" />
@@ -120,6 +135,7 @@ export function SolveForm({
 					post={post}
 					onMoved={setPinned}
 					onDone={onDone}
+					saveFirst={saveFirst}
 				/>
 			)}
 		</>
@@ -136,6 +152,7 @@ function OptionsForm({
 	post,
 	onMoved,
 	onDone,
+	saveFirst,
 }: {
 	project: string;
 	name: string;
@@ -146,6 +163,7 @@ function OptionsForm({
 	post: Post;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
+	saveFirst: SaveFirst | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const valueLabel = useOptionValueLabel();
@@ -200,40 +218,47 @@ function OptionsForm({
 			setRefusals({});
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
-			try {
-				const fresh = await queryClient.fetchQuery(
-					networkRunsQueryOptions(project, name),
-				);
-				const chosen = methods.find((each) => each.name === value.method);
-				if (
-					chosen !== undefined &&
-					repeatedRun(
-						methods,
-						fresh,
-						{ version_id: versionId, results_run_id: resultsRunId },
-						chosen,
-						solve_params,
-					) !== undefined
-				) {
-					return;
-				}
-			} catch {}
+			let solving = versionId;
+			if (saveFirst !== undefined) {
+				const saved = await saveFirst.save();
+				if (saved === undefined) return;
+				solving = saved;
+			} else {
+				try {
+					const fresh = await queryClient.fetchQuery(
+						networkRunsQueryOptions(project, name),
+					);
+					const chosen = methods.find((each) => each.name === value.method);
+					if (
+						chosen !== undefined &&
+						repeatedRun(
+							methods,
+							fresh,
+							{ version_id: versionId, results_run_id: resultsRunId },
+							chosen,
+							solve_params,
+						) !== undefined
+					) {
+						return;
+					}
+				} catch {}
+			}
 			const method =
 				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
 			const data =
 				method === undefined && solve_params === undefined
 					? undefined
 					: { method, solve_params };
-			if (post.versionId !== versionId) {
+			if (post.versionId !== solving) {
 				post.key = crypto.randomUUID();
-				post.versionId = versionId;
+				post.versionId = solving;
 			}
 			post.posting = true;
 			try {
 				const run = await createRun(project, name, data, {
 					headers: {
 						"Idempotency-Key": post.key,
-						"If-Match": `"${versionId}"`,
+						"If-Match": `"${solving}"`,
 					},
 				});
 				post.key = crypto.randomUUID();
@@ -329,7 +354,7 @@ function OptionsForm({
 				? judged.detail
 				: undefined;
 	const repeated =
-		method === undefined || runs.data === undefined
+		saveFirst !== undefined || method === undefined || runs.data === undefined
 			? undefined
 			: repeatedRun(
 					methods,
@@ -404,6 +429,7 @@ function OptionsForm({
 			}}
 		>
 			<div className="flex flex-col gap-5 pt-2">
+				{saveFirst?.fields}
 				{alert !== undefined && (
 					<p
 						role="alert"
@@ -411,6 +437,9 @@ function OptionsForm({
 					>
 						{alert}
 					</p>
+				)}
+				{saveFirst !== undefined && (
+					<span className="-mb-2 font-medium text-sm">{t`Solve options`}</span>
 				)}
 				{methods.length === 0 ? (
 					<p className="text-muted-foreground">
@@ -483,18 +512,30 @@ function OptionsForm({
 						<>
 							<Button
 								type="button"
-								variant="ghost"
+								variant={saveFirst === undefined ? "ghost" : "outline"}
 								size="lg"
-								disabled={submitting}
+								disabled={submitting || saveFirst?.disabled === true}
 								onClick={onDone}
 							>
-								{t`Cancel`}
+								{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
 							</Button>
+							{saveFirst !== undefined && (
+								<Button
+									type="button"
+									variant="outline"
+									size="lg"
+									disabled={submitting || saveFirst.disabled}
+									onClick={saveFirst.onSaveOnly}
+								>
+									{t`Save only`}
+								</Button>
+							)}
 							<Button
 								type="submit"
 								size="lg"
 								disabled={
 									submitting ||
+									saveFirst?.disabled === true ||
 									versionId === "" ||
 									unavailable !== undefined ||
 									repeated !== undefined ||
@@ -504,8 +545,12 @@ function OptionsForm({
 									repeated === undefined ? undefined : "repeated-run"
 								}
 							>
-								<PlayIcon className="fill-current" />
-								{t`Solve`}
+								{saveFirst === undefined ? (
+									<PlayIcon className="fill-current" />
+								) : (
+									<CustomSavePlay />
+								)}
+								{saveFirst === undefined ? t`Solve` : t`Save and solve`}
 							</Button>
 						</>
 					)}
