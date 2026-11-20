@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -8,7 +8,6 @@ import {
 	type CSSProperties,
 	useCallback,
 	useId,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -33,6 +32,7 @@ import {
 	gridFields,
 	incomingFields,
 	inDeclaredOrder,
+	loadRenameScope,
 	outputKeysOf,
 	outputsBeside,
 	readOnlyNames,
@@ -40,6 +40,7 @@ import {
 	withOutputs,
 } from "@/features/components/utils";
 import {
+	type Draft,
 	type DraftRow,
 	editField,
 	overlayRows,
@@ -47,7 +48,7 @@ import {
 	revertField,
 	sameValue,
 } from "@/features/drafts/draft";
-import { updateDraft } from "@/features/drafts/store";
+import { readDraft, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
@@ -274,11 +275,7 @@ export function ComponentsPageCard({
 	const base = rows.data?.version_id;
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
-	// Read through a ref, so a draft write does not rebuild the scope and the columns.
-	const latestRows = useRef(draftRows);
-	useLayoutEffect(() => {
-		latestRows.current = draftRows;
-	});
+	const queryClient = useQueryClient();
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
 		const tokens = new Map(
@@ -291,6 +288,26 @@ export function ComponentsPageCard({
 				.undoable(project, name, () =>
 					updateDraft(project, name, base, change),
 				);
+		// Every other row's name, and the saved name a rename gave up, which stays taken
+		// until the save.
+		const taken = (draft: Draft | undefined, key: string) =>
+			new Set(
+				overlayRows(draft, type, componentType, items)
+					.filter((each) => each.key !== key)
+					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
+			);
+		const renameScope = () =>
+			loadRenameScope(
+				queryClient,
+				{ project, name, framework },
+				componentType,
+				incoming,
+			);
+		const failed = (from: string) =>
+			toast.add({
+				title: t`The rename of ${from} could not be made.`,
+				type: "error",
+			});
 		return {
 			project,
 			name,
@@ -301,26 +318,49 @@ export function ComponentsPageCard({
 				write((current) =>
 					editField(current, { type, name: row.key }, field, value, row.saved),
 				),
-			revert: (row, field) =>
-				write((current) =>
-					revertField(current, { type, name: row.key }, field, incoming),
-				),
-			rename: (row, to) =>
-				write((current) =>
-					renameComponent(
-						current,
-						{ type, name: row.key },
-						to,
-						row.saved,
-						incoming,
-					),
-				),
-			namesInUse: (key) =>
-				new Set(
-					latestRows.current
-						.filter((each) => each.key !== key)
-						.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
-				),
+			revert: (row, field) => {
+				const key = { type, name: row.key };
+				if (field !== "name") {
+					write((current) => revertField(current, key, field));
+					return;
+				}
+				renameScope().then(
+					(scope) =>
+						write((current) => revertField(current, key, field, scope)),
+					() => failed(row.body.name),
+				);
+			},
+			rename: (row, to) => {
+				const from = row.body.name;
+				renameScope().then(
+					(scope) => {
+						let told = false;
+						// Runs again on the stored draft when another tab wrote it first, which
+						// may have taken the name since the editor checked it.
+						write((current) => {
+							if (!taken(current, row.key).has(to)) {
+								return renameComponent(
+									current,
+									{ type, name: row.key },
+									to,
+									row.saved,
+									scope,
+								);
+							}
+							if (!told) {
+								told = true;
+								toast.add({
+									title: t`${to} is already in use, so the rename of ${from} was not kept.`,
+									type: "error",
+								});
+							}
+							return current;
+						});
+					},
+					() => failed(from),
+				);
+			},
+			namesInUse: (key) => taken(readDraft(project, name), key),
 		};
 	}, [
 		version,
@@ -332,6 +372,10 @@ export function ComponentsPageCard({
 		referencedBy,
 		shownFields,
 		type,
+		componentType,
+		items,
+		queryClient,
+		t,
 	]);
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);

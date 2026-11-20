@@ -399,6 +399,10 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/components/components-page.tsx
+msgid "{to} is already in use, so the rename of {from} was not kept."
+msgstr "{to} is already in use, so the rename of {from} was not kept."
+
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -2693,6 +2697,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/components/components-page.tsx
+msgid "The rename of {from} could not be made."
+msgstr "The rename of {from} could not be made."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."

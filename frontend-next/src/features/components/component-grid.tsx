@@ -14,8 +14,8 @@ import {
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
+import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
-import { ReferenceEditor } from "@/features/components/reference-editor";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -27,7 +27,6 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
@@ -278,7 +277,6 @@ export function ComponentGrid({
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = field.value_type === "bool" && field.references === null;
-			const picks = field.references?.kind === "component";
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -339,7 +337,7 @@ export function ComponentGrid({
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: canEdit,
-					editor: isBool ? BoolEditor : picks ? ReferenceEditor : ValueEditor,
+					editor: isBool ? BoolEditor : FieldEditor,
 				}),
 				...(editable &&
 					isBool && {

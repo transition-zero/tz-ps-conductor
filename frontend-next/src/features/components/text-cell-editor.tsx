@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
 
-export interface TextCellEditorProps {
+export interface TextCellEditorProps<T> {
 	label: string;
 	initial: string;
 	// The character typed over the cell to open it, which replaces its value.
@@ -10,14 +10,14 @@ export interface TextCellEditorProps {
 	placeholder?: string;
 	numeric?: boolean;
 	cell: { width: number; height: number };
-	check: (text: string) => { value: unknown } | { error: string };
-	onCommit: (value: unknown) => void;
+	check: (text: string) => { value: T } | { error: string };
+	onCommit: (value: T) => void;
 	close: () => void;
 }
 
 // Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
 // check when focus leaves, leaves the cell as it was.
-export function TextCellEditor({
+export function TextCellEditor<T>({
 	label,
 	initial,
 	typed,
@@ -27,7 +27,7 @@ export function TextCellEditor({
 	check,
 	onCommit,
 	close,
-}: TextCellEditorProps) {
+}: TextCellEditorProps<T>) {
 	const [text, setText] = useState(typed ?? initial);
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);

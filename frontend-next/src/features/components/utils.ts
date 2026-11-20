@@ -19,7 +19,7 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { IncomingField } from "@/features/drafts/draft";
+import type { IncomingField, RenameScope } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -532,6 +532,60 @@ export function incomingFields(
 		const holder = tokens.get(reference.component_type);
 		return holder === undefined
 			? []
-			: [{ type: holder, field: reference.field, pattern: reference.pattern }];
+			: [
+					{
+						type: holder,
+						field: reference.field,
+						pattern: reference.pattern,
+						typeFromField: null,
+					},
+				];
 	});
+}
+
+// Reads what a rename of a `componentType` needs: each incoming field's
+// `typeFromField`, from its type's description, and the saved components of each type
+// that has one.
+export async function loadRenameScope(
+	queryClient: QueryClient,
+	{
+		project,
+		name,
+		framework,
+	}: { project: string; name: string; framework: string },
+	componentType: string,
+	incoming: readonly IncomingField[],
+): Promise<RenameScope> {
+	const typed = await Promise.all(
+		incoming.map(async (each) => {
+			const description = await queryClient.fetchQuery(
+				componentTypeQueryOptions(framework, each.type),
+			);
+			const reference =
+				each.pattern === null
+					? description.fields.find((field) => field.name === each.field)
+							?.references
+					: description.port_families.find(
+							(family) => family.name === each.field,
+						)?.references;
+			return { ...each, typeFromField: reference?.type_from_field ?? null };
+		}),
+	);
+	const saved = new Map<string, ComponentBody>();
+	for (const type of new Set(
+		typed
+			.filter((each) => each.typeFromField !== null)
+			.map((each) => each.type),
+	)) {
+		const page = await queryClient.fetchQuery(
+			componentRowsQueryOptions(project, name, type),
+		);
+		for (const body of page.items)
+			saved.set(JSON.stringify([type, body.name]), body);
+	}
+	return {
+		incoming: typed,
+		componentType,
+		savedOf: (type, component) => saved.get(JSON.stringify([type, component])),
+	};
 }

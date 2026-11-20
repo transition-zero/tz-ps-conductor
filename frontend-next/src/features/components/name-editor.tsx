@@ -13,9 +13,8 @@ export function NameEditor({
 	const { t } = useLingui();
 	const { rename, namesInUse } = useEditScope();
 	const own = row.body.name;
-	const inUse = namesInUse(row.key);
 	return (
-		<TextCellEditor
+		<TextCellEditor<string>
 			label={t`Name`}
 			initial={own}
 			typed={typed}
@@ -25,11 +24,11 @@ export function NameEditor({
 				if (name === "") return { error: t`A name is required.` };
 				if (name === "." || name === "..")
 					return { error: t`A component cannot be named ${name}.` };
-				if (name !== own && inUse.has(name))
+				if (name !== own && namesInUse(row.key).has(name))
 					return { error: t`${name} is already in use.` };
 				return { value: name };
 			}}
-			onCommit={(name) => rename(row, String(name))}
+			onCommit={(name) => rename(row, name)}
 			close={close}
 		/>
 	);
