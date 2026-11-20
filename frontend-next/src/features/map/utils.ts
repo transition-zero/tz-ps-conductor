@@ -6,6 +6,7 @@ import type {
 } from "@vis.gl/react-maplibre";
 import KDBush from "kdbush";
 import Supercluster from "supercluster";
+import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -1031,3 +1032,39 @@ export function quietBasemap(
 		}),
 	};
 }
+
+export function followSelection(
+	{
+		project,
+		name,
+		version,
+	}: { project: string; name: string; version?: string },
+	selected: string | undefined,
+) {
+	const { target, open, close } = useInspector.getState();
+	if (target === null) return;
+	const next = parseSelected(selected);
+	if (
+		next === null ||
+		target.project !== project ||
+		target.name !== name ||
+		target.pinned !== version
+	) {
+		const inside = target.container.contains(document.activeElement);
+		close();
+		if (inside) target.returnFocus.focus();
+	} else if (next.type !== target.type || next.name !== target.component)
+		open({ ...target, type: next.type, component: next.name });
+}
+
+export const inspectorRoute = {
+	validateSearch: validateMapSearch,
+	onStay: ({
+		params,
+		search,
+	}: {
+		params: { project: string; name: string; version?: string };
+		search: { selected?: string };
+	}) => followSelection(params, search.selected),
+	onLeave: () => useInspector.getState().close(),
+};

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { inspectorRoute } from "@/features/inspector/use-inspector";
 import { MapPage } from "@/features/map/map-page";
-import { networkMapQueryOptions } from "@/features/map/utils";
+import { inspectorRoute, networkMapQueryOptions } from "@/features/map/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/map",

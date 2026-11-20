@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { parseSelected, validateMapSearch } from "@/features/map/utils";
 
 export type InspectorTarget = {
 	project: string;
@@ -26,39 +25,3 @@ export const useInspector = create<{
 	close: () => set({ target: null }),
 	closed: () => set((state) => (state.target === null ? { shown: null } : {})),
 }));
-
-export function followSelection(
-	{
-		project,
-		name,
-		version,
-	}: { project: string; name: string; version?: string },
-	selected: string | undefined,
-) {
-	const { target, open, close } = useInspector.getState();
-	if (target === null) return;
-	const next = parseSelected(selected);
-	if (
-		next === null ||
-		target.project !== project ||
-		target.name !== name ||
-		target.pinned !== version
-	) {
-		const inside = target.container.contains(document.activeElement);
-		close();
-		if (inside) target.returnFocus.focus();
-	} else if (next.type !== target.type || next.name !== target.component)
-		open({ ...target, type: next.type, component: next.name });
-}
-
-export const inspectorRoute = {
-	validateSearch: validateMapSearch,
-	onStay: ({
-		params,
-		search,
-	}: {
-		params: { project: string; name: string; version?: string };
-		search: { selected?: string };
-	}) => followSelection(params, search.selected),
-	onLeave: () => useInspector.getState().close(),
-};
