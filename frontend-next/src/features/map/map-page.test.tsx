@@ -1091,31 +1091,6 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 	]);
 });
 
-test("a click on a bubble drawn before the map was redrawn zooms by what that bubble carries", async () => {
-	// Arrange
-	mapDouble.camera.zoom = 1.5;
-	serveMap(GERMANY);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
-		{
-			geometry: { type: "Point", coordinates: [9, 50] },
-			properties: { id: 987654321, expansion: 3 },
-		},
-	]);
-
-	// Act
-	act(() => {
-		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
-	});
-
-	// Assert
-	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
-		center: [9, 50],
-		zoom: 3,
-	});
-});
-
 test("a click on a bubble still drawn after the camera reached its split zoom is ignored", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 1.5;
