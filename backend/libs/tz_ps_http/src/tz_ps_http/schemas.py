@@ -217,6 +217,10 @@ class ProjectSort(StrEnum):
 
 class NetworkSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 
