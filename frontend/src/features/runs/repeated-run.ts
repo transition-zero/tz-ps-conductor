@@ -1,11 +1,11 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunCreateSolveParams } from "@tz-ps-conductor/sdk/generated/model/runCreateSolveParams";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
 import {
 	getListRunsQueryKey,
 	listRuns,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 
 const RUNS_PER_PAGE = 200;
 

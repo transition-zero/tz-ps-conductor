@@ -12,7 +12,11 @@ if TYPE_CHECKING:
 
     from tests.acceptance.drivers.interfaces import ListingOrder
 
-_SORTS = {"name": "name", "last updated first": "-last_updated_at"}
+_SORTS = {
+    "name": "name",
+    "last updated first": "-last_updated_at",
+    "last updated last": "last_updated_at",
+}
 
 
 class HttpProjectDriver(HttpDriver):

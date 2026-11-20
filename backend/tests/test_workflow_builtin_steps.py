@@ -6,7 +6,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
-from tz_ps_testing.workflow_steps import save_another_version
+from tz_ps_testing.workflow_steps import build_network_ref, save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import InvalidOperandError
 from tz_ps_workflow.steps import (
@@ -20,8 +20,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _save_short_of_supply(*, has_gas: bool = True) -> VersionInfo:
@@ -44,7 +44,7 @@ def _base() -> NetworkRef:
 def _build_raise_gas(*changes: tuple[str, object]) -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
         .add_step(
@@ -182,7 +182,7 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
     first = _save_short_of_supply()
     workflow = (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("theirs", save_another_version, title="another writer's save")
         .add_step("raise", update_component, Output("theirs"), "Generator", "gas", p_nom=Add(20.0))
@@ -206,7 +206,7 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
 def _build_save_as_new_network(project: str = "Branch") -> Workflow:
     return (
         Workflow("copy-out")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_network=NetworkRef(project=project, name="raised"))
     )
@@ -272,7 +272,7 @@ def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
     _save_short_of_supply()
     workflow = (
         Workflow("save-twice")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("save", save, **targets)
     )
@@ -284,36 +284,56 @@ def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
     assert _read_failure(run, "save")[0] == "SaveTargetError"
 
 
-def test_load_refuses_a_network_named_inline_at_no_version() -> None:
+def test_load_reads_the_version_that_the_default_of_a_network_variable_names() -> None:
     # Arrange
-    _save_short_of_supply()
-    workflow = Workflow("inline").add_step("load", load, _base())
+    first = _save_short_of_supply()
+    project = Project.get("Demo")
+    later = project.get_network("short-of-supply")
+    later.description = "a later version"
+    later.save(title="v2")
+    pinned = _base().model_copy(update={"version_id": first.version_id})
+    workflow = (
+        Workflow("pinned-default")
+        .add_network_variable("base", framework="pypsa", default=pinned)
+        .add_step("load", load, Var("base"))
+    )
 
     # Act
     run = get_finished_run(workflow.run(project=RUN_PROJECT))
+
+    # Assert
+    loaded = run.get_step_output("load")
+    assert isinstance(loaded, Network)
+    assert (run.values["base"], loaded.description) == (pinned, "")
+
+
+def test_load_refuses_a_network_ref_from_a_step_that_names_no_version() -> None:
+    # Arrange
+    _save_short_of_supply()
+    workflow = (
+        Workflow("unpinned")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("name", build_network_ref)
+        .add_step("load-named", load, Output("name"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=_base()))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.FAILED
-    assert _read_failure(run, "load")[0] == "UnpinnedNetworkError"
-
-
-def test_load_reads_a_network_named_inline_at_its_version() -> None:
-    # Arrange
-    first = _save_short_of_supply()
-    pinned = _base().model_copy(update={"version_id": first.version_id})
-    workflow = Workflow("inline").add_step("load", load, pinned)
-
-    # Act
-    run = get_finished_run(workflow.run(project=RUN_PROJECT))
-
-    # Assert
-    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _read_failure(run, "load-named") == (
+        "UnpinnedNetworkError",
+        "load names 'short-of-supply' with no version; give it a version, or pass it in a "
+        "network variable, which a run pins when it starts",
+    )
 
 
 @pytest.mark.parametrize(
     "changed",
-    [Add(True), Scale(False), Add(math.nan), Scale(math.inf)],
-    ids=["add-bool", "scale-bool", "add-nan", "scale-infinity"],
+    [Add(True), Scale(False), Add(math.nan), Scale(math.inf), Add(10**400)],
+    ids=["add-bool", "scale-bool", "add-nan", "scale-infinity", "add-an-int-too-large-for-a-float"],
 )
 def test_change_called_directly_refuses_an_operand_that_is_no_finite_number(
     changed: Add | Scale,

@@ -60,7 +60,7 @@ from tests.support.stub_runner import (
     build_configured_object_store,
     build_stub_runner,
 )
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_warehouse
 
 _PROBLEM_JSON = "application/problem+json"
 # The last revision before runs kept their times, so a row written at it is one that

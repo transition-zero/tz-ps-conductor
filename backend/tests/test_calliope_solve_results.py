@@ -1,4 +1,4 @@
-"""Each Calliope example file solved through Composer, against the same file solved by
+"""Each Calliope example file solved through Conductor, against the same file solved by
 Calliope 0.7.0's HiGHS backend directly."""
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from tz_ps_runner import JobStatus
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import wait_until
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 _RELATIVE = 1e-6
@@ -25,7 +25,7 @@ _RELATIVE = 1e-6
 
 @dataclass(frozen=True)
 class _Value:
-    """Where Composer places one value of Calliope's results: on a component, or on the
+    """Where Conductor places one value of Calliope's results: on a component, or on the
     whole network when ``component_type`` is None."""
 
     component_type: str | None
@@ -81,7 +81,7 @@ def _place(
     return _Value(component_type, component, build_attribute_name(variable, labels), values)
 
 
-def _solve_through_composer(example: str) -> RunResult:
+def _solve_through_conductor(example: str) -> RunResult:
     network = Network.load_network_file("calliope", _FIXTURES / f"{example}.nc", name="baseline")
     Project.create("acme").save_network(network, title="import")
     run = network.solve()
@@ -127,7 +127,7 @@ def test_every_result_of_an_example_is_the_one_calliope_finds_solving_it_directl
     assert any(value.component_type == "TechNode" for value in expected), expected
 
     # Act
-    result = _solve_through_composer(example)
+    result = _solve_through_conductor(example)
 
     # Assert
     held = _list_held(result)

@@ -95,6 +95,7 @@ _WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED, "git": WarehouseKind.GI
 LISTING_ORDERS: Mapping[str, ListingOrder] = {
     "by name": "name",
     "with the last updated first": "last updated first",
+    "with the last updated last": "last updated last",
 }
 
 

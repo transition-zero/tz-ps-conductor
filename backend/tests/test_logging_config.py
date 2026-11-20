@@ -1,4 +1,4 @@
-"""Tests for tz_ps_composer.logging_config: the pydantic config models and
+"""Tests for tz_ps_conductor.logging_config: the pydantic config models and
 configure_logging()'s handler setup.
 """
 
@@ -18,7 +18,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP, set_log_context
 
-from tz_ps_composer.logging_config import (
+from tz_ps_conductor.logging_config import (
     FileLoggingConfig,
     LoggingConfig,
     clear_logging_handlers,
@@ -216,7 +216,7 @@ def declared_library() -> Generator[str]:
 
 
 def _configure_a_file_at_info(tmp_path: Path) -> Path:
-    log_path = tmp_path / "composer.log"
+    log_path = tmp_path / "conductor.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
     return log_path
 
@@ -319,7 +319,7 @@ class TestForwardedLogging:
         self, tmp_path: Path
     ) -> None:
         # Arrange: handlers from an earlier configure, which a solve process must drop.
-        file = FileLoggingConfig(path=str(tmp_path / "composer.log"), level="DEBUG")
+        file = FileLoggingConfig(path=str(tmp_path / "conductor.log"), level="DEBUG")
         configure_logging(LoggingConfig(file=file))
 
         forwarded: list[logging.LogRecord] = []

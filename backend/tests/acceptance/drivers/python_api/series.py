@@ -9,16 +9,16 @@ from tz_ps_models import VersionId
 
 from tests.acceptance.drivers import series_changes, series_reads
 from tests.acceptance.drivers.python_api.project import get_project
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentNotFoundError,
     NetworkNotFoundError,
     NetworkNotSolvedError,
     SeriesNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import discover_frameworks
-from tz_ps_composer.series_patch import SeriesItem, SeriesPatch, SeriesWriteSummary
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import discover_frameworks
+from tz_ps_conductor.series_patch import SeriesItem, SeriesPatch, SeriesWriteSummary
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
         SnapshotWindow,
         VersionChoice,
     )
-    from tz_ps_composer import Project
+    from tz_ps_conductor import Project
 
 _REFUSALS: Mapping[SeriesRefusal, type[Exception]] = {
     "version": VersionNotFoundError,

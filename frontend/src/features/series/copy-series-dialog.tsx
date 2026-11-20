@@ -1,17 +1,17 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getListNetworksQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";

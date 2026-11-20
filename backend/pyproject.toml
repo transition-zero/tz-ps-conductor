@@ -1,7 +1,7 @@
 [project]
-name = "tz-ps-composer-backend"
+name = "tz-ps-conductor-backend"
 version = "0.1.0"
-description = "Backend for the TZ Power System Composer."
+description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
@@ -82,6 +82,8 @@ dev = [
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
     "tz-ps-http",
     "tz-ps-app",
+    # The scenarios build the demo networks to make a part-written demo project.
+    "tz-ps-demo-data",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
     "opentelemetry-proto>=1.45.1,<1.46",
@@ -92,7 +94,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tz_ps_composer"]
+packages = ["src/tz_ps_conductor"]
 
 [tool.pytest.ini_options]
 # `testpaths` spans the app suite (tests/) and every workspace member's own
@@ -142,7 +144,7 @@ strict = true
 # and the parser `make grammar` generates, which is not ours to type.
 exclude = ["/mutants/", "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/"]
 # Each source root is a package base so files map to their real import names
-# (tz_ps_composer, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
+# (tz_ps_conductor, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
 # the app's tests/conftest.py and a member's libs/*/tests/conftest.py both
 # resolve to the bare module `conftest` and collide. Mirrors pytest's
 # `--import-mode=importlib`: no __init__.py in any tests/ dir (see backend/CLAUDE.md).
@@ -150,6 +152,7 @@ explicit_package_bases = true
 namespace_packages = true
 mypy_path = [
     "src",
+    "libs/tz_ps_demo_data/src",
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_datawarehouse/src",
     "libs/tz_ps_models/src",
@@ -222,7 +225,8 @@ follow_imports = "skip"
 # Lets a forbidden contract name a third-party package such as calliope.
 include_external_packages = true
 root_packages = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_datawarehouse",
     "tz_ps_models",
@@ -254,7 +258,8 @@ root_packages = [
 name = "only the warehouse library names a storage adapter"
 type = "forbidden"
 source_modules = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -273,12 +278,13 @@ allow_indirect_imports = true
 
 # The same rule for the object store, which the layers contract cannot hold:
 # tz_ps_local_objectstore is a sibling of tz_ps_datawarehouse, so everything above that
-# row may import it. tz_ps_composer is absent because it is the composition root and is
+# row may import it. tz_ps_conductor is absent because it is the composition root and is
 # the one place that may name an adapter.
 [[tool.importlinter.contracts]]
 name = "only the composition root names an object store adapter"
 type = "forbidden"
 source_modules = [
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -291,7 +297,7 @@ source_modules = [
     "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
-# tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
+# tz_ps_http -> tz_ps_conductor -> tz_ps_local_objectstore is the composition root's own
 # chain, and counts as an indirect import without this.
 allow_indirect_imports = true
 
@@ -307,16 +313,25 @@ layers = [
     "tz_ps_testing",
     "tz_ps_app",
     "tz_ps_http",
-    "tz_ps_workflow",
-    "tz_ps_composer",
+    "tz_ps_workflow | tz_ps_demo_data",
+    "tz_ps_conductor",
     "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_files_pypsa | tz_ps_files_calliope",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
-    "tz_ps_models",
     "tz_ps_expressions",
+    "tz_ps_models",
 ]
+
+# A framework package answers the shared check about one reference at a time, and never
+# parses an expression or walks a parsed one. Without this, a framework could reach the
+# grammar again: the layers contract allows it, since tz_ps_expressions sits below.
+[[tool.importlinter.contracts]]
+name = "a framework package does not know the expression grammar"
+type = "forbidden"
+source_modules = ["tz_ps_pypsa", "tz_ps_calliope"]
+forbidden_modules = ["tz_ps_expressions"]
 
 # The solver and the warehouse read and write the same object store after #208, so a
 # direct import of the warehouse's series codec becomes an easy mistake. The layers
@@ -330,15 +345,15 @@ type = "forbidden"
 source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support", "tz_ps_solver_calliope"]
 forbidden_modules = ["tz_ps_datawarehouse"]
 
-# The composer names no framework: it discovers them by entry point, so it works with
-# whichever are installed. The layers contract does not cover this, because the composer
+# The conductor names no framework: it discovers them by entry point, so it works with
+# whichever are installed. The layers contract does not cover this, because the conductor
 # sits above these packages and a higher layer may import a lower one. Without this the
 # rule held by discipline alone, and an import here would also break every deployment
 # that did not install the matching optional extra.
 [[tool.importlinter.contracts]]
-name = "the composer does not know about frameworks"
+name = "the conductor does not know about frameworks"
 type = "forbidden"
-source_modules = ["tz_ps_composer"]
+source_modules = ["tz_ps_conductor"]
 forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_solver_pypsa",
@@ -363,7 +378,7 @@ forbidden_modules = [
     "tz_ps_solver_calliope",
 ]
 
-# The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
+# The HTTP adapter stays solver-agnostic: it may use the conductor, but binding a
 # framework or solver is the deployment layer's job (entry-point discovery).
 [[tool.importlinter.contracts]]
 name = "tz_ps_http must not import the framework or solver packages"
@@ -386,7 +401,7 @@ type = "forbidden"
 source_modules = ["tz_ps_durable_runner"]
 forbidden_modules = [
     "tz_ps_runner",
-    "tz_ps_composer",
+    "tz_ps_conductor",
     "tz_ps_http",
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
@@ -434,7 +449,8 @@ forbidden_modules = ["pypsa", "calliope", "linopy"]
 
 [tool.coverage.run]
 source = [
-    "tz_ps_composer",
+    "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_models",
     "tz_ps_ports",
@@ -471,6 +487,7 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-demo-data = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-app = { workspace = true }

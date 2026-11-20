@@ -8,16 +8,16 @@ from tz_ps_models import NetworkModel, NetworkRef
 from tz_ps_runner import Runner
 
 from tests.support.solve_process_stand_in import build_stand_in_settings_builder
-from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_runner,
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 StartRunner = Callable[..., Runner]
 StoreDispatch = Callable[[], NetworkRef]

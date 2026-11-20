@@ -1,4 +1,4 @@
-## Transition Zero Power System Composer
+## Conductor
 
 [![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
 [![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
@@ -30,7 +30,7 @@ options for executing models.
 
 ## Try it
 
-Composer installs as one package, `tz-ps-composer`, that serves the app and its API
+Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
 from one process. A release is a wheel attached to a GitHub release of this repository.
 The repository is private, so downloading one needs a GitHub account with read access
 and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
@@ -39,13 +39,13 @@ it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serv
 ```bash
 gh release list --repo transition-zero/tz-ps-composer          # the versions
 gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
-tz-ps-composer serve
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+tz-ps-conductor serve
 ```
 
-`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
 fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
+way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl`
 into a virtualenv works too.
 
 The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
@@ -53,37 +53,66 @@ The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install th
 [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse):
 
 ```bash
-uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
+uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'
 ```
 
-`tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
-flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
-instead. Only one Composer can run on a storage root at a time: a second `serve` on the
+flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
+instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
 same root exits with an error naming it.
-`tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
-leaves an existing one alone.
 
-Everything is kept under `~/tz-ps-composer`:
+The first start on an empty storage root writes a demo project; see
+[The demo project](#the-demo-project) below.
+
+Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
+`~/tz-ps-composer`; the first start of a newer version moves that folder, with its
+`config.json`, unless `TZ_PS_CONDUCTOR_CONFIG` or `--root` names a root of its own; a
+`storage.root_path` in the old folder's own `config.json` moves with it. When both folders
+exist, the new one is used and the log says that the old one remains. Nothing moves while
+another Conductor runs on the old folder: the start refuses, and the next one moves it.
+Close every notebook and every older `serve` before you upgrade: a process that takes no
+lock on the folder, as a notebook does not, is not seen, and the move goes ahead under it.
+
 
 | Path | Holds |
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run, job and import records, each run's solver log, and the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version. |
+| `state/` | The run, job and import records, each run's solver log, the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version, and the marker that records that the demo project was written. |
 | `objects/` | What a solve reads and writes while it runs. |
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
-| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
+| `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional. Conductor writes it only when it moves `~/tz-ps-composer`, to rewrite a `storage.root_path` or `logging.file.path` under the old folder, through a link if `config.json` is one. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
-`storage.warehouse_kind` unset, Composer still starts: it keeps one version of each
+`storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
 network, has no `.git/`, and logs a warning saying so. A config that sets
-`warehouse_kind` to `GIT` needs git, and Composer will not start without it.
+`warehouse_kind` to `GIT` needs git, and Conductor will not start without it.
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
+
+**Upgrading from `tz-ps-composer`.** The package was renamed, and both distributions provide `tz-ps-http`, so uv will not
+install a `tz_ps_conductor` wheel while the old tool is installed. Remove the old one first:
+
+```bash
+uv tool uninstall tz-ps-composer
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
+```
+
+The uninstall removes the old tool's PostgreSQL driver too, so a PostgreSQL deployment
+installs the new wheel with its extra:
+`uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'`.
+
+The command is now `tz-ps-conductor`. An older update banner still prints
+`tz_ps_composer-<version>` as the wheel's file name; the file is named
+`tz_ps_conductor-<version>` from the first release under the new name.
+
+In a virtualenv, run `pip uninstall tz-ps-composer` before installing the new wheel, or use a
+fresh virtualenv: both distributions install the same module paths, so uninstalling the old one
+after the new one is in place deletes the new one's files.
 
 **Nightly builds.** When `main` has moved, a nightly pre-release is built from it. It
 follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
@@ -94,17 +123,17 @@ example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
 gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-1.2.4.dev20261019-py3-none-any.whl
+uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
 A running server says which build it is at `GET /api/version`: `{"version", "channel",
-"newer_release"}`, where the channel is `stable` for a release, `nightly` for a nightly
-and `dev` for any other build. A source checkout has no installed `tz-ps-composer`
+"newer_release"}`, where the channel is `stable` for a release, `rc`, `beta` or `nightly`
+for a pre-release with that label, and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
 distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 
 `newer_release` is the newest release on that channel when it is newer than the running
-build, otherwise `null`: a stable install is offered releases, a nightly install nightlies
-and releases, and a `dev` build nothing. The web app shows it as a banner with the
+build, otherwise `null`: a stable install is offered releases, a pre-release install the
+pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it as a banner with the
 commands above. The server looks it up through `gh api` when the GitHub CLI is installed
 and logged in, otherwise through GitHub's REST API, which finds nothing while the
 repository is private. The lookup runs in the background, so the first answer after a start
@@ -113,11 +142,33 @@ five minutes after a failed lookup, and logs one line when a lookup finds nothin
 failed. To switch the check off, see
 [Checking for a newer release](backend/README.md#checking-for-a-newer-release).
 
+### The demo project
+
+The first start on an empty storage root writes a project named `Demo`, holding two
+networks to solve:
+
+- `dispatch`, three timesteps, one bus, a load of 95 MW and two generators of 100 MW that
+  differ in cost. It solves at the first try.
+- `short-of-supply`, the 24 hours of 2030-01-01, one bus, a load of 60 MW in each hour and
+  100 MW at 18:00, and one gas generator of 30 MW. The solve is infeasible until a person
+  raises the gas; at 110 MW the objective is 74,000 EUR. It is the network of
+  `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
+
+A start writes nothing when the root already holds a project, and nothing when the root
+records that the seed ran, so a person who deletes every project keeps an empty app. The
+record is a marker file under the root's `state/` directory.
+
+To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
+environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
+
+`tz-ps-conductor seed` writes the same project on demand, whenever `Demo` is absent, even
+on a root that holds projects of your own. It refuses while a server holds the root.
+
 ## Desktop app
 
-Composer also ships as a desktop app that carries its own Python, so it needs no `uv` or
+Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
-data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
@@ -135,19 +186,28 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   anyway**.
 - **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
   Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
-  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
-  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
-  terminal and open the app as usual:
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
 
   ```bash
-  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
 - **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
   then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
-**Git.** Composer keeps every version of a network in git, and the app carries none: it
+**Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
+the old app before you first open Conductor: on that first launch Conductor copies the old
+app's settings, port and browser storage, so your remembered columns and unsaved drafts
+carry over, and it asks you to quit the old app if it is still open. On Windows the new
+installer replaces the old app. On Linux an update from within the app
+replaces the AppImage; an AppImage you download yourself sits beside the old one. On
+macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
+opened and shows your data, delete `TZ Power System Composer.app` from Applications.
+
+**Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
 and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
 Command Line Tools are installed (`xcode-select --install`); the app also reads your login
@@ -166,16 +226,18 @@ private, so the check uses your own GitHub CLI login (`gh auth login`); the app 
 token when it checks and never stores it. Without `gh`, or when logged out, the app does not
 fail: **Help → Releases Page** opens the releases for a manual download.
 
-**Channels.** The app follows stable releases. To follow nightly pre-releases too, choose
-**Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
-newest stable release, even when it is older than the nightly you run. A nightly build
-starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
+**Channels.** The app follows stable releases. To follow a stream of pre-releases too,
+choose **Help → Update Channel → Release Candidate**, **Beta** or **Nightly**. Each channel
+takes its own pre-releases and the stable releases, never another label's. On choosing a
+channel the app offers that channel's newest build, even when it is older than the one you
+run. A pre-release build starts on its own channel. The choice is kept by the app, not in
+the Conductor config.
 A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
 backend's tests pass on all three.
 
-Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
+Only one Conductor can use `~/tz-ps-conductor` at a time. If `tz-ps-conductor serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+are in `~/tz-ps-conductor/logs`; **Help → Open Logs** opens that folder, and the app offers
 it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
 for building the app.
 
@@ -240,7 +302,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | Command | Description |
 | --- | --- |
 | `make install` | Set up both subprojects, hook included. |
-| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. |
+| `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. `make dev TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
 | `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
@@ -265,8 +327,8 @@ and [`desktop/README.md`](desktop/README.md) for each side's layout and details.
 The root `Dockerfile` builds the whole app:
 
 ```bash
-docker build -t tz-ps-composer .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
+docker build -t tz-ps-conductor .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data tz-ps-conductor
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
@@ -282,23 +344,25 @@ again on the same storage. Without a mount, Docker makes an anonymous volume, wh
 `--rm` deletes with the container.
 
 **Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
 the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
 example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it serves.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
-that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
-anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
-on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
+that wheel alone, with git, on a slim Python image. Both modes write the demo project at
+their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches that off; see
+[The demo project](#the-demo-project). The image ships its own config,
+`deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
 change the config, for example to the
-non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
-(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
+non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
 **A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
@@ -309,10 +373,10 @@ you pass a config that names `storage.warehouse_settings.url`, and the password 
 lists what the database needs. Any other value of `DATABASE` stops the build.
 
 To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
-in a container named `composer-db`, builds the image and serves it on
+in a container named `conductor-db`, builds the image and serves it on
 http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
 (default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
-`composer`). Ctrl-C stops the app; the database keeps running.
+`conductor`). Ctrl-C stops the app; the database keeps running.
 `make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Import a network file
@@ -338,11 +402,11 @@ the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The
 not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
 through the API only.
 
-The same import through the API, with the container above and its `sample` project:
+The same import through the API, with the container above and its `Demo` project:
 
 ```bash
 curl -s -F file=@backend/tests/fixtures/example_3.nc \
-  'localhost:8080/api/projects/sample/networks:import?name=example_3&format=pypsa-netcdf'
+  'localhost:8080/api/projects/Demo/networks:import?name=example_3&format=pypsa-netcdf'
 curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
 ```
 
@@ -368,10 +432,22 @@ backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Call
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
 hand with the part of the version to bump (the first release is `0.1.0`). It computes the
-next version from the newest `v*` tag, builds the wheel, and calls `desktop.yml` to build
-the desktop app on Windows, Linux and macOS (Apple silicon). Only when every build has
-passed, it creates the release `vX.Y.Z` with all the files at once, so a failed build
-leaves no tag. The release then calls the Pages deploy.
+next version from the newest release tag `vX.Y.Z`, builds the wheel, and calls
+`desktop.yml` to build the desktop app on Windows, Linux and macOS (Apple silicon). Only
+when every build has passed, it creates the release `vX.Y.Z` with all the files at once,
+so a failed build leaves no tag. The release then calls the Pages deploy, and deletes the
+version's release candidates and betas, with their tags.
+
+**Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
+GitHub pre-release on its own update channel, from any branch. The bump is still from the
+newest release, and the number counts on from the last of that label on that version:
+after `v1.2.3`, `bump=minor prerelease=rc` gives `v1.3.0-rc.1`, then `v1.3.0-rc.2`, and a
+later `bump=minor` with no pre-release gives `v1.3.0`. The wheel is `1.3.0rc1` (or
+`1.3.0b1`). A pre-release deploys no Pages.
+
+```bash
+gh workflow run release.yml --ref <branch> -f bump=minor -f prerelease=rc
+```
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
@@ -394,11 +470,12 @@ keeps as the artifact `desktop-app-<OS>`:
 | Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
 | macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
 
-The updater in the app reads these files, so the release is the update feed. A nightly
-carries `nightly.yml`, `nightly-linux.yml` and `nightly-mac.yml` instead, and also copies
-of them named `latest*.yml`: the updater's private-repository provider reads only those
-names, and a stable user never sees them, since GitHub's "latest release" skips
-pre-releases. `desktop.yml` fails a build whose metadata is missing or names another
+The updater in the app reads these files, so the release is the update feed. A
+pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
+`nightly-mac.yml` and so on), and the app reads those from the release it picks for its
+channel. A nightly also carries copies named `latest*.yml` for apps from before the release
+candidate and beta channels, which read only those names from the newest pre-release of any
+label. A release candidate or a beta never carries them, so such an app never installs one. `desktop.yml` fails a build whose metadata is missing or names another
 version.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It

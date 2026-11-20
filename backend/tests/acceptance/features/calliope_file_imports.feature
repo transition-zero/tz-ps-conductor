@@ -3,7 +3,7 @@ Feature: Importing a Calliope model file
 
   The modeller imports a NetCDF file that Calliope wrote into a project, as a new network
   with the name they give it. Each value goes on the model's Global, a Node, a Tech or a
-  TechNode. A model Composer cannot represent is refused, and the refusal names why.
+  TechNode. A model Conductor cannot represent is refused, and the refusal names why.
 
   Scenario: The national-scale example imports with its nodes, techs and timesteps
     Given a project
@@ -25,11 +25,11 @@ Feature: Importing a Calliope model file
     And each tech the file gives a "heat_to_power_ratio" keeps it as undeclared, and no other component holds one
     And the import warns of nothing
 
-  Scenario Outline: A model Composer cannot represent is refused, naming why
+  Scenario Outline: A model Conductor cannot represent is refused, naming why
     Given a project
     And a Calliope file of the national-scale example in which <change>
     When the modeller tries to import the file as network "national"
-    Then the import is refused as a model Composer cannot represent, naming <named>
+    Then the import is refused as a model Conductor cannot represent, naming <named>
     And the project lists no network "national"
 
     Examples:

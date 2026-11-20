@@ -12,7 +12,7 @@ from httpx import Response
 from tests.support.api_client import PROJECT, get, post
 from tests.support.network_files import read_upload
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import get_import_staging_space
+from tz_ps_conductor.dependencies import get_import_staging_space
 
 EXAMPLE = "example_3.nc"
 NETCDF_MEDIA_TYPE = "application/x-netcdf"

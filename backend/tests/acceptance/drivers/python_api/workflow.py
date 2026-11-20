@@ -22,13 +22,13 @@ from tz_ps_workflow.steps import (
 from tests.acceptance.drivers.python_api.project import get_project
 from tests.acceptance.drivers.solved_values import TOLERANCE
 from tests.support.waits import wait_until
-from tz_ps_composer import get_runner
+from tz_ps_conductor import get_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from tests.acceptance.drivers.interfaces import PassSolve, WorkflowName
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 _GAS: Final = "gas"
 _GAS_KEY: Final = ComponentKey(component_type="Generator", name=_GAS)
@@ -40,7 +40,7 @@ _WHOLE_LOG: Final = 10_000
 def _build_one_solve() -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
@@ -58,7 +58,7 @@ def _build_raise_gas() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float)
         .add_variable("max_passes", int)
         .add_step("load", load, Var("base"))
@@ -83,7 +83,7 @@ def _build_price_check() -> Workflow:
     )
     return (
         Workflow("price-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float)
         .add_step("load", load, Var("base"))
         .add_step(

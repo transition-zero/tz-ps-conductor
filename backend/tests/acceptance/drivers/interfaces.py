@@ -253,7 +253,7 @@ kept ahead of it, is kept twice, or nothing is kept."""
 UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
 
-ListingOrder = Literal["name", "last updated first"]
+ListingOrder = Literal["name", "last updated first", "last updated last"]
 
 SeriesRefusal = Literal["version", "network", "series", "component", "results"]
 """Why a series read, list or sheet is refused: the network holds no such version, the
@@ -1506,7 +1506,7 @@ class RunDriver(Protocol):
 
     def confirm_log_lines(self, source: str, text: str, count: int | None) -> None:
         """Waits until the run ends. ``count`` lines of the run's log from ``source``, as
-        ``solver`` or ``composer``, hold ``text``. None for ``count`` is at least one."""
+        ``solver`` or ``conductor``, hold ``text``. None for ``count`` is at least one."""
         ...
 
     def confirm_warnings(self, warnings: Sequence[tuple[str, str]]) -> None:

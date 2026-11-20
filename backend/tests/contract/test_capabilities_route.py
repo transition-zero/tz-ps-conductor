@@ -28,7 +28,7 @@ from tests.support.file_format_packages import (
     remove_format_packages,
 )
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _CAPABILITIES = "/api/capabilities"
 _GIT = {"warehouse_kind": WarehouseKind.GIT.value}

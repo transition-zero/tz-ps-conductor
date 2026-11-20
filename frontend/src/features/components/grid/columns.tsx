@@ -8,11 +8,12 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { HelpPopover } from "#/features/forms/help";
 import {
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -587,15 +588,15 @@ export function editableIn(
 }
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
-// button; a series chip, or a value beside "Add series", needs 190, and a header
-// holding a series count another 110.
+// button; a series chip, or a value beside "Add series", needs 190, a header
+// holding a series count another 110, and its help button 24.
 function columnWidth(
 	field: FieldDescription,
 	subtitle: string | undefined,
 	series: TypeSeries,
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
-	const header = Math.min(longest * 7 + 60, 240);
+	const header = Math.min(longest * 7 + 60, 240) + (field.description ? 24 : 0);
 	const hasSeries = series[field.name] !== undefined;
 	return Math.max(
 		hasSeries ? header + 110 : header,
@@ -766,11 +767,22 @@ export function componentColumns(
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
 				headerHint: context.headerNotes?.[field.name],
-				...(held === 0
+				...(held === 0 && !field.description
 					? {}
 					: {
 							headerEnd: (
-								<SeriesCount field={field} held={held} context={context} />
+								<span className="flex items-center gap-1">
+									{field.description && (
+										<HelpPopover
+											label={field.display_name}
+											name={field.name}
+											description={field.description}
+										/>
+									)}
+									{held > 0 && (
+										<SeriesCount field={field} held={held} context={context} />
+									)}
+								</span>
 							),
 						}),
 				exportHeader: field.name,

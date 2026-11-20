@@ -28,10 +28,10 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
       | a product of variables   | TechNode.flow_cap * TechNode.flow_cap <= 5         | 18       | 19  | Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number. |
       | sides sharing nothing    | TechNode.flow_cap <= Tech.flow_cap                 | 18       | 20  | The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row. |
 
-  Scenario: A save refuses a global math holding the maths name Composer keeps for the constraints
+  Scenario: A save refuses a global math holding the maths name Conductor keeps for the constraints
     Given a project with the Calliope two-region notebook network
-    When the modeller changes global "global" to hold math "composer_constraints: null"
-    Then the edit is refused because the math of global "global" breaks a rule: names "composer_constraints", but Composer applies the network's custom constraints under that name; rename it
+    When the modeller changes global "global" to hold math "conductor_constraints: null"
+    Then the edit is refused because the math of global "global" breaks a rule: names "conductor_constraints", but Conductor applies the network's custom constraints under that name; rename it
     And the edit makes no new version of the network
 
   Scenario: A check counts the components each Calliope quantity matches

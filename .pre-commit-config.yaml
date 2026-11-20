@@ -13,12 +13,12 @@ repos:
     hooks:
       # Generated trees are excluded from the whitespace fixers: rewriting them
       # makes the committed output differ from what the generator emits, and each
-      # drift check (the frontend workflow's, `make grammar-check`) compares the two
-      # byte for byte.
+      # drift check (the SDK's `make drift`, the backend's `make grammar-check`)
+      # compares the two byte for byte.
       - id: trailing-whitespace
-        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
-        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
@@ -36,7 +36,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
-  # --- Skill scripts (pr-steward, stack, epic, walkthrough) ---------------------------
+  # --- Skill scripts ---------------------------------------------------------
   - repo: local
     hooks:
       - id: pr-steward-tests
@@ -44,24 +44,6 @@ repos:
         entry: bash .claude/skills/pr-steward/tests/run.sh
         language: system
         files: ^\.claude/skills/pr-steward/
-        pass_filenames: false
-      - id: stack-tests
-        name: stack script tests
-        entry: bash .claude/skills/stack/tests/run.sh
-        language: system
-        files: ^\.claude/skills/stack/
-        pass_filenames: false
-      - id: epic-tests
-        name: epic script tests
-        entry: bash .claude/skills/epic/tests/run.sh
-        language: system
-        files: ^\.claude/skills/epic/
-        pass_filenames: false
-      - id: walkthrough-tests
-        name: walkthrough script tests
-        entry: bash .claude/skills/walkthrough/tests/run.sh
-        language: system
-        files: ^\.claude/skills/walkthrough/
         pass_filenames: false
 
   # --- Secret scanning (repo-wide) ----------------------------------------

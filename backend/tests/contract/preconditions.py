@@ -25,7 +25,7 @@ from tests.support.api_client import (
     network_url,
     store_dispatch_network,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 _PROBLEM_JSON = "application/problem+json"
 

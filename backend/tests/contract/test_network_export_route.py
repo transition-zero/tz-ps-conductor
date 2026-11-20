@@ -33,6 +33,7 @@ from tests.support.file_transfers import (
     download_export,
     export_network,
     import_file,
+    read_export,
     read_problem,
     submit_export,
     upload_file,
@@ -202,6 +203,21 @@ def test_the_file_is_gone_after_a_full_download(client: TestClient, exported: st
 
     # Assert
     read_problem(response, 410, "export-file-gone")
+
+
+def test_an_export_says_whether_its_file_is_still_there(client: TestClient, exported: str) -> None:
+    # Arrange
+    before = read_export(client, exported)
+
+    # Act
+    downloaded = download_export(client, exported)
+    after = read_export(client, exported)
+
+    # Assert
+    assert before["has_file"] is True, before
+    assert downloaded.status_code == 200, downloaded.text
+    _confirm_export(after, "succeeded", _NETWORK, PYPSA_NETCDF)
+    assert after["has_file"] is False, after
 
 
 @pytest.mark.parametrize(

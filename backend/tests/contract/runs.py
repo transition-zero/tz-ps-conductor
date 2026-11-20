@@ -10,7 +10,7 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.support.alias import Aliases
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer
 from tests.support.waits import wait_until
 
 _PROBLEM_JSON = "application/problem+json"
@@ -248,17 +248,17 @@ def test_the_results_of_a_run_that_changes_inputs_are_409_naming_its_method(
 
 
 def test_a_replayed_key_answers_202_json_naming_the_run_network_and_location_of_the_first(
-    network: _Network, aliases: Aliases, composer_server: ComposerServer
+    network: _Network, aliases: Aliases, conductor_server: ConductorServer
 ) -> None:
     # Arrange: held solving, so the network still holds the version the replay names
     key = aliases.alias("retry-me")
     run_id: str | None = None
     try:
-        write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+        write_next_run_instruction(conductor_server.solver_harness, SolveUntilCancelled())
         first = network.submit(key=key)
         run_id = _accept(first)
         wait_until(
-            lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+            lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
             f"the solver to start the run {run_id!r}",
         )
 
@@ -266,7 +266,7 @@ def test_a_replayed_key_answers_202_json_naming_the_run_network_and_location_of_
         second = network.submit(key=key)
         listing = network.list_runs()
     finally:
-        write_next_run_instruction(composer_server.solver_harness, None)
+        write_next_run_instruction(conductor_server.solver_harness, None)
         if run_id is not None:
             cancelled = network.client.post(f"/runs/{run_id}/cancel")
             _wait_until_ended(network.client, run_id)
@@ -494,13 +494,13 @@ def test_a_run_paging_query_outside_its_bounds_is_422_validation_failed(
     _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
 
 
-def _hold_solving(network: _Network, composer_server: ComposerServer, **submission: Any) -> str:
+def _hold_solving(network: _Network, conductor_server: ConductorServer, **submission: Any) -> str:
     """A run the solver harness keeps solving until it is cancelled. The caller must cancel
     it before the test ends."""
-    write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+    write_next_run_instruction(conductor_server.solver_harness, SolveUntilCancelled())
     run_id = _accept(network.submit(**submission))
     wait_until(
-        lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+        lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
         f"the solver to start the run {run_id!r}",
     )
     return run_id
@@ -511,10 +511,10 @@ def _assert_reads_cancelled(run: dict[str, Any]) -> None:
 
 
 def test_a_cancel_of_a_running_run_answers_202_json_reading_cancelled(
-    network: _Network, composer_server: ComposerServer
+    network: _Network, conductor_server: ConductorServer
 ) -> None:
     # Arrange
-    run_id = _hold_solving(network, composer_server)
+    run_id = _hold_solving(network, conductor_server)
 
     # Act
     response = network.client.post(f"/runs/{run_id}/cancel")
@@ -528,10 +528,10 @@ def test_a_cancel_of_a_running_run_answers_202_json_reading_cancelled(
 
 
 def test_a_second_cancel_answers_202_reading_cancelled(
-    network: _Network, composer_server: ComposerServer
+    network: _Network, conductor_server: ConductorServer
 ) -> None:
     # Arrange
-    run_id = _hold_solving(network, composer_server)
+    run_id = _hold_solving(network, conductor_server)
     first = network.client.post(f"/runs/{run_id}/cancel")
     _wait_until_ended(network.client, run_id)
 
@@ -545,10 +545,10 @@ def test_a_second_cancel_answers_202_reading_cancelled(
 
 
 def test_the_results_of_a_cancelled_run_are_409_run_cancelled(
-    network: _Network, composer_server: ComposerServer
+    network: _Network, conductor_server: ConductorServer
 ) -> None:
     # Arrange
-    run_id = _hold_solving(network, composer_server)
+    run_id = _hold_solving(network, conductor_server)
     network.client.post(f"/runs/{run_id}/cancel")
     _wait_until_ended(network.client, run_id)
 
@@ -583,11 +583,11 @@ def test_a_cancel_of_an_unknown_run_is_404_run_not_found(client: httpx.Client) -
 
 
 def test_a_key_replayed_after_its_run_was_cancelled_answers_that_run_and_lists_one_run(
-    network: _Network, aliases: Aliases, composer_server: ComposerServer
+    network: _Network, aliases: Aliases, conductor_server: ConductorServer
 ) -> None:
     # Arrange
     key = aliases.alias("nightly")
-    run_id = _hold_solving(network, composer_server, key=key)
+    run_id = _hold_solving(network, conductor_server, key=key)
     network.client.post(f"/runs/{run_id}/cancel")
     _wait_until_ended(network.client, run_id)
 

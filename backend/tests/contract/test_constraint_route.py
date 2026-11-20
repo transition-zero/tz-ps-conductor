@@ -20,7 +20,7 @@ from tests.support.api_client import (
     put,
 )
 from tests.support.stub_frameworks import DeclaringFramework, install_framework
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 _STUB = "plain-fw"
 

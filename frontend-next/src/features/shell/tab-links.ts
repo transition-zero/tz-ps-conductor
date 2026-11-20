@@ -10,7 +10,7 @@ export function tabLinks(
 	const history = linkOptions({
 		to: "/projects/$project/networks/$name/versions",
 		params,
-		...exact,
+		activeOptions: { exact: true, includeSearch: false },
 	});
 	if (version === null) {
 		return {
@@ -52,4 +52,31 @@ export function tabLinks(
 		}),
 		history,
 	};
+}
+
+export function componentTypeLink(
+	project: string,
+	name: string,
+	version: string | null,
+	type: string,
+	only?: string,
+) {
+	const search = only === undefined ? {} : { only };
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: { project, name, type },
+				search,
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/components/$type",
+				params: { project, name, version, type },
+				search,
+			});
+}
+
+export function readComponentTypeSearch(search: Record<string, unknown>): {
+	only?: string;
+} {
+	return typeof search.only === "string" ? { only: search.only } : {};
 }

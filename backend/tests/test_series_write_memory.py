@@ -15,7 +15,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, ProjectModel
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

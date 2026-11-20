@@ -1,7 +1,7 @@
 import { useStore } from "@tanstack/react-form";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -83,7 +83,7 @@ export function LoadSeriesDialog({
 				}
 				onOpenChange(next);
 			}}
-			className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+			className="sm:max-w-2xl"
 			contentProps={drop.targetProps}
 		>
 			{(body) => (

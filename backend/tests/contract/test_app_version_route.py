@@ -8,7 +8,7 @@ import pytest
 
 from tests.support.api_client import build_client, get
 
-_DISTRIBUTION = "tz-ps-composer"
+_DISTRIBUTION = "tz-ps-conductor"
 
 
 def _install_distribution_at(monkeypatch: pytest.MonkeyPatch, version: str | None) -> None:

@@ -24,10 +24,10 @@ from tz_ps_models import (
 from tz_ps_pypsa.models import Generator
 
 from tests.conftest import SolvedGenerators, TwiceSolvedNetwork
-from tz_ps_composer import NetworkNotSolvedError
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import NetworkNotSolvedError
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 @pytest.fixture(
@@ -362,10 +362,10 @@ def test_a_frame_is_a_new_table(solved_generators: SolvedGenerators) -> None:
     assert gas.p_nom == 100.0
 
 
-def test_importing_the_composer_does_not_load_pandas() -> None:
+def test_importing_the_conductor_does_not_load_pandas() -> None:
     # A child process, because this module has already imported pandas.
     result = subprocess.run(
-        [sys.executable, "-c", "import sys, tz_ps_composer; print('pandas' in sys.modules)"],
+        [sys.executable, "-c", "import sys, tz_ps_conductor; print('pandas' in sys.modules)"],
         capture_output=True,
         text=True,
         check=False,

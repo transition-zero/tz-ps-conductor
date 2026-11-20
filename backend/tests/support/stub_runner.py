@@ -23,7 +23,7 @@ from tests.support.api_client import (
     SNAPSHOT,
     SNAPSHOTS,
 )
-from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
+from tz_ps_conductor.dependencies import build_object_store, get_config, get_warehouse
 
 SolvedResult = Callable[[NetworkHandover], NetworkHandover]
 """Writes the output handover a test's solver reports."""

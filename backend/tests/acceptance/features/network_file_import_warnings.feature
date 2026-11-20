@@ -49,8 +49,9 @@ Feature: What an import of a network file warns of
     Then the import warns only of "'g0\xa0' was not imported" at "Generator.g0"
     And generator "g0" has a p_nom of 100
 
-  # PyPSA writes `n.meta["composer"]["constraints"]` into the file as JSON, which is how a
-  # PyPSA user carries constraints.
+  # PyPSA writes `n.meta["conductor"]["constraints"]` into the file as JSON, which is how a
+  # PyPSA user carries constraints. A file from before the rename holds them under
+  # `composer`, which the import reads when `conductor` is absent.
   Scenario: A file carrying constraints in its meta imports them
     Given a project
     And a network file carrying the constraints "cap" and "share" in its meta
@@ -58,6 +59,13 @@ Feature: What an import of a network file warns of
     Then the import warns of nothing
     And the network holds the constraints "cap, share"
     And constraint "cap" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
+
+  Scenario: A file carrying constraints under both meta keys imports those of the newer key
+    Given a project
+    And a network file carrying "cap" under the conductor key and "share" under the composer key
+    When the modeller imports the file as network "iberia"
+    Then the import warns of nothing
+    And the network holds the constraints "cap"
 
   Scenario: A file with no constraints in its meta imports none
     Given a project

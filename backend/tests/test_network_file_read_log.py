@@ -8,17 +8,17 @@ import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from tz_ps_ports import NetworkLoadError
 
 from tests.support.network_files import read_upload
-from tz_ps_composer import Network
-from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_conductor import Network
+from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 
 FIXTURES = Path(__file__).parent / "fixtures"
-_NETWORK_LOGGER_PREFIX = " INFO tz_ps_composer.network "
+_NETWORK_LOGGER_PREFIX = " INFO tz_ps_conductor.network "
 
 
 def _configure_a_log_file_at_info(directory: Path) -> Path:
     # INFO is enabled through configure_logging, never caplog's level, which would replace
     # the configuration the line is logged under.
-    log_file = directory / "composer.log"
+    log_file = directory / "conductor.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_file), level="INFO")))
     return log_file
 

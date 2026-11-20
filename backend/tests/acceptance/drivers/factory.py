@@ -39,7 +39,7 @@ from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
 from tests.acceptance.drivers.python_api.series import PythonSeriesDriver
 from tests.acceptance.drivers.python_api.workflow import PythonWorkflowDriver
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer
 
 PROTOCOL_VARIABLE = "ACCEPTANCE_PROTOCOL"
 
@@ -81,7 +81,7 @@ def find_python_solver_harness(files: Path) -> Path:
 
 
 def build_drivers(
-    protocol: AcceptanceProtocol, start_server: Callable[[], ComposerServer], files: Path
+    protocol: AcceptanceProtocol, start_server: Callable[[], ConductorServer], files: Path
 ) -> Drivers:
     """`start_server` answers a running server, and is called only for http. `files` is
     the folder a driver writes a scenario's files to, outside the system under test."""

@@ -31,7 +31,7 @@ from tests.support.api_client import (
     network_url,
     patch_bytes,
 )
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 # 600 timesteps is past the 512 values a stored version keeps in its document, so the
 # series here are held apart from it.

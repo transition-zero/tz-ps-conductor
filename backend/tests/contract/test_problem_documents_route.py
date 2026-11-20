@@ -72,10 +72,10 @@ from tests.support.api_client import (
 )
 from tests.support.waits import TIMEOUT_SECONDS
 from tests.support.workflow_run_records import create_workflow_run
-from tz_ps_composer import dependencies, get_runner, get_warehouse
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies, get_runner, get_warehouse
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
@@ -1331,6 +1331,6 @@ def test_an_explicit_version_that_was_saved_not_solved_names_no_python_argument(
     response = _run_a_version_saved_not_solved(client)
 
     # Assert
-    # "parent_version_id" is a composer argument with no equivalent on this route.
+    # "parent_version_id" is a conductor argument with no equivalent on this route.
     body = _read_problem(response, 409, "network-not-solved")
     assert "parent_version_id" not in body["detail"], body

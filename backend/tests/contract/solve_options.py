@@ -47,14 +47,15 @@ def test_the_solver_is_a_string_defaulting_to_highs_offering_the_solvers_license
     assert solver["allowed_values"] == list(linopy.licensed_solvers), solver
 
 
-def test_the_algorithm_offers_what_the_locked_highs_accepts_only_when_the_solver_is_highs(
+def test_the_algorithm_offers_the_highs_algorithms_with_no_default_only_when_the_solver_is_highs(
     client: httpx.Client,
 ) -> None:
     # Act
     algorithm = _read_options(client)["algorithm"]
 
     # Assert
-    assert algorithm["allowed_values"] == ["simplex", "ipm", "pdlp"], algorithm
+    assert algorithm["allowed_values"] == ["simplex", "ipm", "ipx", "hipo", "pdlp"], algorithm
+    assert algorithm.get("default") is None, algorithm
     assert algorithm["applies_when"] == [{"option": "solver", "values": ["highs"]}], algorithm
 
 

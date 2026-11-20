@@ -15,7 +15,7 @@ import type {
 	Project,
 	ProjectCreate,
 	SeriesPatch,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 
 async function json<T>(response: APIResponse): Promise<T> {
 	if (!response.ok()) {

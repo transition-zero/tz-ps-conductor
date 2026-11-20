@@ -17,9 +17,9 @@ from tz_ps_ports import (
 )
 
 from tests.support.network_files import read_upload
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_import_staging_space
-from tz_ps_composer.network_imports import NetworkImports
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_import_staging_space
+from tz_ps_conductor.network_imports import NetworkImports
 
 _STAND_IN_DETAIL = "read by the stand-in format"
 

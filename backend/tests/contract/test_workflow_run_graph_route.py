@@ -27,7 +27,7 @@ from tz_ps_workflow import Branch, Output, Var, Workflow, list_steps
 
 from tests.support.api_client import build_client, get
 from tests.support.workflow_run_records import EXECUTOR, create_workflow_run
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _STARTED: Final = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
 _ENDED: Final = _STARTED + timedelta(seconds=5)
@@ -205,7 +205,7 @@ def test_a_run_whose_graph_holds_a_value_the_json_form_cannot_hold_answers_409(
     # Arrange
     workflow = (
         Workflow("keyed")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("describe", set_description, description={1: "one"})
     )
@@ -304,7 +304,7 @@ def test_a_node_in_the_path_of_a_condition_the_run_did_not_take_reads_skipped(
     # Arrange
     workflow = (
         Workflow("branched")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
         .add_condition(

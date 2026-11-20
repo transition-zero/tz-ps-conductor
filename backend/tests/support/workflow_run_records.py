@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from tz_ps_models import WorkflowRunRequest
 
-from tz_ps_composer.dependencies import get_persistence, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
 
 EXECUTOR: Final = "notebook"
 

@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -22,6 +21,7 @@ from tz_ps_models import (
     SeriesSupport,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_testing.paths import REPOSITORY
 
 from tests.support.api_client import (
@@ -36,9 +36,9 @@ from tests.support.api_client import (
     patch_bytes,
     post,
 )
-from tz_ps_composer import series_read
-from tz_ps_composer.dependencies import build_logging_config, get_object_store
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor import series_read
+from tz_ps_conductor.dependencies import build_logging_config, get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 _FIXTURE = REPOSITORY / "contracts" / "fixtures" / "wide-series.json"
 _NEVER_HELD = "0123456789abcdef"

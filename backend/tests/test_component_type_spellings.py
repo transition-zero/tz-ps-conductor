@@ -12,7 +12,7 @@ from tz_ps_models import (
     UnknownFrameworkError,
 )
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 
 FRAMEWORK_NAME = "stub-fw"
 

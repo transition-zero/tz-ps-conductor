@@ -23,9 +23,9 @@ from tests.support.api_client import (
     post,
     put,
 )
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_config, get_object_store, get_runner
-from tz_ps_composer.measures_backfill import MeasuresBackfill
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_config, get_object_store, get_runner
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
 
 _PROBLEM_JSON = "application/problem+json"
 _MEASURES = [

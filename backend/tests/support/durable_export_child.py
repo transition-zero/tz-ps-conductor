@@ -1,6 +1,6 @@
 """Child process for the export recovery test: submit an export, then block inside its
 write step so the parent can kill this process mid-flight. It reads its storage from the
-inherited ``TZ_PS_COMPOSER_CONFIG``.
+inherited ``TZ_PS_CONDUCTOR_CONFIG``.
 
 Run: python durable_export_child.py <state_dir>
 """
@@ -30,8 +30,8 @@ from tz_ps_models import ExportOutcome, ExportStatus
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
-from tz_ps_composer import NetworkExports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkExports, Project
+from tz_ps_conductor.dependencies import (
     build_network_exports,
     build_object_store,
     get_config,

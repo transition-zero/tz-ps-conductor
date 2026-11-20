@@ -58,7 +58,7 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
@@ -87,15 +87,16 @@ from tz_ps_composer import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project_at_first_start,
 )
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     NetworkNotSolvedError,
 )
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,
@@ -764,6 +765,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # startup before the runner recovers jobs against it.
         get_warehouse()
         get_import_store()
+        _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         # Also what registers the frameworks: discovering a solver imports its
@@ -776,6 +778,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
     await _stop_dependencies()
+
+
+def _write_the_demo_project() -> None:
+    """A failed seed must not stop the server: demo data is a convenience, and a root that
+    refuses it still holds every project a person made."""
+    try:
+        if write_demo_project_at_first_start():
+            logger.info("wrote the demo project into an empty storage root")
+    except Exception:
+        logger.exception("the demo project was not written, so the app starts empty")
 
 
 async def _stop_dependencies() -> None:
@@ -810,7 +822,7 @@ level 9."""
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,

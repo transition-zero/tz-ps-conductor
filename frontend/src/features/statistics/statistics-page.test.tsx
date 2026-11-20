@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { expressionOf } from "#/test/expression";

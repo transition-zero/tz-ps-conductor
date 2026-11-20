@@ -111,7 +111,7 @@ _FAILURE_REASONS = {
     "invalid": "invalid",
 }
 
-_LOG_SOURCES = {"the solver": "solver", "PyPSA": "pypsa", "Composer": "composer"}
+_LOG_SOURCES = {"the solver": "solver", "PyPSA": "pypsa", "Conductor": "conductor"}
 
 _WARNINGS = {"the power flow did not converge": "pf-not-converged"}
 
@@ -740,7 +740,7 @@ class RunDsl:
 
 
 def _get_solver_params(framework: str) -> Mapping[str, JsonValue]:
-    """A framework name is matched whatever its case, as Composer matches it."""
+    """A framework name is matched whatever its case, as Conductor matches it."""
     for name, params in _SOLVER_BY_FRAMEWORK.items():
         if name.casefold() == framework.casefold():
             return params

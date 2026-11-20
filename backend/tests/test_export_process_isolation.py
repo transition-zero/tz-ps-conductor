@@ -13,7 +13,7 @@ import pytest
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_conductor.dependencies import ENV_VAR
 
 _CHILD = "tests.support.export_api_child"
 # One TIMEOUT_SECONDS for each wait in the child, its import and its export, and one for start-up.

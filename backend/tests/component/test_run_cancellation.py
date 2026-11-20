@@ -15,7 +15,7 @@ from tz_ps_runner import Runner
 
 from tests.support.solve_process_stand_in import ATTEMPTS, HEARTBEATS
 from tests.support.waits import stops_growing, wait_until
-from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runner
+from tz_ps_conductor.dependencies import clear_dependencies, get_config, get_runner
 
 if TYPE_CHECKING:
     from tests.component.conftest import StartRunner, StoreDispatch

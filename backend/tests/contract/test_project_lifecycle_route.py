@@ -573,4 +573,4 @@ def test_the_unassigned_project_is_listed_under_its_http_name(client: TestClient
     body = _list_projects(client)
 
     # Assert
-    assert [item["name"] for item in body["items"]] == ["Zeta", _UNASSIGNED, "acme"], body
+    assert [item["name"] for item in body["items"]] == [_UNASSIGNED, "acme", "Zeta"], body

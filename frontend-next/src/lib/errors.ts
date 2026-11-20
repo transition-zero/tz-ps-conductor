@@ -1,5 +1,5 @@
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import type { Error as Problem } from "@tz-ps-composer/sdk/generated/model";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model";
 
 export function isApiNotFound(error: unknown): boolean {
 	return error instanceof ApiError && error.status === 404;

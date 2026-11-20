@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import StorageTimeoutError
 from tz_ps_durable_runner import DbosImportExecutor
 
-import tz_ps_composer.network as network_module
+import tz_ps_conductor.network as network_module
 from tests.support.api_client import (
     PROJECT,
     build_client,
@@ -43,15 +43,15 @@ from tests.support.file_transfers import (
 )
 from tests.support.network_files import FIXTURES, GARBAGE_FILE
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Network, Project
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_staging_space,
     get_import_store,
 )
-from tz_ps_composer.network_file_formats import get_importable_format
+from tz_ps_conductor.network_file_formats import get_importable_format
 
 _NETWORK = "iberia"
 _ADDED_AGAIN = "Added again"

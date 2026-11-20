@@ -19,7 +19,6 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     RESULTS_RUN_ID,
@@ -48,6 +47,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,

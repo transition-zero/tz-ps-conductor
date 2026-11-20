@@ -21,9 +21,9 @@ from tz_ps_http.app import build_app
 from tests.support.api_client import build_config
 from tests.support.otlp_receiver import OtlpReceiver
 from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import TelemetryConfig
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import TelemetryConfig
 
 _CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
 
@@ -276,7 +276,7 @@ def test_a_span_reaches_the_configured_endpoint_after_the_durable_runner_has_sta
     # Assert
     matching = [span for span in receiver.spans if span.name == "telemetry-check"]
     assert len(matching) == 1, receiver.spans
-    assert matching[0].resource_attributes.get("service.name") == "tz-ps-composer", matching
+    assert matching[0].resource_attributes.get("service.name") == "tz-ps-conductor", matching
 
 
 def test_a_metric_reaches_the_configured_endpoint(
@@ -325,7 +325,7 @@ def test_exported_telemetry_names_the_service_and_its_version(
     # Assert
     assert receiver.spans and receiver.data_points and receiver.log_records
     for record in (*receiver.spans, *receiver.data_points, *receiver.log_records):
-        assert record.resource_attributes.get("service.name") == "tz-ps-composer", record
+        assert record.resource_attributes.get("service.name") == "tz-ps-conductor", record
         assert record.resource_attributes.get("service.version") == get_release().version, record
 
 

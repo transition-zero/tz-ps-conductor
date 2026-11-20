@@ -14,7 +14,7 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.registry import read_registry_version
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 # Distinct per attribute, so a check that reads the wrong attribute fails.
 _SERIES_BY_ATTRIBUTE = {

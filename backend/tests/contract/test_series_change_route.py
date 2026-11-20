@@ -18,8 +18,8 @@ from tests.support.api_client import (
     network_url,
     patch_bytes,
 )
-from tz_ps_composer.dependencies import get_object_store
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 
 class _ClientWentAwayError(RuntimeError):

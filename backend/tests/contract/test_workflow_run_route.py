@@ -20,7 +20,7 @@ from tests.support import notebook_run_child
 from tests.support.api_client import build_client, get
 from tests.support.waits import TIMEOUT_SECONDS
 from tests.support.workflow_run_records import EXECUTOR, create_workflow_run
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _CODE_HASH: Final = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 _STARTED: Final = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)

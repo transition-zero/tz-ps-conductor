@@ -349,3 +349,111 @@ def test_every_request_field_is_limited_as_the_app_limits_it(contract: Spec, ser
         for field_name, limits in _build_limit_differences(contract, served, path, method).items()
     }
     assert not differing, f"contract and app limit request fields differently: {differing}"
+
+
+def _read_query_parameters(spec: Spec, path: str, method: str) -> dict[str, Spec]:
+    operation = spec["paths"][path][method]
+    parameters = [*spec["paths"][path].get("parameters", []), *operation.get("parameters", [])]
+    resolved = [_find_resolved(spec, parameter) or {} for parameter in parameters]
+    return {
+        parameter["name"]: {
+            "required": bool(parameter.get("required")),
+            # A query string cannot carry a null; FastAPI adds one to every `X | None` default.
+            "type": _build_types(spec, parameter.get("schema", {})) - {"null"},
+        }
+        for parameter in resolved
+        if parameter.get("in") == "query"
+    }
+
+
+def _build_types(spec: Spec, schema: Spec) -> set[str]:
+    node = _find_resolved(spec, schema) or {}
+    if "anyOf" in node:
+        return {kind for branch in node["anyOf"] for kind in _build_types(spec, branch)}
+    kind = node.get("type")
+    return set(kind) if isinstance(kind, list) else {kind} if kind else set()
+
+
+def _build_query_parameter_pairs(
+    contract: Spec, served: Spec
+) -> dict[str, tuple[dict[str, Spec], dict[str, Spec]]]:
+    return {
+        contract["paths"][path][method]["operationId"]: (
+            _read_query_parameters(contract, path, method),
+            _read_query_parameters(served, path, method),
+        )
+        for path, method in _list_operations(contract).keys() & _list_operations(served).keys()
+    }
+
+
+def _get_schema(spec: Spec, name: str) -> Spec:
+    found: Spec = spec["components"]["schemas"][name]
+    return found
+
+
+def _build_display_property_shape(spec: Spec, name: str) -> Spec:
+    schema = _get_schema(spec, "ComponentTypeDisplay")["properties"][name]
+    resolved = _find_resolved(spec, schema) or {}
+    return {key: resolved.get(key) for key in ("type", "enum", "format")}
+
+
+def test_every_operation_documents_the_query_parameters_the_app_takes_and_no_others(
+    contract: Spec, served: Spec
+) -> None:
+    # Act
+    pairs = _build_query_parameter_pairs(contract, served)
+
+    # Assert
+    differing = {
+        operation_id: {
+            "undocumented": sorted(serving.keys() - documented.keys()),
+            "not taken": sorted(documented.keys() - serving.keys()),
+        }
+        for operation_id, (documented, serving) in pairs.items()
+        if documented.keys() != serving.keys()
+    }
+    assert not differing, f"contract and app take different query parameters: {differing}"
+
+
+def test_every_query_parameter_is_required_and_typed_as_the_app_requires_and_types_it(
+    contract: Spec, served: Spec
+) -> None:
+    # Act
+    pairs = _build_query_parameter_pairs(contract, served)
+
+    # Assert
+    differing = {
+        (operation_id, name): (documented[name], serving[name])
+        for operation_id, (documented, serving) in pairs.items()
+        for name in documented.keys() & serving.keys()
+        if documented[name] != serving[name]
+    }
+    assert not differing, f"contract and app describe query parameters differently: {differing}"
+
+
+@pytest.mark.parametrize("body", ["ComponentTypeSummary", "ComponentTypeDescription"])
+def test_both_component_type_bodies_require_a_display_in_the_contract_and_in_the_app(
+    contract: Spec, served: Spec, body: str
+) -> None:
+    # Assert
+    for spec in (contract, served):
+        schema = _get_schema(spec, body)
+        assert "display" in schema["required"], body
+        assert schema["properties"]["display"] == {
+            "$ref": "#/components/schemas/ComponentTypeDisplay"
+        }, body
+
+
+def test_the_display_s_glyphs_visibilities_and_required_fields_are_the_app_s(
+    contract: Spec, served: Spec
+) -> None:
+    # Assert
+    for name in ("TypeGlyph", "TypeVisibility"):
+        assert _get_schema(contract, name)["enum"] == _get_schema(served, name)["enum"], name
+    assert set(_get_schema(contract, "ComponentTypeDisplay")["required"]) == set(
+        _get_schema(served, "ComponentTypeDisplay")["required"]
+    )
+    for name in ("glyph", "rank", "visibility"):
+        assert _build_display_property_shape(contract, name) == _build_display_property_shape(
+            served, name
+        ), name

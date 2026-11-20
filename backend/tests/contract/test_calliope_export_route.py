@@ -124,7 +124,7 @@ def _solve_downloaded(downloaded: bytes) -> float:
     return float(model.results[model.config.build.objective])
 
 
-def test_a_calliope_export_solves_to_composer_s_answer_and_keeps_the_constraints(
+def test_a_calliope_export_solves_to_conductor_s_answer_and_keeps_the_constraints(
     client: TestClient,
 ) -> None:
     # Arrange

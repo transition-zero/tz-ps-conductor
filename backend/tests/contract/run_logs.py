@@ -9,7 +9,7 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.support.alias import Aliases
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer
 from tests.support.waits import wait_until
 
 _PROBLEM_JSON = "application/problem+json"
@@ -217,14 +217,14 @@ def test_the_log_of_a_run_that_failed_keeps_the_solvers_lines_and_is_complete(
 
 
 def test_the_log_of_a_cancelled_run_is_complete(
-    client: httpx.Client, aliases: Aliases, composer_server: ComposerServer
+    client: httpx.Client, aliases: Aliases, conductor_server: ConductorServer
 ) -> None:
     # Arrange
     path = _create_network(client, aliases)
-    write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+    write_next_run_instruction(conductor_server.solver_harness, SolveUntilCancelled())
     run_id = _submit(client, path)
     wait_until(
-        lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+        lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
         f"the solver to start the run {run_id!r}",
     )
     cancelled = client.post(f"/runs/{run_id}/cancel")

@@ -32,16 +32,16 @@ Feature: PyPSA runs a power flow, and a run whose snapshots do not all converge 
     And the run's log holds a line from PyPSA containing "Performing non-linear load-flow on AC sub-network 0 for snapshots"
     And the run's log holds no line from PyPSA containing "object at"
     And the run's log holds a line from PyPSA containing "Power flow did not converge"
-    And the run's log holds 1 line from Composer containing "sub-network 0: 2 of 3 timesteps converged, at most 3 iterations"
-    And the run's log holds 1 line from Composer containing "t1, sub-network 0: did not converge after"
-    And the run's log holds no line from Composer containing "t0,"
-    And the run's log holds no line from Composer containing "t2,"
+    And the run's log holds 1 line from Conductor containing "sub-network 0: 2 of 3 timesteps converged, at most 3 iterations"
+    And the run's log holds 1 line from Conductor containing "t1, sub-network 0: did not converge after"
+    And the run's log holds no line from Conductor containing "t0,"
+    And the run's log holds no line from Conductor containing "t2,"
 
-  Scenario: A power flow that reaches its iteration limit logs each snapshot once, in Composer's words
+  Scenario: A power flow that reaches its iteration limit logs each snapshot once, in Conductor's words
     Given a project with a PyPSA grid whose line carries its load at every snapshot
     When the modeller submits a run with method "pf" and solve option "x_tol" set to 1e-20
     Then the run's log holds no line from PyPSA containing "we didn't reach the required tolerance within"
-    And the run's log holds 1 line from Composer containing "t0, sub-network 0: did not converge after"
+    And the run's log holds 1 line from Conductor containing "t0, sub-network 0: did not converge after"
 
   Scenario: A power flow some snapshots of which do not converge succeeds with a warning naming them
     Given a project with a PyPSA grid whose line cannot carry its load at snapshot "t1"

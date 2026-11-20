@@ -46,7 +46,7 @@ def _confirm_held_by_no_component(dsl: Dsl, attribute: str) -> None:
 
 
 @then(
-    parsers.re(r"the import is refused as a model Composer cannot represent, naming (?P<named>.+)")
+    parsers.re(r"the import is refused as a model Conductor cannot represent, naming (?P<named>.+)")
 )
 def _confirm_refused_as_unrepresentable(dsl: Dsl, named: str) -> None:
     dsl.import_.confirm_refused_as_unrepresentable(named)

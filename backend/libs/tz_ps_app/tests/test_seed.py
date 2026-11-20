@@ -3,20 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_app.__main__ import main
-from tz_ps_app.seed import SAMPLE_NETWORK, SAMPLE_PROJECT
-from tz_ps_models import OBJECTIVE
-from tz_ps_ports import SolverDependencies
-from tz_ps_runner import JobStatus, SolverRegistry
-from tz_ps_testing.fixtures import BuildDurableRunner
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_app.__main__ import SEED_FOUND_NO_DEMO_DATA_EXIT_CODE, main
+from tz_ps_demo_data import DEMO_PROJECT, DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-
-_TIMEOUT_SECONDS = 120.0
-# 90x10 + 5x100, 50x10 + 45x100, 20x10 + 75x100: the cheap unit capped by its p_max_pu.
-_OBJECTIVE = 14100.0
+from tz_ps_conductor import Project
+from tz_ps_conductor import seed as conductor_seed
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.seed import MARKER_FILENAME
 
 
 def _seed_afresh(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
@@ -34,7 +27,7 @@ def seeded_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return root
 
 
-def test_seeding_twice_leaves_one_project_with_one_network(
+def test_seeding_twice_leaves_one_project_with_both_networks(
     monkeypatch: pytest.MonkeyPatch, seeded_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     capsys.readouterr()
@@ -43,16 +36,39 @@ def test_seeding_twice_leaves_one_project_with_one_network(
 
     assert "already exists" in capsys.readouterr().out
     names = [project.name for project in Project.list_projects()]
-    assert names == [SAMPLE_PROJECT]
-    records = Project.get(SAMPLE_PROJECT).list_network_records()
-    assert [record.key.name for record in records] == [SAMPLE_NETWORK]
+    assert names == [DEMO_PROJECT]
+    records = Project.get(DEMO_PROJECT).list_network_records()
+    assert [record.key.name for record in records] == [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK]
+
+
+def test_the_seed_records_that_it_ran(seeded_root: Path) -> None:
+    assert (seeded_root / "state" / MARKER_FILENAME).is_file()
+
+
+def test_the_seed_creates_the_demo_project_beside_a_project_of_the_persons_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    monkeypatch.setenv(ENV_VAR, "")
+    monkeypatch.delenv(ENV_VAR)
+    clear_dependencies()
+    main(["seed", "--root", str(root)])
+    Project.create("mine", "a project of my own")
+    Project.get(DEMO_PROJECT).delete(cascade=True)
+
+    # Act
+    _seed_afresh(monkeypatch, root)
+
+    # Assert
+    assert sorted(project.name for project in Project.list_projects()) == [DEMO_PROJECT, "mine"]
 
 
 def _refuse_to_save(*_args: object, **_kwargs: object) -> None:
     raise OSError("storage is unwritable")
 
 
-def test_a_failed_network_save_leaves_no_sample_project_so_a_retry_installs_both(
+def test_a_failed_network_save_leaves_no_demo_project_so_a_retry_writes_both(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
@@ -65,20 +81,20 @@ def test_a_failed_network_save_leaves_no_sample_project_so_a_retry_installs_both
             _seed_afresh(monkeypatch, root)
 
         # Assert
-        assert SAMPLE_PROJECT not in [project.name for project in Project.list_projects()]
+        assert DEMO_PROJECT not in [project.name for project in Project.list_projects()]
 
     _seed_afresh(monkeypatch, root)
-    records = Project.get(SAMPLE_PROJECT).list_network_records()
-    assert [record.key.name for record in records] == [SAMPLE_NETWORK]
+    records = Project.get(DEMO_PROJECT).list_network_records()
+    assert [record.key.name for record in records] == [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK]
 
 
-def test_a_failed_network_save_leaves_an_existing_empty_sample_project_as_it_was(
+def test_a_failed_network_save_leaves_an_existing_empty_demo_project_as_it_was(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
-    before = Project.create(SAMPLE_PROJECT, "a project of my own").record
+    before = Project.create(DEMO_PROJECT, "a project of my own").record
     monkeypatch.setattr(Project, "save_network", _refuse_to_save)
     clear_dependencies()
 
@@ -86,28 +102,40 @@ def test_a_failed_network_save_leaves_an_existing_empty_sample_project_as_it_was
     main(["seed"])
 
     # Assert
-    project = Project.get(SAMPLE_PROJECT)
+    project = Project.get(DEMO_PROJECT)
     assert project.record == before
     assert project.list_network_records() == []
 
 
-@pytest.mark.usefixtures("seeded_root")
-def test_the_sample_network_validates() -> None:
-    network = Project.get(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
-
-    network.model.validate_values()
-
-
-@pytest.mark.usefixtures("seeded_root")
-def test_the_sample_network_solves_to_its_known_objective(
-    build_durable_runner: BuildDurableRunner,
+def test_a_marker_that_cannot_be_written_keeps_the_demo_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    solvers = SolverRegistry(SolverDependencies(InMemoryObjectStore()))
-    solvers.discover()
-    network = Project.get(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
+    # Arrange: a marker under a regular file, so the directory it needs cannot be made.
+    blocked = tmp_path / "a-file"
+    blocked.write_text("")
+    monkeypatch.setattr(conductor_seed, "_build_marker_path", lambda: blocked / MARKER_FILENAME)
 
-    run = network.solve(runner=build_durable_runner(solvers))
-    run.runner.build_attempt_completion(run.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    # Act
+    _seed_afresh(monkeypatch, tmp_path / "root")
 
-    assert run.get_status() is JobStatus.SUCCEEDED
-    assert run.get_result().attribute(OBJECTIVE) == pytest.approx(_OBJECTIVE)
+    # Assert
+    records = Project.get(DEMO_PROJECT).list_network_records()
+    assert [record.key.name for record in records] == [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK]
+
+
+def test_the_seed_fails_and_says_so_when_no_package_announces_demo_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        conductor_seed, "DEMO_DATA_ENTRY_POINT_GROUP", "tz_ps_conductor.no_such_demo_data"
+    )
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        _seed_afresh(monkeypatch, tmp_path / "root")
+
+    # Assert
+    assert exit_info.value.code == SEED_FOUND_NO_DEMO_DATA_EXIT_CODE
+    assert "No demo networks were built" in capsys.readouterr().err
+    assert DEMO_PROJECT not in [project.name for project in Project.list_projects()]

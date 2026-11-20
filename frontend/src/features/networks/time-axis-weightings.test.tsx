@@ -1,11 +1,11 @@
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getWriteNetworkSnapshotWeightingsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getGetFrameworkMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { framework, network, version } from "#/test/fixtures";

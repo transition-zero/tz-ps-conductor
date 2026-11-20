@@ -19,10 +19,10 @@ from fastapi.testclient import TestClient
 
 from tests.support.api_client import build_client, build_config, get
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor import update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
-_DISTRIBUTION = "tz-ps-composer"
+_DISTRIBUTION = "tz-ps-conductor"
 _REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
 _STUB_LOOKUP_SECONDS = 60.0
 
@@ -32,7 +32,7 @@ def _releases(tags: str) -> list[dict[str, Any]]:
         {
             "tag_name": tag,
             "draft": False,
-            "prerelease": "-nightly." in tag,
+            "prerelease": "-" in tag,
             "html_url": f"{_REPOSITORY_PAGE}/{tag}",
         }
         for tag in (part.strip() for part in tags.split(","))
@@ -230,6 +230,18 @@ def _find_newer(body: Any) -> tuple[str, str] | None:
             ("1.2.5.dev20261012", "v1.2.5-nightly.20261012"),
         ),
         ("1.2.4.dev20261001", "v1.2.4, v1.2.4-nightly.20261001", ("1.2.4", "v1.2.4")),
+        (
+            "1.3.0rc1",
+            "v1.3.0-rc.2, v1.3.0-beta.3, v1.3.1-nightly.20261101",
+            ("1.3.0rc2", "v1.3.0-rc.2"),
+        ),
+        ("1.3.0rc2", "v1.3.0-rc.2, v1.3.0", ("1.3.0", "v1.3.0")),
+        ("1.3.0b1", "v1.3.0-beta.2, v1.3.0-rc.5", ("1.3.0b2", "v1.3.0-beta.2")),
+        ("1.3.0b2", "v1.3.0-beta.2, v1.4.0-rc.1, v1.3.0", ("1.3.0", "v1.3.0")),
+        ("1.2.3", "v1.3.0-rc.1, v1.3.0-beta.1", None),
+        ("1.2.4.dev20261001", "v1.3.0-rc.1, v1.3.0-beta.1", None),
+        ("1.3.0rc1", "v1.3.1-nightly.20261101, v1.4.0-beta.1", None),
+        ("1.3.0.dev1", "v1.3.0, v1.3.0-nightly.20261101", None),
         ("1.2.3", "v1.2.3, v1.2.2", None),
     ],
     ids=[
@@ -237,6 +249,14 @@ def _find_newer(body: Any) -> tuple[str, str] | None:
         "stable-never-offered-a-nightly",
         "nightly-offered-newest-nightly-by-version",
         "nightly-offered-the-release-it-built-towards",
+        "release-candidate-offered-the-next-release-candidate",
+        "release-candidate-offered-its-release",
+        "beta-offered-the-next-beta",
+        "beta-offered-its-release",
+        "stable-never-offered-another-label",
+        "nightly-never-offered-another-label",
+        "release-candidate-never-offered-another-label",
+        "nightly-without-its-date-offered-nothing",
         "newest-offered-nothing",
     ],
 )
@@ -543,7 +563,7 @@ def test_the_environment_variable_switches_the_check_over_the_config(
     _install_distribution_at(monkeypatch, "1.2.3")
     _log_in_gh_listing(fake_gh, monkeypatch, "v1.2.4")
     _set_check_releases(monkeypatch, default_storage, configured)
-    monkeypatch.setenv("TZ_PS_COMPOSER_CHECK_RELEASES", variable)
+    monkeypatch.setenv("TZ_PS_CONDUCTOR_CHECK_RELEASES", variable)
     clear_dependencies()
     client = build_client(stack)
 

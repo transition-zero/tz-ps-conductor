@@ -8,8 +8,8 @@ from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, NetworkLoadError
 from tz_ps_pypsa.models import Bus
 
 from tests.support.network_files import read_upload
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.network import Network
 
 
 def _write(directory: Path, file_name: str) -> Path:

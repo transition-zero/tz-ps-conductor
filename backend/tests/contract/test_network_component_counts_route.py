@@ -12,7 +12,7 @@ from tests.support.api_client import (
     get,
     network_url,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 def test_a_network_on_a_framework_this_deployment_does_not_register_counts_none() -> None:

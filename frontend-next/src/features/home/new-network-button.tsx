@@ -14,16 +14,23 @@ export function NewNetworkButton({
 	onBlank,
 	onImport,
 	onCopy,
+	size = "default",
 }: {
 	onBlank?: Select;
 	onImport?: Select;
 	onCopy?: Select;
+	size?: "default" | "lg";
 }) {
 	const { t } = useLingui();
 	const disabled = !onBlank && !onImport && !onCopy;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
-			<Button disabled={!onBlank} onClick={onBlank} className="rounded-e-none">
+			<Button
+				size={size}
+				disabled={!onBlank}
+				onClick={onBlank}
+				className="rounded-e-none"
+			>
 				<PlusIcon />
 				{t`New network`}
 			</Button>
@@ -32,7 +39,7 @@ export function NewNetworkButton({
 					disabled={disabled}
 					render={
 						<Button
-							size="icon"
+							size={size === "lg" ? "icon-lg" : "icon"}
 							aria-label={t`More ways to make a network`}
 							className="rounded-s-none border-s-primary-foreground/25"
 						/>

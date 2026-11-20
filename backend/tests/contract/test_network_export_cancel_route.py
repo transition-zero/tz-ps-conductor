@@ -28,8 +28,8 @@ from tests.support.file_transfers import (
     wait_for_workflow_end,
 )
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import get_export_store, get_object_store
-from tz_ps_composer.export_space import EXPORT_PREFIX
+from tz_ps_conductor.dependencies import get_export_store, get_object_store
+from tz_ps_conductor.export_space import EXPORT_PREFIX
 
 _NETWORK = "iberia"
 # Taken before any test holds an export in its write.

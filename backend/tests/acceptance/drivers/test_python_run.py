@@ -9,7 +9,7 @@ from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_models.snapshot_weightings import WeightingProblem
 
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
-from tz_ps_composer import NetworkNotSolvedError
+from tz_ps_conductor import NetworkNotSolvedError
 
 _REFUSAL = InvalidSnapshotWeightingsError([WeightingProblem("objective[1]", "at 01:00")])
 

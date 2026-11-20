@@ -31,6 +31,7 @@ Feature: Listing networks and projects by when they were last updated
     And project "zeta", made later
     When a second later the modeller describes the network as "later"
     Then the projects listed with the last updated first are the project, then project "zeta", then project "quiet"
+    And the projects listed with the last updated last are project "quiet", then project "zeta", then the project
     And the projects listed by name are project "quiet", then the project, then project "zeta"
     And the project counts 1 network, and was last updated when it or its last network was
     And project "quiet" counts 0 networks, and was last updated when it or its last network was

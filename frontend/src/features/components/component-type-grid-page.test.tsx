@@ -1,20 +1,20 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
-import { getGetNetworkSeriesIndexQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
+import { getGetNetworkSeriesIndexQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
@@ -178,7 +178,7 @@ function arrange({
 
 function showColumns(...names: string[]) {
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(names),
 	);
 }
@@ -858,7 +858,7 @@ describe("column choice", () => {
 		// Arrange
 		arrange();
 		const { getItem, setItem } = Storage.prototype;
-		const columnsKey = (key: string) => key.startsWith("composer.columns.");
+		const columnsKey = (key: string) => key.startsWith("conductor.columns.");
 		vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
 			this: Storage,
 			key,
@@ -901,7 +901,7 @@ describe("column choice", () => {
 		async (_, stored) => {
 			// Arrange
 			arrange();
-			localStorage.setItem("composer.columns.PyPSA/generators", stored);
+			localStorage.setItem("conductor.columns.PyPSA/generators", stored);
 
 			// Act
 			await renderComponentGrid();
@@ -936,7 +936,7 @@ describe("column choice", () => {
 		// Arrange
 		arrange({ others: [{ description: LINK, rows: LINKS }] });
 		localStorage.setItem(
-			"composer.columns.PyPSA/links",
+			"conductor.columns.PyPSA/links",
 			JSON.stringify(["bus1"]),
 		);
 		const { router, queryClient } = await renderComponentGrid();
@@ -1082,6 +1082,35 @@ test("a port-family member a row sets gets a column of its own", async () => {
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/components/buses",
 	);
+});
+
+test("a port-family member shows no help, since its base's describes the base's port", async () => {
+	// Arrange
+	arrange({
+		description: {
+			...LINK,
+			fields: LINK.fields.map((each) =>
+				each.name === "bus1"
+					? { ...each, description: "The first bus the link feeds." }
+					: each,
+			),
+		},
+		rows: [
+			component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	const base = await screen.findByTestId(gridTestId.headerCell("bus1"));
+	const member = await screen.findByTestId(gridTestId.headerCell("bus2"));
+	expect(
+		await within(base).findByRole("button", { name: "About Bus1" }),
+	).toBeInTheDocument();
+	expect(within(member).queryByRole("button", { name: /^About / })).toBeNull();
 });
 
 test("a port-family member takes no rank from its base, so one a row leaves empty has no column", async () => {
