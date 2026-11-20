@@ -13,12 +13,18 @@ import {
 } from "react";
 import {
 	BASEMAP_FALLBACK,
+	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
-import { drawGlyph, type drawNetwork, fitPadding } from "@/features/map/utils";
+import {
+	drawGlyph,
+	type drawNetwork,
+	fitPadding,
+	quietBasemap,
+} from "@/features/map/utils";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
@@ -161,6 +167,16 @@ export function MapView({
 						basemap.failed
 							? BASEMAP_FALLBACK
 							: BASEMAP_STYLE[dark ? "dark" : "light"]
+					}
+					transformStyle={(_, next) =>
+						quietBasemap(
+							next,
+							BASEMAP_INK[
+								document.documentElement.classList.contains("dark")
+									? "dark"
+									: "light"
+							],
+						)
 					}
 					locale={{
 						"Map.Title": t`Map`,
