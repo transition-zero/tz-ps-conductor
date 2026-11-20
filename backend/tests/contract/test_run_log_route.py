@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import LogLine, LogSource, RunInput, RunTarget
 from tz_ps_ports import NetworkHandover, SolveAttempt, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
@@ -25,6 +24,7 @@ from tests.support.api_client import (
     get,
     network_url,
     post,
+    set_runner,
     store_dispatch_network,
 )
 from tests.support.stub_runner import build_configured_object_store, build_output_result
@@ -165,7 +165,8 @@ def scripted(run_store: DurableRunStore) -> Iterator[_Scripted]:
     )
     executor.bind(runner.worker)
     with ExitStack() as stack:
-        client = build_client(stack, {get_runner_dependency: lambda: runner})
+        set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+        client = build_client(stack)
         # Registered after the client, so the solve ends before the app shuts down.
         stack.callback(executor.join)
         stack.callback(solver.release)
