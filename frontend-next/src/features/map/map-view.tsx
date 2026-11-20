@@ -198,6 +198,7 @@ export function MapView({
 		(MapHover & { drawn: ReturnType<typeof drawZoom> }) | null
 	>(null);
 	const pointer = useRef<Point | null>(null);
+	const moved = useRef(false);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
 	const index = useMemo(
@@ -331,7 +332,7 @@ export function MapView({
 		if (encoded !== selected) onSelect(encoded);
 	};
 	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
-		const rect = pane.current?.getBoundingClientRect();
+		const rect = map.current?.getContainer().getBoundingClientRect();
 		const held =
 			event && "touches" in event
 				? (event as TouchEvent).touches[0]
@@ -372,7 +373,7 @@ export function MapView({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (event.key === "Escape") {
+				if (event.key === "Escape" && !menu.open) {
 					const open = useInspector.getState().target;
 					if (open) open.onClose();
 					else if (full) exitFull();
@@ -401,12 +402,19 @@ export function MapView({
 					onOpenChange={(open, details) => {
 						if (!open) setMenu((was) => ({ ...was, open: false }));
 						else {
-							const target = menuAt(details.event);
+							const touch = details.event && "touches" in details.event;
+							const target =
+								touch && moved.current ? null : menuAt(details.event);
 							if (target) setMenu({ open: true, target });
 						}
 					}}
 				>
-					<ContextMenuTrigger render={<div className="absolute inset-0" />}>
+					<ContextMenuTrigger
+						render={<div className="absolute inset-0" />}
+						onTouchStart={() => {
+							moved.current = false;
+						}}
+					>
 						<MapLibre
 							key={`${basemap.attempt}:${basemap.failed}`}
 							ref={attach}
@@ -449,7 +457,10 @@ export function MapView({
 								pointer.current = null;
 								setHover(null);
 							}}
-							onMoveStart={() => setHover(null)}
+							onMoveStart={() => {
+								moved.current = true;
+								setHover(null);
+							}}
 							onIdle={() => {
 								const open = useInspector.getState().target;
 								if (
@@ -481,7 +492,9 @@ export function MapView({
 								}
 								const spot = spotOf(picked.hit);
 								if (spot && spot.names.length > 1) {
-									const rect = pane.current?.getBoundingClientRect();
+									const rect = map.current
+										?.getContainer()
+										.getBoundingClientRect();
 									setMenu({
 										open: true,
 										target: {

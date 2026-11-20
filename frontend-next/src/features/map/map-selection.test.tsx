@@ -1372,18 +1372,6 @@ test("a right-click on the attribution keeps the browser's own menu", async () =
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
-test("a long list of buses scrolls inside the menu", async () => {
-	// Arrange
-	await openMap();
-
-	// Act
-	click("buses", named("buses", "Twin A"));
-
-	// Assert
-	const menu = await screen.findByRole("menu");
-	expect(menu.querySelector('[data-slot="scroll-area"]')).not.toBeNull();
-});
-
 test("Esc with the menu open closes only the menu, in Full view with an inspector open", async () => {
 	// Arrange
 	await openMap();
@@ -1420,4 +1408,77 @@ test("Open in inspector moves focus into the inspector", async () => {
 	await waitFor(() =>
 		expect(panel).toContainElement(document.activeElement as HTMLElement),
 	);
+});
+
+test("Esc pressed before the menu takes focus closes only the menu", async () => {
+	// Arrange
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	await inspector("North");
+	const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+	zoomIn.focus();
+
+	// Act
+	rightClick("branch-hits", named("branches", "n-c"));
+	fireEvent.keyDown(zoomIn, { key: "Escape" });
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(screen.getByRole("complementary", { name: "North" })).toBeVisible();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("a touch that pans the map before the long press ends opens no menu", async () => {
+	// Arrange
+	await openMap();
+	under("buses", named("buses", "North"));
+
+	// Act
+	fireEvent.touchStart(screen.getByTestId("map"), {
+		touches: [{ clientX: 200, clientY: 200 }],
+	});
+	act(() => fireMapEvent("onMoveStart", {}));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+
+	// Assert
+	expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("a right-click is read at its point on the map, not on the pane around it", async () => {
+	// Arrange
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const canvas = screen.getByTestId("map");
+	canvas.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 1 });
+	under("buses", named("buses", "North"));
+
+	// Act
+	rightClick("buses", named("buses", "North"));
+
+	// Assert
+	await screen.findByRole("menu");
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
+		[200, 199],
+		expect.anything(),
+	);
+});
+
+test("the menu's title stays above its list", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "Twin A"));
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu).getByText("2 buses").closest('[data-slot="scroll-area"]'),
+	).toBeNull();
+	expect(
+		within(menu)
+			.getByRole("menuitem", { name: "Twin A" })
+			.closest('[data-slot="scroll-area"]'),
+	).not.toBeNull();
 });

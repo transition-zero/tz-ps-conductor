@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 import { MAP_TYPE_GLYPH, type MapType } from "@/features/map/constants";
 import type { Selection } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { placeLink } from "@/features/shell/place-link";
 import {
 	ContextMenuContent,
 	ContextMenuGroup,
@@ -11,6 +12,7 @@ import {
 	ContextMenuLabel,
 } from "@/ui/context-menu";
 import { ExternalLinkIcon, PanelRightIcon, ScanIcon } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 
 export type MapMenuTarget = { at: { x: number; y: number } } & (
 	| { kind: "component"; selection: Selection }
@@ -60,59 +62,51 @@ export function MapMenu({
 			container={container}
 			finalFocus={finalFocus}
 		>
-			<ContextMenuGroup>
+			<ContextMenuGroup className="flex min-h-0 flex-col">
 				<ContextMenuLabel>{title}</ContextMenuLabel>
-				{menu.kind === "bubble" && (
-					<ContextMenuItem onClick={menu.onZoom}>
-						<ScanIcon />
-						{t`Zoom here`}
-					</ContextMenuItem>
-				)}
-				{menu.kind === "spot" &&
-					menu.names.map((bus) => (
-						<ContextMenuItem
-							key={bus}
-							onClick={() => onInspect({ type: "buses", name: bus })}
-						>
-							<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
-							{bus}
+				<ScrollArea className="min-h-0">
+					{menu.kind === "bubble" && (
+						<ContextMenuItem onClick={menu.onZoom}>
+							<ScanIcon />
+							{t`Zoom here`}
 						</ContextMenuItem>
-					))}
-				{menu.kind === "component" && (
-					<>
-						<ContextMenuItem onClick={() => onInspect(menu.selection)}>
-							<PanelRightIcon />
-							{t`Open in inspector`}
-						</ContextMenuItem>
-						<ContextMenuItem onClick={() => onSelect(menu.selection)}>
-							<ComponentGlyph glyph={MAP_TYPE_GLYPH[menu.selection.type]} />
-							{select[menu.selection.type]}
-						</ContextMenuItem>
-						<ContextMenuItem
-							render={
-								version === undefined ? (
+					)}
+					{menu.kind === "spot" &&
+						menu.names.map((bus) => (
+							<ContextMenuItem
+								key={bus}
+								onClick={() => onInspect({ type: "buses", name: bus })}
+							>
+								<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
+								{bus}
+							</ContextMenuItem>
+						))}
+					{menu.kind === "component" && (
+						<>
+							<ContextMenuItem onClick={() => onInspect(menu.selection)}>
+								<PanelRightIcon />
+								{t`Open in inspector`}
+							</ContextMenuItem>
+							<ContextMenuItem onClick={() => onSelect(menu.selection)}>
+								<ComponentGlyph glyph={MAP_TYPE_GLYPH[menu.selection.type]} />
+								{select[menu.selection.type]}
+							</ContextMenuItem>
+							<ContextMenuItem
+								render={
 									<Link
-										to="/projects/$project/networks/$name/components/$type"
-										params={{ project, name, type: menu.selection.type }}
-									/>
-								) : (
-									<Link
-										to="/projects/$project/networks/$name/versions/$version/components/$type"
-										params={{
-											project,
-											name,
-											version,
+										{...placeLink(project, name, version ?? null, {
+											tab: "components",
 											type: menu.selection.type,
-										}}
+										})}
 									/>
-								)
-							}
-						>
-							<ExternalLinkIcon />
-							{t`Open row in Components`}
-						</ContextMenuItem>
-					</>
-				)}
+								}
+							>
+								<ExternalLinkIcon />
+								{t`Open row in Components`}
+							</ContextMenuItem>
+						</>
+					)}
+				</ScrollArea>
 			</ContextMenuGroup>
 		</ContextMenuContent>
 	);

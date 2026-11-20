@@ -2,7 +2,6 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon } from "@/ui/icons";
-import { ScrollArea } from "@/ui/scroll-area";
 
 const ITEM =
 	"group/context-menu-item relative flex min-h-8 cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 text-[0.8125rem] [overflow-wrap:anywhere] text-foreground-secondary outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-foreground data-inset:ps-8.5 data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive/10 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
@@ -38,7 +37,6 @@ function ContextMenuContent({
 	sideOffset = 4,
 	anchor,
 	container,
-	children,
 	...props
 }: ContextMenuPrimitive.Popup.Props &
 	Pick<
@@ -63,9 +61,7 @@ function ContextMenuContent({
 						className,
 					)}
 					{...props}
-				>
-					<ScrollArea className="min-h-0 flex-1">{children}</ScrollArea>
-				</ContextMenuPrimitive.Popup>
+				/>
 			</ContextMenuPrimitive.Positioner>
 		</ContextMenuPrimitive.Portal>
 	);

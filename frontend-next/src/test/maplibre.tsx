@@ -60,6 +60,7 @@ function createDouble() {
 				(_point: unknown, _options: unknown): unknown[] => [],
 			),
 			getMap: () => instance,
+			getContainer: () => instance.getContainer(),
 		},
 		instance,
 	};
