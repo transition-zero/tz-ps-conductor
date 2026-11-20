@@ -331,26 +331,10 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 	);
 }
 
-// A first row naming the time column above a row with a time names its columns too,
-// though a component's name, such as `123`, reads as a value.
-function headsTimes(
-	first: readonly string[],
-	second: readonly string[] | undefined,
-): boolean {
-	return (second ?? []).some(
-		(_, index) =>
-			readsAsTime(cell(second ?? [], index)) &&
-			cell(first, index) !== "" &&
-			!readsAsTime(cell(first, index)),
-	);
-}
-
 /** The first row's names, when it holds no value and no time. */
 export function tableHeaders(table: CsvTable): string[] | undefined {
-	const [first, second] = table.rows;
-	return first !== undefined &&
-		(isHeader(first.cells, table.delimiter) ||
-			headsTimes(first.cells, second?.cells))
+	const first = table.rows[0];
+	return first !== undefined && isHeader(first.cells, table.delimiter)
 		? Array.from({ length: table.columns }, (_, index) =>
 				cell(first.cells, index),
 			)
@@ -471,10 +455,10 @@ export function exactFit(
 ): FittedColumn[] | undefined {
 	const positional = byTimestep(table, axis.labels);
 	const parsed = positional ?? table;
-	const time =
-		positional === undefined
-			? (timedColumn(parsed, axis) ?? timeColumnOf(parsed))
-			: 0;
+	const time = positional === undefined ? timedColumn(parsed, axis) : 0;
+	if (time === undefined) {
+		return undefined;
+	}
 	const blank = blankColumns(parsed);
 	const values = Array.from(
 		{ length: parsed.columns },
@@ -500,26 +484,40 @@ export function exactFit(
 		: undefined;
 }
 
-// A label axis's own labels count as times, but a number only under a header row, as
-// an axis numbered 0, 1, 2… would otherwise take any pasted whole number for a time.
+// On a label axis, the one column whose every cell is a label, and a column of numbers
+// only under a header row, as an axis numbered 0, 1, 2… would otherwise take pasted
+// whole numbers for times; else the first column of dates. Undefined when unsure.
 function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
 	const headed = tableHeaders(table) !== undefined;
-	const row = table.rows[headed ? 1 : 0];
-	const labels = axis.kind === "labels" ? new Set(axis.labels) : undefined;
-	const found = Array.from({ length: table.columns }, (_, index) => {
-		const text = cell(row?.cells ?? [], index);
-		return (
-			readsAsTime(text) ||
-			(labels?.has(text) === true &&
-				(headed || readValue(text, table.delimiter) === undefined))
+	const body = headed ? table.rows.slice(1) : table.rows;
+	const columns = Array.from({ length: table.columns }, (_, index) => index);
+	if (axis.kind === "labels") {
+		const labels = new Set(axis.labels);
+		const found = columns.filter((index) =>
+			body.every(({ cells }) => {
+				const text = cell(cells, index);
+				return (
+					labels.has(text) &&
+					(headed || readValue(text, table.delimiter) === undefined)
+				);
+			}),
 		);
-	}).indexOf(true);
+		return found.length === 1 ? found[0] : undefined;
+	}
+	const found = columns.findIndex((index) =>
+		readsAsTime(cell(body[0]?.cells ?? [], index)),
+	);
 	return found === -1 ? undefined : found;
 }
 
-// A table with a column of times beside its values.
+// Two columns or more, and a row under the first may hold the times, as a header row the
+// reader cannot tell for one does; the dialog then shows what it made of the table.
 export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
-	return table.columns > 1 && timedColumn(table, axis) !== undefined;
+	return (
+		table.columns > 1 &&
+		(timedColumn(table, axis) !== undefined ||
+			timedColumn({ ...table, rows: table.rows.slice(1) }, axis) !== undefined)
+	);
 }
 
 function rowList(rows: readonly number[]): string {

@@ -99,6 +99,7 @@ type Texts = Readonly<Record<string, string>>;
 
 const NO_SERIES: HeldSeries = {};
 const NO_ATTRIBUTES: readonly string[] = [];
+const NO_TIMESTEPS: readonly string[] = [];
 
 // A separate field's texts, by field and then by `NameEntry.id`.
 type PerName = Readonly<Record<string, Readonly<Record<number, string>>>>;
@@ -374,7 +375,7 @@ function AddComponentForm({
 		source?.mode === "duplicate" ? source.series : NO_ATTRIBUTES,
 		source?.mode === "duplicate" ? source.draftOnly : NO_ATTRIBUTES,
 		fallbacks,
-		network.timesteps ?? NO_ATTRIBUTES,
+		network.timesteps ?? NO_TIMESTEPS,
 	);
 	const [copiedSeries, setCopiedSeries] = useState<HeldSeries>(NO_SERIES);
 	// Copied once there is something to copy, so an index read after the sheet opened

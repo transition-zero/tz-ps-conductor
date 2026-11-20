@@ -790,13 +790,16 @@ export function ComponentTypeGridPage({
 				source={
 					sourced && {
 						...sourced,
+						// With no index, a duplicate reads every field that takes a series
+						// from the server, which answers 404 where it holds none.
 						series: fields
-							.filter(
-								(field) => series[field.name]?.[sourced.row.key] !== undefined,
+							.filter((field) =>
+								seriesIndex.isError && sourced.mode === "duplicate"
+									? field.series_support !== "none"
+									: series[field.name]?.[sourced.row.key] !== undefined,
 							)
 							.map((field) => field.name),
-						// Unknown until the index is read; with no index, every series is
-						// read from the server.
+						// Unknown until the index is read.
 						draftOnly: seriesIndex.isPending
 							? undefined
 							: fields

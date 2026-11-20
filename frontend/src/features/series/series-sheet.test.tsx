@@ -2,7 +2,10 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extende
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { writeSeriesDraft } from "#/features/components/draft/store";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { renderComponentGrid } from "#/test/networks";
@@ -456,6 +459,53 @@ test("a duplicate opened before the series index arrives waits for it, then copi
 	expect(
 		sheet.getByTestId(gridTestId.cell("0", "ES1-solar 2")),
 	).toHaveTextContent("0.9");
+});
+
+test("a duplicate made when the series index cannot be read copies each series the server holds", async () => {
+	// Arrange
+	arrangeSeries();
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/:type/:attribute/:component",
+			() => problemResponse(404, "series-not-found", "No such series."),
+		),
+	);
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series\\:index",
+			() => new HttpResponse(null, { status: 500 }),
+		),
+	);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	const add = form.getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	expect(form.queryByText(/could not be copied/)).toBeNull();
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			Object.keys(
+				readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.values
+					?.generators ?? {},
+			),
+		).toEqual(["p_max_pu"]),
+	);
+	expect(
+		readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.values?.generators
+			?.p_max_pu?.["ES1-solar 2"],
+	).toBeDefined();
 });
 
 test("a held series is drawn as a chart in the sheet", async () => {

@@ -346,7 +346,11 @@ function SeriesBoard({
 	const takeSeries = (text: string) => {
 		const table = readSeriesTable(text);
 		const [exact, ...more] =
-			(writable && "rows" in table && exactFit(table, axis)) || [];
+			(writable &&
+				loaded !== undefined &&
+				"rows" in table &&
+				exactFit(table, axis)) ||
+			[];
 		if (exact !== undefined && more.length === 0 && base != null) {
 			const edits = pastedEdits(
 				component,

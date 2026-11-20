@@ -143,7 +143,6 @@ export function ImportSheetButton({
 	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
-	// Rows pasted on the page open the dialog with them.
 	pasted: File | undefined;
 	onPastedClose: () => void;
 }) {

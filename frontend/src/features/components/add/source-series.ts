@@ -1,4 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { useMemo } from "react";
 import {
@@ -21,8 +22,9 @@ export type SourceSeries =
 /**
  * A duplicated component's series as the draft shows them: its whole values where the
  * draft wrote them, else the saved values, else, for a series only the draft's cell
- * edits made, the static value, each with those edits. A series that cannot be read,
- * or has a timestep with no valid value, is failed.
+ * edits made, the static value, each with those edits. A field the server holds no
+ * series for (404) and the draft has not touched is left out; a series that cannot be
+ * read, or has a timestep with no valid value, is failed.
  */
 export function useSourceSeries(
 	address: { project: string; network: string; type: string },
@@ -64,14 +66,22 @@ export function useSourceSeries(
 				return { state: "reading" };
 			}
 			const own = whole(attribute);
+			const edits = draft?.changes[type]?.[attribute]?.[component] ?? {};
+			const absent =
+				saved(attribute) &&
+				read?.error instanceof ApiError &&
+				read.error.status === 404;
+			if (absent && Object.keys(edits).length === 0) {
+				continue;
+			}
 			const values = editedSeries(
 				own === undefined ? read?.data?.values : Array.from(own, extendedFloat),
 				timesteps.length,
 				fallbacks[attribute],
-				draft?.changes[type]?.[attribute]?.[component] ?? {},
+				edits,
 			);
 			if (
-				(saved(attribute) && read?.isError === true) ||
+				(saved(attribute) && read?.isError === true && !absent) ||
 				values.some((value) => value === undefined)
 			) {
 				failed.push(attribute);

@@ -896,13 +896,25 @@ function SeriesSetBoard({
 		const at = draft?.baseVersion ?? network.version_id;
 		const table = readSeriesTable(text);
 		const exact =
-			"rows" in table && !waiting ? exactFit(table, axis) : undefined;
-		const named = exact?.map((column) => ({
-			source: sources.find(
+			"rows" in table && !waiting && loaded !== undefined
+				? exactFit(table, axis)
+				: undefined;
+		// A literal name first, as a component may be named `gas [MW]` beside `gas`; a
+		// heading that names two components is left to the dialog.
+		const sourceOf = (header: string | undefined) => {
+			const literal = sources.find(({ component }) => component === header);
+			const unitless = sources.find(
 				({ component }) =>
-					column.header !== undefined &&
-					component === readSeriesHeader(column.header).name,
-			),
+					header !== undefined && component === readSeriesHeader(header).name,
+			);
+			return literal !== undefined &&
+				unitless !== undefined &&
+				literal !== unitless
+				? undefined
+				: (literal ?? unitless);
+		};
+		const named = exact?.map((column) => ({
+			source: sourceOf(column.header),
 			values: column.values,
 		}));
 		if (

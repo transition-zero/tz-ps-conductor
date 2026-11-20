@@ -789,22 +789,32 @@ test("an axis numbered 0, 1, 2 takes a pasted row of numbers for values, not a t
 	expect(headed).toBe(true);
 });
 
-test("a header naming a component with a number heads the table above a row with a time", () => {
+test("a first row the reader cannot tell for a header or data is no exact fit, but goes to the dialog", () => {
 	// Arrange
-	const read = table(
-		"Timestep\t123\n2030-01-01T00:00\t0.5\n2030-01-01T01:00\t0.6",
-	);
+	const axis = readAxis(["2030-01-01T00:00", "2030-01-01T01:00"]);
 
 	// Act
+	const numbered = table(
+		"Timestep\t123\n2030-01-01T00:00\t0.5\n2030-01-01T01:00\t0.6",
+	);
+	const typo = table("typo\t99\n2030-01-01T00:00\t0.5\n2030-01-01T01:00\t0.6");
+
+	// Assert
+	for (const read of [numbered, typo]) {
+		expect(exactFit(read, axis)).toBeUndefined();
+		expect(holdsTimes(read, axis)).toBe(true);
+	}
+});
+
+test("on an axis numbered 0, 1, 2, two columns that could each be the times are no exact fit", () => {
+	// Act
 	const fitted = exactFit(
-		read,
-		readAxis(["2030-01-01T00:00", "2030-01-01T01:00"]),
+		table("Value\tTimestep\n2\t0\n0\t1\n1\t2"),
+		readAxis(["0", "1", "2"]),
 	);
 
 	// Assert
-	expect(fitted?.map(({ header, values }) => [header, values])).toEqual([
-		["123", [0.5, 0.6]],
-	]);
+	expect(fitted).toBeUndefined();
 });
 
 test("a row with a spreadsheet's date in it is never folded into a second header", () => {
