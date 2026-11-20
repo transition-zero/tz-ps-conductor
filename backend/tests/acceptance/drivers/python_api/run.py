@@ -48,10 +48,13 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers import constraint_results
 from tests.acceptance.drivers.derived_value_results import (
     CalculatedValue,
     confirm_cells,
+    confirm_only_row_total,
     confirm_problem,
+    confirm_row_total,
     confirm_total,
     find_calculated,
 )
@@ -470,6 +473,38 @@ class PythonRunDriver:
         if found is None or found.binding is not True:
             raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        constraint_results.confirm_not_binding(self._find_constraint(name))
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        constraint_results.confirm_dual(self._find_constraint(name))
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        constraint_results.confirm_value(self._find_constraint(name), value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        constraint_results.confirm_slack_below(self._find_constraint(name), bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        constraint_results.confirm_value_in_each_snapshot(
+            self._find_constraint(name), value, slack, snapshots
+        )
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        constraint_results.confirm_binding_in(self._find_constraint(name), binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
+        """In the shape the results route answers, so both drivers check one shape."""
+        held = self._get_run().get_result().constraints
+        return constraint_results.find_constraint(
+            [result.model_dump(mode="json") for result in held], name
+        )
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         solved = self._get_solved()
         for bus, expected in prices.items():
@@ -619,6 +654,36 @@ class PythonRunDriver:
         found = find_calculated(self._list_calculated(), name).unit
         if found != unit:
             raise AssertionError(f"expected {name!r} in {unit!r}, found {found!r}")
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        component_type, held_by, attribute = output
+        held = self._get_solved().find_component(component_type, held_by)
+        value = None if held is None else held.find_value(attribute)
+        if not isinstance(value, int | float):
+            raise AssertionError(f"expected {output} to hold one number, found {value!r}")
+        confirm_row_total(find_calculated(self._list_calculated(), name), component, value)
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        objective = self._get_run().get_result().attribute(OBJECTIVE)
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        table = self._query_groups(measure, filters, [group_by], over_time=over_time)
+        found = sorted(str(group) for (group,) in (held.group for held in table.groups))
+        if found != sorted(groups):
+            raise AssertionError(
+                f"expected {measure} by {group_by} to have groups {sorted(groups)}, found {found}"
+            )
 
     def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
         confirm_problem(find_calculated(self._list_calculated(), name), problem)
