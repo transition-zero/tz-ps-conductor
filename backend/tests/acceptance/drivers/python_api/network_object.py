@@ -30,6 +30,9 @@ _REFUSALS = (
     ValueCountError,
     ValueShapeError,
 )
+# A call given arguments the method does not take, such as a component given both as an
+# object and by keyword, is refused with TypeError before it changes the network object.
+_ADD_REFUSALS = (*_REFUSALS, TypeError)
 # The words each cause of a refused value puts in its failure's message.
 _MESSAGE_BY_CAUSE = {
     "index": "has an index label",
@@ -102,7 +105,7 @@ class PythonNetworkObjectDriver:
                 self._answers.append(held.add_or_replace_component(component_type, name, **given))
             else:
                 self._answers.append(held.add_component(component_type, name, **given))
-        except _REFUSALS as refusal:
+        except _ADD_REFUSALS as refusal:
             self._refusals.append(refusal)
 
     def remove(self, project: str, network: str, component_type: str, name: str) -> None:
@@ -145,6 +148,66 @@ class PythonNetworkObjectDriver:
             else:
                 self._answers.append(held.add_component(component))
         except _REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def add_by_class_with_values_beside(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+        *,
+        replace: bool,
+    ) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        component = _build_component(component_type, name, {})
+        add = held.add_or_replace_component if replace else held.add_component
+        try:
+            self._answers.append(add(component, **values))
+        except _ADD_REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def add_by_keyword(self, project: str, network: str, component_type: str, name: str) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        try:
+            self._answers.append(
+                held.add_component(component_type=component_type, name=name)  # type: ignore[call-overload]
+            )
+        except _ADD_REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def build_in_one_chain(
+        self,
+        project: str,
+        network: str,
+        snapshots: Sequence[str],
+        components: Sequence[tuple[str, str, Mapping[str, object]]],
+    ) -> None:
+        self._start_call()
+        answer = self._get_network(project, network).set_timesteps(snapshots)
+        for component_type, name, attributes in components:
+            answer = answer.add_component(component_type, name, **attributes)
+        self._answers.append(answer)
+
+    def assign_snapshots(self, project: str, network: str, snapshots: Sequence[str]) -> None:
+        self._start_call()
+        self._get_network(project, network).timesteps = tuple(snapshots)
+
+    def remove_by_name(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        self._held_before = held.find_component(component_type, name)
+        try:
+            if if_present:
+                self._answers.append(held.remove_component_if_present(component_type, name))
+            else:
+                self._answers.append(held.remove_component(component_type, name))
+        except ComponentNotFoundError as refusal:
             self._refusals.append(refusal)
 
     def remove_by_class(
@@ -249,6 +312,21 @@ class PythonNetworkObjectDriver:
                 f"the answers {self._answers}"
             )
 
+    def confirm_refused_as_call_not_taken(self) -> None:
+        refusal = self._get_refusal()
+        if type(refusal) is not TypeError:
+            raise AssertionError(f"expected TypeError, found {refusal!r}")
+
+    def confirm_component_names(self, component_type: str | None, names: Sequence[str]) -> None:
+        held = self._get_held()
+        listed = held.components if component_type is None else held.list_components(component_type)
+        found = sorted(component.name for component in listed)
+        if found != sorted(names):
+            raise AssertionError(
+                f"expected the network object to hold {sorted(names)} of "
+                f"{component_type or 'every type'}, found {found}"
+            )
+
     def confirm_holds(self, component_type: str, name: str, attribute: str, value: object) -> None:
         found = getattr(self._get_component(component_type, name), attribute)
         if found != value:
@@ -303,8 +381,10 @@ class PythonNetworkObjectDriver:
 
     def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
         self._start_call()
-        self._get_network(project, network).set_timesteps(
-            pd.date_range(first, periods=count, freq="h")
+        self._answers.append(
+            self._get_network(project, network).set_timesteps(
+                pd.date_range(first, periods=count, freq="h")
+            )
         )
 
     def confirm_landed(self) -> None:

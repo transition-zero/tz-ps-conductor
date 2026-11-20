@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,19 @@ _FILE_NAMES = {
     "whose meta is not JSON": "meta-not-json.nc",
     "whose meta is a JSON list": "meta-not-an-object.nc",
 }
+_CALLIOPE = "Calliope"
+_CALLIOPE_EXAMPLES = {"national-scale": "national_scale.nc", "urban-scale": "urban_scale.nc"}
+_CALLIOPE_CHANGES = {
+    "the time is clustered": "time-clustered.nc",
+    "the time is resampled": "resampled.nc",
+    'the mode is "operate"': "operate-mode.nc",
+    "a custom-maths parameter varies over timesteps": "seasonal-factor-series.nc",
+    "a transmission link's flow_cap_max differs between its two nodes": ("split-link-capacity.nc"),
+    'the Calliope version is "0.6.10"': "calliope-0.6.10.nc",
+    "an input no maths declares is added": "undeclared-ratio.nc",
+    "an undeclared input varies over timesteps": "undeclared-series.nc",
+}
+_QUOTED = re.compile(r'"([^"]+)"')
 _REFUSALS: dict[str, ImportRefusal] = {
     "the file is not a network file": "not a network file",
     "the snapshots are not one list": "snapshots not one list",
@@ -111,10 +125,16 @@ class ImportDsl:
         self._root.drivers.network.has_imported_network(project, name)
 
     def has_file(self, description: str) -> None:
-        self._driver.has_file(_FILE_NAMES[description])
+        self._driver.has_file(_FRAMEWORK, _FILE_NAMES[description])
 
     def has_example_file(self, file_name: str) -> None:
-        self._driver.has_file(file_name)
+        self._driver.has_file(_FRAMEWORK, file_name)
+
+    def has_calliope_example(self, example: str) -> None:
+        self._driver.has_file(_CALLIOPE, _CALLIOPE_EXAMPLES[example])
+
+    def has_changed_calliope_file(self, change: str) -> None:
+        self._driver.has_file(_CALLIOPE, _CALLIOPE_CHANGES[change])
 
     def imports(self, network: str | None = None) -> None:
         name = optional(network, default=_NETWORK)
@@ -135,6 +155,30 @@ class ImportDsl:
     def confirm_import_refused(self, reason: str) -> None:
         self._driver.confirm_import_refused(_REFUSALS[reason])
 
+    def confirm_refused_as_unrepresentable(self, named: str) -> None:
+        """``named`` is each text the refusal names, quoted and joined by ``and``."""
+        self._driver.confirm_import_refused("not representable", _QUOTED.findall(named))
+
+    def confirm_warned_at(self, texts: str, locations: str) -> None:
+        """One warning at each of ``locations``, each naming every one of ``texts``. Both
+        are quoted and joined by ``and``."""
+        named = tuple(_QUOTED.findall(texts))
+        self._driver.confirm_warnings(
+            [FileWarning(location, named) for location in _QUOTED.findall(locations)]
+        )
+
+    def confirm_transmission_techs(self, count: int) -> None:
+        self._driver.confirm_transmission_techs(count)
+
+    def confirm_custom_maths(self, entries: Sequence[str]) -> None:
+        self._driver.confirm_custom_maths(entries)
+
+    def confirm_undeclared_as_in_file(self, attribute: str) -> None:
+        self._driver.confirm_undeclared_as_in_file(attribute)
+
+    def confirm_held_by_no_component(self, attribute: str) -> None:
+        self._driver.confirm_held_by_no_component(attribute)
+
     def confirm_warnings(self, warnings: Sequence[tuple[str, Sequence[str]]]) -> None:
         """Each warning is its location and the texts its message holds."""
         self._driver.confirm_warnings(
@@ -151,7 +195,7 @@ class ImportDsl:
         self._driver.confirm_constraint(name, expression, description)
 
     def confirm_undeclared_kept(
-        self, component_type: str, name: str, column: str, value: str
+        self, component_type: str, name: str, column: str, value: str | float
     ) -> None:
         self._driver.confirm_undeclared_kept(COMPONENT_TYPES[component_type], name, column, value)
 

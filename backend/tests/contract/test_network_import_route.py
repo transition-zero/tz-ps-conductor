@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -14,11 +13,12 @@ from httpx import Response
 from tz_ps_http.routes import get_import_executor_dependency
 
 from tests.steps.api_client import build_client, build_config, create_network, create_project
-from tests.steps.capabilities import (
-    _READ,
+from tests.support.file_format_packages import (
+    READ,
     FileFormatPackageContext,
     StandInFormat,
-    _install_format_package,
+    discard_format_module,
+    install_format_package,
 )
 from tests.support.network_files import read_upload
 from tests.support.waits import wait_until
@@ -172,8 +172,7 @@ def limited_api(
 def file_format_package_context() -> Iterator[FileFormatPackageContext]:
     context = FileFormatPackageContext()
     yield context
-    # The module keeps the removed folder as its path, so a later test would read it.
-    sys.modules.pop("example_file_formats", None)
+    discard_format_module()
 
 
 def _assert_queued(body: dict[str, Any], network: str = _NETWORK) -> None:
@@ -247,8 +246,8 @@ def test_a_refused_upload_stages_nothing(
 @pytest.mark.parametrize(
     ("file_format", "framework", "members", "slug"),
     [
-        ("example-yaml", "Example", _READ, "unknown-file-format"),
-        ("example-netcdf", "Example", _READ, "unknown-framework"),
+        ("example-yaml", "Example", READ, "unknown-file-format"),
+        ("example-netcdf", "Example", READ, "unknown-framework"),
     ],
     ids=["reads only files that name other files", "framework not registered"],
 )
@@ -263,7 +262,7 @@ def test_an_installed_format_the_server_cannot_import_over_http_is_refused(
     slug: str,
 ) -> None:
     # Arrange
-    _install_format_package(
+    install_format_package(
         file_format_package_context,
         tmp_path / "site-packages",
         monkeypatch,
@@ -304,11 +303,11 @@ def test_a_netcdf_file_sent_as_a_format_that_reads_another_extension_is_refused(
     file_format_package_context: FileFormatPackageContext,
 ) -> None:
     # Arrange
-    _install_format_package(
+    install_format_package(
         file_format_package_context,
         tmp_path / "site-packages",
         monkeypatch,
-        StandInFormat("example-parquet", "PyPSA", _READ),
+        StandInFormat("example-parquet", "PyPSA", READ),
     )
     _use_import_limit(monkeypatch, default_storage, _LIMIT_IN_REFUSALS)
     with ExitStack() as stack:

@@ -270,3 +270,23 @@ def test_a_refusal_after_a_calculation_leaves_no_values_to_check(tmp_path: Path)
     # Assert
     with pytest.raises(AssertionError, match="expected derived values worked out"):
         driver.confirm_calculated_snapshots(["t1"])
+
+
+def test_a_group_named_twice_fails_the_group_names_check(tmp_path: Path) -> None:
+    # Arrange
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
+    driver._run = {"id": "run-1", "status": "succeeded"}
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        rows = [{"group": {"techs": "ccgt"}, "total": 1.0} for _ in range(2)]
+        return httpx.Response(
+            httpx.codes.OK,
+            json={"measures": [{"rows": rows}]},
+            request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+        )
+
+    driver._send = send  # type: ignore[method-assign]
+
+    # Act and Assert
+    with pytest.raises(AssertionError):
+        driver.confirm_measure_group_names("opex", {}, "techs", ["ccgt"], over_time=False)

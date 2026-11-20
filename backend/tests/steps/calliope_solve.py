@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
@@ -31,15 +32,64 @@ from tests.steps.api_client import (
     put,
 )
 from tests.steps.api_lifecycle import LifecycleContext
-from tests.steps.calliope_components import (
-    FRAMEWORK,
-    NOTEBOOK_COMPONENTS,
-    TIMESTEPS,
-    URL_TOKENS,
-)
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
 from tz_ps_composer.network import Network
+
+FRAMEWORK = "calliope"
+
+URL_TOKENS = {"Global": "globals", "Node": "nodes", "Tech": "techs", "TechNode": "tech_nodes"}
+
+TIMESTEPS = tuple(f"2005-01-01 {hour:02d}:00" for hour in range(24)) + tuple(
+    f"2005-01-02 {hour:02d}:00" for hour in range(24)
+)
+
+# The notebook's two-region model: a gas plant in region1 serving demand in region2 over
+# one transmission line, so ac has no TechNode.
+NOTEBOOK_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "Global", "name": "global", "objective": "min_cost_optimisation"},
+    {"component_type": "Node", "name": "region1", "latitude": 40.0, "longitude": -2.0},
+    {"component_type": "Node", "name": "region2", "latitude": 40.0, "longitude": 1.0},
+    {
+        "component_type": "Tech",
+        "name": "ccgt",
+        "base_tech": "supply",
+        "carrier_out[carriers=power]": True,
+        "flow_out_eff": 0.5,
+        "cost_flow_cap[costs=monetary]": 750.0,
+        "cost_flow_out[costs=monetary]": 0.02,
+    },
+    {
+        "component_type": "Tech",
+        "name": "demand_power",
+        "base_tech": "demand",
+        "carrier_in[carriers=power]": True,
+    },
+    {
+        "component_type": "Tech",
+        "name": "ac",
+        "base_tech": "transmission",
+        "carrier_in[carriers=power]": True,
+        "carrier_out[carriers=power]": True,
+        "link_from": "region1",
+        "link_to": "region2",
+        "flow_cap_max": 10000.0,
+    },
+    {
+        "component_type": "TechNode",
+        "name": "ccgt@region1",
+        "tech": "ccgt",
+        "node": "region1",
+        "flow_cap_max": 30000.0,
+    },
+    {
+        "component_type": "TechNode",
+        "name": "demand_power@region2",
+        "tech": "demand_power",
+        "node": "region2",
+        "sink_use_equals": 1000.0,
+    },
+)
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
 _NETWORK = "baseline"
