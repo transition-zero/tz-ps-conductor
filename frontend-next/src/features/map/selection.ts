@@ -15,6 +15,13 @@ export function validateMapSearch(search: Record<string, unknown>): {
 		: {};
 }
 
+/**
+ * Reads `?selected=`, a url token and a component name, or `null` when it names no
+ * map type or no component.
+ * @example
+ * parseSelected("lines/n-c"); // { type: "lines", name: "n-c" }
+ * parseSelected("buses/a/b"); // { type: "buses", name: "a/b" }
+ */
 export function parseSelected(selected: string | undefined): Selection | null {
 	const at = selected?.indexOf("/") ?? -1;
 	if (selected === undefined || at < 1) return null;

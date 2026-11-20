@@ -57,6 +57,8 @@ person's approval first,** and states its reason.
   a helper in its `utils.ts`, or in modules named by concern (`network.ts`,
   `selection.ts`) once one file no longer holds them well; those hold many exports. A
   hook keeps its own `use-*.ts`.
+- **An exported helper gets TSDoc:** first line a concise summary, then an @example
+  where useful, only when the name and signature don't already say it.
 - A form's state is TanStack Form's (`@tanstack/react-form`).
 - **An overlay opened from more than one place is mounted once in `_shell.tsx` and
   opened through a Zustand store in its feature** (`use-make-copy.ts`). One opened from

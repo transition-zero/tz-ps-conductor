@@ -535,6 +535,11 @@ export function selectionOf(
 	return null;
 }
 
+/**
+ * The names of the components of `type` with any port at one of `buses`.
+ * @example
+ * atBuses(network, "links", new Set(["C"])); // Set { "fan" }, a link whose bus2 is C
+ */
 export function atBuses(
 	network: Network,
 	type: MapType,

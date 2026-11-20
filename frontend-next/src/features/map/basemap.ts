@@ -23,6 +23,14 @@ export function haloFor(pixel: Uint8ClampedArray) {
 	return luminance > GLYPH_HALO.switchAt ? GLYPH_HALO.dark : GLYPH_HALO.light;
 }
 
+/**
+ * Draws the map image a symbol layer names, or `null` for an unknown glyph. The id
+ * is `glyph|fill|mode`, with an optional fourth part that replaces the halo the
+ * fill would pick.
+ * @example
+ * drawGlyph("generator|#d29a2e|fill");
+ * drawGlyph("ring|#3568d6|outline|#ffffff");
+ */
 export function drawGlyph(id: string) {
 	const [glyph = "", color = "", mode, ring] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;

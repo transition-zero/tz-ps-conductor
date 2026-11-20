@@ -1,5 +1,12 @@
 import { TABLE_PX } from "@/features/map/constants";
 
+/**
+ * Where a table dragged to `px` settles: closed back to Map below the closing height,
+ * otherwise kept at that height.
+ * @example
+ * settleTable(120); // { split: false, height: 260 }
+ * settleTable(311.6); // { height: 312 }
+ */
 export function settleTable(px: number) {
 	return px < TABLE_PX.close
 		? { split: false, height: TABLE_PX.default }

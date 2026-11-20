@@ -414,6 +414,10 @@ export function bubbleMix(
 	return mix;
 }
 
+/**
+ * Whether a feature hit under the pointer belongs to the drawing on screen now, and
+ * is a shown bus if it is a bus. A hit from an earlier drawing is stale.
+ */
 export function holds(
 	drawn: ReturnType<typeof drawZoom>,
 	layer: string,
