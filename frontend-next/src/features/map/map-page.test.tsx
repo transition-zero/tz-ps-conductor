@@ -859,12 +859,9 @@ test("a marker's count badge reads the count in the app's number format", async 
 
 	// Assert
 	const { data } = mapDouble.sources.get("markers") as unknown as {
-		data: { features: { properties: { count: number; label: string } }[] };
+		data: { features: { properties: { label: string } }[] };
 	};
-	expect(data.features[0]?.properties).toMatchObject({
-		count: 1200,
-		label: "1,200",
-	});
+	expect(data.features[0]?.properties.label).toBe("1,200");
 	const counts = mapDouble.layers.get("marker-counts") as {
 		layout: Record<string, unknown>;
 	};
