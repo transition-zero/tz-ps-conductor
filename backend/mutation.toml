@@ -33,7 +33,7 @@ patterns = ["tests/**"]
 
 [[levels]]
 name = "scenario"
-patterns = ["tests/test_features.py"]
+patterns = ["tests/acceptance/test_features.py"]
 
 [package_defaults]
 source = "src/"
