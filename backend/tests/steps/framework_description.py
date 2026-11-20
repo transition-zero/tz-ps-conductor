@@ -564,6 +564,8 @@ def _build_sections(items: list[dict[str, Any]]) -> list[tuple[str, list[str]]]:
                 if child["display"]["parent"] == item["url_token"]
             ]
         sections.append((slug, tokens))
+    listed = [token for _, tokens in sections for token in tokens]
+    assert sorted(listed) == sorted(item["url_token"] for item in items), sections
     return sections
 
 

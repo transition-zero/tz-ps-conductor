@@ -24,6 +24,7 @@ import { ExportMenu } from "@/features/components/export-menu";
 import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useTypeList } from "@/features/components/use-type-list";
 import {
 	defaultColumns,
 	gridFields,
@@ -34,8 +35,15 @@ import {
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import { SearchIcon, XIcon } from "@/ui/icons";
+import {
+	PanelLeftCloseIcon,
+	PanelLeftIcon,
+	SearchIcon,
+	XIcon,
+} from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -92,6 +100,7 @@ export function ComponentsPage({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
 	});
+	const listHidden = useTypeList((state) => state.hidden);
 	return (
 		<div
 			style={
@@ -99,17 +108,24 @@ export function ComponentsPage({
 					"--components-height": "calc(100svh - var(--shell-height))",
 				} as CSSProperties
 			}
-			className="flex flex-1 flex-col lg:h-(--components-height) lg:flex-none lg:flex-row"
+			className="flex flex-1 flex-col gap-3 pt-4 lg:h-(--components-height) lg:flex-none lg:flex-row lg:pe-4"
 		>
-			<TypeList
-				project={project}
-				name={name}
-				version={version ?? null}
-				type={type}
-				declared={types.data?.items ?? []}
-				counts={network.data?.component_counts ?? {}}
-			/>
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col p-3">
+			{!listHidden && (
+				<TypeList
+					project={project}
+					name={name}
+					version={version ?? null}
+					type={type}
+					declared={types.data?.items ?? []}
+					counts={network.data?.component_counts ?? {}}
+				/>
+			)}
+			<div
+				className={cn(
+					"flex h-(--components-height) min-h-0 min-w-0 shrink-0 flex-col px-4 pb-4 lg:h-auto lg:flex-1 lg:pe-0",
+					listHidden ? "lg:ps-4" : "lg:ps-0",
+				)}
+			>
 				<ComponentsPageCard
 					key={`${project}/${name}/${version ?? ""}/${type}`}
 					project={project}
@@ -167,7 +183,14 @@ export function ComponentsPageCard({
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
 	const lower = label.toLowerCase();
-	const error = rows.error ?? description.error ?? seriesIndex.error;
+	// A read that failed again after it once answered keeps what it answered.
+	const error =
+		(rows.data === undefined && rows.error) ||
+		(description.data === undefined && description.error) ||
+		(seriesIndex.data === undefined && seriesIndex.error) ||
+		null;
+	const listHidden = useTypeList((state) => state.hidden);
+	const toggleList = useTypeList((state) => state.toggleHidden);
 	const loaded =
 		rows.data !== undefined &&
 		description.data !== undefined &&
@@ -232,10 +255,27 @@ export function ComponentsPageCard({
 		<Card
 			aria-labelledby={title}
 			aria-busy={!error && !loaded}
-			className="min-h-105 flex-1 rounded-xl"
+			className="min-h-0 flex-1"
 		>
 			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+					<div className="flex items-center gap-3 self-stretch">
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={
+								listHidden ? t`Show components list` : t`Hide components list`
+							}
+							title={
+								listHidden ? t`Show components list` : t`Hide components list`
+							}
+							onClick={toggleList}
+							className="text-muted-foreground"
+						>
+							{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
+						</Button>
+						<span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />
+					</div>
 					<h1 id={title} className="flex min-w-0 items-center">
 						<TypeSwitcher
 							project={project}
@@ -307,7 +347,7 @@ export function ComponentsPageCard({
 			</div>
 			{error ? (
 				<ReadFailed
-					title={t`The ${lower} could not be read`}
+					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
 						if (rows.isError) void rows.refetch();

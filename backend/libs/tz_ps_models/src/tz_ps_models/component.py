@@ -982,13 +982,19 @@ class ComponentTypeSection(BaseModel):
     rank: int = Field(description="Where the section sits among the sections; ascending")
 
 
+_OTHER_SECTION = ComponentTypeSection(slug=TypeSection.OTHER, rank=0)
+
+
 class ComponentTypeDisplay(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     glyph: TypeGlyph
     rank: int = Field(description="Where the type sits in a list; ascending")
     visibility: TypeVisibility
-    section: ComponentTypeSection
+    section: ComponentTypeSection = Field(
+        default=_OTHER_SECTION,
+        description="A framework plug-in that names no section lists the type under other",
+    )
     parent: str | None = Field(
         default=None,
         description="The url_token of the type this one is listed under, in the same section",
@@ -1001,7 +1007,6 @@ _UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
     glyph=TypeGlyph.GENERIC,
     rank=0,
     visibility=TypeVisibility.ALWAYS,
-    section=ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
 )
 
 

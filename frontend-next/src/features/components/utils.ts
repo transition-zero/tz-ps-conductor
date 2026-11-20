@@ -17,7 +17,8 @@ export interface ListedType {
 	token: string;
 	glyph: string;
 	count: number;
-	child: boolean;
+	advanced: boolean;
+	children: ListedType[];
 }
 
 export interface TypeListSection {
@@ -25,7 +26,6 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
-// Sections by rank, types by rank, each type with a parent straight after it.
 function inListOrder(
 	declared: readonly ComponentTypeSummary[],
 ): ComponentTypeSummary[] {
@@ -54,31 +54,58 @@ function isListed(
 	);
 }
 
-// `shown` is listed whatever its visibility, so the open type is always in the list.
+function listedTokens(
+	ordered: readonly ComponentTypeSummary[],
+	counts: Readonly<Record<string, number>>,
+	{ all, shown }: { all: boolean; shown?: string },
+): Set<string> {
+	const listed = new Set(
+		ordered
+			.filter(
+				(type) => all || type.url_token === shown || isListed(type, counts),
+			)
+			.map(({ url_token }) => url_token),
+	);
+	for (const { url_token, display } of ordered) {
+		if (listed.has(url_token) && display.parent !== null) {
+			listed.add(display.parent);
+		}
+	}
+	return listed;
+}
+
+// `shown` is listed whatever its visibility, so the open type is always in the list,
+// and a listed standard-type table brings its parent.
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
 	{ all, shown }: { all: boolean; shown?: string },
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
-	const listed = ordered.filter(
-		(type) => all || type.url_token === shown || isListed(type, counts),
-	);
+	const listed = listedTokens(ordered, counts, { all, shown });
+	const unfolded = listedTokens(ordered, counts, { all: false, shown });
+	const entries = new Map<string, ListedType>();
 	const sections: TypeListSection[] = [];
-	for (const { url_token, display } of listed) {
-		const entry = {
+	for (const { url_token, display } of ordered) {
+		if (!listed.has(url_token)) continue;
+		const entry: ListedType = {
 			token: url_token,
 			glyph: display.glyph,
 			count: counts[url_token] ?? 0,
-			child: display.parent !== null,
+			advanced: !unfolded.has(url_token),
+			children: [],
 		};
+		entries.set(url_token, entry);
+		const parent =
+			display.parent === null ? undefined : entries.get(display.parent);
 		const last = sections.at(-1);
-		if (last?.slug === display.section.slug) last.types.push(entry);
+		if (parent) parent.children.push(entry);
+		else if (last?.slug === display.section.slug) last.types.push(entry);
 		else sections.push({ slug: display.section.slug, types: [entry] });
 	}
 	return {
 		sections,
-		hides: ordered.some((type) => !isListed(type, counts)),
+		hides: ordered.some(({ url_token }) => !unfolded.has(url_token)),
 	};
 }
 
@@ -95,8 +122,6 @@ export function firstType(
 	)?.url_token;
 }
 
-// What a Components route cannot draw without: the network, at `version` when given,
-// and its framework's types.
 export async function loadComponentTypes(
 	queryClient: QueryClient,
 	project: string,

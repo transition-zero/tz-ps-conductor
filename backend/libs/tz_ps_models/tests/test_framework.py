@@ -391,6 +391,22 @@ def test_the_revision_moves_with_a_types_display() -> None:
     assert revisions[0] != revisions[1]
 
 
+def test_a_display_built_without_a_section_keeps_its_drawing_and_lands_in_other() -> None:
+    # Act
+    display = ComponentTypeDisplay(
+        glyph=TypeGlyph.NODE, rank=10, visibility=TypeVisibility.WHEN_PRESENT
+    )
+
+    # Assert
+    assert (display.glyph, display.rank, display.visibility, display.section, display.parent) == (
+        TypeGlyph.NODE,
+        10,
+        TypeVisibility.WHEN_PRESENT,
+        ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
+        None,
+    )
+
+
 def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_generic() -> None:
     # Act
     display = _component_type("Bus", "stub").display

@@ -362,9 +362,9 @@ test("Show all types adds every other declared type, in the framework's order, w
 		"Global constraints 0",
 		"All components 22",
 	]);
-	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
+	expect(box.getByRole("link", { name: "Transformers 0" })).toHaveAttribute(
 		"href",
-		`${NETWORK}/components/carriers`,
+		`${NETWORK}/components/transformers`,
 	);
 	await userEvent.click(box.getByRole("button", { name: "Show fewer" }));
 	expect(await components()).toEqual(collapsed);
@@ -446,10 +446,6 @@ test("an earlier version's expanded rows keep its version in their links", async
 	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
 
 	// Assert
-	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
-		"href",
-		`${at}/components/carriers`,
-	);
 	expect(box.getByRole("link", { name: "Stores 0" })).toHaveAttribute(
 		"href",
 		`${at}/components/stores`,

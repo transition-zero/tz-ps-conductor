@@ -95,6 +95,8 @@ export const CALLIOPE = [
 	type("globals", "Global", ["network", 30], 40, "on_expand"),
 ];
 
+export const GENERIC = type("any", "Any", GRID, 1, "always").display;
+
 export const COUNTS = {
 	buses: 20,
 	lines: 0,

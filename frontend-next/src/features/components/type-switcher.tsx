@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
-import { useState } from "react";
+import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
@@ -35,16 +35,18 @@ export function TypeSwitcher({
 	counts,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
-	const common = typeSections(declared, counts, {
-		all: false,
-	}).sections.flatMap((section) => section.types);
-	const listed = new Set(common.map((each) => each.token));
-	const advanced = typeSections(declared, counts, { all: true })
+	const flat = (each: ListedType): ListedType[] => [
+		each,
+		...each.children.flatMap(flat),
+	];
+	const every = typeSections(declared, counts, { all: true, shown: type })
 		.sections.flatMap((section) => section.types)
-		.filter((each) => !listed.has(each.token));
-	const [showAdvanced, setShowAdvanced] = useState(
-		advanced.some((each) => each.token === type),
-	);
+		.flatMap(flat);
+	const common = every.filter((each) => !each.advanced);
+	const advanced = every.filter((each) => each.advanced);
+	// The list's own Advanced fields, so the two always agree.
+	const showAdvanced = useTypeList((state) => state.advanced);
+	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const glyph = declared.find((each) => each.url_token === type)?.display.glyph;
 	const item = ({ token, glyph: shape, count }: ListedType) => (
 		<DropdownMenuItem
@@ -83,7 +85,7 @@ export function TypeSwitcher({
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							closeOnClick={false}
-							onClick={() => setShowAdvanced((shown) => !shown)}
+							onClick={toggleAdvanced}
 							className="h-8 gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground"
 						>
 							{showAdvanced ? (
