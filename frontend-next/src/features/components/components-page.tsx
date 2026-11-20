@@ -45,7 +45,7 @@ import {
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
-import { draftKey, updateDraft } from "@/features/drafts/store";
+import { draftKey, readDraft, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -350,6 +350,24 @@ export function ComponentsPageCard({
 				write((current) =>
 					revertField(current, { type, name: row.key }, field),
 				);
+			},
+			editCells: (writes) => {
+				const before = readDraft(project, name);
+				for (const { row, field } of writes) clear(row, field);
+				write((current) =>
+					writes.reduce(
+						(next, { row, field, value }) =>
+							editField(next, { type, name: row.key }, field, value, row.saved),
+						current,
+					),
+				);
+				const made = readDraft(project, name);
+				if (made === before) return () => {};
+				return () => {
+					if (readDraft(project, name) === made) {
+						useDraftUndo.getState().undo(project, name);
+					}
+				};
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);

@@ -17,3 +17,4 @@ export {
 	gridEdition,
 	registerGridModules,
 } from "@/components/data-grid/register";
+export type { CellRange } from "@/components/data-grid/use-cell-range";

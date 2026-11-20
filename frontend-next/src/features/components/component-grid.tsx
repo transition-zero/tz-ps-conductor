@@ -19,6 +19,7 @@ import {
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { useRangeWrites } from "@/features/components/use-range-writes";
 import {
 	isSet,
 	type OutputValues,
@@ -232,6 +233,7 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
+	const writes = useRangeWrites({ editing, rows, fields, series });
 	const editable = editing !== undefined;
 	const tokens = editing?.tokens;
 	const columns = useMemo(() => {
@@ -441,6 +443,9 @@ export function ComponentGrid({
 				onShownChange={onShownChange}
 				noRows={noRows}
 				focusCell={focusCell}
+				cellRange
+				onCellRangeClear={writes?.clear}
+				onCellRangeFillDown={writes?.fillDown}
 			/>
 		</EditScopeContext>
 	);

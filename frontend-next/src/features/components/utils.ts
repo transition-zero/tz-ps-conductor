@@ -13,6 +13,7 @@ import {
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { DraftRow } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -481,5 +482,96 @@ export function referenceTargets(
 	return reference.component_types.flatMap((componentType) => {
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
+
+export interface GridCell {
+	rowId: string;
+	colId: string;
+	text: string;
+}
+
+export interface CellWrite {
+	row: DraftRow;
+	field: string;
+	value: unknown;
+}
+
+export interface SkippedCells {
+	key: string;
+	reason: string;
+	cells: number;
+}
+
+// A name is never written, and is not listed. A deleted row is listed once.
+export function planCells(
+	cells: readonly GridCell[],
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+): { writes: CellWrite[]; skipped: SkippedCells[] } {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
+	const writes: CellWrite[] = [];
+	const skipped: SkippedCells[] = [];
+	const deleted = new Map<string, SkippedCells>();
+	for (const { rowId, colId, text } of cells) {
+		const row = rowsByKey.get(rowId);
+		const field = fieldsByName.get(colId);
+		if (row === undefined || field === undefined || field.is_output) continue;
+		const label = field.display_name;
+		const skip = (reason: string) =>
+			skipped.push({ key: row.key, reason, cells: 1 });
+		const value = row.body[field.name];
+		if (row.status === "deleted") {
+			const listed = deleted.get(row.key);
+			if (listed === undefined) {
+				const entry = { key: row.key, reason: t`Deleted`, cells: 1 };
+				deleted.set(row.key, entry);
+				skipped.push(entry);
+			} else {
+				listed.cells++;
+			}
+		} else if (stepsOf(series, field.name, row.key) !== undefined) {
+			skip(t`${label} is a series`);
+		} else if (typeof value === "object" && value !== null) {
+			skip(t`${label} is a curve`);
+		} else if (text.trim() === "" && field.required === true) {
+			skip(t`${label} is required`);
+		} else {
+			const parsed = parseValue(field, text);
+			if ("error" in parsed) skip(`${label}: ${parsed.error}`);
+			else writes.push({ row, field: field.name, value: parsed.value });
+		}
+	}
+	return { writes, skipped };
+}
+
+// The text a cell's own value pastes back as; none for a series or a curve.
+export function cellText(
+	row: DraftRow,
+	field: string,
+	series: TypeSeries,
+): string | undefined {
+	if (stepsOf(series, field, row.key) !== undefined) return undefined;
+	const value = row.body[field];
+	if (value === null || value === undefined) return "";
+	return typeof value === "object" ? undefined : String(value);
+}
+
+// Each column's top cell, written into the cells below it.
+export function filledCells(
+	{ rowIds, colIds }: { rowIds: readonly string[]; colIds: readonly string[] },
+	rows: readonly DraftRow[],
+	series: TypeSeries,
+): GridCell[] {
+	const [first, ...below] = rowIds;
+	const source = rows.find((row) => row.key === first);
+	if (source === undefined) return [];
+	return colIds.flatMap((colId) => {
+		const text = cellText(source, colId, series);
+		return text === undefined
+			? []
+			: below.map((rowId) => ({ rowId, colId, text }));
 	});
 }

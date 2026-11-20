@@ -12,6 +12,11 @@ export interface EditScope {
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	revert: (row: DraftRow, field: string) => void;
+	// Every write as one draft change, which one Undo takes back. Answers an undo that
+	// takes back this change only while it is still the last.
+	editCells: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+	) => () => void;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

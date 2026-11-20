@@ -1,3 +1,5 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
@@ -32,7 +34,12 @@ import {
 	noRowsGridTheme,
 	sheetGridTheme,
 } from "@/components/data-grid/theme";
+import {
+	type CellRange,
+	useCellRange,
+} from "@/components/data-grid/use-cell-range";
 import { cn } from "@/lib/utils";
+import { toast } from "@/ui/toast";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
@@ -84,6 +91,15 @@ interface DataGridProps<TRow> {
 	onSelectionChange?: (rows: TRow[]) => void;
 	// Scrolled to and focused when it is set or changes, and once the rows render.
 	focusCell?: { rowId: string; colId: string };
+	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
+	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
+	// never in it. Escape, a sort and a filter clear it.
+	cellRange?: boolean;
+	// Delete or Backspace on the range, or on the focused cell when there is none.
+	onCellRangeClear?: (range: CellRange) => void;
+	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
+	// browser, whose own use of it is to bookmark the page.
+	onCellRangeFillDown?: (range: CellRange) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -129,10 +145,40 @@ export function DataGrid<TRow>({
 	noRows,
 	onSelectionChange,
 	focusCell,
+	cellRange = false,
+	onCellRangeClear,
+	onCellRangeFillDown,
 	ref,
 }: DataGridProps<TRow>) {
+	const { t } = useLingui();
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const gridApi = useCallback(() => grid.current?.api, []);
+	const range = useCellRange({
+		api: gridApi,
+		enabled: cellRange,
+		columns: leafColumns(columns),
+		onCopied: (cells, copied) =>
+			toast.add(
+				copied
+					? {
+							title: plural(cells, {
+								one: "Copied # cell",
+								other: "Copied # cells",
+							}),
+						}
+					: { title: t`Could not copy the cells.`, type: "error" },
+			),
+		onClear: onCellRangeClear,
+		onFillDown: onCellRangeFillDown,
+	});
+	const defaultColumn = useMemo(
+		() =>
+			range.cellClassRules === undefined
+				? DEFAULT_COLUMN
+				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
+		[range.cellClassRules],
+	);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		focus: () => {
@@ -227,6 +273,7 @@ export function DataGrid<TRow>({
 	return (
 		<div
 			data-grid=""
+			ref={range.attach}
 			className={cn(
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
@@ -249,12 +296,14 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={
 					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
 				}
-				onModelUpdated={
-					onShownChange &&
-					(({ api }) => onShownChange(api.getDisplayedRowCount()))
-				}
+				onModelUpdated={({ api }) => {
+					range.rowsMoved();
+					onShownChange?.(api.getDisplayedRowCount());
+				}}
+				onFilterChanged={range.clear}
+				onCellFocused={range.focusMoved}
 				columnDefs={columnDefs}
-				defaultColDef={DEFAULT_COLUMN}
+				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus
 				rowData={rows}
 				getRowId={getRowId}
@@ -273,8 +322,9 @@ export function DataGrid<TRow>({
 						onSelectionChange(api.getSelectedRows()))
 				}
 				onSortChanged={
-					controlled || onSelectionChange
+					controlled || onSelectionChange || cellRange
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
+								range.clear();
 								if (onSelectionChange) api.deselectAll();
 								if (!controlled || source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());

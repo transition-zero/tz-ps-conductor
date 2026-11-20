@@ -1,4 +1,5 @@
 import { createPart, themeQuartz } from "ag-grid-community";
+import { CELL_RANGE_CLASS } from "@/components/data-grid/cell-range";
 
 // No literal colours and no second theme for dark: the tokens switch on `.dark`.
 // AG Grid mirrors a right-aligned header, which puts its filter button at the left
@@ -11,43 +12,58 @@ const overrides = createPart({
 .ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }`,
 });
 
-export const gridTheme = themeQuartz.withPart(overrides).withParams({
-	fontFamily: "var(--font-sans)",
-	fontSize: 14,
-	backgroundColor: "var(--card)",
-	foregroundColor: "var(--foreground)",
-	borderColor: "var(--border)",
-	accentColor: "var(--brand)",
-	chromeBackgroundColor: "var(--card)",
-	headerBackgroundColor: "var(--card)",
-	headerTextColor: "var(--foreground-secondary)",
-	headerFontSize: 13,
-	headerFontWeight: 600,
-	headerColumnResizeHandleColor: "transparent",
-	rowHoverColor: "var(--accent)",
-	selectedRowBackgroundColor:
-		"color-mix(in srgb, var(--brand) 7%, transparent)",
-	checkboxBorderRadius: "calc(var(--radius) * 0.4)",
-	checkboxUncheckedBackgroundColor: "var(--card)",
-	checkboxUncheckedBorderColor: "var(--border-strong)",
-	checkboxCheckedBackgroundColor: "var(--brand)",
-	checkboxCheckedBorderColor: "var(--brand)",
-	checkboxCheckedShapeColor: "var(--brand-foreground)",
-	checkboxIndeterminateBackgroundColor: "var(--brand)",
-	checkboxIndeterminateBorderColor: "var(--brand)",
-	checkboxIndeterminateShapeColor: "var(--brand-foreground)",
-	oddRowBackgroundColor: "transparent",
-	menuBackgroundColor: "var(--popover)",
-	menuTextColor: "var(--popover-foreground)",
-	borderRadius: "calc(var(--radius) * 0.6)",
-	wrapperBorder: false,
-	rowHeight: 52,
-	headerHeight: 44,
-	cellHorizontalPadding: 16,
-	columnBorder: false,
-	browserColorScheme: "inherit",
-	autoHeightMinBodyHeight: 0,
+const NO_EDGE = "0 0 transparent";
+
+// The design's range: a light wash of the accent inside a 1.5px accent outline.
+const cellRange = createPart({
+	feature: "cellRange",
+	css: `.ag-cell.${CELL_RANGE_CLASS} { background-color: color-mix(in srgb, var(--brand) 7%, var(--card)); box-shadow: var(--range-top, ${NO_EDGE}), var(--range-bottom, ${NO_EDGE}), var(--range-left, ${NO_EDGE}), var(--range-right, ${NO_EDGE}); }
+.${CELL_RANGE_CLASS}-top { --range-top: inset 0 1.5px 0 var(--brand); }
+.${CELL_RANGE_CLASS}-bottom { --range-bottom: inset 0 -1.5px 0 var(--brand); }
+.${CELL_RANGE_CLASS}-left { --range-left: inset 1.5px 0 0 var(--brand); }
+.${CELL_RANGE_CLASS}-right { --range-right: inset -1.5px 0 0 var(--brand); }`,
 });
+
+export const gridTheme = themeQuartz
+	.withPart(overrides)
+	.withPart(cellRange)
+	.withParams({
+		fontFamily: "var(--font-sans)",
+		fontSize: 14,
+		backgroundColor: "var(--card)",
+		foregroundColor: "var(--foreground)",
+		borderColor: "var(--border)",
+		accentColor: "var(--brand)",
+		chromeBackgroundColor: "var(--card)",
+		headerBackgroundColor: "var(--card)",
+		headerTextColor: "var(--foreground-secondary)",
+		headerFontSize: 13,
+		headerFontWeight: 600,
+		headerColumnResizeHandleColor: "transparent",
+		rowHoverColor: "var(--accent)",
+		selectedRowBackgroundColor:
+			"color-mix(in srgb, var(--brand) 7%, transparent)",
+		checkboxBorderRadius: "calc(var(--radius) * 0.4)",
+		checkboxUncheckedBackgroundColor: "var(--card)",
+		checkboxUncheckedBorderColor: "var(--border-strong)",
+		checkboxCheckedBackgroundColor: "var(--brand)",
+		checkboxCheckedBorderColor: "var(--brand)",
+		checkboxCheckedShapeColor: "var(--brand-foreground)",
+		checkboxIndeterminateBackgroundColor: "var(--brand)",
+		checkboxIndeterminateBorderColor: "var(--brand)",
+		checkboxIndeterminateShapeColor: "var(--brand-foreground)",
+		oddRowBackgroundColor: "transparent",
+		menuBackgroundColor: "var(--popover)",
+		menuTextColor: "var(--popover-foreground)",
+		borderRadius: "calc(var(--radius) * 0.6)",
+		wrapperBorder: false,
+		rowHeight: 52,
+		headerHeight: 44,
+		cellHorizontalPadding: 16,
+		columnBorder: false,
+		browserColorScheme: "inherit",
+		autoHeightMinBodyHeight: 0,
+	});
 
 export const noRowsGridTheme = gridTheme.withParams({
 	autoHeightMinBodyHeight: 240,

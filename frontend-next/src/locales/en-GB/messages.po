@@ -149,6 +149,10 @@ msgstr "{buses, plural, one {# bus} other {# buses}}"
 msgid "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 
+#: src/components/data-grid/data-grid.tsx
+msgid "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+
 #: src/features/history/compare-versions.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
@@ -193,6 +197,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {# cell not written} other {# cells not written}}"
+msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on {staleOn}} other {# changes drafted on {staleOn}}}"
 msgstr "{count, plural, one {# change drafted on {staleOn}} other {# changes drafted on {staleOn}}}"
@@ -221,6 +229,10 @@ msgstr "{count, plural, one {day} other {days}}"
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
 msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
+msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {hour} other {hours}}"
@@ -314,6 +326,18 @@ msgstr "{label} · {words}"
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
+
+#: src/features/components/utils.ts
+msgid "{label} is a curve"
+msgstr "{label} is a curve"
+
+#: src/features/components/utils.ts
+msgid "{label} is a series"
+msgstr "{label} is a series"
+
+#: src/features/components/utils.ts
+msgid "{label} is required"
+msgstr "{label} is required"
 
 #: src/features/components/utils.ts
 msgid "{label} is required."
@@ -635,6 +659,7 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 msgid "AND"
 msgstr "AND"
 
+#: src/features/components/use-range-writes.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
@@ -975,6 +1000,10 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not check on the import. It may still be running."
 msgstr "Could not check on the import. It may still be running."
 
+#: src/components/data-grid/data-grid.tsx
+msgid "Could not copy the cells."
+msgstr "Could not copy the cells."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
 msgstr "Could not create the network. Try again."
@@ -1217,6 +1246,10 @@ msgstr "Delete project…"
 #: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
+
+#: src/features/components/utils.ts
+msgid "Deleted"
+msgstr "Deleted"
 
 #: src/features/projects/project-page.tsx
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
@@ -2141,6 +2174,10 @@ msgstr "Not started"
 msgid "not ticked"
 msgstr "not ticked"
 
+#: src/features/components/use-range-writes.tsx
+msgid "Not written"
+msgstr "Not written"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed."
 msgstr "Nothing changed."
@@ -3044,6 +3081,10 @@ msgstr "Try again."
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Undo"
+msgstr "Undo"
 
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Undo last edit"
