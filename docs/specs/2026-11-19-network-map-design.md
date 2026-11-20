@@ -39,7 +39,8 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
 - **Top left:** a Map | Split switch, then three tools: Show on map, Legend and Full view.
 - **Top right:** Zoom in, Zoom out and Fit to network.
 - **Along the bottom:** a strip of type tabs, each with its count. It is the closed table.
-- **Basemap:** OpenFreeMap's light Positron-like style, or its dark style in dark mode.
+- **Basemap:** OpenFreeMap's Positron style, or its dark style in dark mode, restyled in code for a quiet, nearly greyscale look with sparse labels.
+- **The map's own text** (bus names, counts, badges) is set in the app's Figtree, declared through MapLibre's `font-faces`. Non-Latin characters fall back to the style's glyphs.
 - **Attribution:** OpenStreetMap and OpenMapTiles sit bottom right, as the style declares.
 
 ### Buses, lines and markers
@@ -76,13 +77,13 @@ Nearby buses are gathered by on-screen distance at the current zoom, not by the 
 - **Lines between two ends** are drawn as one merged line, where an end is a bubble or a lone bus:
   - Its thickness (1–4 px) follows the summed `s_nom` of its lines and transformers plus the summed `p_nom` of its links.
   - It is hoverable but not clickable, and the cursor stays the default arrow.
-- **A selected component's buses** never join a bubble, so the selection is always drawn.
+- **A selected component's buses** never join a bubble, and the selection draws above the bubbles, so it is always seen.
 - **Buses at identical coordinates** merge into one marker reading "3 buses" at every zoom. A click lists them. The build prototypes its look and shows it to the owner.
 - **Clicking a bubble** zooms in at most 3 levels, enough to split it.
 
 ### Hover
 
-A tooltip sits under the pointer in the map's top half, above it in the bottom half.
+A tooltip, the shadcn Hover Card, sits under the pointer in the map's top half, above it in the bottom half.
 
 | Feature | Tooltip |
 | --- | --- |
@@ -100,11 +101,11 @@ Average load is the mean of the load's `p_set` series, or its static `p_set` whe
 
 ### Selection and the inspector
 
-The selected component lives in the URL search as `?selected=<url token>/<name>`. Back restores the previous selection, and a shared link opens on it.
+The selected component lives in the URL search as `?selected=<url token>/<name>`, the single source of what is selected. Back restores the previous selection. On load it opens the inspector, and in Split it opens that type's tab and highlights the row.
 
 **In Map view:**
 - Clicking a bus, line, link, transformer or marker selects it and opens the **inspector**.
-- The inspector is a floating right-hand panel showing:
+- The inspector is the house Drawer, a floating panel sliding in from the right, showing:
   - the type icon, name and type;
   - the attributes grouped (Basics, Electrical and so on), each field labelled with its PyPSA name;
   - a "Show all N fields" toggle.
@@ -119,7 +120,7 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
-- **Resizing:** drag the handle between 56 px and 75% of the window. Releasing below 180 px closes it back to Map, and a double-click resets the height.
+- **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
 - **Rows:** the grid shows every attribute of one type, read-only.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
@@ -146,6 +147,7 @@ Split docks the component table under the map. Its tabs, in order, are Buses, Li
   - the carriers by capacity, with the first six shown and a "Show all" that adds search;
   - one line: "Bubble = nearby buses, sized by installed MW".
 - **Full view:** the map fills the window under a slim bar with the breadcrumb and Exit. Esc also exits.
+- **The icon buttons** carry shadcn Tooltips.
 - **Zoom in and Zoom out** move one level. Manual zoom is capped at 14. There is no zoom-to-selection button.
 
 ### What is remembered
@@ -173,6 +175,7 @@ These are the states and behaviours the design does not draw, or draws different
   - **No plausible coordinates:** "This network's buses have no coordinates".
   - **Some buses missing coordinates:** a "n buses not shown" notice over the map.
   - **Tiles fail:** after the style or its tiles fail, the network draws on a plain background with a "Map tiles didn't load · Retry" pill.
+  - **No WebGL2:** a device that cannot draw the map shows its own message, with no Retry.
 - **Zoom limits:** manual zoom is capped at 14. The design allows 22.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
 
@@ -219,9 +222,9 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
   - a network whose framework has no map description answers `422` with `map-not-supported`;
   - a missing network or version answers `404`, as other network reads do.
 
-The PyPSA framework package supplies the map description through a new optional method on the `Framework` protocol (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:63`). The description lists the types and attributes the map reads and marks Bus `x`/`y` as coordinates. A framework without the method has no map. This settles option C of decision 8 in `docs/specs/2026-10-01-framework-description-design.md` for PyPSA only. Generic `role` and `topology` metadata stays deferred, with this map as its first user.
+The PyPSA framework package supplies the map description through a new `map_description` property on the `Framework` protocol (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:63`). The description lists the types and attributes the map reads. A framework whose property answers `None` has no map. This settles option C of decision 8 in `docs/specs/2026-10-01-framework-description-design.md` for PyPSA only. Generic `role` and `topology` metadata stays deferred, with this map as its first user.
 
-On SciGRID-DE the payload is 144 KB raw and 42 KB gzipped, against 758 KB and 96 KB for one `list_components` per type.
+On SciGRID-DE the payload is 144 KB raw and 44 KB gzipped, against 377 KB and 56 KB for one `list_components` per type.
 
 ## Data in the browser
 
@@ -248,6 +251,7 @@ Benchmarks for `supercluster` 9.1.0: indexing 10k points takes about 30 ms, and 
 | `404` on the network or version | The shell's not-found page, through `isApiNotFound` |
 | The map request fails otherwise | The page's error state, with Retry |
 | The style or tiles fail to load | The network on a plain background, with the "Map tiles didn't load · Retry" pill |
+| The device has no WebGL2 | The tab's `Empty` state: "This device can't draw the map", with a hint to turn on hardware acceleration and no Retry |
 | A `list_components` read for the inspector or table fails | That panel's error state, with Retry; the map stays usable |
 
 ## Testing
