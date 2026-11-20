@@ -2564,7 +2564,7 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",
 		["get", "shown"],
-		["get", "fade"],
+		["case", ["get", "kept"], 0, ["get", "fade"]],
 		0,
 	]);
 });

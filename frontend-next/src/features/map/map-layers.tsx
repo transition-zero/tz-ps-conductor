@@ -33,6 +33,7 @@ export type MapInk = {
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
 const FADE: ExpressionSpecification = ["get", "fade"];
+const UNLESS_KEPT: ExpressionSpecification = ["case", ["get", "kept"], 0, FADE];
 
 const FONT = ["Noto Sans Bold"];
 
@@ -98,8 +99,8 @@ export function MapLayers({
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
-						"line-color": ["case", SELECTED, ink.selected, ink.foreground],
-						"line-opacity": ["case", SELECTED, FADE, ["*", 0.32, FADE]],
+						"line-color": ink.foreground,
+						"line-opacity": ["case", SELECTED, 0, ["*", 0.32, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 					}}
@@ -119,8 +120,8 @@ export function MapLayers({
 					id="link-lines"
 					type="line"
 					paint={{
-						"line-color": ["case", SELECTED, ink.selected, ink.link],
-						"line-opacity": ["case", SELECTED, FADE, ["*", 0.65, FADE]],
+						"line-color": ink.link,
+						"line-opacity": ["case", SELECTED, 0, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 						"line-dasharray": [3, 2.5],
@@ -174,8 +175,8 @@ export function MapLayers({
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
 					paint={{
 						"circle-radius": DOT_PX / 2,
-						"circle-opacity": FADE,
-						"circle-stroke-opacity": FADE,
+						"circle-opacity": UNLESS_KEPT,
+						"circle-stroke-opacity": UNLESS_KEPT,
 						"circle-color": ink.muted,
 						"circle-stroke-color": ink.halo,
 						"circle-stroke-width": DOT_PX * 0.175,
@@ -216,7 +217,7 @@ export function MapLayers({
 						"text-optional": true,
 					}}
 					paint={{
-						"icon-opacity": ["case", ["get", "shown"], FADE, 0],
+						"icon-opacity": ["case", ["get", "shown"], UNLESS_KEPT, 0],
 						"text-opacity": FADE,
 						"text-color": ink.foreground,
 						"text-halo-color": ink.halo,
@@ -229,7 +230,7 @@ export function MapLayers({
 					id="markers"
 					type="symbol"
 					layout={markerLayout}
-					paint={{ "icon-opacity": FADE }}
+					paint={{ "icon-opacity": ["case", SELECTED, 0, FADE] }}
 				/>
 				<Layer
 					id="marker-counts"

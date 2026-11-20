@@ -1020,6 +1020,110 @@ test("every layer that draws takes its feature's fade, the selection's too", asy
 	}
 });
 
+function evaluate(
+	value: unknown,
+	properties: Record<string, unknown>,
+): unknown {
+	if (!Array.isArray(value)) return value;
+	const [op, ...args] = value;
+	const at = (i: number) => evaluate(args[i], properties);
+	switch (op) {
+		case "get":
+			return properties[args[0]];
+		case "!":
+			return !at(0);
+		case "all":
+			return args.every((_, i) => at(i));
+		case "==":
+			return at(0) === at(1);
+		case ">":
+			return Number(at(0)) > Number(at(1));
+		case "*":
+			return args.reduce((product: number, _, i) => product * Number(at(i)), 1);
+		case "case": {
+			for (let i = 0; i < args.length - 1; i += 2) if (at(i)) return at(i + 1);
+			return at(args.length - 1);
+		}
+		default:
+			return value;
+	}
+}
+
+const RINGS = new Set([
+	"branch-selection",
+	"link-selection",
+	"bus-selection",
+	"marker-ring",
+]);
+
+function drawsOf(source: string, feature: DrawnFeature | undefined) {
+	const draws = new Map<string, string[]>();
+	for (const [id, layer] of mapDouble.layers) {
+		const drawn = layer as {
+			source?: string;
+			filter?: unknown;
+			paint?: Record<string, unknown>;
+		};
+		const { filter, paint } = drawn;
+		if (drawn.source !== source || RINGS.has(id) || !feature) continue;
+		if (filter !== undefined && !evaluate(filter, feature.properties)) continue;
+		for (const [key, value] of Object.entries(paint ?? {}))
+			if (
+				key.endsWith("-opacity") &&
+				Number(evaluate(value, feature.properties)) > 0
+			)
+				draws.set(key, [...(draws.get(key) ?? []), id]);
+	}
+	return Object.fromEntries(draws);
+}
+
+test("a faded selected line and its kept bus are each drawn once", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+
+	// Act
+	click("branch-hits", named("branches", "n-c"));
+
+	// Assert
+	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
+	const line = named("branches", "n-c");
+	const capital = named("buses", "Capital");
+	expect(line?.properties).toMatchObject({ selected: true });
+	expect(fadeOf("branches", "n-c")).toBeLessThan(1);
+	expect(capital?.properties).toMatchObject({ kept: true });
+	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
+	expect(drawsOf("branches", line)).toEqual({
+		"line-opacity": ["branch-selected"],
+	});
+	for (const ids of Object.values(drawsOf("buses", capital)))
+		expect(ids).toHaveLength(1);
+});
+
+test("a faded selected marker and its kept bus are each drawn once", async () => {
+	// Arrange
+	await openSplit(`${NETWORK}/map?selected=generators/wind`);
+
+	// Act
+	await userEvent.click(tab(/^Loads/));
+
+	// Assert
+	const north = named("buses", "North");
+	const marker = (
+		mapDouble.sources.get("markers") as unknown as {
+			data: { features: DrawnFeature[] };
+		}
+	).data.features.find((f) => f.properties.selected);
+	expect(north?.properties).toMatchObject({ kept: true });
+	expect(fadeOf("buses", "North")).toBeLessThan(1);
+	expect(marker?.properties.fade).toBeLessThan(1);
+	expect(drawsOf("markers", marker)).toEqual({
+		"icon-opacity": ["markers-selected"],
+	});
+	for (const ids of Object.values(drawsOf("buses", north)))
+		expect(ids).toHaveLength(1);
+});
+
 test("a filter on a bus the next version drops is gone", async () => {
 	// Arrange
 	let current = "v2";

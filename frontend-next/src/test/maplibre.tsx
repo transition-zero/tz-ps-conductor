@@ -110,16 +110,22 @@ function MapDouble({
 
 export { MapDouble as Map };
 
+const SourceId = createContext<string | undefined>(undefined);
+
 export function Source({
 	children,
 	...props
 }: SourceProps & { children?: ReactNode }) {
 	useContext(Drawing).sources.set(String(props.id), props);
-	return <>{children}</>;
+	return <SourceId value={props.id}>{children}</SourceId>;
 }
 
 export function Layer(props: LayerProps) {
-	useContext(Drawing).layers.set(String(props.id), props);
+	const source = useContext(SourceId);
+	useContext(Drawing).layers.set(String(props.id), {
+		source,
+		...props,
+	} as LayerProps);
 	return null;
 }
 
