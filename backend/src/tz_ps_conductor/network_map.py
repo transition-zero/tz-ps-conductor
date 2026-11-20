@@ -5,11 +5,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    ComponentKey,
     Framework,
     MapDescription,
-    MapLayer,
     NetworkDocument,
     SeriesIdentity,
+    TypeColumns,
     ValueKind,
     VersionId,
 )
@@ -68,7 +69,7 @@ def build_network_map(
             "name": [component["name"] for component in components],
             **{
                 attribute: [_read_value(component, attribute, held) for component in components]
-                for attribute in layer.attributes
+                for attribute in sorted(layer.attributes)
             },
             **{
                 port: [component.get(port) or None for component in components]
@@ -78,19 +79,16 @@ def build_network_map(
     return NetworkMap(document.record.version.version_id, sections)
 
 
-def _list_used_ports(layer: MapLayer, components: list[Mapping[str, Any]]) -> list[str]:
+def _list_used_ports(layer: TypeColumns, components: list[Mapping[str, Any]]) -> list[str]:
     """Each port a component connects, by port number. The warehouse read kept no field but
     ``layer``'s attributes and ports."""
     used = {
         field
         for component in components
         for field, value in component.items()
-        if field not in layer.attributes and field not in _KEY_FIELDS and value
+        if field not in layer.attributes and field not in ComponentKey._fields and value
     }
     return sorted(used, key=lambda port: (len(port), port))
-
-
-_KEY_FIELDS = ("name", "component_type")
 
 
 def _read_value(
