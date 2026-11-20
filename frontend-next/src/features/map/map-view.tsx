@@ -19,6 +19,7 @@ import {
 } from "react";
 import {
 	BASEMAP_FALLBACK,
+	BASEMAP_INK,
 	BASEMAP_STYLE,
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
@@ -36,6 +37,7 @@ import {
 	drawZoom,
 	fitPadding,
 	holds,
+	quietBasemap,
 } from "@/features/map/utils";
 import {
 	NetworkCrumb,
@@ -248,6 +250,16 @@ export function MapView({
 						basemap.failed
 							? BASEMAP_FALLBACK
 							: BASEMAP_STYLE[dark ? "dark" : "light"]
+					}
+					transformStyle={(_, next) =>
+						quietBasemap(
+							next,
+							BASEMAP_INK[
+								document.documentElement.classList.contains("dark")
+									? "dark"
+									: "light"
+							],
+						)
 					}
 					locale={{
 						"Map.Title": t`Map`,

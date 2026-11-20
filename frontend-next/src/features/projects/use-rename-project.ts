@@ -1,0 +1,37 @@
+import { useQueryClient } from "@tanstack/react-query";
+import {
+	getGetProjectQueryKey,
+	useUpdateProject,
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useFollowRename } from "@/lib/follow-rename";
+import { removePath } from "@/lib/query-client";
+
+export function useRenameProject() {
+	const queryClient = useQueryClient();
+	const followRename = useFollowRename();
+	const updateProject = useUpdateProject();
+	const refresh = useRefreshLists();
+
+	return async (from: string, to: string) => {
+		let renamed: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
+		try {
+			renamed = await updateProject.mutateAsync({
+				project: from,
+				data: { name: to },
+			});
+		} catch (error) {
+			void refresh();
+			throw error;
+		}
+		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
+		const page = "/projects/$project" as const;
+		await followRename(
+			{ to: page, params: { project: from } },
+			{ to: page, params: { project: renamed.name } },
+		);
+		removePath(queryClient, getGetProjectQueryKey(from)[0]);
+		void refresh();
+		return renamed;
+	};
+}
