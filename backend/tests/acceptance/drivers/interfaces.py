@@ -1651,6 +1651,29 @@ class RunDriver(Protocol):
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None: ...
 
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        """The row of ``component`` totals the value the solve reported for ``output``, a
+        component type, a component and an attribute that holds one value."""
+        ...
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        """The one row totals the run's objective."""
+        ...
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        """The query has one group for each of ``groups``, in any order, and no other."""
+        ...
+
     def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
         """``name`` works out to no value, and ``problem`` is its problem."""
         ...
