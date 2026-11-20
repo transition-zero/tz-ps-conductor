@@ -24,6 +24,7 @@ import {
 	TABLE_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
+import { useMapTable } from "@/features/map/use-map-table";
 import { GLYPHS } from "@/features/networks/constants";
 
 type Position = [number, number];
@@ -116,6 +117,14 @@ export function followSelection(
 		if (inside) target.returnFocus.focus();
 	} else if (next.type !== target.type || next.name !== target.component)
 		open({ ...target, type: next.type, component: next.name });
+}
+
+export function revealSelection(selected: string | undefined) {
+	const next = parseSelected(selected);
+	if (next === null) return;
+	const { type, grid } = useMapTable.getState();
+	const shown = type === next.type && grid?.scrollToRow(next.name);
+	useMapTable.setState({ type: next.type, reveal: shown ? null : next.name });
 }
 
 export function settleTable(px: number) {

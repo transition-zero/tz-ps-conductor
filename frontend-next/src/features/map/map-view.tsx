@@ -13,7 +13,6 @@ import type { PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
-import type { DataGridHandle } from "@/components/data-grid";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
@@ -36,6 +35,7 @@ import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { useMapTable } from "@/features/map/use-map-table";
 import {
 	atBuses,
 	clusterIndex,
@@ -45,6 +45,7 @@ import {
 	fitPadding,
 	holds,
 	parseSelected,
+	revealSelection,
 	type Selection,
 	selectedBuses,
 	selectionOf,
@@ -224,7 +225,7 @@ export function MapView({
 		[network, selection],
 	);
 	const split = useMapLayout((state) => state.split);
-	const [type, setType] = useState<MapType>("buses");
+	const type = useMapTable((state) => state.type);
 	const [filter, setFilter] = useState<string | null>(null);
 	const fade = useMemo(
 		() =>
@@ -399,7 +400,6 @@ export function MapView({
 	};
 	const height = useMapLayout((state) => state.height);
 	const table = useRef<PanelImperativeHandle | null>(null);
-	const grid = useRef<DataGridHandle | null>(null);
 	const filtered = useMemo(
 		() =>
 			filter === null
@@ -416,13 +416,24 @@ export function MapView({
 		<MapFilterChip bus={filter} onClear={() => setFilter(null)} />
 	);
 	const showType = (next: MapType) => {
-		setType(next);
+		useMapTable.setState({ type: next, reveal: null });
 		useMapLayout.setState({ split: true });
 	};
-	const fly = (next: Selection) => {
+	const pick = (next: Selection) => {
+		const encoded = `${next.type}/${next.name}`;
+		revealSelection(encoded);
+		if (encoded !== selected) onSelect(encoded);
+	};
+	const fly = (next: Selection, row: Record<string, unknown>) => {
 		useInspector.getState().close();
 		onSelect(`${next.type}/${next.name}`);
-		const buses = selectedBuses(network, next);
+		const buses = new Set(
+			next.type === "buses"
+				? [next.name]
+				: Object.entries(row).flatMap(([key, value]) =>
+						/^bus\d*$/.test(key) && typeof value === "string" ? [value] : [],
+					),
+		);
 		const points = network.spots
 			.filter((spot) => spot.names.some((bus) => buses.has(bus)))
 			.map((spot) => spot.at);
@@ -450,7 +461,6 @@ export function MapView({
 			open={open}
 			type={type}
 			picked={selection?.type === type ? selection.name : null}
-			grid={grid}
 			container={section}
 			onType={showType}
 			onOpen={() => useMapLayout.setState({ split: true })}
@@ -621,10 +631,7 @@ export function MapView({
 										);
 										if (next === null) return;
 										if (split) {
-											setType(next.type);
-											grid.current?.scrollToRow(next.name);
-											const encoded = `${next.type}/${next.name}`;
-											if (encoded !== selected) onSelect(encoded);
+											pick(next);
 											return;
 										}
 										const open = useInspector.getState().target;
@@ -665,6 +672,7 @@ export function MapView({
 									setFilter(bus);
 									useMapLayout.setState({ split: true });
 								}}
+								onPick={split ? pick : inspect}
 								onSelect={(next) => {
 									useInspector.getState().close();
 									onSelect(`${next.type}/${next.name}`);
@@ -809,6 +817,9 @@ export function MapView({
 							id="table-pane"
 							panelRef={table}
 							defaultSize={height}
+							onResize={(_, __, before) => {
+								if (before === undefined) table.current?.resize(height);
+							}}
 							minSize={TABLE_PX.min}
 							maxSize={TABLE_MAX}
 							className="flex flex-col"

@@ -39,8 +39,26 @@ const MAP = networkMap({
 	],
 	lines: [{ name: "n-c", bus0: "North", bus1: "Capital", s_nom: 500 }],
 	generators: [{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 }],
-	loads: [{ name: "demand", bus: "Capital", p_set: 50 }],
+	loads: [{ name: "Capital", bus: "Capital", p_set: 50 }],
 });
+
+const TWINS = networkMap({
+	buses: [
+		{ name: "North", x: 10, y: 54 },
+		{ name: "Twin A", x: 12, y: 50 },
+		{ name: "Twin B", x: 12, y: 50 },
+	],
+	lines: [{ name: "twins", bus0: "Twin A", bus1: "Twin B", s_nom: 10 }],
+});
+
+const BUS_PORTS = {
+	name: "bus",
+	members: "bus2, bus3, …",
+	pattern: "^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+	base: "bus1",
+	input: true,
+	references: null,
+};
 
 function field(
 	name: string,
@@ -76,9 +94,17 @@ const FIELDS: Record<string, FieldDescription[]> = {
 		field("bus0", { value_type: "string" }),
 		field("bus1", { value_type: "string" }),
 		field("s_nom", { unit: "MVA", group: "capacity" }),
+		field("b", { unit: "S", group: "electrical" }),
 	],
 	generators: [field("p_nom", { unit: "MW", group: "capacity" })],
+	links: [
+		field("bus0", { value_type: "string" }),
+		field("bus1", { value_type: "string", display_name: "Bus 1" }),
+		field("p_nom", { unit: "MW", group: "capacity" }),
+	],
 };
+
+const PORTS: Record<string, (typeof BUS_PORTS)[]> = { links: [BUS_PORTS] };
 
 const FILLER = Array.from({ length: 25 }, (_, i) => ({
 	component_type: "Line",
@@ -108,8 +134,35 @@ const ROWS: Record<string, ComponentBody[]> = {
 			bus1: "Capital",
 			s_nom: 1490.4,
 		},
+		{
+			component_type: "Line",
+			name: "twins",
+			bus0: "Twin A",
+			bus1: "Twin B",
+			b: 0.0000123,
+		},
 	],
-	generators: [{ component_type: "Generator", name: "wind", p_nom: 100 }],
+	generators: [
+		{ component_type: "Generator", name: "wind", bus: "North", p_nom: 100 },
+	],
+	loads: [
+		...Array.from({ length: 30 }, (_, i) => ({
+			component_type: "Load",
+			name: `A${String(i).padStart(2, "0")}`,
+			bus: "South",
+		})),
+		{ component_type: "Load", name: "Capital", bus: "Capital" },
+	],
+	links: [
+		{
+			component_type: "Link",
+			name: "hvdc",
+			bus0: "North",
+			bus1: "South",
+			bus2: "Capital",
+			p_nom: 200,
+		},
+	],
 };
 
 let listed: URL[] = [];
@@ -139,7 +192,7 @@ beforeEach(() => {
 			url_token: String(params.type),
 			fields: FIELDS[String(params.type)] ?? [],
 			display: { glyph: "node", rank: 0, visibility: "always" },
-			port_families: [],
+			port_families: PORTS[String(params.type)] ?? [],
 			referenced_by: [],
 		})),
 		getListComponentsMockHandler(({ request, params }) => {
@@ -248,7 +301,7 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	const grid = await screen.findByRole("grid", { name: "Buses" });
 	expect(await within(grid).findByText("North")).toBeInTheDocument();
 	expect(within(grid).getByText("380")).toBeInTheDocument();
-	expect(within(grid).getByText("9.523")).toBeInTheDocument();
+	expect(within(grid).getByText("9.52257596986")).toBeInTheDocument();
 	expect(within(grid).getByText("v_nom kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
@@ -567,4 +620,186 @@ test("a line's menu has no Show in table", async () => {
 	expect(
 		within(menu).queryByRole("menuitem", { name: "Show in table" }),
 	).not.toBeInTheDocument();
+});
+
+test("a map click on a load named after a bus scrolls the Loads tab to the load", async () => {
+	// Arrange
+	const { router } = await openSplit();
+	await row("Buses", "Capital");
+	const scrolled = watchScroll();
+	const marker = (
+		mapDouble.sources.get("markers") as unknown as {
+			data: { features: DrawnFeature[] };
+		}
+	).data.features.find(
+		(f) => f.properties.bus === "Capital" && f.properties.type === "load",
+	);
+
+	// Act
+	click("markers", marker);
+
+	// Assert
+	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
+	const load = await row("Loads", "Capital");
+	expect(load).toHaveClass(PICKED_ROW);
+	const top = Number(/translateY\((\d+)/.exec(load.style.transform)?.[1]);
+	expect(top).toBeGreaterThan(0);
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
+	expect(router.state.location.search).toEqual({ selected: "loads/Capital" });
+});
+
+test("Back moves the table to the earlier selection's tab", async () => {
+	// Arrange
+	const { router } = await openSplit();
+	await row("Buses", "North");
+	click("buses", named("buses", "North"));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/North" }),
+	);
+	click("branch-lines", named("branches", "n-c"));
+	expect(await row("Lines", "n-c")).toHaveClass(PICKED_ROW);
+
+	// Act
+	await act(() => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(tab(/^Buses/)).toHaveAttribute("aria-pressed", "true"),
+	);
+	expect(await row("Buses", "North")).toHaveClass(PICKED_ROW);
+});
+
+test("a shared link opens Split on its selection's tab", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor:map-layout",
+		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
+	);
+	await act(() => useMapLayout.persist.rehydrate());
+
+	// Act
+	await openMap(`${NETWORK}/map?selected=lines%2Fn-c`);
+
+	// Assert
+	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
+	expect(await row("Lines", "n-c")).toHaveClass(PICKED_ROW);
+});
+
+test("a tab chosen after a selection stays until the selection changes", async () => {
+	// Arrange
+	await openSplit();
+	click("branch-lines", named("branches", "n-c"));
+	await row("Lines", "n-c");
+
+	// Act
+	await userEvent.click(tab(/^Generators/));
+
+	// Assert
+	expect(await row("Generators", "wind")).toBeInTheDocument();
+	expect(tab(/^Generators/)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("choosing one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
+	// Arrange
+	server.use(getGetNetworkMapMockHandler(TWINS));
+	const { router } = await openSplit();
+	await screen.findByRole("grid", { name: "Buses" });
+	click("buses", named("buses", "Twin A"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Twin B",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Twin B" }),
+	);
+	expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+});
+
+test("the name of a line between buses at one spot flies the map to that spot", async () => {
+	// Arrange
+	server.use(getGetNetworkMapMockHandler(TWINS));
+	await openSplit();
+	await userEvent.click(tab(/^Lines/));
+
+	// Act
+	await userEvent.click(
+		within(await row("Lines", "twins")).getByRole("button", { name: "twins" }),
+	);
+
+	// Assert
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
+		[
+			[12, 50],
+			[12, 50],
+		],
+		expect.anything(),
+	);
+});
+
+test("a link's extra ports get columns of their own, and a tiny value keeps its digits", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(await within(links).findByText("bus2")).toBeInTheDocument();
+	expect(within(links).getByText("Capital")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+
+	// Assert
+	expect(
+		within(await row("Lines", "twins")).getByText("0.0000123"),
+	).toBeInTheDocument();
+});
+
+test("the row menu opens from the keyboard, from its own cell", async () => {
+	// Arrange
+	await openSplit();
+	const north = await row("Buses", "North");
+	const name = within(north).getAllByRole("gridcell")[0] as HTMLElement;
+	name.focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowRight}{Enter}");
+
+	// Assert
+	expect(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Open in inspector",
+		}),
+	).toBeInTheDocument();
+});
+
+test("Columns hides and shows a column", async () => {
+	// Arrange
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	await within(grid).findByText("v_nom kV");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show v_nom" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(grid).queryByText("v_nom kV")).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
+
+	// Assert
+	expect(await within(grid).findByText("v_nom kV")).toBeInTheDocument();
 });
