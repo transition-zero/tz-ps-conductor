@@ -1116,11 +1116,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return _json_network_rename.read_aliases(self._root)
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
         records = self._iterate_readable_records(None)
         summaries = (build_network_summary(record) for record in records)
-        return build_summary_page(summaries, order, limit=limit, offset=offset)
+        return build_summary_page(summaries, order, search=search, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         records = sorted(self._iterate_readable_records(project), key=lambda record: record.key)

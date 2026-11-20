@@ -37,6 +37,22 @@ export interface DataGridSort {
 	direction: "asc" | "desc";
 }
 
+export const toGridSort = (sort: string | undefined): DataGridSort | null =>
+	sort
+		? sort.startsWith("-")
+			? { colId: sort.slice(1), direction: "desc" }
+			: { colId: sort, direction: "asc" }
+		: null;
+
+export const fromGridSort = <T extends string>(
+	sort: DataGridSort | null,
+	allowed: readonly T[],
+): T | undefined =>
+	allowed.find(
+		(value) =>
+			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
+	);
+
 interface DataGridProps<TRow> {
 	"aria-label": string;
 	columns: DataGridColumn<TRow>[];
@@ -178,6 +194,7 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
 					(({ api }: SelectionChangedEvent<TRow>) =>
@@ -219,8 +236,16 @@ export function DataGrid<TRow>({
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row.
-				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
+				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
+					if (
+						onSelectionChange &&
+						event instanceof KeyboardEvent &&
+						event.key === "Escape"
+					) {
+						api.deselectAll();
+						return;
+					}
 					if (
 						!(event instanceof KeyboardEvent) ||
 						event.key !== "Enter" ||
