@@ -231,6 +231,10 @@ msgstr "{label} · {tableLabel}"
 msgid "{label} · {words}"
 msgstr "{label} · {words}"
 
+#: src/features/components/components-page.tsx
+msgid "{label} could not be read"
+msgstr "{label} could not be read"
+
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
@@ -1224,6 +1228,10 @@ msgstr "Field"
 msgid "Filter input"
 msgstr "Filter input"
 
+#: src/features/components/type-list.tsx
+msgid "Filter types"
+msgstr "Filter types"
+
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
 msgstr "Filter versions"
@@ -1322,6 +1330,14 @@ msgstr "header “{0}” skipped"
 #: src/features/shell/help-menu.tsx
 msgid "Help and feedback"
 msgstr "Help and feedback"
+
+#: src/features/components/type-list.tsx
+msgid "Hide advanced fields"
+msgstr "Hide advanced fields"
+
+#: src/features/components/components-page.tsx
+msgid "Hide components list"
+msgstr "Hide components list"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -1724,6 +1740,10 @@ msgstr "No snapshot matches."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/components/type-list.tsx
+msgid "No type matches “{typed}”."
+msgstr "No type matches “{typed}”."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -2176,6 +2196,10 @@ msgstr "Shapes"
 msgid "Show all types"
 msgstr "Show all types"
 
+#: src/features/components/components-page.tsx
+msgid "Show components list"
+msgstr "Show components list"
+
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
@@ -2298,10 +2322,6 @@ msgstr "Technologies"
 #: src/features/networks/utils.ts
 msgid "Techs"
 msgstr "Techs"
-
-#: src/features/components/components-page.tsx
-msgid "The {lower} could not be read"
-msgstr "The {lower} could not be read"
 
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."

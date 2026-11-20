@@ -22,8 +22,9 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { componentRowsQueryOptions } from "@/features/components/components-page";
 import {
-	cleanup,
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -99,6 +100,8 @@ const CALLIOPE = [
 	type("tech_nodes", "TechNode", ["technologies", 20], 30, "always"),
 	type("globals", "Global", ["network", 30], 40, "on_expand"),
 ];
+
+const GENERIC = type("any", "Any", GRID, 1, "always").display;
 
 const COUNTS = {
 	buses: 20,
@@ -203,6 +206,18 @@ function listed() {
 		.map((link) => link.textContent);
 }
 
+function nestedUnder(label: string) {
+	const item = typeList()
+		.getByRole("link", { name: new RegExp(`^${label}\\s*\\d`) })
+		.closest("li");
+	const nested = item && within(item).queryByRole("list");
+	return nested
+		? within(nested)
+				.getAllByRole("link")
+				.map((link) => link.textContent)
+		: [];
+}
+
 test("/components lands on the first type the network holds, by section and rank", async () => {
 	// Arrange
 	arrange({ counts: { lines: 0, links: 4, generators: 2 } });
@@ -299,15 +314,128 @@ test("Advanced fields lists every type, a standard-type table indented after its
 		"Global constraints0",
 		"Shapes0",
 	]);
-	expect(typeList().getByRole("link", { name: /Line types/ })).toHaveAttribute(
-		"data-child",
-	);
-	expect(typeList().getByRole("link", { name: /^Lines/ })).not.toHaveAttribute(
-		"data-child",
-	);
+	expect(nestedUnder("Lines")).toEqual(["Line types0"]);
+	expect(nestedUnder("Transformers")).toEqual(["Transformer types0"]);
+	expect(nestedUnder("Links")).toEqual([]);
+	const hide = typeList().getByRole("button", {
+		name: "Hide advanced fields",
+	});
+	expect(hide).toHaveAttribute("aria-expanded", "true");
+
+	// Act
+	await userEvent.click(hide);
+
+	// Assert
 	expect(
 		typeList().getByRole("button", { name: "Advanced fields" }),
-	).toHaveAttribute("aria-expanded", "true");
+	).toHaveAttribute("aria-expanded", "false");
+	expect(typeList().queryByRole("link", { name: /^Shapes/ })).toBeNull();
+});
+
+test("a standard-type table opened from the URL is listed under its parent, though the network holds none of that parent", async () => {
+	// Arrange
+	arrange({ counts: { buses: 2 } });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/transformer_types`,
+	});
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Transformer types" });
+	expect(listed()).toEqual([
+		"Buses2",
+		"Lines0",
+		"Transformers0",
+		"Transformer types0",
+		"Generators0",
+		"Loads0",
+		"Storage units0",
+		"Carriers0",
+		"Global constraints0",
+	]);
+	expect(nestedUnder("Transformers")).toEqual(["Transformer types0"]);
+});
+
+test("Advanced fields is not offered when the only type behind it is the one open", async () => {
+	// Arrange
+	arrange({ framework: "calliope", types: CALLIOPE, counts: { nodes: 2 } });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/globals` });
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Globals" });
+	expect(listed()).toContain("Globals0");
+	expect(
+		typeList().queryByRole("button", { name: /advanced fields/i }),
+	).toBeNull();
+});
+
+test("Filter types lists the types whose name matches, from behind Advanced fields too, and says when none does", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	const filter = typeList().getByRole("searchbox", { name: "Filter types" });
+
+	// Act
+	await userEvent.type(filter, "LINE");
+
+	// Assert
+	expect(listed()).toEqual(["Lines0", "Line types0"]);
+	expect(typeList().queryByRole("button", { name: "Branches" })).toBeNull();
+
+	// Act
+	await userEvent.clear(filter);
+	await userEvent.type(filter, "p_nom");
+
+	// Assert
+	expect(typeList().queryAllByRole("link")).toEqual([]);
+	expect(typeList().getByText("No type matches “p_nom”.")).toBeVisible();
+
+	// Act
+	await userEvent.clear(filter);
+
+	// Assert
+	expect(listed()).toContain("Carriers6");
+});
+
+test("Hide components list folds the list away until Show components list, and it stays hidden on another type", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/buses`,
+	});
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Hide components list" }),
+	);
+
+	// Assert
+	expect(
+		screen.queryByRole("navigation", { name: "Component types" }),
+	).toBeNull();
+
+	// Act
+	await act(() => router.navigate({ href: NETWORK }));
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/components/generators` }),
+	);
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Generators" });
+	expect(
+		screen.queryByRole("navigation", { name: "Component types" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show components list" }),
+	);
+
+	// Assert
+	expect(listed()).toContain("Generators20");
 });
 
 test("a section's header folds its types away and back", async () => {
@@ -369,29 +497,65 @@ test("a type behind Advanced fields that the URL opens is listed", async () => {
 });
 
 test.each([
-	["PyPSA", "pypsa", PYPSA],
-	["Calliope", "calliope", CALLIOPE],
-])("every type of a %s network opens", async (_, framework, types) => {
-	// Arrange
-	arrange({ framework, types });
+	...PYPSA.map(
+		({ url_token }) => ["PyPSA", url_token, "pypsa", PYPSA] as const,
+	),
+	...CALLIOPE.map(
+		({ url_token }) => ["Calliope", url_token, "calliope", CALLIOPE] as const,
+	),
+])(
+	"a %s network's %s open with their own rows",
+	async (_, token, framework, types) => {
+		// Arrange
+		arrange({ framework, types });
+		const declared = (type: string) => {
+			if (!types.some(({ url_token }) => url_token === type)) {
+				throw HttpResponse.json(
+					{ title: "Not Found", status: 404, detail: `No type ${type}.` },
+					{ status: 404 },
+				);
+			}
+			return type;
+		};
+		server.use(
+			getListComponentsMockHandler(({ params }) => ({
+				version_id: "v7",
+				items: [
+					{
+						component_type: "Any",
+						name: `${declared(String(params.type))} row`,
+					},
+				],
+				total: 1,
+				limit: null,
+				offset: 0,
+			})),
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: "Any",
+				url_token: declared(String(params.type)),
+				display: GENERIC,
+				fields: [],
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
 
-	for (const { url_token } of types) {
 		// Act
 		await renderWithRouter({
-			initialLocation: `${NETWORK}/components/${url_token}`,
+			initialLocation: `${NETWORK}/components/${token}`,
 		});
 
 		// Assert
 		const heading = await screen.findByRole("heading", { level: 1 });
+		const table = screen.getByRole("region", {
+			name: heading.textContent ?? "",
+		});
+		expect(await within(table).findByText(`${token} row`)).toBeVisible();
 		expect(typeList().getByRole("link", { current: "page" })).toHaveTextContent(
 			heading.textContent ?? "",
 		);
-		expect(
-			screen.queryByRole("heading", { name: "Page not found" }),
-		).toBeNull();
-		cleanup();
-	}
-});
+	},
+);
 
 test("a Calliope network's list holds its own sections", async () => {
 	// Arrange
@@ -479,7 +643,7 @@ test("a read that failed says so in the card, and Try again reads it again", asy
 		await within(table).findByText("The store did not answer."),
 	).toBeVisible();
 	expect(within(table).getByRole("alert")).toHaveTextContent(
-		"The generators could not be read",
+		"Generators could not be read",
 	);
 
 	// Act
@@ -491,6 +655,124 @@ test("a read that failed says so in the card, and Try again reads it again", asy
 	// Assert
 	await waitFor(() => expect(within(table).queryByRole("alert")).toBeNull());
 	expect(await within(table).findByText("G1")).toBeVisible();
+});
+
+test("a rows read that fails after it once answered keeps its rows and says nothing", async () => {
+	// Arrange
+	let answer = 200;
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			answer === 503
+				? HttpResponse.json(
+						{ title: "Unavailable", status: 503, detail: "Gone." },
+						{ status: 503 },
+					)
+				: HttpResponse.json({
+						version_id: "v7",
+						items: [{ component_type: "Generator", name: "G1" }],
+						total: 1,
+						limit: null,
+						offset: 0,
+					}),
+		),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	const table = await screen.findByRole("region", { name: "Generators" });
+	expect(await within(table).findByText("G1")).toBeVisible();
+
+	// Act
+	answer = 503;
+	await act(async () => {
+		await queryClient.refetchQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+		});
+		// React Query tells its observers on a zero timeout.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+
+	// Assert
+	expect(
+		queryClient.getQueryState(
+			componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+		)?.status,
+	).toBe("error");
+	expect(within(table).queryByRole("alert")).toBeNull();
+	expect(within(table).getByText("G1")).toBeVisible();
+});
+
+test("a failed read of the type's fields says so, and Try again reads only the fields again", async () => {
+	// Arrange
+	let fieldsFail = true;
+	let fieldReads = 0;
+	let rowReads = 0;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			fieldReads += 1;
+			if (fieldsFail) {
+				throw HttpResponse.json(
+					{ title: "Unavailable", status: 503, detail: "No fields today." },
+					{ status: 503 },
+				);
+			}
+			return {
+				component_type: "Generator",
+				url_token: String(params.type),
+				display: GENERIC,
+				fields: [],
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+		getListComponentsMockHandler(() => {
+			rowReads += 1;
+			return {
+				version_id: "v7",
+				items: [{ component_type: "Generator", name: "G1" }],
+				total: 1,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	const table = await screen.findByRole("region", { name: "Generators" });
+	expect(await within(table).findByText("No fields today.")).toBeVisible();
+	expect(within(table).getByRole("alert")).toHaveTextContent(
+		"Generators could not be read",
+	);
+	const [fieldsBefore, rowsBefore] = [fieldReads, rowReads];
+
+	// Act
+	fieldsFail = false;
+	await userEvent.click(
+		within(table).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(await within(table).findByText("G1")).toBeVisible();
+	expect(fieldReads).toBe(fieldsBefore + 1);
+	expect(rowReads).toBe(rowsBefore);
+});
+
+test("a framework that declares no types shows Page not found for /components", async () => {
+	// Arrange
+	arrange({ types: [], counts: {} });
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(`${NETWORK}/components`);
+	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
 test("an earlier version's page lists that version's counts", async () => {

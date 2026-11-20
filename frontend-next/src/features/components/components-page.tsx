@@ -9,11 +9,15 @@ import {
 import { type CSSProperties, useId, useMemo } from "react";
 import { DataGrid, type DataGridColumn } from "@/components/data-grid";
 import { TypeList } from "@/features/components/type-list";
+import { useTypeListHidden } from "@/features/components/use-type-list-hidden";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
+import { PanelLeftCloseIcon, PanelLeftIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export function componentRowsQueryOptions(
@@ -65,8 +69,11 @@ export function ComponentsPage({
 	const counts = network.data?.component_counts ?? {};
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
-	const lower = label.toLowerCase();
-	const error = rows.error ?? description.error;
+	const failed =
+		(rows.data === undefined && rows.isError) ||
+		(description.data === undefined && description.isError);
+	const listHidden = useTypeListHidden((state) => state.hidden);
+	const toggleList = useTypeListHidden((state) => state.toggle);
 	const columns = useMemo(
 		() => gridColumns(description.data?.fields ?? []),
 		[description.data],
@@ -79,35 +86,63 @@ export function ComponentsPage({
 					"--components-height": "calc(100svh - var(--shell-height))",
 				} as CSSProperties
 			}
-			className="flex flex-1 flex-col lg:h-(--components-height) lg:flex-none lg:flex-row"
+			className="flex flex-1 flex-col gap-3 pt-4 lg:h-(--components-height) lg:flex-none lg:flex-row lg:pe-4"
 		>
-			<TypeList
-				project={project}
-				name={name}
-				version={version ?? null}
-				type={type}
-				declared={types.data?.items ?? []}
-				counts={counts}
-			/>
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col p-3">
+			{!listHidden && (
+				<TypeList
+					project={project}
+					name={name}
+					version={version ?? null}
+					type={type}
+					declared={types.data?.items ?? []}
+					counts={counts}
+				/>
+			)}
+			<div
+				className={cn(
+					"flex h-(--components-height) min-h-0 min-w-0 shrink-0 flex-col px-4 pb-4 lg:h-auto lg:flex-1 lg:pe-0",
+					listHidden ? "lg:ps-4" : "lg:ps-0",
+				)}
+			>
 				<Card
 					aria-labelledby={title}
-					aria-busy={!error && (rows.isPending || description.isPending)}
-					className="min-h-0 flex-1 rounded-xl"
+					aria-busy={!failed && (rows.isPending || description.isPending)}
+					className="min-h-0 flex-1"
 				>
-					<div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-						{summary && <ComponentGlyph glyph={summary.display.glyph} />}
-						<h1 id={title} className="text-sm font-semibold">
-							{label}
-						</h1>
-						<span className="text-xs text-muted-foreground tabular-nums">
-							{i18n.number(counts[type] ?? 0)}
-						</span>
+					<div className="flex h-12 shrink-0 items-center gap-3 border-b px-3">
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={
+								listHidden ? t`Show components list` : t`Hide components list`
+							}
+							title={
+								listHidden ? t`Show components list` : t`Hide components list`
+							}
+							onClick={toggleList}
+							className="text-muted-foreground"
+						>
+							{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
+						</Button>
+						<span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />
+						<div className="flex min-w-0 items-center gap-2">
+							{summary && <ComponentGlyph glyph={summary.display.glyph} />}
+							<h1 id={title} className="truncate text-sm font-semibold">
+								{label}
+							</h1>
+							<span className="text-xs text-muted-foreground tabular-nums">
+								{i18n.number(counts[type] ?? 0)}
+							</span>
+						</div>
 					</div>
-					{error ? (
+					{failed ? (
 						<ReadFailed
-							title={t`The ${lower} could not be read`}
-							error={error}
+							title={t`${label} could not be read`}
+							error={
+								rows.data === undefined && rows.isError
+									? rows.error
+									: description.error
+							}
 							onRetry={() => {
 								if (rows.isError) void rows.refetch();
 								if (description.isError) void description.refetch();

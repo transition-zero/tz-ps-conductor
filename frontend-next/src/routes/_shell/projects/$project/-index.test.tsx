@@ -356,6 +356,34 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	).toHaveTextContent(/^7$/);
 });
 
+test("a count opens its type, but a type the network does not hold, as a Calliope network's buses, is a plain number", async () => {
+	// Arrange
+	networks = [
+		network("pypsa", 0, { component_counts: { buses: 5 } }),
+		network("calliope", 1, {
+			framework: "calliope",
+			component_counts: { nodes: 3, techs: 4 },
+		}),
+	];
+
+	// Act
+	await openPage();
+
+	// Assert
+	const buses = await screen.findByTestId(
+		gridTestId.cell("Aurelia/pypsa", "buses"),
+	);
+	expect(within(buses).getByRole("link", { name: "5" })).toHaveAttribute(
+		"href",
+		"/projects/Aurelia/networks/pypsa/components/buses",
+	);
+	for (const type of ["buses", "lines", "generators"]) {
+		const cell = screen.getByTestId(gridTestId.cell("Aurelia/calliope", type));
+		expect(cell).toHaveTextContent(/^0$/);
+		expect(within(cell).queryByRole("link")).toBeNull();
+	}
+});
+
 test("the ⓘ on a row opens Quick look over the project's page, and its Project link closes it", async () => {
 	// Arrange
 	networks = [

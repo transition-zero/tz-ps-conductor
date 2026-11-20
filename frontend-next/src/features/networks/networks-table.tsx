@@ -68,6 +68,7 @@ function CountCell({ data, value, column }: Cell<number>) {
 	const { t, i18n } = useLingui();
 	const type = column?.getColId();
 	if (!data || !type) return null;
+	if (!(type in data.component_counts)) return i18n.number(value ?? 0);
 	const titles: Record<string, string> = {
 		buses: t`Open buses`,
 		lines: t`Open lines`,

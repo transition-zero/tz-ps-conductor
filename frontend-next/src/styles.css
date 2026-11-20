@@ -70,6 +70,7 @@
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 	--animate-underline-in: underline-in 280ms var(--ease-out-quint);
+	--animate-type-reveal: type-reveal 1600ms ease-out;
 	--color-type-node: #475569;
 	--color-type-line: #a8a29e;
 	--color-type-link: #1f8a80;
@@ -91,6 +92,13 @@
 		from {
 			transform: scaleX(0.3);
 			opacity: 0.4;
+		}
+	}
+
+	@keyframes type-reveal {
+		0%,
+		45% {
+			background-color: color-mix(in srgb, var(--brand) 12%, transparent);
 		}
 	}
 }
