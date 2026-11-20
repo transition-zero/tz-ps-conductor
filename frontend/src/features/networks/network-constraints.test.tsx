@@ -1,6 +1,6 @@
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
@@ -146,6 +146,33 @@ test("a network with no constraints says so and offers Add constraint", async ()
 	expect(section.getByText(/No constraints/)).toBeInTheDocument();
 	expect(section.getByRole("button", { name: "Add constraint" })).toBeEnabled();
 });
+
+test.each([
+	["PyPSA", "e.g. sum(Generator.p_nom) <= 200"],
+	["Calliope", "e.g. sum(Tech.flow_out) <= 60000"],
+	["OSeMOSYS", null],
+])(
+	"on a %s network the empty expression box shows its framework's example, if any",
+	async (framework, example) => {
+		// Arrange
+		const state = serveConstraints(undefined);
+		state.network = { ...state.network, framework };
+		const section = await openPage();
+
+		// Act
+		await userEvent.click(
+			section.getByRole("button", { name: "Add constraint" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Add constraint",
+		});
+		expect(
+			within(dialog).getByLabelText("Expression").getAttribute("placeholder"),
+		).toBe(example);
+	},
+);
 
 test("Add constraint writes the whole list with the version's If-Match, titled by what it adds", async () => {
 	// Arrange
@@ -778,7 +805,7 @@ test("a constraint save reports success only once the moved draft is stored", as
 
 	// Assert
 	expect(
-		storedInIndexedDb("composer", "drafts", "Iberia 2035/iberia-base"),
+		storedInIndexedDb("conductor", "drafts", "Iberia 2035/iberia-base"),
 	).toMatchObject({ baseVersion: "v-8" });
 });
 

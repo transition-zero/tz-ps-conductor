@@ -1,6 +1,6 @@
 # Frontend next
 
-Composer's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
+Conductor's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
 comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 
 **Done = `make -C frontend-next check` is green** (lint, typecheck, test, build).

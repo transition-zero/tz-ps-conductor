@@ -32,8 +32,8 @@ from tz_ps_models import ImportOutcome, ImportStatus
 from tz_ps_ports import SolverDependencies
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
-from tz_ps_composer import ImportStagingSpace, NetworkImports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import ImportStagingSpace, NetworkImports, Project
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_series_staging_space,
     get_warehouse,
@@ -124,7 +124,7 @@ def main(state_dir: Path, *, after_save: bool) -> None:
         PROJECT,
         NETWORK,
         [FIXTURE.read_bytes()],
-        framework="pypsa",
+        file_format="pypsa-netcdf",
         file_name=FIXTURE.name,
         max_bytes=1 << 30,
     )

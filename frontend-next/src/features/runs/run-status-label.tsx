@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Run } from "@tz-ps-composer/sdk/generated/model";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useState } from "react";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 

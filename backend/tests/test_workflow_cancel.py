@@ -22,9 +22,9 @@ from tz_ps_testing.workflow_runs import (
 from tz_ps_workflow import Output, Var, Workflow
 from tz_ps_workflow.steps import SolveResult, load, save, solve
 
-from tz_ps_composer import dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -77,7 +77,7 @@ def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step
     base = _save_enough_supply()
     workflow = (
         Workflow("solve-and-save")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))

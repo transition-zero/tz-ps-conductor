@@ -63,12 +63,29 @@
 	--shadow-menu: var(--menu-shadow);
 }
 
-/* The same in both modes: the easing curves and animations Tailwind has no utility for. */
+/* The same in both modes: the easing curves and animations Tailwind has no utility for,
+   and the colour of each component type's glyph. */
 @theme {
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 	--animate-underline-in: underline-in 280ms var(--ease-out-quint);
+	--color-type-node: #475569;
+	--color-type-line: #a8a29e;
+	--color-type-link: #1f8a80;
+	--color-type-transformer: #b06a3e;
+	--color-type-generator: #d29a2e;
+	--color-type-load: #c9566f;
+	--color-type-storage-unit: #6f63d9;
+	--color-type-store: #3a88c4;
+	--color-type-carrier: #8a8f3c;
+	--color-type-constraint: #8d5a97;
+	--color-type-shape: #7a8a99;
+	--color-type-standard-type: #a1887f;
+	--color-type-shunt: #5f7d4e;
+	--color-type-process: #b5704f;
+	--color-type-technology: #2f9e5b;
+	--color-type-generic: #94a3b8;
 
 	@keyframes underline-in {
 		from {

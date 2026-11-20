@@ -2,16 +2,18 @@ import { Menu } from "@base-ui/react/menu";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -56,9 +58,11 @@ function Switcher({
 	onIntent,
 	children,
 	footer,
+	title,
 }: {
 	trigger: ReactNode;
 	label: string;
+	title?: string;
 	className?: string;
 	search?: string;
 	query: { value: string; onValueChange: (value: string) => void };
@@ -73,6 +77,7 @@ function Switcher({
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					aria-label={label}
+					title={title}
 					onPointerEnter={onIntent}
 					onFocus={onIntent}
 					className={cn(
@@ -317,20 +322,39 @@ function VersionItem({
 	version,
 	link,
 	mark,
+	changes,
 }: {
 	version: NetworkVersion;
 	link: ReactElement;
 	mark?: ReactNode;
+	changes?: ReactElement;
 }) {
 	const { t, i18n } = useLingui();
+	const number = i18n.number(version.version_number);
+	const { title } = version;
 	return (
-		<DropdownMenuItem render={link}>
-			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
-				{t`v${i18n.number(version.version_number)}`}
-			</span>
-			<span className="min-w-0 flex-1 truncate">{version.title}</span>
-			{mark}
-		</DropdownMenuItem>
+		<div className="group/row relative w-0 min-w-full">
+			<DropdownMenuItem render={link}>
+				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+					{t`v${number}`}
+				</span>
+				<span className="min-w-0 flex-1 truncate">{version.title}</span>
+				{mark}
+				{changes !== undefined && <span aria-hidden className={CHANGES_SLOT} />}
+			</DropdownMenuItem>
+			{changes !== undefined && (
+				<DropdownMenuItem
+					aria-label={t`Changes in v${number}, ${title}`}
+					render={changes}
+					className={cn(
+						"absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs",
+						CHANGES_REVEAL,
+					)}
+				>
+					{t`Changes`}
+				</DropdownMenuItem>
+			)}
+		</div>
 	);
 }
 
@@ -359,6 +383,12 @@ function VersionList({
 		)
 		.slice(-8)
 		.reverse();
+	const changesOf = (version: NetworkVersion) => {
+		const pair = changesPair(data.items, version.version_id);
+		return pair === null ? undefined : (
+			<Link {...changesLink(project, name, pair)} />
+		);
+	};
 	return (
 		<>
 			{latest && (
@@ -381,6 +411,7 @@ function VersionList({
 									{...placeLink(project, name, version.version_id, place)}
 								/>
 							}
+							changes={changesOf(version)}
 							mark={
 								version.version_id === readOnly?.version_id && (
 									<span className="text-xs text-muted-foreground">{t`viewing`}</span>
@@ -421,18 +452,23 @@ export function VersionBadge({
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
+	const title = locked ? readOnly.title || undefined : undefined;
+	const shown = i18n.number(number);
 
 	return (
 		<Switcher
-			label={t`Version ${i18n.number(number)}, open versions`}
+			label={
+				locked
+					? t`Version ${shown}, read-only, open versions`
+					: t`Version ${shown}, open versions`
+			}
+			title={title}
 			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span>
-						{locked
-							? t`V${i18n.number(number)} · Read-only`
-							: t`V${i18n.number(number)}`}
+					<span className="max-w-60 truncate">
+						{title === undefined ? t`V${shown}` : t`V${shown} · ${title}`}
 					</span>
 					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
 				</>
@@ -457,6 +493,7 @@ export function VersionBadge({
 									<Link
 										to="/projects/$project/networks/$name/versions"
 										params={{ project, name }}
+										search={readOnly ? { version: readOnly.version_id } : {}}
 									/>
 								),
 							},

@@ -4,7 +4,7 @@ import {
 	getGetNetworkSuspenseQueryOptions,
 	getGetNetworkVersionSuspenseQueryOptions,
 	getListNetworkVersionsSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { NetworkConstraints } from "#/features/networks/network-constraints";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";

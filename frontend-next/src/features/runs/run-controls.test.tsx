@@ -1,17 +1,17 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { Run, RunStatus } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Run, RunStatus } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCancelRunMockHandler,
 	getGetRunResponseMock,
 	getListRunsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -409,7 +409,7 @@ test("a cancel being sent cannot be confirmed again, and its dialog stays open u
 	expect(cancelled).toEqual(["r1"]);
 });
 
-test("the ⋯ menu's items are disabled", async () => {
+test("the ⋯ menu lists the network's actions, with Move to project… and Export netCDF disabled", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 
@@ -422,11 +422,17 @@ test("the ⋯ menu's items are disabled", async () => {
 
 	// Assert
 	expect(items.map((item) => item.textContent)).toEqual([
+		"Rename…",
 		"Make a copy…",
-		"Move to project…",
+		"Move to project…Coming soon",
 		"Export netCDF",
+		"Delete…",
 	]);
-	for (const item of items) {
-		expect(item).toHaveAttribute("aria-disabled", "true");
-	}
+	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
+		null,
+		null,
+		"true",
+		"true",
+		null,
+	]);
 });

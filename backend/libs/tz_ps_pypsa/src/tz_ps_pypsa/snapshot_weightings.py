@@ -29,6 +29,10 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
     frame = getattr(pypsa_network, "snapshot_weightings", None)
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return
+    # A model without timesteps keeps PyPSA's row for the default "now" snapshot, and every
+    # weighting in that row would read as left out.
+    if not base_model.timesteps:
+        return
     kept: dict[str, list[float]] = {}
     for name, position in _build_column_positions(frame.columns).items():
         values = frame.iloc[:, position].tolist()

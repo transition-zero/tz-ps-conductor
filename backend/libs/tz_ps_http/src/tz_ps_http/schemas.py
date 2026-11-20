@@ -18,11 +18,13 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind, find_measure
+from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
@@ -42,6 +44,8 @@ from tz_ps_models import (
     SeriesSupport,
     StepStatus,
     StorableText,
+    TypeGlyph,
+    TypeVisibility,
     ValueType,
     WorkflowRunStatus,
     validate_addressable_name,
@@ -51,13 +55,14 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -200,11 +205,19 @@ class Project(BaseModel):
 
 class ProjectSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    FEWEST_NETWORKS_FIRST = "network_count"
+    MOST_NETWORKS_FIRST = "-network_count"
+    LAST_UPDATED_LAST = "last_updated_at"
     LAST_UPDATED_FIRST = "-last_updated_at"
 
 
 class NetworkSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 
@@ -734,9 +747,23 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
 
 
 class NewerRelease(BaseModel):
@@ -751,11 +778,18 @@ class AppVersion(BaseModel):
     newer_release: NewerRelease | None
 
 
+class ComponentTypeDisplay(BaseModel):
+    glyph: TypeGlyph
+    rank: int
+    visibility: TypeVisibility
+
+
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
     field_count: int
+    display: ComponentTypeDisplay
 
 
 class ComponentTypeSummaryPage(BaseModel):
@@ -857,6 +891,7 @@ class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
+    display: ComponentTypeDisplay
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]
@@ -913,6 +948,7 @@ class NetworkImport(BaseModel):
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None
@@ -923,6 +959,23 @@ class NetworkImport(BaseModel):
     network: Network | None = None
     warnings: list[WriteWarning]
     dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    has_file: bool
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):

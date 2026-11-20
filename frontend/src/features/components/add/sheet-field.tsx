@@ -1,7 +1,7 @@
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
 import {
 	type ClipboardEvent,
@@ -12,7 +12,15 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { HelpPopover } from "#/features/forms/help";
+import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
 import {
 	InputGroup,
@@ -51,6 +59,7 @@ export function SheetRow({
 	required = false,
 	hint,
 	invalid,
+	help,
 	after,
 	children,
 }: {
@@ -60,12 +69,13 @@ export function SheetRow({
 	required?: boolean;
 	hint?: string;
 	invalid: boolean;
+	help?: ReactNode;
 	after?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<Field data-invalid={invalid} className="gap-1.5">
-			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
 				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
 					{required && (
@@ -74,6 +84,8 @@ export function SheetRow({
 						</span>
 					)}
 				</FieldLabel>
+				{/* The 24px button would otherwise make this line taller than its label. */}
+				{help && <span className="-my-1 flex">{help}</span>}
 				{(attribute !== undefined || hint !== undefined) && (
 					<span className="text-muted-foreground/70 text-xs">
 						{[attribute, hint].filter(Boolean).join(" · ")}
@@ -268,6 +280,80 @@ function CellControl({
 	);
 }
 
+// `count` is the length of the series the sheet holds, undefined while it holds none.
+export interface SheetSeries {
+	count: number | undefined;
+	onLoad: () => void;
+	onCopy: () => void;
+	onRemove: () => void;
+}
+
+function AddSeriesMenu({
+	id,
+	field,
+	series,
+}: {
+	id: string | undefined;
+	field: FieldDescription;
+	series: SheetSeries;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						id={id}
+						type="button"
+						variant="outline"
+						size="icon-xs"
+						aria-label={`Add series for ${field.display_name}`}
+						title="Add series"
+						className="mt-0.5 shrink-0"
+					/>
+				}
+			>
+				<PlusIcon />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="min-w-48">
+				<DropdownMenuItem onClick={series.onLoad}>
+					Load from CSV…
+				</DropdownMenuItem>
+				<DropdownMenuItem onClick={series.onCopy}>
+					Copy from another series…
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function HeldSeries({
+	id,
+	field,
+	count,
+	onRemove,
+}: {
+	id: string;
+	field: FieldDescription;
+	count: number;
+	onRemove: () => void;
+}) {
+	return (
+		<div className="flex h-7 items-center justify-between gap-2 rounded-md border bg-muted/40 ps-2.5">
+			<span className="truncate">Series of {plural(count, "value")}</span>
+			<Button
+				id={id}
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				aria-label={`Remove series for ${field.display_name}`}
+				onClick={onRemove}
+			>
+				<XIcon />
+			</Button>
+		</div>
+	);
+}
+
 // `perName` holds a cell per name once the field takes separate values; `onSeparate`
 // is absent while there is only one name.
 export function SheetField({
@@ -279,6 +365,7 @@ export function SheetField({
 	helpers,
 	helperContext,
 	onSeparate,
+	series,
 }: {
 	scope: NetworkScope;
 	field: FieldDescription;
@@ -288,6 +375,7 @@ export function SheetField({
 	helpers: readonly FieldHelper[];
 	helperContext: FieldHelperContext;
 	onSeparate: ((separate: boolean) => void) | undefined;
+	series?: SheetSeries;
 }) {
 	const id = `add-component-${field.name}`;
 	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
@@ -298,12 +386,73 @@ export function SheetField({
 			type="button"
 			variant="link"
 			aria-label={`${separate ? "Single value" : "Separate values"} for ${field.display_name}`}
-			className="h-auto self-end p-0 text-xs"
+			className="ms-auto h-auto p-0 text-xs"
 			onClick={() => onSeparate(!separate)}
 		>
 			{separate ? "Single value" : "Separate values"}
 		</Button>
 	);
+	const held = series?.count;
+	const seriesOnly = field.series_support === "required";
+	const menu = series !== undefined && held === undefined && (
+		<AddSeriesMenu
+			id={seriesOnly ? id : undefined}
+			field={field}
+			series={series}
+		/>
+	);
+	const after = held === undefined && !seriesOnly ? toggle : undefined;
+	const control =
+		perName === undefined ? (
+			<FieldControl error={shared.error} warning={shared.warning}>
+				<CellControl
+					id={id}
+					scope={scope}
+					field={field}
+					targets={targets}
+					cell={shared}
+					helpers={helpers}
+					helperContext={helperContext}
+				/>
+			</FieldControl>
+		) : (
+			<div className="flex flex-col gap-1">
+				{perName.map((cell) => (
+					<div
+						key={cell.id}
+						className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+					>
+						<label
+							htmlFor={cellId(cell)}
+							className="truncate text-muted-foreground text-xs"
+						>
+							{cell.name}
+						</label>
+						<FieldControl
+							error={cell.error}
+							warning={cell.warning ?? shared.warning}
+						>
+							<CellControl
+								id={cellId(cell)}
+								label={`${field.display_name} for ${cell.name}`}
+								scope={scope}
+								field={field}
+								targets={targets}
+								cell={cell}
+								helpers={[]}
+								helperContext={helperContext}
+								onPaste={(event) => {
+									const lines = pastedColumn(event);
+									if (lines !== undefined && lines.length > 0) {
+										cell.onPaste(lines);
+									}
+								}}
+							/>
+						</FieldControl>
+					</div>
+				))}
+			</div>
+		);
 	return (
 		<SheetRow
 			label={field.display_name}
@@ -313,57 +462,31 @@ export function SheetField({
 			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
-			after={toggle}
-		>
-			{perName === undefined ? (
-				<FieldControl error={shared.error} warning={shared.warning}>
-					<CellControl
-						id={id}
-						scope={scope}
-						field={field}
-						targets={targets}
-						cell={shared}
-						helpers={helpers}
-						helperContext={helperContext}
+			help={
+				field.description ? (
+					<HelpPopover
+						label={field.display_name}
+						name={field.name}
+						description={field.description}
 					/>
-				</FieldControl>
-			) : (
-				<div className="flex flex-col gap-1">
-					{perName.map((cell) => (
-						<div
-							key={cell.id}
-							className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
-						>
-							<label
-								htmlFor={cellId(cell)}
-								className="truncate text-muted-foreground text-xs"
-							>
-								{cell.name}
-							</label>
-							<FieldControl
-								error={cell.error}
-								warning={cell.warning ?? shared.warning}
-							>
-								<CellControl
-									id={cellId(cell)}
-									label={`${field.display_name} for ${cell.name}`}
-									scope={scope}
-									field={field}
-									targets={targets}
-									cell={cell}
-									helpers={[]}
-									helperContext={helperContext}
-									onPaste={(event) => {
-										const lines = pastedColumn(event);
-										if (lines !== undefined && lines.length > 0) {
-											cell.onPaste(lines);
-										}
-									}}
-								/>
-							</FieldControl>
-						</div>
-					))}
+				) : undefined
+			}
+			after={after}
+		>
+			{series !== undefined && held !== undefined ? (
+				<HeldSeries
+					id={id}
+					field={field}
+					count={held}
+					onRemove={series.onRemove}
+				/>
+			) : menu ? (
+				<div className="flex items-start gap-2">
+					{!seriesOnly && <div className="min-w-0 flex-1">{control}</div>}
+					{menu}
 				</div>
+			) : seriesOnly ? null : (
+				control
 			)}
 		</SheetRow>
 	);

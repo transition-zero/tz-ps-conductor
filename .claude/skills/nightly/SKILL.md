@@ -194,7 +194,8 @@ Report only: this phase changes nothing on GitHub except the checklist comment. 
    deletes a branch.
 3. **Epics to tidy:** an open issue labelled `epic` whose sub-issues are all closed (close
    the epic?), and one whose first sub-issue's PR has merged while its body still holds the
-   design rather than "The design is `docs/specs/<file>` on `main`" (run `/epic sync <n>`).
+   design rather than "The design is `docs/specs/<file>` on `main`" (run
+   `/tz-skills:epic sync <n>`).
 
 Each finding is an item in the checklist (Phase 4).
 

@@ -107,7 +107,7 @@ depend on its third-party library (decision 4).
   has custom constraints. The stored outputs in the file are still the ones that Composer
   solved.
 - **A Calliope file cannot give back the constraints as Composer wrote them.** The
-  compiler renames each constraint to `composer_{index}` and rewrites its expression as
+  compiler renames each constraint to `conductor_{index}` and rewrites its expression as
   Calliope maths (`_custom_constraints.py:121`). No import code reads that maths back.
   Decision 10 settles it.
 - **The import job stores the framework, not a format.** The import tables have a
@@ -156,7 +156,7 @@ depend on its third-party library (decision 4).
 "network_files": {
   "is_available": true,
   "reason": "configured",
-  "detail": "This server reads and writes these network files.",
+  "detail": "This server can import or export each of these network files.",
   "formats": [
     { "format": "pypsa-netcdf", "framework": "PyPSA", "title": "PyPSA NetCDF",
       "file_extension": ".nc", "can_import": true, "can_export": true }
@@ -305,8 +305,9 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 
 - Every stored input, every series, and the timesteps. The timesteps are dates when every
   stored timestep parses as a date, and text when one does not.
-- The custom constraints, in `meta["composer"]["constraints"]`, where the import reads
-  them. PyPSA itself does not apply them (see above).
+- The custom constraints, in `meta["conductor"]["constraints"]`, where the import reads
+  them; it reads a file from before the rename's `meta["composer"]` when `conductor` is
+  absent. PyPSA itself does not apply them (see above).
 - For a solved version, the outputs (such as `p_nom_opt` and `p`) and the objective. The
   writer of the third-party `pypsa` library keeps `_objective` (`pypsa/network/io.py:1563`
   in PyPSA 1.4.0). The import already leaves out output attributes
@@ -318,11 +319,18 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 **Decided:** A, by @thomaschristopherking ([answers](https://github.com/transition-zero/tz-ps-composer/issues/1659#issuecomment-6802824542)).
 
 - The inputs, and the custom constraints in two forms:
-  - As the `composer_constraints` maths, so a Calliope user who solves the file gets the
+  - As the `conductor_constraints` maths, so a Calliope user who solves the file gets the
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
-    with `meta`. The import reads the text, and leaves out the `composer_constraints`
-    maths and its `composer_*` lookup inputs.
+    with `meta`. The import reads the text, and leaves out the `conductor_constraints`
+    maths and its `conductor_*` lookup inputs. It reads the constraints only while the file
+    still applies that maths, because the attribute outlives an edit that removes it. The
+    `composer_constraints` maths and `composer_*` lookups of a file from before the rename
+    are left out with a warning.
+- The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
+  such as `2005-01-01T00:00:00` comes back from a date as `2005-01-01 00:00:00`; the import
+  takes the labels the attribute kept while each one still names the date the file holds.
+  The export refuses, as `INVALID`, a timestep that is not a date at all.
 - The constraint compiler (`compile_constraints`, `build_constraint_math`,
   `build_constraint_data`, `_constraint_maths.py`) and the model build (`_read_model`,
   `solve.py:327-342`) move from `tz_ps_solver_calliope` into `tz_ps_files_calliope`. That
@@ -337,11 +345,14 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 **Decided:** A, by @thomaschristopherking ([answers](https://github.com/transition-zero/tz-ps-composer/issues/1659#issuecomment-6802824542)).
 
 - A second format, `calliope-yaml`, implements `NetworkFileReader` only, and has
-  `is_self_contained = False`. The HTTP import refuses YAML
-  (`backend/src/tz_ps_composer/network_imports.py:150-154`), because a `model.yaml` makes
-  Calliope read every file that it names.
-- `GET /capabilities` does not list it. A notebook still reads a `model.yaml` through
-  `Network.load_network_file`.
+  `is_self_contained = False`, so the HTTP import refuses it as a format it cannot import.
+  A `model.yaml` sent as `calliope-netcdf` is refused for its name, because the staged file
+  takes the named format's file extension
+  (`_validate_the_name_ends_as_the_format_does` in `network_imports.py`). Calliope reads
+  every file that a `model.yaml` names, so no YAML must reach the reader.
+- `GET /capabilities` lists it with `can_import` and `can_export` false, so a client can
+  tell a file it refuses from a file nothing reads. A notebook still reads a `model.yaml`
+  through `Network.load_network_file`.
 
 ### 12. The names of the file packages: **Decided**
 
@@ -362,6 +373,70 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
   (`libs/tz_ps_runner/src/tz_ps_runner/handover.py:185`). No clock.
 - A request for a file that is gone answers 410 `export-file-gone`, and the frontend
   offers to export again.
+
+### 14. Cancelling an export: **Decided**
+
+Added for #2154, after the epic's other parts were built. It mirrors the cancel of an
+import, #1946 (PR #1960), so the two jobs read alike.
+
+- **Option A: a cancel route, as an import has.** `POST /exports/{id}:cancel`
+  (`cancel_export`) answers the export with 202. `ExportStatus` gains `cancelled`.
+- **Option B: no cancel.** A user waits out an export of a large network.
+
+**Decided:** A, by @thomaschristopherking (2026-11-16).
+
+- `ExportStore.mark_cancelled` ends a queued or a running export as `cancelled`, with no
+  outcome. A finished export is left as it is, and the route answers 409
+  `export-finished`. Cancelling a cancelled export answers 202 again and changes nothing.
+- `ExportStore.record_outcome` answers `RecordResult.CANCELLED` for a cancelled export, as
+  the run store and the import store do, so an outcome a cancel refused is dropped.
+- **A running export's write stops.** The write step gives the export process a
+  cancellation that reads the export's status, as a solve's attempt reads its job's
+  (`tz_ps_runner.worker`), so `LocalProcessExporter` kills the child at its next poll
+  (`durable.cancel_poll_seconds`) and raises `SolveCancelledError`. The write step then
+  answers no outcome, and the workflow records none.
+- **Nothing a cancelled export wrote is kept.** Each of these deletes every object under
+  `exports/<id>/`, the input handover and the file alike: the cancel itself, the mark that
+  answers anything but `running`, the write step a cancel stopped, an outcome step the
+  store refused, and the start-up sweep (`discard_ended_export_objects`), which now counts
+  a cancelled export as ended. The sweep is what finishes a cancel whose own clean-up
+  never ran.
+- **An unfinished write goes with the objects.** A killed export process can leave the
+  write of its file unfinished. No listing shows such a write, so `ObjectStore.discard`
+  deletes it with the key it belongs to, and each clean-up names the export's own keys as
+  well as the keys the listing holds. A failed export keeps nothing for the same reason: it
+  has no file, but it can have an unfinished write of one.
+- **Only an enqueued workflow is cancelled in DBOS.** `DbosExportExecutor.cancel_export`
+  cancels the workflow only while it waits in the queue with no recorded step, as
+  `DbosImportExecutor.cancel_import` does. A workflow that has run must keep running: its
+  outcome step is what deletes the file the write made.
+- **An export has no phase.** An import reports `reading` then `saving`, because it reads
+  a file and then saves a network in two steps; an export has one working step, so there
+  is nothing to report between the start and the end.
+- `frontend/` ends its poll on `cancelled` (`settleJob`), and the export's toast offers
+  Cancel while the export runs.
+
+### 15. How the frontend learns that an export file is gone: **Decided**
+
+Decisions 7 and 13 cannot both hold as written. Decision 7 starts the download with a
+plain link, so the browser follows it and the page never sees the answer. Decision 13
+says the frontend reads the 410 `export-file-gone` and offers to export again. When a
+plain link gets a 410, Chrome shows a failed download, and the page learns nothing.
+
+- **Option A: the export says if its file is still there.** `NetworkExport` gains
+  `has_file`, which `GET /exports/{id}` reads from the object store. The frontend reads
+  the export before it follows the link.
+- **Option B: the frontend remembers its own downloads.** No backend change, and a
+  restart that removed the file is not found.
+- **Option C: a hidden iframe reads the 410 body.** It depends on how each browser and
+  Electron fire `load`, and no jsdom test can check it.
+
+**Decided:** A, by @thomaschristopherking (2026-11-19). It is the only option that reads
+the real state of the file.
+
+- `has_file` is True only for a succeeded export whose file is still in the object store,
+  so an export that has written its file but not yet recorded its outcome reads False.
+- The toast of an export whose file is gone offers "Export again", and downloads nothing.
 
 ## Changes by package
 
@@ -391,7 +466,8 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
   `NetworkImports`; `Network.export`; the import takes a format.
 - `backend/libs/tz_ps_http`: the capability's schema; `POST …/networks/{name}:export`,
   `GET /exports/{id}` and `GET /exports/{id}/file`; the import route's `format`
-  parameter; the problems `unknown-file-format` and `export-file-gone`.
+  parameter; the problems `unknown-file-format` and `export-file-gone`; the export
+  resource's `has_file` (decision 15).
 - `backend/pyproject.toml`: the members, the extras, `root_packages`, `mypy_path`, the
   coverage sources, the `[tool.uv.sources]`, and the import-linter contracts. The file
   packages go in a new layer row between the solvers and `tz_ps_pypsa`, because the
@@ -417,7 +493,8 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 | --- | --- |
 | An installed file package's format is in `GET /capabilities` | BDD scenario, HTTP: the body lists `pypsa-netcdf` with `can_import` and `can_export` |
 | `can_import` and `can_export` follow the Protocols that a class implements | BDD scenario, HTTP: a test package that advertises a reader-only class shows `can_export` false, and is gone when it is removed |
-| `calliope-yaml` is not in the list | BDD scenario, HTTP, `@calliope` |
+| `calliope-yaml` is in the list, and imports and exports nothing | BDD scenario, HTTP, `@calliope` |
+| A file whose name does not end as its format does is refused | BDD scenario, HTTP: a `model.yaml` sent as `calliope-netcdf`, and a `.nc` file sent as a format that reads `.parquet` |
 | A PyPSA export opens in PyPSA and holds the version | `tz_ps_files_pypsa` test: write a network, open it with `pypsa.Network`, compare components, inputs, series and timesteps |
 | A PyPSA export keeps the constraints across a new import | BDD scenario: import a file with constraints, export it, import the export, compare the constraints |
 | A solved PyPSA version exports its results and objective | `tz_ps_files_pypsa` test: `p_nom_opt`, `p` and `objective` are in the file |
@@ -434,3 +511,14 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 | The dialogs offer only importable formats | `frontend` test: a capabilities body with one format shows only that format |
 | The menu shows one export item for each format of the framework | `frontend` test: no items when no format can export |
 | The desktop app saves the file | Manual check in the desktop app: the save dialog opens, and the file opens in PyPSA |
+| A queued export is cancelled, and never starts | BDD scenario, HTTP: 202, the export reads `cancelled` and never started, and nothing is left on its queue |
+| A running export's write stops on a cancel | BDD scenario, HTTP: the write is held until it reads the cancel, the workflow ends, and the export keeps no object |
+| An export waiting behind another is cancelled with its workflow | BDD scenario, HTTP: the second export's DBOS workflow reads `CANCELLED` |
+| A finished export is not cancelled | BDD scenario, HTTP: 409 `export-finished`, and its file still downloads |
+| An outcome a cancel refused is dropped, with the file it wrote | `tz_ps_composer` test and the store contract suite on every backend |
+| The start-up sweep finishes a cancel's clean-up | Unit test of the sweep: a cancelled export with a file loses it |
+| A cancel that kills the write leaves no unfinished write | `tz_ps_composer` tests that list the export's directory on disk, and a `tz_ps_local_objectstore` test that a discard deletes the part file a kill left |
+| The export's toast offers Cancel | `frontend` test: Cancel calls the route, and the outcome says the export was cancelled |
+| An export says whether its file is still there | BDD scenario, HTTP: `has_file` is true before the download and false after it |
+| An export that has not recorded its outcome has no file | `tz_ps_conductor` test: the write has finished, and `has_file` is false |
+| An export whose file is gone offers to export again | `frontend` test: nothing downloads, and "Export again" starts a second export |

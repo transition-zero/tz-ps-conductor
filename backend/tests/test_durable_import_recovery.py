@@ -43,8 +43,8 @@ from tests.support.durable_import_child import (
     build_runner,
 )
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import NetworkImports, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import NetworkImports, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_series_staging_space,
@@ -244,7 +244,7 @@ def test_an_import_killed_after_its_save_and_cancelled_while_requeued_deletes_it
         PROJECT,
         "blocker",
         [FIXTURE.read_bytes()],
-        framework="pypsa",
+        file_format="pypsa-netcdf",
         file_name=FIXTURE.name,
         max_bytes=1 << 30,
     )
@@ -311,7 +311,11 @@ def _create_the_earlier_network(*, same_content: bool) -> None:
     project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
     if same_content:
         project.import_network(
-            NETWORK, FIXTURE, framework="pypsa", title="earlier", import_id="earlier-import"
+            NETWORK,
+            FIXTURE,
+            file_format="pypsa-netcdf",
+            title="earlier",
+            import_id="earlier-import",
         )
     else:
         get_warehouse().networks.add(

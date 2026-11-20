@@ -1,13 +1,16 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -52,7 +55,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: "",
 				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
-			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("p_nom", {
+				display_name: "P Nom",
+				description:
+					"Nominal power in MW~elec~. Ignored if `p_nom_extendable=True`.",
+				unit: "MW",
+				default: 0,
+			}),
 			field("marginal_cost", {
 				display_name: "Marginal Cost",
 				unit: "currency/MWh",
@@ -276,7 +285,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
 });
 
-test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
+test("the sheet offers the required and common fields first, then all, never outputs, and a series-only field without an input", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -285,7 +294,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
@@ -300,7 +309,87 @@ test("the sheet offers the required and common fields first, then all, never ser
 		sheet.getByRole("textbox", { name: "Efficiency" }),
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
+	expect(
+		sheet.getByRole("button", { name: "Add series for P Max Pu" }),
+	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field's description opens from the button beside its name, and a field without one has no button", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const about = sheet.getByRole("button", { name: "About P Nom" });
+
+	// Act
+	await userEvent.click(about);
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
+	expect(about).toHaveAttribute("aria-expanded", "true");
+	expect(popover).toHaveAccessibleDescription(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
+	expect(within(popover).getByText("p_nom_extendable=True").tagName).toBe(
+		"CODE",
+	);
+	expect(within(popover).getByText("elec").tagName).toBe("SUB");
+	expect(sheet.queryByRole("button", { name: "About Bus" })).toBeNull();
+});
+
+test("a column's description opens from the button in its header", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+
+	// Act
+	await userEvent.click(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	);
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
+	expect(popover).toHaveTextContent("p_nom");
+	expect(popover).toHaveAccessibleDescription(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
+	expect(
+		within(await screen.findByTestId(gridTestId.headerCell("bus"))).queryByRole(
+			"button",
+			{ name: /^About / },
+		),
+	).toBeNull();
+});
+
+test("the grid asks for the type's field descriptions, and shows them", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ request, params }) => {
+			const body = DESCRIPTIONS[
+				String(params.type)
+			] as ComponentTypeDescription;
+			const asked =
+				new URL(request.url).searchParams.get("descriptions") === "true";
+			return asked
+				? body
+				: {
+						...body,
+						fields: body.fields.map(({ description: _, ...rest }) => rest),
+					};
+		}),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	expect(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	).toBeInTheDocument();
 });
 
 test("a field whose default is NaN shows no default", async () => {
@@ -311,7 +400,7 @@ test("a field whose default is NaN shows no default", async () => {
 
 	// Act
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 6 fields" }),
+		sheet.getByRole("button", { name: "Show all 7 fields" }),
 	);
 
 	// Assert
@@ -324,7 +413,7 @@ test("a column the person shows is among the sheet's common fields", async () =>
 	// Arrange
 	arrange();
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "efficiency"]),
 	);
 	await renderComponentGrid();
@@ -369,7 +458,7 @@ test("the sheet's common fields are the ranked fields in rank order, whatever co
 		),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus"]),
 	);
 	await renderComponentGrid();
@@ -455,6 +544,21 @@ test("the name suggested is the next free New generator", async () => {
 	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"New generator 3",
 	);
+});
+
+test("the sheet opens on the name with it selected, so typing replaces it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("Gas turbine");
+
+	// Assert
+	expect(name).toHaveValue("Gas turbine");
 });
 
 test("a name in use and an empty required field are refused in the sheet", async () => {

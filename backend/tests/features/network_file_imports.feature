@@ -10,7 +10,7 @@ Feature: Running a network file import
   Scenario: An uploaded file becomes version 1 of a new network
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "example_3.nc"
     And the import's network is "iberia" of "acme", holding what "example_3.nc" holds
@@ -22,7 +22,7 @@ Feature: Running a network file import
   Scenario: A file whose network has no name imports under the requested name
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "unnamed-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "unnamed-network.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-network.nc"
     And network "iberia" of "acme" reads back holding 2 buses and 1 generator
@@ -30,7 +30,7 @@ Feature: Running a network file import
   Scenario: A file with a name of its own imports under the requested name
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "named-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "named-network.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "named-network.nc"
     And network "iberia" of "acme" reads back holding 2 buses and 1 generator
@@ -39,7 +39,7 @@ Feature: Running a network file import
   Scenario: A file holding only valid values imports with no warnings
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "valid-values.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "valid-values.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "valid-values.nc"
     And the import reports no warnings
@@ -48,7 +48,7 @@ Feature: Running a network file import
   Scenario: A value the framework refuses is left unset and reported
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "text-in-a-number.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "text-in-a-number.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "text-in-a-number.nc"
     And the import's only warning is a value left out at "Generator.g0.p_nom", naming "'lots'" and "valid number"
@@ -58,7 +58,7 @@ Feature: Running a network file import
   Scenario: A series the framework refuses is left out and reported
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "text-in-a-series.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "text-in-a-series.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "text-in-a-series.nc"
     And the import's only warning is a value left out at "Generator.g0.p_max_pu", naming "'a'" and "valid number"
@@ -67,7 +67,7 @@ Feature: Running a network file import
   Scenario: A file whose time axis is not one list of timesteps fails the import
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "multi-period.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "multi-period.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "failed" for network "iberia" of "acme" from file "multi-period.nc"
     And the import failed as "network-file-unreadable" with no load failure
@@ -76,7 +76,7 @@ Feature: Running a network file import
   Scenario: A row the reader skips is reported as a warning located at its type
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "unnamed-row.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "unnamed-row.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-row.nc"
     And the import's only warning is located at "Carrier" and names "co2_emissions"
@@ -84,7 +84,7 @@ Feature: Running a network file import
   Scenario: A component name with whitespace at its end imports without it and is reported
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "whitespace-in-a-name.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "whitespace-in-a-name.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "whitespace-in-a-name.nc"
     And the import's only warning is located at "Generator.g" and names "'g\xa0'"
@@ -93,7 +93,7 @@ Feature: Running a network file import
   Scenario: A component whose name is another's once stripped is left out and reported
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "names-the-same-once-stripped.nc"
     And the import's only warning is located at "Generator.g0" and names "'g0\xa0' was not imported"
@@ -102,7 +102,7 @@ Feature: Running a network file import
   Scenario: An import replayed after its save still reports the file's warnings
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads
-    When "unnamed-row.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "unnamed-row.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the waiting import saves its network and stops before recording its outcome
     And the waiting imports are run
     And the import is polled until it ends
@@ -119,7 +119,7 @@ Feature: Running a network file import
   Scenario: A file that is not a network fails the import
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "garbage.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "garbage.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "failed" for network "iberia" of "acme" from file "garbage.nc"
     And the import failed as "network-file-unreadable" with load failure "unreadable_content"
@@ -129,7 +129,7 @@ Feature: Running a network file import
   Scenario: A staged file gone before the import ran fails the import without naming it
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the staged file is deleted
     And the waiting imports are run
     And the import is polled until it ends
@@ -140,7 +140,7 @@ Feature: Running a network file import
     Given the server's home directory has a backslash in its path
     And a running API whose imports wait to be run
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the staged file is deleted
     And the waiting imports are run
     And the import is polled until it ends
@@ -150,7 +150,7 @@ Feature: Running a network file import
   Scenario: A name taken while the import waited fails the import
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And project "acme" gains an empty network "iberia"
     And the waiting imports are run
     And the import is polled until it ends
@@ -161,8 +161,8 @@ Feature: Running a network file import
   Scenario: A name another import took while this one waited fails the import
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
-    And "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the waiting imports are run one after another
     And the import is polled until it ends
     Then the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
@@ -172,14 +172,17 @@ Feature: Running a network file import
   Scenario: An import nothing will queue fails at once
     Given a running API whose imports cannot be queued
     And project "acme" exists for uploads
-    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     Then the API answers 202
     And the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
     And the import failed as "dispatch-error" with no load failure
     And no file is staged
 
-  # A PyPSA user carries constraints in `n.meta["composer"]["constraints"]`, which PyPSA
-  # writes into the file as JSON. "constraints-in-meta.nc" holds "cap" and "share",
+  # A PyPSA user carries constraints in `n.meta["conductor"]["constraints"]`, which PyPSA
+  # writes into the file as JSON; a file from before the rename holds them under
+  # `composer`, which the import reads when `conductor` is absent.
+  # "constraints-under-both-keys.nc" holds "cap" under `conductor` and "share"
+  # under `composer`. "constraints-in-meta.nc" holds "cap" and "share",
   # "one-bad-constraint.nc" holds "cap" and a "broken" one naming a component type PyPSA
   # lacks, "malformed-constraints.nc" holds a constraints key that is not a list,
   # "null-constraints.nc" one that is null, "composer-not-an-object.nc" a `composer` that is
@@ -189,17 +192,25 @@ Feature: Running a network file import
   Scenario: A file carrying constraints in its meta imports them
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "constraints-in-meta.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "constraints-in-meta.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-in-meta.nc"
     And the import reports no warnings
     And network "iberia" of "acme" holds the constraints "cap, share"
     And constraint "cap" of network "iberia" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
 
+  Scenario: A file carrying constraints under both meta keys imports those of the newer key
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "constraints-under-both-keys.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-under-both-keys.nc"
+    And network "iberia" of "acme" holds the constraints "cap"
+
   Scenario: A file with no constraints in its meta imports none
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "valid-values.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "valid-values.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "valid-values.nc"
     And the import reports no warnings
@@ -208,7 +219,7 @@ Feature: Running a network file import
   Scenario: A constraint the network refuses is reported and left out
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "one-bad-constraint.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "one-bad-constraint.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "one-bad-constraint.nc"
     And the import's only warning is located at "constraints.broken.expression" and names "PyPSA has no component type `Foo`"
@@ -217,7 +228,7 @@ Feature: Running a network file import
   Scenario: A constraints key that is not a list is one reported problem
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "malformed-constraints.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "malformed-constraints.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "malformed-constraints.nc"
     And the import's only warning is located at "constraints" and names "must be a list"
@@ -226,7 +237,7 @@ Feature: Running a network file import
   Scenario: A constraints key that is null is one reported problem
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "null-constraints.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "null-constraints.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "null-constraints.nc"
     And the import's only warning is located at "constraints" and names "must be a list"
@@ -235,7 +246,7 @@ Feature: Running a network file import
   Scenario: A composer value that is not an object is one reported problem
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "composer-not-an-object.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "composer-not-an-object.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "composer-not-an-object.nc"
     And the import's only warning is located at "constraints" and names "must be an object"
@@ -244,7 +255,7 @@ Feature: Running a network file import
   Scenario: A constraint whose name another holds in any case is reported and left out
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "constraints-repeated-in-case.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "constraints-repeated-in-case.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-repeated-in-case.nc"
     And the import's only warning is located at "constraints" and names "repeats the name `CAP`"
@@ -253,7 +264,7 @@ Feature: Running a network file import
   Scenario Outline: A meta that is not a JSON object is reported, and the import goes on, <case>
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "<file>" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "<file>" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "<file>"
     And the import's only warning is located at "meta" and names "<message>"

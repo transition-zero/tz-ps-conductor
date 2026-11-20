@@ -8,7 +8,7 @@ In `frontend-next/`, the New network split button and the first-visit start card
 - **import a network from one `.nc` file,** watching it go through Waiting, Reading the file, Saving components and Done, and cancel it;
 - **copy a network** by picking it from a list, which leads into #1672's Make a copy dialog.
 
-The design is the prototype `transition-zero/tz-ps-composer-design` (tag `handover-2026-11-05`, settings `design-settings/latest.json`, which picks time-axis variant G). Its files are:
+The design is the design prototype (tag `handover-2026-11-05`, settings `design-settings/latest.json`, which picks time-axis variant G). Its files are:
 
 - `src/pages/home/NewNetworkDialogs.tsx`: the start cards, Blank, Import, the Copy picker and Make a copy;
 - `src/pages/home/AxisSentence.tsx`: the time axis in variant G;
@@ -61,7 +61,7 @@ From the design prototype, 1440×900, then Composer's mockups of each state with
 
 ## Design changes
 
-1. **No "No project", and the Project field is not "Optional".** Every network belongs to a project, as #1672 decided (its Design change 6). The list leaves out the Unassigned project.
+1. **No "No project", and the Project field is not "Optional".** Every network belongs to a project, as #1672 decided (its Design change 6). *Superseded by #2150:* the list offers every project, `_unassigned` included under its own name.
    - From Home, Project defaults to the project with the latest `last_updated_at`.
    - When there is none, it defaults to New project, with Project name filled in as "Project N". N counts up past existing "Project N" names, using `nextNewName` (`frontend/src/features/forms/names.ts:36`).
    - The New project row creates the project on submit, before the network. If the network then fails, the project is kept for a retry, as `frontend/src/features/networks/destination-project.tsx:42-63` does.
@@ -183,6 +183,17 @@ The time axis defaults to None rather than Define. There is no toast after creat
 Under any option, the durable workflow splits `_import_staged_file` into a read step and a save step (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/runtime.py:494-508`), and a cancel follows `cancel_solve`'s order (`backend/libs/tz_ps_ports/src/tz_ps_ports/executor.py:28-34`): record the outcome, then tell the executor. A running import stops at its next step boundary, and anything it wrote is deleted. A cancel is refused with 409 `import-finished`, and changes nothing, when the network the import saved holds a version another write added; that network is never deleted (owner, 14 Nov 2026). The cancel's delete is conditional: it names the version its check read as the network's current version, and the warehouse refuses it with `VersionConflictError` under the delete's own lock or transaction, so a version written between the check and the delete keeps the network and the import stays cancelled (owner, 14 Nov 2026). The delete also names the import as the current version's `authoring_import_id`, because PostgreSQL numbers a network's versions from 1 again when the network is deleted and added again under its name, so the version id alone would let the delete remove that replacement. The delete runs in the workflow's outcome step, which DBOS retries on a raise (four attempts, 1, 2 and 4 seconds apart), so a short storage failure there still frees the name. An outcome step that fails every attempt ends the workflow in error and leaves the network; the start-up sweep then reads each cancelled import not yet marked cleaned up (`ImportStore.list_cancelled_to_clean_up`) whose workflow cannot run again, and makes the same guarded delete (`ImportSteps.discard_cancelled_network`), so a cancel leaves nothing behind once storage recovers and the server restarts. The outcome step and the sweep each mark the import cleaned up (`ImportStore.mark_cleaned_up`) once the network is deleted, kept for another write's version, or was never saved, so a later start-up does not read that import again (owner, 15 Nov 2026). A refused delete that names the import says the network was replaced by another import, rather than quoting two version ids that can be equal (owner, 15 Nov 2026).
 
 **Recommendation:** A. `status` keeps meaning the outcome, as `Network.status` does, and the custom method matches the contract's other verbs.
+
+**Decided:** A, by @jdunkerley (13 Nov 2026).
+
+### 12. How frontend-next reads a CSV of timestep labels — **Decided**
+
+Raised by sub-issue 4 (#1949) while building. `frontend/`'s reader (`frontend/src/features/series/csv.ts`) is built on `papaparse` 5.7.0 (with `@types/papaparse` 5.5.2) for delimiter guessing (`,` `;` tab `|`), a decimal-comma heuristic, quoted cells and row-numbered parse errors. `frontend-next/` has no CSV reader and neither package. The label rules on top (`readLabels`, header detection, "Row N repeats x from row M.", `unguardFormula` from `frontend/src/lib/formula-guard.ts`) are plain TypeScript and port as they are.
+
+- **Option A: add `papaparse` and `@types/papaparse` to `frontend-next/`,** pinned as `frontend/` pins them, and port `csv.ts` as it is. The reading rules stay identical to `frontend/`'s (Decision 2 and 3's intent). Costs one runtime dependency; `frontend-next/CLAUDE.md` asks the PR to say why the platform falls short.
+- **Option B: a small reader in `frontend-next/` with no dependency,** covering quotes, BOM, CRLF and a delimiter guess. No new package, but it will not match `frontend/`'s rules exactly, and each difference becomes a Design change.
+
+**Recommendation:** A. Decision 3 asks for `frontend/`'s reading rules, and the series editor will need the same reader when it comes to frontend-next.
 
 **Decided:** A, by @jdunkerley (13 Nov 2026).
 

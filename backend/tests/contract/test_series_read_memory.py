@@ -23,9 +23,9 @@ from tz_ps_ports import ObjectStore
 
 from tests.steps.api_client import build_client
 from tests.support.solved_versions import write_solved_version
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
-from tz_ps_composer.series_read import NetworkSeriesRead
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import build_object_store, get_warehouse
+from tz_ps_conductor.series_read import NetworkSeriesRead
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

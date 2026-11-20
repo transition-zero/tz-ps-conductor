@@ -1,42 +1,44 @@
-import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
-import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
-import type { ComponentTypeSummaryPage } from "@tz-ps-composer/sdk/generated/model/componentTypeSummaryPage";
-import type { ConstraintVocabulary } from "@tz-ps-composer/sdk/generated/model/constraintVocabulary";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
-import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
-import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
-import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/frameworkPage";
-import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
-import type { MethodPrecondition } from "@tz-ps-composer/sdk/generated/model/methodPrecondition";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import type { NetworkMethodPage } from "@tz-ps-composer/sdk/generated/model/networkMethodPage";
-import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { PortFamily } from "@tz-ps-composer/sdk/generated/model/portFamily";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import type { RunMethodPage } from "@tz-ps-composer/sdk/generated/model/runMethodPage";
-import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
-import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
-import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
-import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
-import type { WorkflowRunNode } from "@tz-ps-composer/sdk/generated/model/workflowRunNode";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
-import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
-import type { WorkflowRunStep } from "@tz-ps-composer/sdk/generated/model/workflowRunStep";
-import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentOutputs } from "@tz-ps-conductor/sdk/generated/model/componentOutputs";
+import type { ComponentPage } from "@tz-ps-conductor/sdk/generated/model/componentPage";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummaryPage } from "@tz-ps-conductor/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "@tz-ps-conductor/sdk/generated/model/constraintVocabulary";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
+import type { Framework } from "@tz-ps-conductor/sdk/generated/model/framework";
+import type { FrameworkMeasures } from "@tz-ps-conductor/sdk/generated/model/frameworkMeasures";
+import type { FrameworkPage } from "@tz-ps-conductor/sdk/generated/model/frameworkPage";
+import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
+import type { MethodPrecondition } from "@tz-ps-conductor/sdk/generated/model/methodPrecondition";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import type { NetworkMethodPage } from "@tz-ps-conductor/sdk/generated/model/networkMethodPage";
+import type { NetworkPage } from "@tz-ps-conductor/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { PortFamily } from "@tz-ps-conductor/sdk/generated/model/portFamily";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import type { ProjectPage } from "@tz-ps-conductor/sdk/generated/model/projectPage";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import type { RunMethodPage } from "@tz-ps-conductor/sdk/generated/model/runMethodPage";
+import type { RunPage } from "@tz-ps-conductor/sdk/generated/model/runPage";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model/solveOption";
+import type { SolveOptionPage } from "@tz-ps-conductor/sdk/generated/model/solveOptionPage";
+import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowPage } from "@tz-ps-conductor/sdk/generated/model/workflowPage";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
+import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
+import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 
 export function project(
 	name: string,
@@ -113,6 +115,7 @@ export function componentTypeSummary(
 		url_token: urlToken,
 		description: "",
 		field_count: 0,
+		display: { glyph: "generic", rank: 0, visibility: "always" },
 		...overrides,
 	};
 }
@@ -189,6 +192,7 @@ export function componentTypeDescription(
 		component_type: componentType,
 		url_token: urlToken,
 		description: "",
+		display: { glyph: "generic", rank: 0, visibility: "always" },
 		fields: [],
 		port_families: [],
 		referenced_by: [],
@@ -305,11 +309,11 @@ export function workflowRunGraph(
 		id,
 		name: "raise-gas",
 		project: "Demo",
-		code: "# raise_gas.py, generated by tz_ps_workflow\nfrom tz_ps_composer import Network\n",
+		code: "# raise_gas.py, generated by tz_ps_workflow\nfrom tz_ps_conductor import Network\n",
 		workflow: {
 			name: "raise-gas",
 			variables: [
-				{ name: "base", type: "NetworkRef" },
+				{ name: "base", type: "NetworkRef", framework: "pypsa" },
 				{ name: "step_mw", type: "float", default: 20.0 },
 				{ name: "max_passes", type: "int", default: 10 },
 			],
@@ -517,6 +521,7 @@ export function networkImport(
 		project: "Sandbox",
 		name: "example_3",
 		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		file_name: "example_3.nc",
 		submitted_at: "2026-10-09T09:00:00Z",
 		started_at: null,
@@ -527,6 +532,29 @@ export function networkImport(
 		network: null,
 		warnings: [],
 		dropped_warnings: 0,
+		...overrides,
+	};
+}
+
+export function networkExport(
+	id: string,
+	overrides: Partial<NetworkExport> = {},
+): NetworkExport {
+	return {
+		id,
+		status: "queued",
+		project: "Iberia 2035",
+		name: "iberia-base",
+		version_id: "iberia-base-v1",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "iberia-base.nc",
+		has_file: false,
+		submitted_at: "2026-11-12T09:00:00Z",
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
 		...overrides,
 	};
 }
@@ -731,7 +759,7 @@ export function pypsaSolveOptions(
 			solveOption("solver", "string", {
 				default: "highs",
 				description:
-					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+					"HiGHS comes with Conductor. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
 			solveOption("algorithm", "string", {
@@ -917,5 +945,49 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		network_files: networkFiles([
+			fileFormat("pypsa-netcdf", { can_export: true }),
+		]),
 	};
+}
+
+export function fileFormat(
+	format: string,
+	overrides: Partial<NetworkFileFormat> = {},
+): NetworkFileFormat {
+	return {
+		format,
+		framework: "PyPSA",
+		title: "PyPSA NetCDF",
+		file_extension: ".nc",
+		can_import: true,
+		can_export: false,
+		...overrides,
+	};
+}
+
+// The server's two answers, worded as it words them.
+export function networkFiles(
+	formats: NetworkFileFormat[],
+): Capabilities["network_files"] {
+	return formats.some((format) => format.can_import || format.can_export)
+		? {
+				is_available: true,
+				reason: "configured",
+				detail: "This server installs these network file formats.",
+				formats,
+			}
+		: {
+				is_available: false,
+				reason: "configured",
+				detail:
+					"This server reads and writes no network files. Install a file package, such as the one the 'pypsa' extra installs.",
+				formats,
+			};
+}
+
+export function capabilitiesWithFormats(
+	formats: NetworkFileFormat[],
+): Capabilities {
+	return { ...capabilities(), network_files: networkFiles(formats) };
 }

@@ -14,6 +14,7 @@ fetches a fresh (single-use) ``pypsa_network.components`` of its own.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
@@ -29,6 +30,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import Parameter, SeriesSupport
 
+from tz_ps_pypsa.conductor_meta import find_conductor_meta
 from tz_ps_pypsa.invalid_values import log_series_left_out
 from tz_ps_pypsa.registry import NON_FINITE, read_registry_version
 from tz_ps_pypsa.statics import _get_name, _has_no_name
@@ -37,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 # What pandas reports for a column of Python numbers that holds no boolean.
 _NUMBER_KINDS = frozenset({"floating", "integer", "mixed-integer-float"})
+# Where tz_ps_files_pypsa.pypsa_network writes that a network has no timesteps.
+_HAS_TIMESTEPS = "has_timesteps"
+# The snapshot pypsa gives a network that names none.
+_DEFAULT_SNAPSHOT = "now"
 
 
 def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
@@ -82,9 +88,31 @@ def _find_timesteps(pypsa_network: Any) -> Any:
 
     A real PyPSA network always has snapshots (defaulting to ``"now"``); a
     network object that exposes none carries no series, so the dynamics pass is
-    a no-op rather than an error.
+    a no-op rather than an error. A single snapshot ``"now"`` under
+    ``meta["conductor"]["has_timesteps"]`` false is the default that a network
+    without timesteps keeps.
     """
-    return getattr(pypsa_network, "snapshots", None)
+    snapshots = getattr(pypsa_network, "snapshots", None)
+    if (
+        snapshots is not None
+        and len(snapshots) == 1
+        # PyPSA keeps meta when it saves, so the marker outlives an edit that sets a real
+        # snapshot. Only the default label means the file still has no timesteps.
+        and str(snapshots[0]) == _DEFAULT_SNAPSHOT
+        and _is_marked_without_timesteps(pypsa_network)
+    ):
+        return None
+    return snapshots
+
+
+def _is_marked_without_timesteps(pypsa_network: Any) -> bool:
+    meta = getattr(pypsa_network, "meta", None)
+    found = find_conductor_meta(meta)
+    return (
+        found is not None
+        and isinstance(found[1], Mapping)
+        and found[1].get(_HAS_TIMESTEPS) is False
+    )
 
 
 def _build_dynamic_frames(components: Any) -> dict[str, pd.DataFrame]:

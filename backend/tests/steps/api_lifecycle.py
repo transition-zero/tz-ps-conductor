@@ -28,10 +28,9 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_COUPLED, SINGLE_SNAPSHOT_EXPANSION
 from tests.steps.api_client import (
-    COUPLED_COMPONENTS,
     DISPATCH_PER_SNAPSHOT,
-    EXPANSION_COMPONENTS,
     FRAMEWORK,
     OBJECTIVE,
     SNAPSHOT,
@@ -40,6 +39,7 @@ from tests.steps.api_client import (
     add_dispatch_components,
     build_client,
     build_client_on,
+    build_component_bodies,
     components_url,
     create_network,
     create_project,
@@ -54,7 +54,7 @@ from tests.steps.api_client import (
     use_storage,
 )
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_config,
     get_persistence,
@@ -514,6 +514,12 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     assert listed == expected, listed
 
 
+@then("the project listing is empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["items"], body["total"]) == ([], 0), body
+
+
 @when(parsers.parse('the times of listed project "{name}" are remembered'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     items = _body(lifecycle_context)["items"]
@@ -614,14 +620,20 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @when(parsers.parse('the expansion components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_components(
-        _client(lifecycle_context), EXPANSION_COMPONENTS, project, network
+        _client(lifecycle_context),
+        build_component_bodies(SINGLE_SNAPSHOT_EXPANSION),
+        project,
+        network,
     )
 
 
 @when(parsers.parse('the sector-coupling components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_components(
-        _client(lifecycle_context), COUPLED_COMPONENTS, project, network
+        _client(lifecycle_context),
+        build_component_bodies(SINGLE_SNAPSHOT_COUPLED),
+        project,
+        network,
     )
 
 

@@ -167,7 +167,7 @@ test("an edit copies only the changed series, and Undo snapshots share the rest"
 test("a pair of old drafts on one base migrates into one record", async () => {
 	// Arrange
 	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
-	storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+	storeInIndexedDb("conductor", "series-drafts", "p/n", SOLAR_CELLS);
 
 	// Act
 	await loadDraft("p", "n");
@@ -175,19 +175,21 @@ test("a pair of old drafts on one base migrates into one record", async () => {
 	// Assert
 	expect(readDraft("p", "n")).toEqual(edited);
 	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toEqual({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toEqual({
 		baseVersion: "v-8",
 		entries: edited.entries,
 		series: SOLAR_CELLS.changes,
 	});
 	expect(localStorage.getItem("composer.draft.p/n")).toBeNull();
-	expect(storedInIndexedDb("composer", "series-drafts", "p/n")).toBeUndefined();
+	expect(
+		storedInIndexedDb("conductor", "series-drafts", "p/n"),
+	).toBeUndefined();
 });
 
 test("a pair on different bases keeps the component draft and flags the series part stale", async () => {
 	// Arrange
 	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
-	storeInIndexedDb("composer", "series-drafts", "p/n", {
+	storeInIndexedDb("conductor", "series-drafts", "p/n", {
 		...SOLAR_CELLS,
 		baseVersion: "v-7",
 	});
@@ -198,7 +200,7 @@ test("a pair on different bases keeps the component draft and flags the series p
 	// Assert
 	expect(readDraft("p", "n")).toEqual(edited);
 	expect(readSeriesDraft("p", "n")?.draft?.baseVersion).toBe("v-7");
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		baseVersion: "v-8",
 		seriesBaseVersion: "v-7",
 	});
@@ -207,7 +209,7 @@ test("a pair on different bases keeps the component draft and flags the series p
 test("a component edit leaves a series part on another base where it rests", async () => {
 	// Arrange
 	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
-	storeInIndexedDb("composer", "series-drafts", "p/n", {
+	storeInIndexedDb("conductor", "series-drafts", "p/n", {
 		...SOLAR_CELLS,
 		baseVersion: "v-7",
 	});
@@ -221,7 +223,7 @@ test("a component edit leaves a series part on another base where it rests", asy
 	// Assert
 	expect(readSeriesDraft("p", "n")?.draft?.baseVersion).toBe("v-7");
 	await draftsSettled();
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		baseVersion: "v-8",
 		seriesBaseVersion: "v-7",
 	});
@@ -229,12 +231,12 @@ test("a component edit leaves a series part on another base where it rests", asy
 
 test("a stored record that is not a draft reads as none", async () => {
 	// Arrange
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-1",
 		entries: [{ op: "rename", type: "buses", name: "b" }],
 		series: {},
 	});
-	storeInIndexedDb("composer", "drafts", "p/m", { entries: 3 });
+	storeInIndexedDb("conductor", "drafts", "p/m", { entries: 3 });
 
 	// Act
 	const drafts = [await loadDraft("p", "n"), await loadDraft("p", "m")];
@@ -248,7 +250,7 @@ test("an emptied draft is removed from storage", async () => {
 	await loadDraft("p", "n");
 	writeDraft("p", "n", edited);
 	await waitFor(() =>
-		expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeDefined(),
+		expect(storedInIndexedDb("conductor", "drafts", "p/n")).toBeDefined(),
 	);
 
 	// Act
@@ -256,14 +258,14 @@ test("an emptied draft is removed from storage", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(storedInIndexedDb("composer", "drafts", "p/n")).toBeUndefined(),
+		expect(storedInIndexedDb("conductor", "drafts", "p/n")).toBeUndefined(),
 	);
 	expect(readDraft("p", "n")).toBeUndefined();
 });
 
 test("a write before the stored draft is read keeps what was stored", async () => {
 	// Arrange
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-8",
 		entries: [],
 		series: SOLAR_CELLS.changes,
@@ -299,12 +301,12 @@ test("a draft another tab writes reaches this one", async () => {
 	const unsubscribe = subscribeDrafts(listener);
 
 	// Act
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-8",
 		entries: edited.entries,
 		series: {},
 	});
-	const other = new BroadcastChannel("composer.drafts");
+	const other = new BroadcastChannel("conductor.drafts");
 	other.postMessage("p/n");
 	other.close();
 
@@ -352,11 +354,11 @@ test.each([
 	async (_, end) => {
 		// Arrange
 		localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
-		storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+		storeInIndexedDb("conductor", "series-drafts", "p/n", SOLAR_CELLS);
 		refuseIndexedDbWrites();
 		await loadDraft("p", "n");
 		clearIndexedDb();
-		storeInIndexedDb("composer", "series-drafts", "p/n", SOLAR_CELLS);
+		storeInIndexedDb("conductor", "series-drafts", "p/n", SOLAR_CELLS);
 
 		// Act
 		end();
@@ -479,7 +481,7 @@ test("a write made before the stored draft is read is stored once the drafts set
 	await draftsSettled();
 
 	// Assert
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		entries: edited.entries,
 	});
 });
@@ -488,13 +490,13 @@ test("a series edit made before another tab's component write is read keeps both
 	// Arrange
 	await loadDraft("p", "n");
 	const unsubscribe = subscribeDrafts(() => {});
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-8",
 		entries: edited.entries,
 		series: {},
 		stamp: "another tab",
 	});
-	const other = new BroadcastChannel("composer.drafts");
+	const other = new BroadcastChannel("conductor.drafts");
 	other.postMessage("p/n");
 	other.close();
 
@@ -505,7 +507,7 @@ test("a series edit made before another tab's component write is read keeps both
 	// Assert
 	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
 	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		entries: edited.entries,
 		series: SOLAR_CELLS.changes,
 	});
@@ -525,7 +527,7 @@ test("a write after this tab's own reads no stored record", async () => {
 
 	// Assert
 	expect(indexedDbReads()).toBe(before);
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		entries: edited.entries,
 		series: SOLAR_CELLS.changes,
 	});
@@ -536,7 +538,7 @@ test("a write after another tab's unannounced write keeps both", async () => {
 	await loadDraft("p", "n");
 	writeSeriesDraft("p", "n", SOLAR_CELLS);
 	await draftsSettled();
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-8",
 		entries: edited.entries,
 		series: {},
@@ -548,7 +550,7 @@ test("a write after another tab's unannounced write keeps both", async () => {
 	await draftsSettled();
 
 	// Assert
-	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+	expect(storedInIndexedDb("conductor", "drafts", "p/n")).toMatchObject({
 		entries: edited.entries,
 		series: SOLAR_CELLS.changes,
 	});
@@ -559,7 +561,7 @@ test("a write is announced to other tabs while nothing here subscribes", async (
 	// Arrange
 	await loadDraft("p", "n");
 	const heard: unknown[] = [];
-	const other = new BroadcastChannel("composer.drafts");
+	const other = new BroadcastChannel("conductor.drafts");
 	onTestFinished(() => other.close());
 	other.onmessage = (event) => heard.push(event.data);
 
@@ -575,13 +577,13 @@ test("a draft another tab writes while nothing here subscribes is shown once a p
 	// Arrange
 	await loadDraft("p", "n");
 	subscribeDrafts(() => {})();
-	storeInIndexedDb("composer", "drafts", "p/n", {
+	storeInIndexedDb("conductor", "drafts", "p/n", {
 		baseVersion: "v-8",
 		entries: edited.entries,
 		series: {},
 		stamp: "another tab",
 	});
-	const other = new BroadcastChannel("composer.drafts");
+	const other = new BroadcastChannel("conductor.drafts");
 	other.postMessage("p/n");
 	other.close();
 

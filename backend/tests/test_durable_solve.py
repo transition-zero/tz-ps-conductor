@@ -32,7 +32,7 @@ from tz_ps_runner import Runner
 
 from tests.support.solved_values import values_of
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_runner,
     clear_dependencies,
@@ -41,10 +41,10 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
     stop_runner,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
-_LOG = "composer.log"
+_LOG = "conductor.log"
 _LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
 
 

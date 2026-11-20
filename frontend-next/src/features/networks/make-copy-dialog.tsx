@@ -2,26 +2,19 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
 	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworkVersionsQueryOptions,
 	useCopyNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import {
-	getListProjectsQueryKey,
-	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
-import { UNASSIGNED } from "@/features/projects/constants";
-import {
-	allProjectsQueryOptions,
-	nextProjectName,
-} from "@/features/projects/utils";
+import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -125,30 +118,21 @@ function MakeCopyForm({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const createProject = useCreateProject();
 	const copyNetwork = useCopyNetwork();
 	const [taken, setTaken] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
 	const names = projects.map((project) => project.name);
-	const owned = names.filter((name) => name !== UNASSIGNED);
-	const newProject = nextProjectName(t`New Project`, names);
-	const choices =
-		owned.length === 0
-			? [newProject]
-			: source.project === UNASSIGNED || owned.includes(source.project)
-				? owned
-				: [source.project, ...owned];
+	const choices = names.includes(source.project)
+		? names
+		: [source.project, ...names];
 	const newest = [...versions].sort(
 		(a, b) => b.version_number - a.version_number,
 	);
 
 	const form = useForm({
 		defaultValues: {
-			project:
-				source.project === UNASSIGNED
-					? (choices[0] ?? newProject)
-					: source.project,
+			project: source.project,
 			name: t`${source.name} · copy`,
 			version: source.versionId ?? current,
 		},
@@ -158,17 +142,6 @@ function MakeCopyForm({
 			onSubmittingChange(true);
 			const name = value.name.trim();
 			try {
-				if (owned.length === 0) {
-					await createProject
-						.mutateAsync({ data: { name: value.project } })
-						.catch((error) => {
-							if (!(error instanceof ApiError && error.status === 409))
-								throw error;
-						});
-					void queryClient.invalidateQueries({
-						queryKey: getListProjectsQueryKey(),
-					});
-				}
 				const copy = await copyNetwork.mutateAsync({
 					project: source.project,
 					name: source.name,

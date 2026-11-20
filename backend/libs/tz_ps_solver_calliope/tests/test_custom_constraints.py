@@ -10,19 +10,18 @@ import pandas as pd
 import pytest
 from tz_ps_models import (
     CustomConstraint,
-    FailureReason,
     NetworkModel,
     build_constraint_binding_key,
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
 )
-from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies
+from tz_ps_ports import NetworkHandover, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -245,21 +244,6 @@ def test_a_quantity_that_matches_nothing_counts_as_zero(build_solve_request: Any
     assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
 
 
-def test_a_constraint_with_no_variable_fails_the_run_as_invalid_naming_it(
-    build_solve_request: Any,
-) -> None:
-    # Arrange
-    model = _build_network(("nothing", 'sum(TechNode[techs="ghost"].flow_cap) <= 5'))
-
-    # Act
-    with pytest.raises(SolveError) as raised:
-        _solve(model, build_solve_request)
-
-    # Assert
-    assert raised.value.reason is FailureReason.INVALID
-    assert "`nothing`" in str(raised.value)
-
-
 def test_a_milp_reports_binding_and_no_dual(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(("ccgt_cap", 'sum(TechNode[techs="ccgt"].flow_cap) <= 50'), milp=True)
@@ -448,21 +432,6 @@ def test_a_collapse_over_sides_holding_different_cells_adds_only_the_shared_cell
     # Assert
     assert _flow_cap(written, "peaker") == pytest.approx(40.0, abs=1e-6)
     assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
-
-
-def test_a_sum_of_total_timestep_weight_alone_fails_the_run_as_invalid(
-    build_solve_request: Any,
-) -> None:
-    # Arrange
-    model = _build_network(("weight_only", "sum(total_timestep_weight()) <= 1"))
-
-    # Act
-    with pytest.raises(SolveError) as raised:
-        _solve(model, build_solve_request)
-
-    # Assert
-    assert raised.value.reason is FailureReason.INVALID
-    assert "`weight_only`" in str(raised.value)
 
 
 def _build_heat_and_power_network(*constraints: tuple[str, str]) -> NetworkModel:

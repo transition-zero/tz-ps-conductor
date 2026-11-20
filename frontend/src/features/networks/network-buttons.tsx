@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useRef } from "react";
 import { useDraft } from "#/features/components/use-draft";
 import { isInFlight } from "#/features/runs/run-format";
@@ -73,8 +73,7 @@ export function NetworkButtons({ network }: { network: Network }) {
 				onStarted={(run) => recordStartedRun(queryClient, project, name, run)}
 			/>
 			<NetworkActions
-				project={project}
-				name={name}
+				network={network}
 				trigger={
 					<Button
 						variant="outline"

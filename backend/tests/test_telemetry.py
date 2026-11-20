@@ -15,10 +15,10 @@ from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import HttpUrl
 
-import tz_ps_composer.telemetry as telemetry_module
+import tz_ps_conductor.telemetry as telemetry_module
 from tests.support.otlp_receiver import OtlpReceiver
-from tz_ps_composer.errors import TelemetryConfigConflictError
-from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
+from tz_ps_conductor.errors import TelemetryConfigConflictError
+from tz_ps_conductor.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
 # Bound and never listened on, for this worker's lifetime: an export to it is refused,
 # and no receiver in another worker can take the port.
@@ -282,8 +282,8 @@ def test_the_service_logs_whether_telemetry_is_on(
     else:
         monkeypatch.setenv("OTEL_SDK_DISABLED", sdk_disabled)
 
-    with caplog.at_level(logging.INFO, logger="tz_ps_composer.telemetry"):
+    with caplog.at_level(logging.INFO, logger="tz_ps_conductor.telemetry"):
         telemetry_module.log_telemetry_state(config)
 
-    records = [r for r in caplog.records if r.name == "tz_ps_composer.telemetry"]
+    records = [r for r in caplog.records if r.name == "tz_ps_conductor.telemetry"]
     assert [(r.levelno, r.getMessage()) for r in records] == [(logging.INFO, message)]

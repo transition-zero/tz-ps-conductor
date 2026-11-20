@@ -38,7 +38,7 @@ from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import hash_module_text, write_module_text
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
     get_workflow_run_store,

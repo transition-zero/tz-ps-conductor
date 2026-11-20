@@ -1,4 +1,4 @@
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { toast } from "sonner";
 import type { CellRange, PastedCell } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";

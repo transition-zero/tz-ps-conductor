@@ -39,7 +39,7 @@ async function openNewProject(page: Page) {
 test.describe("a warehouse of three projects", () => {
 	test.use({ isolatedServer: true });
 
-	test("Projects home lists the projects, with <No Project> muted @visual", async ({
+	test("Projects home lists the projects, _unassigned among them @visual", async ({
 		page,
 		request,
 	}) => {
@@ -65,26 +65,17 @@ test.describe("a warehouse of three projects", () => {
 		// Assert
 		const main = page.getByRole("main");
 		await expect(main.getByText("4 projects").first()).toBeVisible();
-		await main
-			.getByRole("columnheader", { name: "Name" })
-			.getByText("Name")
-			.click();
-		const order = ["_unassigned", "Coal phase-out", "Iberia 2030", "Scratch"];
-		for (const [index, project] of order.entries()) {
-			await expect(main.locator(`[row-id="${project}"]`)).toHaveAttribute(
-				"row-index",
-				String(index),
-			);
+		for (const project of [
+			"_unassigned",
+			"Coal phase-out",
+			"Iberia 2030",
+			"Scratch",
+		]) {
+			await expect(main.locator(`[row-id="${project}"]`)).toBeVisible();
 		}
 		const name = (project: string) =>
 			main.locator(`[row-id="${project}"] [col-id="name"]`);
-		await expect(name("_unassigned")).toHaveText("<No Project>");
-		await expect(name("_unassigned").getByRole("link")).toHaveClass(
-			/\bitalic\b/,
-		);
-		await expect(name("Iberia 2030").getByRole("link")).not.toHaveClass(
-			/\bitalic\b/,
-		);
+		await expect(name("_unassigned")).toHaveText("_unassigned");
 		await expect(
 			main.locator('[row-id="Coal phase-out"] [col-id="description"]'),
 		).toHaveText("Retire coal by 2035.");
@@ -145,6 +136,34 @@ test.describe("New project", () => {
 			expect(creates).toHaveLength(0);
 		});
 	}
+
+	test("a description's box holds three lines, scrolls from the fourth, and the dialog scrolls inside a short window", async ({
+		page,
+	}) => {
+		// Arrange
+		await page.setViewportSize({ width: 1280, height: 250 });
+		const dialog = await openNewProject(page);
+		const description = dialog.getByLabel("Description");
+		const scrolls = () =>
+			description.evaluate((box) => box.scrollHeight > box.clientHeight);
+
+		// Act
+		await description.fill("One\nTwo\nThree");
+
+		// Assert
+		expect(await scrolls()).toBe(false);
+
+		// Act
+		await description.fill("One\nTwo\nThree\nFour");
+
+		// Assert
+		expect(await scrolls()).toBe(true);
+		const create = dialog.getByRole("button", { name: "Create project" });
+		await expect(create).not.toBeInViewport();
+		await dialog.getByLabel("Name").hover();
+		await page.mouse.wheel(0, 1000);
+		await expect(create).toBeInViewport({ ratio: 1 });
+	});
 
 	test("a name that needs escaping round-trips", async ({
 		page,

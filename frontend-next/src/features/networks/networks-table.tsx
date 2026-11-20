@@ -1,52 +1,68 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { NetworkSummary } from "@tz-ps-composer/sdk/generated/model/networkSummary";
-import { useMemo } from "react";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { type ReactNode, type Ref, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
+	type DataGridHandle,
+	type DataGridSort,
 } from "@/components/data-grid";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
-import { UNASSIGNED } from "@/features/projects/constants";
-import { ProjectName } from "@/features/projects/project-name";
+import { QuickLook } from "@/features/networks/quick-look";
+import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { InfoIcon } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
 const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
+type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
+const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
+const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
 
-function NameCell({ data }: Cell) {
+type QuickLookCell = Cell & { onQuickLook: (network: NetworkSummary) => void };
+
+function NameCell({ data, onQuickLook }: QuickLookCell) {
+	const { t } = useLingui();
 	if (!data) return null;
 	return (
-		<Link
-			to="/projects/$project/networks/$name"
-			params={{ project: data.project, name: data.name }}
-			className="font-medium hover:underline"
-		>
-			{data.name}
-		</Link>
+		<div className="flex min-w-0 items-center gap-2.5">
+			<Link
+				to="/projects/$project/networks/$name"
+				params={{ project: data.project, name: data.name }}
+				className="truncate font-medium hover:underline"
+			>
+				{data.name}
+			</Link>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label={t`Quick look at ${data.name}`}
+				title={t`Quick look`}
+				onClick={() => onQuickLook(data)}
+				className="text-foreground-faint opacity-0 focus-visible:opacity-100 in-[.ag-row-hover]:opacity-100"
+			>
+				<InfoIcon className="size-3.5" />
+			</Button>
+		</div>
 	);
 }
 
 function ProjectCell({ value }: Cell<string>) {
 	if (!value) return null;
-	return (
-		<span
-			className={cn(
-				value === UNASSIGNED
-					? "text-foreground-faint"
-					: "text-foreground-secondary",
-			)}
-		>
-			<ProjectName name={value} />
-		</span>
-	);
+	return <span className="text-foreground-secondary">{value}</span>;
 }
 
 function CountCell({ data, value, column }: Cell<number>) {
@@ -70,8 +86,10 @@ function CountCell({ data, value, column }: Cell<number>) {
 	);
 }
 
-function ActionsCell({ data }: Cell) {
-	return data ? <NetworkMenu network={data} /> : null;
+function ActionsCell({ data, onQuickLook }: QuickLookCell) {
+	return data ? (
+		<NetworkMenu network={data} onQuickLook={() => onQuickLook(data)} />
+	) : null;
 }
 
 function LastSolveCell({ data }: Cell) {
@@ -85,16 +103,45 @@ function UpdatedCell({ value }: Cell<string>) {
 	) : null;
 }
 
-export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
+export function NetworksTable({
+	networks,
+	showProject = true,
+	sort,
+	onSortChange,
+	serverSort = false,
+	noRows,
+	onSelectionChange,
+	ref,
+}: {
+	networks: NetworkSummary[];
+	showProject?: boolean;
+	sort?: DataGridSort | null;
+	onSortChange?: (sort: DataGridSort | null) => void;
+	serverSort?: boolean;
+	noRows?: ReactNode;
+	onSelectionChange?: (networks: NetworkSummary[]) => void;
+	ref?: Ref<DataGridHandle>;
+}) {
 	const { t, i18n } = useLingui();
+	const words = useLastSolveWords();
 	const navigate = useNavigate();
+	const sortable = onSortChange !== undefined;
+	const [look, setLook] = useState<{
+		network: NetworkSummary;
+		open: boolean;
+	}>();
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
-		const count = (type: string, headerName: string) => ({
+		const sorts = { sortable: sortable && !serverSort, ...SORTS };
+		const onQuickLook = (network: NetworkSummary) =>
+			setLook({ network, open: true });
+		const count = (type: string, headerName: string, width: number) => ({
 			...PLAIN,
+			...sorts,
 			colId: type,
 			headerName,
 			numeric: true,
-			width: 110,
+			width,
+			minWidth: width,
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
 			cellRenderer: CountCell,
@@ -102,42 +149,56 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 		return [
 			{
 				...PLAIN,
+				sortable,
+				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				flex: 2,
-				cellRenderer: NameCell,
+				flex: 1,
+				comparator: byName,
+				cellRenderer: (props: Cell) => (
+					<NameCell {...props} onQuickLook={onQuickLook} />
+				),
 			},
 			{
 				...PLAIN,
+				sortable: sortable && serverSort,
+				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				flex: 1,
+				width: 236,
+				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
-			count("buses", t`Buses`),
-			count("lines", t`Lines`),
-			count("generators", t`Generators`),
+			count("buses", t`Buses`, 90),
+			count("lines", t`Lines`, 90),
+			count("generators", t`Generators`, 120),
 			{
 				...PLAIN,
+				...sorts,
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				width: 110,
+				width: 116,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
 				...PLAIN,
-				colId: "last-solve",
+				...sorts,
+				colId: "last_solve",
 				headerName: t`Last solve`,
-				width: 140,
+				width: 130,
 				valueGetter: ({ data }) => data,
+				comparator: (a: NetworkSummary, b: NetworkSummary) =>
+					words[a.status].localeCompare(words[b.status]),
 				cellRenderer: LastSolveCell,
 			},
 			{
 				...PLAIN,
+				...(serverSort ? { sortable, ...FIRST_DOWN } : sorts),
 				field: "updated_at",
+				comparator: byTime,
 				headerName: t`Updated`,
-				width: 150,
+				width: 120,
 				cellRenderer: UpdatedCell,
 			},
 			{
@@ -147,24 +208,62 @@ export function NetworksTable({ networks }: { networks: NetworkSummary[] }) {
 				width: 48,
 				minWidth: 48,
 				cellClass: "flex items-center justify-center px-0!",
-				cellRenderer: ActionsCell,
+				cellRenderer: (props: Cell) => (
+					<ActionsCell {...props} onQuickLook={onQuickLook} />
+				),
 			},
 		];
-	}, [t, i18n]);
+	}, [t, i18n, words, showProject, sortable, serverSort]);
 
 	return (
-		<DataGrid
-			aria-label={t`Networks`}
-			columns={columns}
-			rows={networks}
-			rowId={networkId}
-			fitRows
-			onRowOpen={(network) =>
-				void navigate({
-					to: "/projects/$project/networks/$name",
-					params: { project: network.project, name: network.name },
-				})
-			}
-		/>
+		<>
+			<DataGrid
+				ref={ref}
+				onSelectionChange={onSelectionChange}
+				aria-label={t`Networks`}
+				columns={columns}
+				rows={networks}
+				rowId={networkId}
+				fitRows
+				sort={sort}
+				sortOnClient={!serverSort}
+				onSortChange={onSortChange}
+				noRows={noRows}
+				onRowOpen={(network) =>
+					void navigate({
+						to: "/projects/$project/networks/$name",
+						params: { project: network.project, name: network.name },
+					})
+				}
+			/>
+			<QuickLook
+				network={look?.network}
+				open={look?.open ?? false}
+				onOpenChange={(open) => look && setLook({ ...look, open })}
+			/>
+		</>
+	);
+}
+
+const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `network-${i}`);
+
+export function NetworksTableSkeleton({
+	rows = PLACEHOLDERS.length,
+	className,
+}: {
+	rows?: number;
+	className?: string;
+}) {
+	return (
+		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+			{PLACEHOLDERS.slice(0, rows).map((key) => (
+				<div
+					key={key}
+					className="flex h-12 items-center border-b px-3 last:border-b-0"
+				>
+					<Skeleton className="h-4 w-full" />
+				</div>
+			))}
+		</div>
 	);
 }

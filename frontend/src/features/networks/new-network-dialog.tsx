@@ -1,26 +1,42 @@
-import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import {
+	PlusIcon,
+	SpinnerIcon,
+	UploadSimpleIcon,
+	WarningIcon,
+} from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useImportNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { useImportNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import {
+	importableOf,
+	networkFileFormatsQueryOptions,
+} from "#/features/capabilities/capabilities";
 import { useAppForm } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -47,7 +63,6 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
-import { Textarea } from "#/ui/components/textarea";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import {
 	COPY_FIELDS,
@@ -61,6 +76,7 @@ import {
 	DestinationFields,
 	useDestinationProject,
 } from "./destination-project";
+import { FormatSelect, FormatsNotRead } from "./format-select";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -68,10 +84,15 @@ import {
 import { type ImportToast, importToast } from "./import-toasts";
 import { moveDrafts } from "./move-drafts";
 import {
+	CANNOT_IMPORT,
+	extensionWords,
+	fileExtensions,
 	fileProblem,
+	formatsOf,
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
+	preselectFormat,
 	preselectFramework,
 	settleImport,
 	stemName,
@@ -86,6 +107,7 @@ type NetworkField =
 	| "projectName"
 	| "name"
 	| "framework"
+	| "format"
 	| "description"
 	| "timesteps"
 	| "file"
@@ -99,7 +121,7 @@ const FIELDS: readonly NetworkField[] = [
 ];
 const IMPORT_FIELDS: readonly NetworkField[] = [
 	"name",
-	"framework",
+	"format",
 	"description",
 	"file",
 ];
@@ -114,6 +136,10 @@ const SUBMIT_WORDS: Record<NewNetworkMode, [string, string]> = {
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
+}
+
+function formatProblem(format: string): string | undefined {
+	return format === "" ? "Choose a format" : undefined;
 }
 
 interface NewNetworkDialogProps {
@@ -157,7 +183,7 @@ export function NewNetworkDialog({
 			}}
 		>
 			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] sm:max-w-xl"
+				className="grid-rows-[minmax(0,1fr)] sm:max-w-xl"
 				{...drop.targetProps}
 			>
 				{open && (
@@ -316,6 +342,10 @@ function NewNetworkForm({
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
 	const preselected = preselectFramework(frameworks);
+	const formatsRead = useQuery(networkFileFormatsQueryOptions());
+	const formats = formatsRead.data ?? [];
+	const importable = importableOf(formats);
+	const canImport = importable.length > 0;
 
 	const chooseProject = (next: string | undefined) => {
 		clear("projectName");
@@ -341,9 +371,7 @@ function NewNetworkForm({
 			return;
 		}
 		if (imported.status === "succeeded") {
-			await queryClient.invalidateQueries({
-				queryKey: getListNetworksQueryKey(project),
-			});
+			await invalidateNetworkLists(queryClient, project);
 			if (!open.current) {
 				await shown.land(imported);
 				return;
@@ -379,7 +407,7 @@ function NewNetworkForm({
 
 	const submitImport = async (value: {
 		name: string;
-		framework: string;
+		format: string;
 		description: string;
 		file: File | undefined;
 	}) => {
@@ -399,7 +427,7 @@ function NewNetworkForm({
 				data: { file },
 				params: {
 					name: value.name.trim(),
-					framework: value.framework,
+					format: value.format,
 					...(description !== "" ? { description } : {}),
 				},
 			});
@@ -414,7 +442,7 @@ function NewNetworkForm({
 				project,
 				file,
 				name: value.name.trim(),
-				framework: value.framework,
+				format: value.format,
 				...(description !== "" ? { description } : {}),
 			},
 			{ queryClient, openNetwork: (imported) => void openImported(imported) },
@@ -471,6 +499,7 @@ function NewNetworkForm({
 			mode: startOn,
 			name: defaultName,
 			framework: preselected ?? "",
+			format: "",
 			description: "",
 			timeAxis: defaultTimeAxis("none"),
 			file: loaded,
@@ -528,9 +557,7 @@ function NewNetworkForm({
 				track("network_created", {
 					framework: value.framework.toLowerCase(),
 				});
-				await queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(project),
-				});
+				await invalidateNetworkLists(queryClient, project);
 				toast.success(`Created ${created.name}.`);
 				onDone();
 				await navigate({
@@ -553,7 +580,9 @@ function NewNetworkForm({
 	);
 	const sourceName = useStore(form.store, (state) => state.values.copy.name);
 	const suggestion =
-		mode === "load" && file !== undefined && fileProblem(file) === undefined
+		mode === "load" &&
+		file !== undefined &&
+		fileProblem(file, formats) === undefined
 			? stemName(file, names)
 			: mode === "copy" && sourceName !== ""
 				? suggestName(`Copy of ${sourceName}`, names)
@@ -636,6 +665,21 @@ function NewNetworkForm({
 		}
 	}, [form, preselected]);
 
+	const offeredFormats =
+		file === undefined ? importable : formatsOf(file, importable);
+	const preselectedFormat = preselectFormat(offeredFormats);
+	const chosenFormat = useStore(form.store, (state) => state.values.format);
+	const isFormatOffered = offeredFormats.some(
+		(offered) => offered.format === chosenFormat,
+	);
+	useEffect(() => {
+		if (!isFormatOffered || !form.getFieldMeta("format")?.isDirty) {
+			form.setFieldValue("format", preselectedFormat ?? "", {
+				dontUpdateMeta: true,
+			});
+		}
+	}, [form, preselectedFormat, isFormatOffered]);
+
 	const nameField = (
 		<form.Field
 			name="name"
@@ -670,7 +714,7 @@ function NewNetworkForm({
 				<Field data-invalid={refusal.fields.description !== undefined}>
 					<FieldLabel htmlFor="new-network-description">Description</FieldLabel>
 					<FieldControl error={refusal.fields.description} place="top-end">
-						<Textarea
+						<DescriptionTextarea
 							id="new-network-description"
 							rows={2}
 							value={field.state.value}
@@ -682,6 +726,77 @@ function NewNetworkForm({
 					</FieldControl>
 				</Field>
 			)}
+		</form.Field>
+	);
+
+	const frameworkField = (
+		<form.Field
+			name="framework"
+			validators={{
+				onChange: ({ value }) => frameworkProblem(value),
+			}}
+		>
+			{(field) => {
+				const message = shownError(refusal.fields.framework, field.state.meta);
+				return (
+					<Field data-invalid={message !== undefined}>
+						<FieldLabel htmlFor="new-network-framework">Framework</FieldLabel>
+						<Select
+							value={field.state.value === "" ? null : field.state.value}
+							onValueChange={(next) => {
+								clear("framework");
+								field.handleChange(next ?? "");
+							}}
+						>
+							<FieldControl error={message}>
+								<SelectTrigger
+									id="new-network-framework"
+									className="w-full"
+									onBlur={field.handleBlur}
+								>
+									<SelectValue placeholder="Select a framework" />
+								</SelectTrigger>
+							</FieldControl>
+							<SelectContent>
+								{frameworks.map((framework) => (
+									<SelectItem key={framework} value={framework}>
+										{framework}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</Field>
+				);
+			}}
+		</form.Field>
+	);
+
+	const formatField = (
+		<form.Field
+			name="format"
+			validators={{
+				onChange: ({ value }) => formatProblem(value),
+			}}
+		>
+			{(field) => {
+				const message = shownError(refusal.fields.format, field.state.meta);
+				return (
+					<Field data-invalid={message !== undefined}>
+						<FieldLabel htmlFor="new-network-format">Format</FieldLabel>
+						<FormatSelect
+							id="new-network-format"
+							formats={offeredFormats}
+							value={field.state.value === "" ? undefined : field.state.value}
+							error={message}
+							onChange={(next) => {
+								clear("format");
+								field.handleChange(next ?? "");
+							}}
+							onBlur={field.handleBlur}
+						/>
+					</Field>
+				);
+			}}
 		</form.Field>
 	);
 
@@ -803,65 +918,20 @@ function NewNetworkForm({
 								{nameField}
 								{descriptionField}
 							</FieldGroup>
+						) : loading && !canImport ? (
+							<NoImportableFormats read={formatsRead} />
 						) : (
 							<FieldGroup>
 								<div className="grid grid-cols-2 gap-4">
 									{nameField}
-									<form.Field
-										name="framework"
-										validators={{
-											onChange: ({ value }) => frameworkProblem(value),
-										}}
-									>
-										{(field) => {
-											const message = shownError(
-												refusal.fields.framework,
-												field.state.meta,
-											);
-											return (
-												<Field data-invalid={message !== undefined}>
-													<FieldLabel htmlFor="new-network-framework">
-														Framework
-													</FieldLabel>
-													<Select
-														value={
-															field.state.value === ""
-																? null
-																: field.state.value
-														}
-														onValueChange={(next) => {
-															clear("framework");
-															field.handleChange(next ?? "");
-														}}
-													>
-														<FieldControl error={message}>
-															<SelectTrigger
-																id="new-network-framework"
-																className="w-full"
-																onBlur={field.handleBlur}
-															>
-																<SelectValue placeholder="Select a framework" />
-															</SelectTrigger>
-														</FieldControl>
-														<SelectContent>
-															{frameworks.map((framework) => (
-																<SelectItem key={framework} value={framework}>
-																	{framework}
-																</SelectItem>
-															))}
-														</SelectContent>
-													</Select>
-												</Field>
-											);
-										}}
-									</form.Field>
+									{loading ? formatField : frameworkField}
 								</div>
 								{descriptionField}
 								{loading ? (
 									<form.Field
 										name="file"
 										validators={{
-											onChange: ({ value }) => fileProblem(value),
+											onChange: ({ value }) => fileProblem(value, formats),
 										}}
 									>
 										{(field) => {
@@ -880,14 +950,13 @@ function NewNetworkForm({
 													<FieldControl error={message} place="top-end">
 														<FileDropZone
 															id="new-network-file"
-															accept={[".nc"]}
+															accept={fileExtensions(importable)}
 															buttonLabelledBy="new-network-file-label"
 															file={field.state.value}
 															over={over}
 															disabled={submitting}
 															labels={{
-																prompt:
-																	"Drop a NetCDF (.nc) file of up to 1 GiB here, or",
+																prompt: `Drop a ${extensionWords(importable)} file of up to 1 GiB here, or`,
 																overHint: "Drop anywhere on this dialog.",
 															}}
 															onBlur={field.handleBlur}
@@ -938,7 +1007,10 @@ function NewNetworkForm({
 							>
 								{importing === undefined ? "Cancel" : "Continue in background"}
 							</Button>
-							<Button type="submit" disabled={submitting}>
+							<Button
+								type="submit"
+								disabled={submitting || (loading && !canImport)}
+							>
 								{submitting && loading && (
 									<SpinnerIcon className="animate-spin" />
 								)}
@@ -949,5 +1021,34 @@ function NewNetworkForm({
 				}}
 			</form.Subscribe>
 		</form>
+	);
+}
+
+function NoImportableFormats({
+	read,
+}: {
+	read: UseQueryResult<NetworkFileFormat[], unknown>;
+}) {
+	if (read.data !== undefined) {
+		return (
+			<Alert className="text-warning">
+				<WarningIcon className="text-warning-accent" />
+				<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
+			</Alert>
+		);
+	}
+	if (read.isError) {
+		return (
+			<FormatsNotRead
+				isRetrying={read.isFetching}
+				onRetry={() => void read.refetch()}
+			/>
+		);
+	}
+	return (
+		<output className="flex items-center gap-3 rounded-lg border bg-muted/40 p-4">
+			<SpinnerIcon aria-hidden className="size-4 animate-spin" />
+			Reading which files this server imports.
+		</output>
 	);
 }

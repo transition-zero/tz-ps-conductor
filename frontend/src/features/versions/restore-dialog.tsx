@@ -1,6 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
@@ -8,10 +8,11 @@ import {
 	getListNetworkVersionsSuspenseQueryOptions,
 	restoreNetworkVersion,
 	useRestoreNetworkVersion,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { track } from "#/features/product-tips/track";
@@ -28,7 +29,6 @@ import {
 } from "#/ui/components/dialog";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
-import { Textarea } from "#/ui/components/textarea";
 import { findVersion } from "./version-label";
 
 const STALE =
@@ -180,7 +180,7 @@ export function RestoreVersionDialog({
 						<Label htmlFor="restore-description">Description</Label>
 						<span className="text-muted-foreground text-xs">optional</span>
 					</div>
-					<Textarea
+					<DescriptionTextarea
 						id="restore-description"
 						value={description}
 						disabled={busy}

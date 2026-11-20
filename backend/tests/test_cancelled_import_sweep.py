@@ -11,7 +11,7 @@ from tz_ps_durable_runner import discard_networks_of_cancelled_imports
 from tz_ps_models import ImportOutcome, ImportRequest, VersionId
 
 from tests.support.durable_import_child import FIXTURE, NETWORK, PROJECT, build_network_imports
-from tz_ps_composer import NetworkImports, Project
+from tz_ps_conductor import NetworkImports, Project
 
 
 @pytest.fixture
@@ -38,6 +38,7 @@ def _start(imports: NetworkImports) -> str:
         project=PROJECT,
         name=NETWORK,
         framework="pypsa",
+        format="pypsa-netcdf",
         file_name=FIXTURE.name,
         staged_file="0123.nc",
     )
@@ -48,7 +49,11 @@ def _start(imports: NetworkImports) -> str:
 
 def _import(project: Project, import_id: str) -> None:
     project.import_network(
-        NETWORK, FIXTURE, framework="pypsa", title=f"Import {import_id}", import_id=import_id
+        NETWORK,
+        FIXTURE,
+        file_format="pypsa-netcdf",
+        title=f"Import {import_id}",
+        import_id=import_id,
     )
 
 

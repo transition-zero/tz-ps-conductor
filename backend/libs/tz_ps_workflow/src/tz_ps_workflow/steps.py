@@ -20,8 +20,16 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import is_series_value
 
-from tz_ps_composer import ComponentHandle, Network, Project
+from tz_ps_conductor import ComponentHandle, Network, Project
+from tz_ps_conductor.project import run_in_project
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._constraints import (
+    ConstraintBound,
+    build_constraint,
+    find_constraint_index,
+    get_bound,
+    get_constraint_index,
+)
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
@@ -31,6 +39,7 @@ from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
+    DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
     SaveTargetError,
@@ -93,12 +102,12 @@ class SolveResult(FeasibilityReport):
     description="Reads one saved version of a network from its project.",
 )
 def load(version: NetworkRef) -> Network:
-    """A run pins a ``NetworkRef`` variable when it starts, so a reference with no version is
-    one written inline, which would read whatever is current when this step runs."""
+    """A run pins a network variable when it starts, so a reference with no version comes
+    from a step, and would read whatever is current when this step runs."""
     if version.version_id is None:
         raise UnpinnedNetworkError(
             f"load names {version.name!r} with no version; give it a version, or pass it in a "
-            "NetworkRef variable, which a run pins when it starts"
+            "network variable, which a run pins when it starts"
         )
     return Project.get(version.project).get_network(version.name, version_id=version.version_id)
 
@@ -141,6 +150,59 @@ def update_component(
             for attribute, changed in attributes.items()
         }
     )
+    return net
+
+
+@step(
+    name="workflow.add_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add constraint",
+    group="Model",
+    description="Adds a custom constraint to the network.",
+)
+def add_constraint(net: Network, name: str, expression: str, description: str = "") -> Network:
+    """The solve checks the expression, as it checks a constraint that the network holds."""
+    index = find_constraint_index(net.constraints, name)
+    if index is not None:
+        raise DuplicateConstraintError(
+            f"the network {net.name!r} holds the constraint {net.constraints[index].name!r}, and "
+            "constraint names ignore case"
+        )
+    net.constraints = [*net.constraints, build_constraint(name, expression, description)]
+    return net
+
+
+@step(
+    name="workflow.update_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Change constraint",
+    group="Model",
+    description="Sets, adds to or multiplies the number alone on one side of a custom constraint.",
+)
+def update_constraint(net: Network, name: str, bound: Set | Add | Scale) -> Network:
+    """Leaves the text outside the bound as the modeller wrote it."""
+    constraints = list(net.constraints)
+    index = get_constraint_index(constraints, name)
+    old_bound = get_bound(constraints[index], index)
+    constraints[index] = old_bound.build_changed_constraint(_calculate_bound(old_bound, bound))
+    net.constraints = constraints
+    return net
+
+
+@step(
+    name="workflow.remove_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Remove constraint",
+    group="Model",
+    description="Removes a custom constraint from the network.",
+)
+def remove_constraint(net: Network, name: str) -> Network:
+    constraints = list(net.constraints)
+    del constraints[get_constraint_index(constraints, name)]
+    net.constraints = constraints
     return net
 
 
@@ -258,15 +320,33 @@ def _build_changed_value(
     return _OPERATIONS[type(changed)](held, _get_operand(changed))
 
 
+def _calculate_bound(old_bound: ConstraintBound, changed: AttributeChange) -> float:
+    operand = _get_operand(changed)
+    if isinstance(changed, Set):
+        return operand
+    bound = _OPERATIONS[type(changed)](old_bound.value, operand)
+    if not math.isfinite(bound):
+        raise InvalidOperandError(
+            f"{changed!r} gives {bound} as the bound of the constraint {old_bound.name!r}, and a "
+            "bound is a finite number"
+        )
+    return bound
+
+
 def _get_operand(changed: AttributeChange) -> float:
-    operand = changed.value
-    if (
-        isinstance(operand, bool)
-        or not isinstance(operand, int | float)
-        or not math.isfinite(operand)
-    ):
+    operand = _find_float(changed.value)
+    if operand is None or not math.isfinite(operand):
         raise InvalidOperandError(f"{changed!r} holds no finite number")
-    return float(operand)
+    return operand
+
+
+def _find_float(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
 
 
 def _save_as_new_version(
@@ -290,7 +370,11 @@ def _save_as_new_network(
         raise SaveTargetError(
             f"as_new_network names the version {target.version_id!r}, and a new network has none"
         )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
+    info = run_in_project(
+        Project.build_default_factory(),
+        target.project,
+        lambda project: project.save_network_as(
+            net, target.name, title=title, authored_by=authored_by
+        ),
     )
     return target.model_copy(update={"version_id": info.version_id})

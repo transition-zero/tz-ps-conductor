@@ -20,19 +20,20 @@ from tz_ps_models import (
     NetworkFileWarning,
 )
 
-import tz_ps_composer.network as network_module
-import tz_ps_composer.network_imports as network_imports_module
+import tz_ps_conductor.network as network_module
+import tz_ps_conductor.network_imports as network_imports_module
 from tests.steps.network_file_uploads import read_upload
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_file_loader,
     get_import_staging_space,
+    get_network_file_formats,
 )
-from tz_ps_composer.import_staging import ImportStagingSpace
-from tz_ps_composer.logging_config import add_log_handler
-from tz_ps_composer.network_imports import MAX_KEPT_WARNINGS, NetworkImports
+from tz_ps_conductor.import_staging import ImportStagingSpace
+from tz_ps_conductor.logging_config import add_log_handler
+from tz_ps_conductor.network_file_formats import get_importable_format
+from tz_ps_conductor.network_imports import MAX_KEPT_WARNINGS, NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
 
@@ -52,15 +53,22 @@ BuildImports = Callable[[Callable[[], object]], NetworkImports]
 @pytest.fixture
 def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
     def build(read_file: Callable[[], object]) -> NetworkImports:
-        def load_network_file(*_: Any, **__: Any) -> object:
+        def load_uploaded_network_file(*_: Any, **__: Any) -> object:
             read_file()
             return SimpleNamespace()
 
         monkeypatch.setattr(
-            network_imports_module, "Network", SimpleNamespace(load_network_file=load_network_file)
+            network_imports_module,
+            "Network",
+            SimpleNamespace(load_uploaded_network_file=load_uploaded_network_file),
         )
         request = ImportRequest(
-            project="acme", name="iberia", framework="pypsa", file_name="f.nc", staged_file="s"
+            project="acme",
+            name="iberia",
+            framework="PyPSA",
+            format="pypsa-netcdf",
+            file_name="f.nc",
+            staged_file="s",
         )
         store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
         staging = SimpleNamespace(build_path=lambda _: Path("s"))
@@ -198,7 +206,7 @@ def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_ha
 def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str) -> Path:
     # The import job opens the warehouse, which applies the document's logging section, so
     # the levels under test go in the document rather than through caplog.
-    log_file = root / "composer.log"
+    log_file = root / "conductor.log"
     sections = {
         "storage": {"root_path": str(root)},
         "logging": {
@@ -212,7 +220,7 @@ def _use_config(monkeypatch: pytest.MonkeyPatch, root: Path, logging_levels: str
 
 
 def _read_network_lines(log_file: Path) -> list[str]:
-    prefix = " INFO tz_ps_composer.network "
+    prefix = " INFO tz_ps_conductor.network "
     lines = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
     return [line.partition(prefix)[2] for line in lines if prefix in line]
 
@@ -227,11 +235,14 @@ class _Requests:
     def stage(
         self, staging: ImportStagingSpace, import_id: str, file_name: str, network: str
     ) -> str:
-        staged_file = staging.write_staged_file([read_upload(file_name)], max_bytes=10**9)
+        staged_file = staging.write_staged_file(
+            [read_upload(file_name)], max_bytes=10**9, file_extension=".nc"
+        )
         self._by_id[import_id] = ImportRequest(
             project="acme",
             name=network,
-            framework="pypsa",
+            framework="PyPSA",
+            format="pypsa-netcdf",
             file_name=file_name,
             staged_file=staged_file,
         )
@@ -330,15 +341,18 @@ def test_two_concurrent_imports_collect_only_their_own_warnings(
     requests.stage(staging, "import-series", "text-in-a-series.nc", "series")
     # Both reads wait here, so both imports' handlers are attached while either reader warns.
     both_reading = threading.Barrier(2, timeout=30)
-    read_file = get_file_loader("pypsa")
+    reader = get_importable_format(get_network_file_formats(), "pypsa-netcdf")
 
-    def read_once_both_are_reading(path: Path) -> Any:
-        read = read_file(path)
-        both_reading.wait()
-        return read
+    class _ReadOnceBothAreReading:
+        framework = reader.framework
+
+        def read(self, path: Path) -> Any:
+            read = reader.read(path)
+            both_reading.wait()
+            return read
 
     monkeypatch.setattr(
-        network_module, "get_file_loader", lambda _framework: read_once_both_are_reading
+        network_module, "get_importable_format", lambda *_: _ReadOnceBothAreReading()
     )
     outcomes: dict[str, ImportOutcome] = {}
 

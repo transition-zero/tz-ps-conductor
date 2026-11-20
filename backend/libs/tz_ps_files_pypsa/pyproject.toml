@@ -16,10 +16,14 @@ dependencies = [
     "xarray>=2023.1",
 ]
 
-# Advertised rather than imported: the composer must name no framework package, which
-# the `composer does not know about frameworks` import contract enforces.
-[project.entry-points."tz_ps_composer.file_loaders"]
-pypsa = "tz_ps_files_pypsa.loader:load_pypsa_network"
+# Advertised rather than imported: the conductor must name no framework package, which
+# the `conductor does not know about frameworks` import contract enforces.
+[project.entry-points."tz_ps_conductor.network_file_formats"]
+pypsa-netcdf = "tz_ps_files_pypsa:PyPSANetCDF"
+
+# The writer builds and exports a pypsa.Network, so pypsa logs in the writer's process.
+[project.entry-points."tz_ps_conductor.library_loggers"]
+pypsa = "pypsa"
 
 [build-system]
 requires = ["hatchling"]

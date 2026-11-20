@@ -1,26 +1,26 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type {
 	Run,
 	RunCreate,
 	RunMethod,
 	SolveOption,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkMethodsQueryKey } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getListFrameworkMethodsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkMethodsQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
@@ -118,6 +118,7 @@ const METHODS = [
 ];
 
 let versionId: string;
+let resultsRunId: string | null;
 let sent: {
 	body: RunCreate | null;
 	ifMatch: string | null;
@@ -130,6 +131,7 @@ let opened: QueryClient;
 
 beforeEach(() => {
 	versionId = "id5";
+	resultsRunId = null;
 	sent = [];
 	networkReads = 0;
 	runReads = 0;
@@ -142,6 +144,7 @@ beforeEach(() => {
 				name: String(params.name),
 				framework: "PyPSA",
 				version_id: versionId,
+				results_run_id: resultsRunId,
 			});
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
@@ -241,7 +244,7 @@ test("Solve asks which version it solves, and solving with the defaults sends no
 
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(screen.queryByRole("dialog")).toBeNull();
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Cancel solve" })).toHaveFocus(),
 	);
@@ -1013,4 +1016,112 @@ test("an option that waits on a switch says the switch must be on", async () => 
 	expect(
 		await screen.findByText("Applies only when Distribute slack is on."),
 	).toBeVisible();
+});
+
+function solved(id: string, on: string, extra: Partial<Run> = {}) {
+	return getGetRunResponseMock({
+		id,
+		status: "succeeded",
+		method: "optimize",
+		solve_params: {},
+		output_version_id: null,
+		...extra,
+		network: { project: "gb", name: "zonal", version_id: on },
+	}) as Run;
+}
+
+test("Solve says which run already solved this version with these options, and cannot be pressed", async () => {
+	// Arrange
+	listed = [
+		solved("eeeeeeee-0000", "id4", { output_version_id: "id5" }),
+		solved("aaaaaaaa-0000", "id5", { solve_params: { threads: 4 } }),
+		solved("bbbbbbbb-0000", "id5", { status: "failed" }),
+		solved("cccccccc-0000", "id5", { method: "pf" }),
+		solved("dddddddd-0000", "id9"),
+	];
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run eeeeeeee already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("an option left out matches its default, and another option does not match", async () => {
+	// Arrange
+	listed = [
+		solved("aaaaaaaa-0000", "id5", { solve_params: { solver: "highs" } }),
+	];
+	const dialog = await openSolve();
+	await dialog.findByText(/^Run aaaaaaaa already solved/);
+
+	// Act
+	await pick(dialog, "Algorithm", "Interior point (ipm)");
+
+	// Assert
+	expect(dialog.queryByText(/already solved/)).toBeNull();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeEnabled();
+});
+
+test("a run that solved it since the dialog opened stops the solve on submit", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	listed = [solved("ffffffff-0000", "id5")];
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run ffffffff already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a network solved elsewhere since the dialog opened leaves the version it named unsolved", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await dialog.findByText("This solves v5, the current version of zonal.");
+
+	// Act
+	versionId = "id7";
+	resultsRunId = "gggggggg-0000";
+	listed = [solved("gggggggg-0000", "id6", { output_version_id: "id7" })];
+	await act(() => opened.refetchQueries());
+
+	// Assert
+	expect(dialog.queryByText(/already solved/)).toBeNull();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeEnabled();
+});
+
+test("when the runs cannot be read on submit, the solve goes", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	server.use(
+		http.get("*/runs", ({ request }) =>
+			new URL(request.url).searchParams.get("limit") === "1"
+				? HttpResponse.json({ items: [], total: 0, limit: 1, offset: 0 })
+				: HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					),
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent).toHaveLength(1);
 });

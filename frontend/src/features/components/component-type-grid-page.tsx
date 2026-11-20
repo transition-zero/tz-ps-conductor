@@ -13,18 +13,16 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSnapshotWeightingsQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
@@ -120,9 +118,7 @@ export async function loadComponentTypeGridPage(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
 		await Promise.all([
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
+			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
 			queryClient.ensureQueryData(
 				componentRowsWithOutputsQueryOptions(project, network, type),
 			),
@@ -164,7 +160,7 @@ export function ComponentTypeGridPage({
 	const { framework, version_id: versionId } = networkRead;
 	const base = versionId ?? "";
 	const { data: description } = useSuspenseQuery(
-		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		componentTypeQueryOptions(framework, type),
 	);
 	const { data: types } = useSuspenseQuery(
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
@@ -803,6 +799,7 @@ export function ComponentTypeGridPage({
 				incoming={incoming}
 				helpers={HELPERS}
 				scope={{ project, network, framework }}
+				network={networkRead}
 				baseVersion={base}
 				type={type}
 				componentType={description.component_type}

@@ -13,6 +13,7 @@ export default defineConfig({
 	testDir: "./e2e",
 	forbidOnly: ci,
 	retries: ci ? 1 : 0,
+	workers: 1,
 	reporter: [["list"], ["html", { open: "never" }]],
 	use: {
 		...devices["Desktop Chrome"],
@@ -27,14 +28,17 @@ export default defineConfig({
 		{
 			// --no-sync: a syncing `uv run` strips the dev group, and pre-commit with it,
 			// from the main checkout's venv.
-			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-composer serve --no-open`,
+			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-conductor serve --no-open`,
 			cwd: "../backend",
 			env: {
-				TZ_PS_COMPOSER_CONFIG: JSON.stringify({
+				TZ_PS_CONDUCTOR_CONFIG: JSON.stringify({
 					storage: { root_path: warehouse, warehouse_kind: "GIT" },
 					http_server: { host: "127.0.0.1", port: 8765 },
 					logging: { file: null },
 				}),
+				// Off: the server writes a demo project into an empty storage root, and
+				// every test here starts from no projects.
+				TZ_PS_CONDUCTOR_SEED: "0",
 			},
 			url: `${api}/api/capabilities`,
 			timeout: 120_000,

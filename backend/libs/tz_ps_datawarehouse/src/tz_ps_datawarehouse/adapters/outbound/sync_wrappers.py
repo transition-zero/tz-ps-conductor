@@ -7,6 +7,9 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     CopiedFrom,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -18,6 +21,7 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkExport,
     NetworkImport,
     NetworkKey,
     NetworkModel,
@@ -50,6 +54,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.export_store import AsyncExportStore
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore
 from tz_ps_datawarehouse.run_store import (
@@ -356,10 +361,15 @@ class SyncNetworkWarehouse:
         return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
         return self._loop_thread.run_until_complete(
-            self._networks.list_summaries(order, limit=limit, offset=offset)
+            self._networks.list_summaries(order, search=search, limit=limit, offset=offset)
         )
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -506,6 +516,43 @@ class SyncImportStore:
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))
+
+
+class SyncExportStore:
+    def __init__(self, store: AsyncExportStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def submit(self, request: ExportRequest) -> NetworkExport:
+        return self._loop_thread.run_until_complete(self._store.submit(request))
+
+    def get(self, export_id: str) -> NetworkExport:
+        return self._loop_thread.run_until_complete(self._store.get(export_id))
+
+    def has_export(self, export_id: str) -> bool:
+        return self._loop_thread.run_until_complete(self._store.has_export(export_id))
+
+    def record_dispatch(self, export_id: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_dispatch(export_id, workflow_id)
+        )
+
+    def record_redispatch(self, export_id: str, held_by: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_redispatch(export_id, held_by, workflow_id)
+        )
+
+    def list_pending_dispatches(self) -> list[NetworkExport]:
+        return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
+
+    def mark_running(self, export_id: str) -> ExportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_running(export_id))
+
+    def mark_cancelled(self, export_id: str) -> ExportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(export_id))
+
+    def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_outcome(export_id, outcome))
 
 
 class SyncWorkflowRunStore:

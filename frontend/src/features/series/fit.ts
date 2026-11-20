@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatCount, plural } from "#/lib/format-number";
 import { unguardFormula } from "#/lib/formula-guard";
 import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
@@ -45,6 +45,7 @@ interface DatedFile {
 	leftOutLeapDays: number[];
 	finer: boolean;
 	outside: number;
+	offGrid: number;
 }
 
 interface LabelFile {
@@ -436,6 +437,13 @@ function datedLayout(
 			at: mapped,
 		};
 	});
+	const slotTimes = new Set(slots.map((slot) => slot.at));
+	let offGrid = 0;
+	for (const at of pointTimes) {
+		if (!slotTimes.has(at)) {
+			offGrid += 1;
+		}
+	}
 	return {
 		file: {
 			kind: "dated",
@@ -452,6 +460,7 @@ function datedLayout(
 			leftOutLeapDays: [...leftOutLeapDays],
 			finer: step > 0 && axis.step > 0 && step < axis.step,
 			outside,
+			offGrid,
 		},
 		points,
 		pointTimes,
@@ -830,6 +839,32 @@ function filledSameWay(
  * `column` they include what its own gaps and ends needed; without one, only what holds
  * for the whole file.
  */
+// True where every timestep takes the source's own value at it: nothing converted,
+// matched, filled, held, merged or left out.
+export function isExactFit(fit: Fit, column: FittedColumn): boolean {
+	const { file } = fit;
+	const untouched =
+		column.filled === 0 &&
+		column.empty === 0 &&
+		column.heldStart === 0 &&
+		column.heldEnd === 0 &&
+		file.repeated.length === 0;
+	if (file.kind === "labels") {
+		return untouched && file.offAxis === 0;
+	}
+	return (
+		untouched &&
+		file.zones.length === 0 &&
+		!file.yearsDiffer &&
+		file.fromFebruary28.length === 0 &&
+		file.leftOutLeapDays.length === 0 &&
+		file.missing.length === 0 &&
+		!file.finer &&
+		file.outside === 0 &&
+		file.offGrid === 0
+	);
+}
+
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
 	const the = fit.source === undefined ? "the file" : "the source network";
