@@ -728,6 +728,7 @@ export function MapView({
 								pinned={pinned}
 								onInspect={inspect}
 								onShowInTable={(bus) => {
+									pick({ type: "buses", name: bus });
 									setFilter(bus);
 									useMapLayout.setState({ split: true });
 								}}

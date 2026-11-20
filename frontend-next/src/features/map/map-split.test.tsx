@@ -1258,3 +1258,27 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 	});
 	expect(scrolled(outgoing)).toBe(false);
 });
+
+test("Show in table from Map view opens the Buses tab with the bus's row highlighted", async () => {
+	// Arrange
+	const { router } = await openMap();
+	await userEvent.click(tab(/^Loads/));
+	await screen.findByRole("grid", { name: "Loads" });
+	await userEvent.click(screen.getByRole("button", { name: "Map" }));
+	rightClick("buses", named("buses", "South"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(tab(/^Buses/)).toHaveAttribute("aria-pressed", "true"),
+	);
+	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
+	expect(router.state.location.search).toEqual({ selected: "buses/South" });
+	expect(screen.getAllByText("South bus")).toHaveLength(2);
+});
