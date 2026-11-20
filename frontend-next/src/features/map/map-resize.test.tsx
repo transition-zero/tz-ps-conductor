@@ -17,6 +17,7 @@ import { act, screen, userEvent } from "@/test/render";
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
 	defaultSize: undefined as PanelProps["defaultSize"],
+	mapMin: undefined as PanelProps["minSize"],
 	resize: vi.fn(),
 	size: { asPercentage: 0, inPixels: 0 },
 }));
@@ -26,7 +27,8 @@ vi.mock("react-resizable-panels", () => ({
 		panels.onLayoutChanged = onLayoutChanged;
 		return <div>{children}</div>;
 	},
-	Panel: ({ children, id, panelRef, defaultSize }: PanelProps) => {
+	Panel: ({ children, id, panelRef, defaultSize, minSize }: PanelProps) => {
+		if (id === "map-pane") panels.mapMin = minSize;
 		if (id === "table-pane" && panelRef && "current" in panelRef) {
 			panels.defaultSize = defaultSize;
 			panelRef.current = {
@@ -130,4 +132,12 @@ test("the saved height opens the table", async () => {
 
 	// Assert
 	expect(panels.defaultSize).toBe(400);
+});
+
+test("the map keeps at least 160 px in Split", async () => {
+	// Act
+	await openSplit();
+
+	// Assert
+	expect(panels.mapMin).toBe(160);
 });

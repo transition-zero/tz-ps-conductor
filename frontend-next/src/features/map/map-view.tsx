@@ -21,6 +21,7 @@ import {
 	BUBBLE_ZOOM_STEPS,
 	DIM,
 	FIT_MAX_ZOOM,
+	MAP_MIN_PX,
 	MAP_TYPES,
 	MAX_ZOOM,
 	type MapKind,
@@ -563,7 +564,7 @@ export function MapView({
 					useMapLayout.setState(settled);
 				}}
 			>
-				<ResizablePanel id="map-pane" className="flex">
+				<ResizablePanel id="map-pane" minSize={MAP_MIN_PX} className="flex">
 					<div ref={pane} className="@container relative flex-1">
 						<ContextMenu
 							open={menu.open}
