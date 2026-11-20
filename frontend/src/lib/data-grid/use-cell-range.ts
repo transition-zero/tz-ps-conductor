@@ -46,8 +46,8 @@ function takesRange(column: Column): boolean {
 	return column.getColDef().suppressNavigable !== true && holdsValue(column);
 }
 
-// Pixels inside the viewport's edge where a held drag starts to scroll.
-const SCROLL_EDGE = 16;
+// Each this many pixels the pointer is past the rows adds a row a frame to a held drag.
+const SCROLL_STEP = 16;
 
 function rangeColumnIds(api: GridApi | undefined): string[] {
 	return (
@@ -315,8 +315,8 @@ export function useCellRange<TRow>({
 			pointerY = undefined;
 		}
 
-		// A drag held at or past the viewport's top or bottom edge goes on along the rows,
-		// faster the further past it the pointer is, so it reaches rows not yet shown.
+		// A drag held above or below the rows shown goes on along the rows, faster the
+		// further out the pointer is, so it reaches rows not yet shown.
 		function onWindowMouseMove(event: MouseEvent) {
 			if (!dragging.current) {
 				return;
@@ -339,18 +339,24 @@ export function useCellRange<TRow>({
 			) {
 				return;
 			}
+			// The header sticks inside the viewport, so the rows start below it.
 			const { top, bottom } = viewport.getBoundingClientRect();
+			const rowsTop = Math.max(
+				top,
+				attached?.querySelector(".ag-header")?.getBoundingClientRect().bottom ??
+					top,
+			);
 			const past =
-				pointerY > bottom - SCROLL_EDGE
-					? pointerY - (bottom - SCROLL_EDGE)
-					: pointerY < top + SCROLL_EDGE
-						? pointerY - (top + SCROLL_EDGE)
+				pointerY > bottom
+					? pointerY - bottom
+					: pointerY < rowsTop
+						? pointerY - rowsTop
 						: 0;
 			if (past === 0) {
 				return;
 			}
 			const rows =
-				Math.sign(past) * (1 + Math.floor(Math.abs(past) / SCROLL_EDGE));
+				Math.sign(past) * (1 + Math.floor(Math.abs(past) / SCROLL_STEP));
 			extendBy(grid, { rows, cols: 0 });
 			frame = requestAnimationFrame(scrollWhileHeld);
 		}

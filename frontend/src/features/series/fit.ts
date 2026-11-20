@@ -477,11 +477,14 @@ export function exactFit(
 		: undefined;
 }
 
-export function holdsTimes(table: CsvTable): boolean {
+// A label axis's own labels count as times.
+export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
 	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
-	return Array.from({ length: table.columns }, (_, index) =>
-		readsAsTime(cell(row?.cells ?? [], index)),
-	).some(Boolean);
+	const labels = axis.kind === "labels" ? new Set(axis.labels) : undefined;
+	return Array.from({ length: table.columns }, (_, index) => {
+		const text = cell(row?.cells ?? [], index);
+		return readsAsTime(text) || labels?.has(text) === true;
+	}).some(Boolean);
 }
 
 function rowList(rows: readonly number[]): string {

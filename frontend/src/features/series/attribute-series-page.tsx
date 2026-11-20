@@ -88,7 +88,12 @@ import { Skeleton } from "#/ui/components/skeleton";
 import { readSeriesHeader } from "./csv";
 import { exactFit, readAxis, readSeriesTable } from "./fit";
 import { LoadSeriesDialog } from "./load-series-dialog";
-import { isTimedPaste, pastedEdits } from "./pasted-file";
+import {
+	isTimedPaste,
+	pastedEdits,
+	pastedFile,
+	usePastedText,
+} from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -103,6 +108,7 @@ import {
 import {
 	axisFingerprint,
 	badCells,
+	editedSeries,
 	extendedFloat,
 	fallbackOf,
 	invalidCells,
@@ -884,36 +890,44 @@ function SeriesSetBoard({
 		() => readAxis(network.timesteps ?? []),
 		[network.timesteps],
 	);
-	// Every column must name a component on the page, so nothing is matched by hand.
+	// Every column must name a different component on the page, so nothing is matched
+	// by hand.
 	const pasteIntoDraft = (text: string) => {
 		const at = draft?.baseVersion ?? network.version_id;
 		const table = readSeriesTable(text);
-		const exact = "rows" in table ? exactFit(table, axis) : undefined;
-		const shown = new Set(components.map((body) => body.name));
+		const exact =
+			"rows" in table && !waiting ? exactFit(table, axis) : undefined;
 		const named = exact?.map((column) => ({
-			component:
-				column.header === undefined
-					? undefined
-					: readSeriesHeader(column.header).name,
+			source: sources.find(
+				({ component }) =>
+					column.header !== undefined &&
+					component === readSeriesHeader(column.header).name,
+			),
 			values: column.values,
 		}));
 		if (
 			at == null ||
 			named === undefined ||
-			named.some(
-				({ component }) => component === undefined || !shown.has(component),
-			)
+			named.some(({ source }) => source === undefined) ||
+			new Set(named.map(({ source }) => source?.component)).size !==
+				named.length
 		) {
 			return false;
 		}
-		const changed = named.flatMap(({ component = "", values }) => {
-			const held = read?.series[component] ?? drafted[component];
-			return pastedEdits(
-				component,
-				values,
-				held && withEditedValues(held, edits[component] ?? {}),
-			);
-		});
+		const changed = named.flatMap(({ source, values }) =>
+			source === undefined
+				? []
+				: pastedEdits(
+						source.component,
+						values,
+						editedSeries(
+							source.held,
+							labels.length,
+							source.fallback,
+							edits[source.component] ?? {},
+						),
+					),
+		);
 		if (changed.length > 0) {
 			const base = {
 				version: at,
@@ -930,6 +944,25 @@ function SeriesSetBoard({
 				? "The pasted values match the series."
 				: `Pasted ${plural(changed.length, "changed value")} into the draft.`,
 		);
+		return true;
+	};
+	const [pastedSheet, setPastedSheet] = useState<File>();
+	const takeSeries = (text: string) => {
+		if (!pasteIntoDraft(text)) {
+			setPastedSheet(pastedFile(text));
+		}
+	};
+	const board = useRef<HTMLDivElement>(null);
+	usePastedText(
+		board,
+		readOnly || labels.length === 0 ? undefined : takeSeries,
+		true,
+	);
+	const takePaste = (text: string) => {
+		if (!isTimedPaste(text, axis)) {
+			return false;
+		}
+		takeSeries(text);
 		return true;
 	};
 	const [adding, setAdding] = useState<ComponentBody>();
@@ -1002,7 +1035,6 @@ function SeriesSetBoard({
 
 	const [range, setRange] = useState<CellRange>();
 	const grid = useRef<DataGridHandle>(null);
-	const board = useRef<HTMLDivElement>(null);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (selected: CellRange): DataGridMenuItem[] =>
@@ -1097,7 +1129,7 @@ function SeriesSetBoard({
 								menuItems={menuItems}
 								{...(!readOnly && {
 									onPaste: write,
-									passPaste: isTimedPaste,
+									takePaste,
 									onCellRangeClear: clear,
 									onCellRangeFillDown: fillDown,
 									onUndo: history.undo,
@@ -1124,8 +1156,8 @@ function SeriesSetBoard({
 												unsaved={[...created]}
 												held={held}
 												version={indexVersion}
-												pasteScope={board}
-												pasteIntoDraft={pasteIntoDraft}
+												pasted={pastedSheet}
+												onPastedClose={() => setPastedSheet(undefined)}
 											/>
 										)}
 									</>

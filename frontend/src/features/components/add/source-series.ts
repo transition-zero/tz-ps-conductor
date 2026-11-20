@@ -1,10 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { useMemo } from "react";
-import { withEditedValues } from "#/features/series/series-cells";
 import {
 	type AxisFingerprint,
 	axisFingerprint,
+	editedSeries,
 	extendedFloat,
 } from "#/features/series/series-draft";
 import { seriesQueryOptions } from "#/features/series/series-read";
@@ -16,61 +16,73 @@ export type HeldSeries = Readonly<
 
 export type SourceSeries =
 	| { state: "reading" }
-	| { state: "read"; series: HeldSeries }
-	| { state: "failed"; attributes: readonly string[] };
+	| { state: "read"; series: HeldSeries; failed: readonly string[] };
 
 /**
- * A duplicated component's series as the draft shows them: the draft's own values for
- * a series it wrote whole, else the saved values, each with the draft's cell edits.
+ * A duplicated component's series as the draft shows them: its whole values where the
+ * draft wrote them, else the saved values, else, for a series only the draft's cell
+ * edits made, the static value, each with those edits. A series that cannot be read,
+ * or has a timestep with no valid value, is failed.
  */
 export function useSourceSeries(
 	address: { project: string; network: string; type: string },
 	component: string,
 	attributes: readonly string[],
+	draftOnly: readonly string[],
+	fallbacks: Readonly<Record<string, ExtendedFloat | undefined>>,
 	timesteps: readonly string[],
 ): SourceSeries {
 	const draft = useSeriesDraft(address.project, address.network)?.draft;
 	const { type } = address;
 	const whole = (attribute: string) =>
 		draft?.values?.[type]?.[attribute]?.[component];
+	const saved = (attribute: string) =>
+		whole(attribute) === undefined && !draftOnly.includes(attribute);
 	const reads = useQueries({
 		queries: attributes.map((attribute) => ({
 			...seriesQueryOptions({ ...address, attribute, component }),
-			enabled: whole(attribute) === undefined,
+			enabled: saved(attribute),
 		})),
 	});
 	const states = reads.map((read) => read.status).join();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `states` and the draft stand for the reads.
 	return useMemo((): SourceSeries => {
-		const failed = attributes.filter(
-			(attribute, index) =>
-				whole(attribute) === undefined && reads[index]?.isError === true,
-		);
-		if (failed.length > 0) {
-			return { state: "failed", attributes: failed };
-		}
 		const axis = axisFingerprint(timesteps);
 		const series: Record<
 			string,
 			{ values: readonly ExtendedFloat[]; axis: AxisFingerprint }
 		> = {};
+		const failed: string[] = [];
 		for (const [index, attribute] of attributes.entries()) {
-			const own = whole(attribute);
-			const values =
-				own === undefined
-					? reads[index]?.data?.values
-					: Array.from(own, extendedFloat);
-			if (values === undefined) {
+			const read = reads[index];
+			if (saved(attribute) && read?.isPending === true) {
 				return { state: "reading" };
 			}
-			series[attribute] = {
-				values: withEditedValues(
-					values,
-					draft?.changes[type]?.[attribute]?.[component] ?? {},
-				),
-				axis,
-			};
+			const own = whole(attribute);
+			const values = editedSeries(
+				own === undefined ? read?.data?.values : Array.from(own, extendedFloat),
+				timesteps.length,
+				fallbacks[attribute],
+				draft?.changes[type]?.[attribute]?.[component] ?? {},
+			);
+			if (
+				(saved(attribute) && read?.isError === true) ||
+				values.some((value) => value === undefined)
+			) {
+				failed.push(attribute);
+			} else {
+				series[attribute] = { values: values as ExtendedFloat[], axis };
+			}
 		}
-		return { state: "read", series };
-	}, [states, draft, attributes, component, type, timesteps]);
+		return { state: "read", series, failed };
+	}, [
+		states,
+		draft,
+		attributes,
+		draftOnly,
+		fallbacks,
+		component,
+		type,
+		timesteps,
+	]);
 }

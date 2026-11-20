@@ -116,6 +116,30 @@ describe("selecting", () => {
 		fireEvent.mouseUp(window);
 	});
 
+	test("a drag held inside the rows shown does not scroll on", async () => {
+		// Arrange
+		const measure = Element.prototype.getBoundingClientRect;
+		Element.prototype.getBoundingClientRect = function () {
+			return this.classList.contains("ag-grid-viewport")
+				? new DOMRect(0, 0, 400, 300)
+				: measure.call(this);
+		};
+		onTestFinished(() => {
+			Element.prototype.getBoundingClientRect = measure;
+		});
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 10 });
+
+		// Act
+		fireEvent.mouseMove(window, { clientY: 290 });
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(await highlighted()).toBeUndefined();
+		fireEvent.mouseUp(window);
+	});
+
 	test("Shift+click selects the rectangle between two cells, in the order the grid shows them", async () => {
 		// Arrange
 		const user = userEvent.setup();

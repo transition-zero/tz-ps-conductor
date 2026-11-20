@@ -86,11 +86,12 @@ export interface AddComponentProps {
 }
 
 // `row` is as the draft shows it; `series` names the fields it holds a series for,
-// which a component body cannot carry.
+// which a component body cannot carry, and `draftOnly` those the network has not saved.
 export interface SheetSource {
 	mode: "duplicate" | "edit";
 	row: DraftRow;
 	series: readonly string[];
+	draftOnly: readonly string[];
 }
 
 type Texts = Readonly<Record<string, string>>;
@@ -358,16 +359,32 @@ function AddComponentForm({
 	);
 	const [attempted, setAttempted] = useState(false);
 	const [seriesValues, setSeriesValues] = useState<HeldSeries>(NO_SERIES);
+	const [fallbacks] = useState(() =>
+		Object.fromEntries(
+			fields.map((field) => [
+				field.name,
+				fallbackOf(field, source?.row.body[field.name]),
+			]),
+		),
+	);
 	const sourceSeries = useSourceSeries(
 		{ project: scope.project, network: scope.network, type },
 		source?.row.key ?? "",
 		source?.mode === "duplicate" ? source.series : NO_ATTRIBUTES,
+		source?.draftOnly ?? NO_ATTRIBUTES,
+		fallbacks,
 		network.timesteps ?? NO_ATTRIBUTES,
 	);
 	const [copiedSeries, setCopiedSeries] = useState<HeldSeries>(NO_SERIES);
+	// Copied once there is something to copy, so an index read after the sheet opened
+	// still copies; a series loaded by hand meanwhile is kept.
 	useEffect(() => {
-		if (sourceSeries.state === "read" && copiedSeries === NO_SERIES) {
-			setSeriesValues(sourceSeries.series);
+		if (
+			sourceSeries.state === "read" &&
+			copiedSeries === NO_SERIES &&
+			Object.keys(sourceSeries.series).length > 0
+		) {
+			setSeriesValues((current) => ({ ...sourceSeries.series, ...current }));
 			setCopiedSeries(sourceSeries.series);
 		}
 	}, [sourceSeries, copiedSeries]);
@@ -388,7 +405,9 @@ function AddComponentForm({
 		Object.keys({ ...initial, ...texts }).some(
 			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
 		) ||
-		seriesValues !== copiedSeries;
+		Object.keys({ ...seriesValues, ...copiedSeries }).some(
+			(attribute) => seriesValues[attribute] !== copiedSeries[attribute],
+		);
 	useEffect(() => {
 		onUnsaved(unsaved);
 		return () => onUnsaved(false);
@@ -897,11 +916,11 @@ function AddComponentForm({
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-					{sourceSeries.state === "failed" && (
+					{sourceSeries.state === "read" && (
 						<HeldNote
 							label="Series could not be copied"
 							fields={fields.filter((field) =>
-								sourceSeries.attributes.includes(field.name),
+								sourceSeries.failed.includes(field.name),
 							)}
 						/>
 					)}

@@ -1,6 +1,6 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { type RefObject, useEffect, useRef } from "react";
-import { holdsTimes, readSeriesTable } from "./fit";
+import { holdsTimes, readSeriesTable, type TimeAxis } from "./fit";
 import type { CellEdit } from "./series-draft";
 
 export const PASTED_FILE_NAME = "clipboard.csv";
@@ -10,20 +10,20 @@ export const pastedFile = (text: string) =>
 
 // A paste with a column of times is a series to read whole, not cells to write from the
 // focused one.
-export function isTimedPaste(text: string): boolean {
+export function isTimedPaste(text: string, axis: TimeAxis): boolean {
 	const table = readSeriesTable(text);
-	return "rows" in table && holdsTimes(table);
+	return "rows" in table && holdsTimes(table, axis);
 }
 
-// The cells where a pasted series differs from the values shown, as edits, so the
-// draft marks only what the paste changed.
+// `shown` is undefined where a cell holds no valid value, so a paste repairs it; edits
+// go only where the paste changes a cell, so the draft marks only those.
 export function pastedEdits(
 	component: string,
 	pasted: readonly ExtendedFloat[],
-	shown: readonly ExtendedFloat[] | undefined,
+	shown: readonly (ExtendedFloat | undefined)[],
 ): CellEdit[] {
 	return pasted.flatMap((value, index) =>
-		shown?.[index] === value ? [] : [{ component, index, text: String(value) }],
+		shown[index] === value ? [] : [{ component, index, text: String(value) }],
 	);
 }
 
@@ -53,7 +53,12 @@ export function usePastedText(
 				(active instanceof HTMLElement && active.isContentEditable) ||
 				!(
 					scope.current?.contains(active) ||
-					(fromPage && (active === null || active === document.body))
+					(fromPage && (active === null || active === document.body)) ||
+					// A dialog focuses its own popup after a click on a part that takes no
+					// focus, and the popup holds the scope.
+					(active !== document.body &&
+						scope.current !== null &&
+						active?.contains(scope.current) === true)
 				)
 			) {
 				return;

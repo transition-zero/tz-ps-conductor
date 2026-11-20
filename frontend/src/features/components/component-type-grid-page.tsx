@@ -331,7 +331,8 @@ export function ComponentTypeGridPage({
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
-	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
+	const [sourced, setSourced] =
+		useState<Omit<SheetSource, "series" | "draftOnly">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
 	const openSeries = useCallback(
 		(field: FieldDescription, row: DraftRow) =>
@@ -792,6 +793,13 @@ export function ComponentTypeGridPage({
 						series: fields
 							.filter(
 								(field) => series[field.name]?.[sourced.row.key] !== undefined,
+							)
+							.map((field) => field.name),
+						draftOnly: fields
+							.filter(
+								(field) =>
+									series[field.name]?.[sourced.row.key] !== undefined &&
+									indexed[field.name]?.[sourced.row.key] === undefined,
 							)
 							.map((field) => field.name),
 					}

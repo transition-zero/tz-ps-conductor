@@ -771,12 +771,77 @@ test("a paste on the page that fits every timestep and names its components goes
 
 	// Assert
 	expect(
-		await screen.findByText("Pasted 6 changed values into the draft."),
+		await screen.findByText("Pasted 5 changed values into the draft."),
 	).toBeInTheDocument();
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.6");
 	expect(await cell(2, "ES1-ccgt")).toHaveTextContent("2");
-	expect(screen.getByText("6 cells edited")).toBeInTheDocument();
+	expect(screen.getByText("5 cells edited")).toBeInTheDocument();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a paste whose columns name one component twice opens Import a sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar\tES1-solar [per unit]",
+			...LABELS.map((label) => `${label}\t0.4\t0.5`),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeInTheDocument();
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+});
+
+test("Copy all pasted back changes nothing, a component without a series included", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await cell(0, "ES1-solar");
+	await user.click(rangeTool("Copy all"));
+	const copied = await navigator.clipboard.readText();
+
+	// Act
+	await user.paste(copied);
+
+	// Assert
+	expect(
+		await screen.findByText("The pasted values match the series."),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/cells? edited/)).toBeNull();
+});
+
+test("a timestep table pasted from the right-click menu on one cell replaces the series", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await navigator.clipboard.writeText(
+		[
+			"Timestep\tES1-solar",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}`),
+		].join("\n"),
+	);
+
+	// Act
+	await pasteFromMenu(user, await cell(1, "ES1-solar"));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5");
 });
 
 test("a timestep table pasted on one focused cell replaces the series rather than writing from that cell", async () => {

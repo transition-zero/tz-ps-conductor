@@ -118,9 +118,9 @@ interface DataGridProps<TRow> {
 	// from the range's top-left or the focused cell. The wrapper counts the cells past
 	// the grid's edge in a toast.
 	onPaste?: (cells: PastedCell[]) => void;
-	// True leaves a paste made on one cell, with no block selected, to the page, as a
-	// paste outside the grid is.
-	passPaste?: (text: string) => boolean;
+	// A paste on one cell, by key or menu, with no block selected, that the page takes
+	// whole; true where it took it, so the grid writes nothing.
+	takePaste?: (text: string) => boolean;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
 	// Each change restores every column to the width its definition gives, which drops
@@ -320,7 +320,7 @@ export function DataGrid<TRow>({
 	onRowOpen,
 	onCellFocused,
 	onPaste,
-	passPaste,
+	takePaste,
 	onMeasured,
 	widthsReset,
 	cellRange = false,
@@ -359,18 +359,27 @@ export function DataGrid<TRow>({
 	// A paste the clipboard answers after the grid closed, or stopped taking pastes, writes
 	// nothing.
 	const latestOnPaste = useRef(onPaste);
+	const latestTakePaste = useRef(takePaste);
 	useEffect(() => {
 		latestOnPaste.current = onPaste;
-	}, [onPaste]);
+		latestTakePaste.current = takePaste;
+	}, [onPaste, takePaste]);
 	useEffect(
 		() => () => {
 			latestOnPaste.current = undefined;
+			latestTakePaste.current = undefined;
 		},
 		[],
 	);
 	const pasteInto = (target: PasteTarget, text: string) => {
 		const paste = latestOnPaste.current;
-		if (paste === undefined) {
+		const block =
+			(target.range?.rowIds.length ?? 0) * (target.range?.colIds.length ?? 0) >
+			1;
+		if (
+			paste === undefined ||
+			(!block && latestTakePaste.current?.(text) === true)
+		) {
 			return;
 		}
 		const { cells, dropped } = pastedCells(text, target);
@@ -574,18 +583,9 @@ export function DataGrid<TRow>({
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					const text = event.clipboardData.getData("text/plain");
-					const block =
-						(target?.range?.rowIds.length ?? 0) *
-							(target?.range?.colIds.length ?? 0) >
-						1;
-					if (
-						target !== undefined &&
-						!typing &&
-						(block || passPaste?.(text) !== true)
-					) {
+					if (target !== undefined && !typing) {
 						event.preventDefault();
-						pasteInto(target, text);
+						pasteInto(target, event.clipboardData.getData("text/plain"));
 					}
 				})
 			}

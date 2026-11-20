@@ -6,6 +6,7 @@ import {
 	fitSeries,
 	fitSummary,
 	fitTable,
+	holdsTimes,
 	readAxis,
 	readSeriesTable,
 	tableHeaders,
@@ -747,4 +748,21 @@ test("one table fits many columns at once, each refused or fitted on its own", (
 		),
 	).toEqual([[1, 2, 3], "Row 2 holds no number in b.", [10, 20, 30]]);
 	expect(fit.headers).toEqual(["utc_time", "a", "b", "c"]);
+});
+
+test("a label axis's own labels count as a pasted column of times", () => {
+	// Arrange
+	const table = readSeriesTable(
+		"Timestep\tES1-solar\npeak\t0.4\noff-peak\t0.5",
+	);
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const timed = holdsTimes(table, readAxis(["peak", "off-peak"]));
+
+	// Assert
+	expect(timed).toBe(true);
+	expect(holdsTimes(table, readAxis(["2030-01-01T00:00"]))).toBe(false);
 });

@@ -92,6 +92,7 @@ import {
 import {
 	axisFingerprint,
 	badCells,
+	editedSeries,
 	extendedFloat,
 	fallbackOf,
 	invalidCells,
@@ -300,8 +301,11 @@ function SeriesBoard({
 		action: Action;
 		step: "ask" | "save";
 	}>();
+	// The rows a paste brought, held until the person has saved or discarded their edits.
+	const pending = useRef<File>(undefined);
 	const proceed = (action: Action) => {
 		if (action === "load") {
+			setPasted(pending.current);
 			setUploading(true);
 		} else if (action === "copy") {
 			setCopying(true);
@@ -310,10 +314,14 @@ function SeriesBoard({
 		}
 	};
 	const cellCount = Object.keys(cells).length;
-	const begin = (action: Action) =>
-		cellCount > 0 && !created
-			? setUnsaved({ action, step: "ask" })
-			: proceed(action);
+	const begin = (action: Action, paste?: File) => {
+		pending.current = paste;
+		if (cellCount > 0 && !created) {
+			setUnsaved({ action, step: "ask" });
+		} else {
+			proceed(action);
+		}
+	};
 	const baseVersion = draft?.baseVersion ?? network.version_id;
 	const base =
 		baseVersion == null
@@ -335,34 +343,40 @@ function SeriesBoard({
 		);
 	};
 	const axis = useMemo(() => readAxis(labels), [labels]);
-	usePastedText(
-		area,
-		readOnly
-			? undefined
-			: (text) => {
-					const table = readSeriesTable(text);
-					const [exact, ...more] =
-						("rows" in table && exactFit(table, axis)) || [];
-					if (exact !== undefined && more.length === 0 && base != null) {
-						const edits = pastedEdits(component, exact.values, shown);
-						if (edits.length > 0) {
-							editing.history.undoable(() =>
-								editSeriesDraft(network.project, network.name, (current) =>
-									withEdits(current, base, type, field.name, edits),
-								),
-							);
-						}
-						toast(
-							edits.length === 0
-								? "The pasted values match the series."
-								: `Pasted ${plural(edits.length, "changed value")} into the draft.`,
-						);
-						return;
-					}
-					setPasted(pastedFile(text));
-					begin("load");
-				},
-	);
+	const takeSeries = (text: string) => {
+		const table = readSeriesTable(text);
+		const [exact, ...more] =
+			(writable && "rows" in table && exactFit(table, axis)) || [];
+		if (exact !== undefined && more.length === 0 && base != null) {
+			const edits = pastedEdits(
+				component,
+				exact.values,
+				editedSeries(column.held, labels.length, column.fallback, cells),
+			);
+			if (edits.length > 0) {
+				editing.history.undoable(() =>
+					editSeriesDraft(network.project, network.name, (current) =>
+						withEdits(current, base, type, field.name, edits),
+					),
+				);
+			}
+			toast(
+				edits.length === 0
+					? "The pasted values match the series."
+					: `Pasted ${plural(edits.length, "changed value")} into the draft.`,
+			);
+			return;
+		}
+		begin("load", pastedFile(text));
+	};
+	usePastedText(area, readOnly ? undefined : takeSeries);
+	const takePaste = (text: string) => {
+		if (!isTimedPaste(text, axis)) {
+			return false;
+		}
+		takeSeries(text);
+		return true;
+	};
 	const startFromStatic = () => {
 		if (base == null || column.fallback === undefined) {
 			return;
@@ -424,6 +438,7 @@ function SeriesBoard({
 							cells,
 							draftCells: draft,
 							editing,
+							takePaste,
 						}}
 					/>
 				)}
@@ -659,6 +674,7 @@ function SeriesEditor({
 	cells,
 	draftCells: draft,
 	editing,
+	takePaste,
 }: {
 	network: Network;
 	component: string;
@@ -670,6 +686,7 @@ function SeriesEditor({
 	cells: SeriesCells;
 	draftCells: SeriesDraft | undefined;
 	editing: ReturnType<typeof useSeriesCellEditing>;
+	takePaste: (text: string) => boolean;
 }) {
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
@@ -770,7 +787,7 @@ function SeriesEditor({
 						onCellRangeChange={setRange}
 						{...(!readOnly && {
 							onPaste: write,
-							passPaste: isTimedPaste,
+							takePaste,
 							onCellRangeClear: clear,
 							onCellRangeFillDown: fillDown,
 							onUndo: history.undo,

@@ -6,7 +6,7 @@ import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type RefObject, useState } from "react";
+import { useState } from "react";
 import { savedName } from "#/features/components/draft/record";
 import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { readProblem } from "#/features/forms/problem";
@@ -16,7 +16,6 @@ import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import { pastedFile, usePastedText } from "./pasted-file";
 import type { SeriesCells } from "./series-draft";
 import { outputTable } from "./track-series";
 
@@ -133,8 +132,8 @@ export function ImportSheetButton({
 	unsaved,
 	held,
 	version,
-	pasteScope,
-	pasteIntoDraft,
+	pasted,
+	onPastedClose,
 }: {
 	network: Network;
 	type: string;
@@ -144,25 +143,11 @@ export function ImportSheetButton({
 	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
-	// Where a paste no grid takes opens the dialog with the pasted rows.
-	pasteScope: RefObject<HTMLElement | null>;
-	// True where it wrote the paste into the draft; false leaves it to the dialog.
-	pasteIntoDraft: (text: string) => boolean;
+	// Rows pasted on the page open the dialog with them.
+	pasted: File | undefined;
+	onPastedClose: () => void;
 }) {
 	const [open, setOpen] = useState(false);
-	const [pasted, setPasted] = useState<File>();
-	usePastedText(
-		pasteScope,
-		(network.timesteps ?? []).length === 0
-			? undefined
-			: (text) => {
-					if (!pasteIntoDraft(text)) {
-						setPasted(pastedFile(text));
-						setOpen(true);
-					}
-				},
-		true,
-	);
 	return (
 		<>
 			<Button
@@ -184,11 +169,11 @@ export function ImportSheetButton({
 				held={held}
 				version={version}
 				{...(pasted !== undefined && { pasted })}
-				open={open}
+				open={open || pasted !== undefined}
 				onOpenChange={(next) => {
 					setOpen(next);
 					if (!next) {
-						setPasted(undefined);
+						onPastedClose();
 					}
 				}}
 			/>

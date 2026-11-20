@@ -1,6 +1,7 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { writeSeriesDraft } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { renderComponentGrid } from "#/test/networks";
@@ -165,6 +166,75 @@ test("Copy all's rows pasted back into the sheet replace the series in the draft
 	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
 });
 
+test("Copy all pasted back into the sheet changes nothing", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const user = userEvent.setup();
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	await user.click(sheet.getByRole("button", { name: "Copy all" }));
+
+	// Act
+	await user.paste(await navigator.clipboard.readText());
+
+	// Assert
+	expect(
+		await screen.findByText("The pasted values match the series."),
+	).toBeInTheDocument();
+});
+
+test("a paste made with the sheet itself focused, after a click on no control, reaches the sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	const popup = screen.getByRole("dialog", { name: /ES1-solar/ });
+	popup.focus();
+
+	// Act
+	await userEvent.paste("0.1\n0.2\n0.3");
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 3 changed values into the draft."),
+	).toBeInTheDocument();
+});
+
+test("a paste waiting on the save-or-discard question is dropped when it is cancelled", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	await userEvent.paste("0.1\n0.2\n0.3");
+	await screen.findByText("Pasted 3 changed values into the draft.");
+	await userEvent.paste(
+		[
+			"time\tpv",
+			...LABELS.slice(0, 2).map((label, index) => `${label}\t${index}`),
+		].join("\n"),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Cancel",
+		}),
+	);
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard edits",
+		}),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog", { name: /^Load / }));
+	expect(dialog.getByRole("button", { name: "Load 3 values" })).toBeDisabled();
+});
+
 test("one pasted column with a value for every timestep replaces the series in the draft, with no dialog", async () => {
 	// Arrange
 	arrangeSeries();
@@ -237,6 +307,97 @@ test("a duplicate of a row that holds a series holds a copy of it", async () => 
 		).toHaveTextContent("0.7"),
 	);
 	expect(stat(sheet, "Length")).toHaveTextContent("3");
+});
+
+test("a duplicate of a row whose series only the draft's cell edits made holds a copy of it", async () => {
+	// Arrange
+	arrangeSeries();
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-ccgt",
+			() => problemResponse(404, "series-not-found", "No such series."),
+		),
+	);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 0: "0.9" } } } },
+	});
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-ccgt", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-ccgt" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-ccgt" }),
+	);
+	const add = form.getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Open the p_max_pu series of ES1-ccgt 2",
+		}),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: /ES1-ccgt 2/ }),
+	);
+	await waitFor(() =>
+		expect(
+			sheet.getByTestId(gridTestId.cell("0", "ES1-ccgt 2")),
+		).toHaveTextContent("0.9"),
+	);
+	expect(stat(sheet, "Length")).toHaveTextContent("3");
+});
+
+test("a duplicate keeps the series that read when another cannot be read, and names that one", async () => {
+	// Arrange
+	arrangeSeries({
+		series: {
+			generators: { p_max_pu: { "ES1-solar": 3 }, p_set: { "ES1-solar": 3 } },
+		},
+	});
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_set/ES1-solar",
+			() => new HttpResponse(null, { status: 500 }),
+		),
+	);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	expect(
+		await form.findByText(/^Series could not be copied: P Set\.$/),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(form.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Open the p_max_pu series of ES1-solar 2",
+		}),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: /ES1-solar 2/ }),
+	);
+	await waitFor(() =>
+		expect(
+			sheet.getByTestId(gridTestId.cell("2", "ES1-solar 2")),
+		).toHaveTextContent("0.7"),
+	);
 });
 
 test("a held series is drawn as a chart in the sheet", async () => {
