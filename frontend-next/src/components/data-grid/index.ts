@@ -1,6 +1,8 @@
 export type {
 	DataGridCellProps,
 	DataGridColumn,
+	DataGridColumnGroup,
+	DataGridColumnOrGroup,
 } from "@/components/data-grid/columns";
 export {
 	DataGrid,

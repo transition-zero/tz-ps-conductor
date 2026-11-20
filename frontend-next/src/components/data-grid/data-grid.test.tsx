@@ -4,9 +4,10 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { createRef } from "react";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
+import { captureDownloads } from "@/test/download";
 import {
 	act,
 	renderWithQuery as render,
@@ -20,6 +21,7 @@ import {
 import {
 	DataGrid,
 	type DataGridColumn,
+	type DataGridColumnOrGroup,
 	type DataGridHandle,
 	gridEdition,
 } from ".";
@@ -860,4 +862,147 @@ test("a click in the tick column beside the box does not open the row", async ()
 
 	// Assert
 	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+describe("a sheet", () => {
+	const downloads = captureDownloads();
+
+	const GROUPED: DataGridColumnOrGroup<Plant>[] = [
+		{ colId: "name", field: "name", headerName: "name" },
+		{
+			groupId: "basics",
+			headerName: "Basics",
+			band: "var(--color-foreground)",
+			children: [
+				{ colId: "technology", field: "technology", headerName: "technology" },
+			],
+		},
+		{
+			groupId: "capacity",
+			headerName: "Capacity",
+			band: "var(--color-brand)",
+			children: [
+				{
+					colId: "capacity",
+					field: "capacity",
+					headerName: "capacity",
+					headerUnit: "MW",
+					numeric: true,
+				},
+			],
+		},
+	];
+
+	test("draws a band over each group of columns and a column's unit beside its name", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		await screen.findByText("Cestas");
+		const capacity = screen.getByRole("columnheader", { name: "Capacity" });
+		expect(capacity.getAttribute("style")).toContain("var(--color-brand)");
+		expect(
+			await screen.findByRole("columnheader", { name: /^capacity/ }),
+		).toHaveTextContent("capacityMW");
+	});
+
+	test("the quick filter keeps the rows whose text holds it", async () => {
+		// Arrange
+		const { rerender } = render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+			/>,
+		);
+		await screen.findByText("Cestas");
+
+		// Act
+		rerender(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				quickFilter="wind"
+			/>,
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByText("Cestas")).toBeNull());
+		expect(screen.getByText("Tarifa")).toBeVisible();
+	});
+
+	test("reports how many rows it shows after a filter", async () => {
+		// Arrange
+		const onShownChange = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				quickFilter="l"
+				onShownChange={onShownChange}
+			/>,
+		);
+
+		// Assert
+		await waitFor(() => expect(onShownChange).toHaveBeenLastCalledWith(2));
+	});
+
+	test("exports the rows it shows as CSV, the shown columns or all of them", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		const columns: DataGridColumnOrGroup<Plant>[] = [
+			...GROUPED,
+			{
+				colId: "id",
+				field: "id",
+				headerName: "id",
+				hide: true,
+				exportValue: (plant) => `=${plant.id}`,
+			},
+		];
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				rowId={plantId}
+				columns={columns}
+				rows={PLANTS}
+				quickFilter="l"
+			/>,
+		);
+		await waitFor(() => expect(screen.queryByText("Tarifa")).toBeNull());
+
+		// Act
+		act(() =>
+			ref.current?.exportCsv({ fileName: "plants", allColumns: false }),
+		);
+		act(() => ref.current?.exportCsv({ fileName: "all", allColumns: true }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect(downloads[0]?.fileName).toBe("plants.csv");
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","technology","capacity"',
+			'"Alqueva","hydro","520"',
+			'"Cestas","solar","300"',
+		]);
+		expect((await downloads[1]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","technology","capacity","id"',
+			`"Alqueva","hydro","520","'=p1"`,
+			`"Cestas","solar","300","'=p2"`,
+		]);
+	});
 });

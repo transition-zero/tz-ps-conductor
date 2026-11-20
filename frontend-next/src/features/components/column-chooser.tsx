@@ -1,0 +1,179 @@
+import { useLingui } from "@lingui/react/macro";
+import {
+	type FieldDescription,
+	ParameterGroup,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { useId, useState } from "react";
+import { useGroupLabels } from "@/features/components/use-group-labels";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import { ChevronDown, Columns3, SearchIcon } from "@/ui/icons";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
+
+export interface ColumnChooserProps {
+	fields: readonly FieldDescription[];
+	visible: ReadonlySet<string>;
+	disabled: boolean;
+	onChange: (visible: ReadonlySet<string>) => void;
+}
+
+const ORDER = [...Object.values(ParameterGroup), null] as const;
+
+export function ColumnChooser({
+	fields,
+	visible,
+	disabled,
+	onChange,
+}: ColumnChooserProps) {
+	const { t, i18n } = useLingui();
+	const labels = useGroupLabels();
+	const title = useId();
+	const [query, setQuery] = useState("");
+	const needle = query.trim().toLowerCase();
+	const shownCount = i18n.number(
+		fields.filter((field) => visible.has(field.name)).length,
+	);
+	const total = i18n.number(fields.length);
+	const groups = ORDER.flatMap((group) => {
+		const members = fields.filter(
+			(field) =>
+				field.group === group &&
+				(needle === "" ||
+					field.name.toLowerCase().includes(needle) ||
+					field.display_name.toLowerCase().includes(needle)),
+		);
+		return members.length === 0
+			? []
+			: [{ label: labels[group ?? "other"], fields: members }];
+	});
+	const show = (changed: readonly FieldDescription[], shown: boolean) => {
+		const next = new Set(visible);
+		for (const field of changed) {
+			if (field.required === true) continue;
+			if (shown) next.add(field.name);
+			else next.delete(field.name);
+		}
+		onChange(next);
+	};
+
+	return (
+		<Popover onOpenChange={(open) => !open && setQuery("")}>
+			<PopoverTrigger
+				disabled={disabled}
+				render={
+					<Button
+						variant="ghost"
+						size="default"
+						aria-label={t`Columns`}
+						title={t`Columns`}
+					/>
+				}
+			>
+				<Columns3 />
+				<ChevronDown className="size-3.5 text-muted-foreground" />
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				aria-labelledby={title}
+				className="w-80 gap-1.5 rounded-2xl p-2"
+			>
+				<div className="flex items-baseline justify-between px-2.5 pt-1.5 pb-1">
+					<span id={title} className="text-base font-semibold">
+						{t`Columns`}
+					</span>
+					<span className="text-sm text-muted-foreground tabular-nums">
+						{t`${shownCount} of ${total} shown`}
+					</span>
+				</div>
+				<InputGroup variant="filled" className="mx-1 h-9 w-auto rounded-md">
+					<InputGroupAddon className="ps-3 text-foreground-secondary">
+						<SearchIcon />
+					</InputGroupAddon>
+					<InputGroupInput
+						type="search"
+						autoFocus
+						value={query}
+						onChange={(event) => setQuery(event.target.value)}
+						placeholder={t`Search columns`}
+						aria-label={t`Search columns`}
+					/>
+				</InputGroup>
+				<ScrollArea className="max-h-105">
+					{groups.length === 0 && (
+						<p className="px-3 py-4 text-muted-foreground">
+							{t`No column matches “${needle}”.`}
+						</p>
+					)}
+					{groups.map(({ label, fields: members }, index) => {
+						const count = members.filter((field) =>
+							visible.has(field.name),
+						).length;
+						const all = count === members.length;
+						const counted = i18n.number(count);
+						const of = i18n.number(members.length);
+						return (
+							<fieldset
+								key={label}
+								aria-label={label}
+								className={index > 0 ? "border-t py-1" : "py-1"}
+							>
+								<label
+									htmlFor={`${title}-${label}`}
+									className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
+								>
+									<Checkbox
+										id={`${title}-${label}`}
+										aria-label={t`Show all ${label} columns`}
+										checked={all}
+										indeterminate={!all && count > 0}
+										onCheckedChange={(checked) => show(members, checked)}
+									/>
+									<span className="flex-1 font-medium">{label}</span>
+									<span className="text-xs text-muted-foreground tabular-nums">
+										{t`${counted} of ${of}`}
+									</span>
+								</label>
+								{members.map((field) => {
+									const pinned = field.required === true;
+									const name = field.display_name;
+									return (
+										<label
+											key={field.name}
+											htmlFor={`${title}-${field.name}`}
+											className={
+												pinned
+													? "flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
+													: "flex h-9 cursor-pointer items-center gap-3 rounded-md ps-8 pe-2.5 hover:bg-accent"
+											}
+										>
+											<Checkbox
+												id={`${title}-${field.name}`}
+												aria-label={
+													pinned ? t`Show ${name} (required)` : t`Show ${name}`
+												}
+												checked={visible.has(field.name)}
+												disabled={pinned}
+												onCheckedChange={(checked) => show([field], checked)}
+											/>
+											<span className="min-w-0 flex-1 truncate">{name}</span>
+											<span className="shrink-0 text-xs text-foreground-faint">
+												{field.name}
+											</span>
+											{pinned && (
+												<span className="shrink-0 text-xs text-muted-foreground">
+													{t`Required`}
+												</span>
+											)}
+										</label>
+									);
+								})}
+							</fieldset>
+						);
+					})}
+				</ScrollArea>
+			</PopoverContent>
+		</Popover>
+	);
+}

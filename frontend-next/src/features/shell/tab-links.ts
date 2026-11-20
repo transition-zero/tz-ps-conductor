@@ -75,8 +75,10 @@ export function componentTypeLink(
 			});
 }
 
+// `only` as the router parsed it. A changed value would make the router rewrite the
+// URL, losing what was typed, and the page reads the names from the URL itself.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
-	only?: string;
+	only?: unknown;
 } {
-	return typeof search.only === "string" ? { only: search.only } : {};
+	return search.only === undefined ? {} : { only: search.only };
 }

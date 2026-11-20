@@ -194,6 +194,10 @@ msgstr "{count, plural, one {week} other {weeks}}"
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 
+#: src/features/components/column-chooser.tsx
+msgid "{counted} of {of}"
+msgstr "{counted} of {of}"
+
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
@@ -328,6 +332,10 @@ msgstr "{selected} selected"
 #: src/features/history/use-section-text.ts
 msgid "{shown} at every snapshot"
 msgstr "{shown} at every snapshot"
+
+#: src/features/components/column-chooser.tsx
+msgid "{shownCount} of {total} shown"
+msgstr "{shownCount} of {total} shown"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
@@ -472,6 +480,10 @@ msgstr "After"
 msgid "All {0}"
 msgstr "All {0}"
 
+#: src/features/components/export-menu.tsx
+msgid "All {of} rows"
+msgstr "All {of} rows"
+
 #: src/features/networks/network-facts.tsx
 msgid "All components"
 msgstr "All components"
@@ -534,6 +546,10 @@ msgstr "Back"
 #: src/features/networks/version-history.tsx
 msgid "Base"
 msgstr "Base"
+
+#: src/features/components/use-group-labels.ts
+msgid "Basics"
+msgstr "Basics"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
@@ -602,6 +618,10 @@ msgstr "Cancel solve"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
+
+#: src/features/components/use-group-labels.ts
+msgid "Capacity"
+msgstr "Capacity"
 
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
@@ -695,6 +715,10 @@ msgstr "Column filtered"
 msgid "Column of ticks"
 msgstr "Column of ticks"
 
+#: src/features/components/column-chooser.tsx
+msgid "Columns"
+msgstr "Columns"
+
 #: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
@@ -745,6 +769,10 @@ msgstr "Components removed"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/components/use-group-labels.ts
+msgid "Constraint"
+msgstr "Constraint"
+
 #: src/features/networks/constraints-card.tsx
 msgid "Constraints"
 msgstr "Constraints"
@@ -785,6 +813,10 @@ msgstr "Copy a network…"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
+
+#: src/features/components/use-group-labels.ts
+msgid "Costs"
+msgstr "Costs"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Could not cancel the import. Try again."
@@ -929,6 +961,14 @@ msgstr "Create project"
 msgid "Created"
 msgstr "Created"
 
+#: src/features/components/export-menu.tsx
+msgid "CSV (all columns)"
+msgstr "CSV (all columns)"
+
+#: src/features/components/export-menu.tsx
+msgid "CSV (shown columns)"
+msgstr "CSV (shown columns)"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -941,6 +981,10 @@ msgstr "Current version"
 #: src/features/history/compare-table.tsx
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
+
+#: src/features/components/component-grid.tsx
+msgid "Curve · {points} points"
+msgstr "Curve · {points} points"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
@@ -1103,6 +1147,14 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/use-group-labels.ts
+msgid "Electrical"
+msgstr "Electrical"
+
+#: src/features/components/use-group-labels.ts
+msgid "Emissions"
+msgstr "Emissions"
+
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
 msgstr "Empty network"
@@ -1191,9 +1243,17 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#: src/features/components/export-menu.tsx
+msgid "Export"
+msgstr "Export"
+
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
+
+#: src/features/components/components-page.tsx
+msgid "Exported {count} rows as CSV."
+msgstr "Exported {count} rows as CSV."
 
 #: src/features/history/compare-table.tsx
 msgid "Expression"
@@ -1212,6 +1272,10 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
+#: src/features/components/component-grid.tsx
+msgid "False"
+msgstr "False"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
@@ -1224,6 +1288,10 @@ msgstr "Field"
 msgid "Filter input"
 msgstr "Filter input"
 
+#: src/features/components/components-page.tsx
+msgid "Filter rows"
+msgstr "Filter rows"
+
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
 msgstr "Filter versions"
@@ -1231,6 +1299,14 @@ msgstr "Filter versions"
 #: src/components/data-grid/locale-text.ts
 msgid "Filter…"
 msgstr "Filter…"
+
+#: src/features/components/components-page.tsx
+msgid "Filtered view: {count} of {of} {lower}."
+msgstr "Filtered view: {count} of {of} {lower}."
+
+#: src/features/components/export-menu.tsx
+msgid "Filtered: {rows} of {of} rows"
+msgstr "Filtered: {rows} of {of} rows"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filtering operator"
@@ -1348,6 +1424,10 @@ msgstr "Hourly"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/components/component-grid.tsx
+msgid "Identity"
+msgstr "Identity"
 
 #: src/features/home/start-cards.tsx
 #: src/features/networks/import-network-dialog.tsx
@@ -1519,6 +1599,10 @@ msgstr "Loading installed capacity"
 msgid "Loads"
 msgstr "Loads"
 
+#: src/features/components/use-group-labels.ts
+msgid "Maintenance"
+msgstr "Maintenance"
+
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/quick-look.tsx
 msgid "Make a copy"
@@ -1542,6 +1626,10 @@ msgstr "Mention the page you're on"
 #: src/features/runs/solve-form.tsx
 msgid "Method"
 msgstr "Method"
+
+#: src/features/components/use-group-labels.ts
+msgid "Model settings"
+msgstr "Model settings"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "monthly"
@@ -1657,9 +1745,17 @@ msgstr "Newest versions"
 msgid "Next"
 msgstr "Next"
 
+#: src/features/components/components-page.tsx
+msgid "No {lower} in this network"
+msgstr "No {lower} in this network"
+
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
+
+#: src/features/components/column-chooser.tsx
+msgid "No column matches “{needle}”."
+msgstr "No column matches “{needle}”."
 
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
@@ -1802,6 +1898,10 @@ msgstr "On"
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
+#: src/features/components/components-page.tsx
+msgid "Only {onlyCount} {onlyNoun}"
+msgstr "Only {onlyCount} {onlyNoun}"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
 msgid "Open"
@@ -1853,6 +1953,10 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/components/use-group-labels.ts
+msgid "Operation"
+msgstr "Operation"
+
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
@@ -1866,6 +1970,7 @@ msgid "OR"
 msgstr "OR"
 
 #: src/features/components/type-list.tsx
+#: src/features/components/use-group-labels.ts
 msgid "Other"
 msgstr "Other"
 
@@ -2046,6 +2151,10 @@ msgstr "Renamed to {to}"
 msgid "Report a bug"
 msgstr "Report a bug"
 
+#: src/features/components/column-chooser.tsx
+msgid "Required"
+msgstr "Required"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -2061,6 +2170,10 @@ msgstr "Restore v{from}?"
 #: src/features/history/version-panel.tsx
 msgid "restored from {from}"
 msgstr "restored from {from}"
+
+#: src/features/components/use-group-labels.ts
+msgid "Results"
+msgstr "Results"
 
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2124,6 +2237,10 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
+#: src/features/components/column-chooser.tsx
+msgid "Search columns"
+msgstr "Search columns"
+
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
@@ -2147,6 +2264,10 @@ msgstr "Send feedback"
 #: src/features/history/compare-table.tsx
 msgid "Series"
 msgstr "Series"
+
+#: src/features/components/component-grid.tsx
+msgid "Series · {count} steps"
+msgstr "Series · {count} steps"
 
 #: src/features/history/compare-table.tsx
 msgid "Series added"
@@ -2172,9 +2293,25 @@ msgstr "Set weightings"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/features/components/column-chooser.tsx
+msgid "Show {name}"
+msgstr "Show {name}"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show {name} (required)"
+msgstr "Show {name} (required)"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show all {label} columns"
+msgstr "Show all {label} columns"
+
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
 msgstr "Show all types"
+
+#: src/features/components/components-page.tsx
+msgid "Show every row"
+msgstr "Show every row"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
@@ -2228,6 +2365,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/components/use-group-labels.ts
+msgid "SPORES"
+msgstr "SPORES"
+
 #: src/features/history/compare-table.tsx
 msgid "Start"
 msgstr "Start"
@@ -2245,6 +2386,7 @@ msgid "Stopped"
 msgstr "Stopped"
 
 #: src/features/components/type-list.tsx
+#: src/features/components/use-group-labels.ts
 msgid "Storage"
 msgstr "Storage"
 
@@ -2425,6 +2567,10 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "ticked"
 msgstr "ticked"
 
+#: src/features/components/use-group-labels.ts
+msgid "Time"
+msgstr "Time"
+
 #: src/features/history/compare-table.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Time axis"
@@ -2466,6 +2612,10 @@ msgstr "Transformers"
 msgid "true"
 msgstr "true"
 
+#: src/features/components/component-grid.tsx
+msgid "True"
+msgstr "True"
+
 #: src/features/projects/projects-page.tsx
 msgid "Try a different name, or start a new project."
 msgstr "Try a different name, or start a new project."
@@ -2489,6 +2639,10 @@ msgstr "Type {typed} to confirm"
 #: src/features/history/compare-table.tsx
 msgid "Unit"
 msgstr "Unit"
+
+#: src/features/components/use-group-labels.ts
+msgid "Unit commitment"
+msgstr "Unit commitment"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"

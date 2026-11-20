@@ -1,20 +1,37 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type CSSProperties, useId, useMemo } from "react";
-import { DataGrid, type DataGridColumn } from "@/components/data-grid";
+import { type CSSProperties, useId, useMemo, useRef, useState } from "react";
+import type { DataGridHandle } from "@/components/data-grid";
+import { ColumnChooser } from "@/features/components/column-chooser";
+import { ComponentGrid } from "@/features/components/component-grid";
+import { ExportMenu } from "@/features/components/export-menu";
 import { TypeList } from "@/features/components/type-list";
+import { useColumnChoice } from "@/features/components/use-column-choice";
+import {
+	defaultColumns,
+	gridFields,
+	inDeclaredOrder,
+	readOnlyNames,
+	singular,
+	type TypeSeries,
+} from "@/features/components/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
 import { Card } from "@/ui/card";
+import { SearchIcon, XIcon } from "@/ui/icons";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -36,6 +53,21 @@ export function componentTypeQueryOptions(framework: string, type: string) {
 	});
 }
 
+export function componentSeriesQueryOptions(
+	project: string,
+	name: string,
+	version?: string,
+) {
+	return getGetNetworkSeriesIndexQueryOptions(
+		project,
+		name,
+		version === undefined ? undefined : { version },
+	);
+}
+
+const NO_SERIES: TypeSeries = {};
+const NO_ROWS: ComponentBody[] = [];
+
 export function ComponentsPage({
 	project,
 	name,
@@ -49,6 +81,10 @@ export function ComponentsPage({
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
+	const navigate = useNavigate();
+	const grid = useRef<DataGridHandle>(null);
+	const [quickFilter, setQuickFilter] = useState("");
+	const [shown, setShown] = useState<number>();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -62,15 +98,81 @@ export function ComponentsPage({
 	const rows = useQuery(
 		componentRowsQueryOptions(project, name, type, version),
 	);
+	const seriesIndex = useQuery(
+		componentSeriesQueryOptions(project, name, version),
+	);
+	const router = useRouter();
+	// The history's search, not the router's location: that one is re-written from the
+	// parsed values, which turns a typed `1e3` into `1000`.
+	const typed = useRouterState({
+		select: () => router.history.location.search,
+	});
+	const only = useMemo(() => readOnlyNames(typed), [typed]);
 	const counts = network.data?.component_counts ?? {};
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
 	const lower = label.toLowerCase();
-	const error = rows.error ?? description.error;
-	const columns = useMemo(
-		() => gridColumns(description.data?.fields ?? []),
-		[description.data],
+	const error = rows.error ?? description.error ?? seriesIndex.error;
+	const loaded =
+		rows.data !== undefined &&
+		description.data !== undefined &&
+		seriesIndex.data !== undefined;
+	const items = rows.data?.items ?? NO_ROWS;
+	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const fields = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: gridFields(description.data, items, series),
+		[description.data, items, series],
 	);
+	const listed = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: inDeclaredOrder(description.data, fields),
+		[description.data, fields],
+	);
+	const defaults = useMemo(
+		() => defaultColumns(fields, items, series),
+		[fields, items, series],
+	);
+	const pinned = useMemo(
+		() =>
+			new Set(
+				fields
+					.filter((each) => each.required === true)
+					.map((each) => each.name),
+			),
+		[fields],
+	);
+	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	const filtered = useMemo(() => {
+		if (only.length === 0) return items;
+		const names = new Set(only);
+		return items.filter((row) => names.has(row.name));
+	}, [items, only]);
+	const total = filtered.length;
+	const shownRows = shown ?? total;
+	const singularLabel = singular(summary?.component_type ?? type);
+	const onlyCount = i18n.number(only.length);
+	const onlyNoun = only.length === 1 ? singularLabel : lower;
+	const exportCsv = (allColumns: boolean) => {
+		const narrowed = shownRows < items.length;
+		grid.current?.exportCsv({
+			fileName: narrowed ? `${type}-filtered` : type,
+			allColumns,
+		});
+		const count = i18n.number(shownRows);
+		const of = i18n.number(items.length);
+		toast.add({
+			title: t`Exported ${count} rows as CSV.`,
+			description: narrowed
+				? t`Filtered view: ${count} of ${of} ${lower}.`
+				: undefined,
+			type: "success",
+		});
+	};
 
 	return (
 		<div
@@ -92,17 +194,79 @@ export function ComponentsPage({
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col p-3">
 				<Card
 					aria-labelledby={title}
-					aria-busy={!error && (rows.isPending || description.isPending)}
-					className="min-h-0 flex-1 rounded-xl"
+					aria-busy={!error && !loaded}
+					className="min-h-105 flex-1 rounded-xl"
 				>
-					<div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-						{summary && <ComponentGlyph glyph={summary.display.glyph} />}
-						<h1 id={title} className="text-sm font-semibold">
-							{label}
-						</h1>
-						<span className="text-xs text-muted-foreground tabular-nums">
-							{i18n.number(counts[type] ?? 0)}
-						</span>
+					<div className="flex h-12 shrink-0 items-center gap-3 border-b px-3">
+						<div className="flex min-w-0 flex-1 items-center gap-3">
+							<div className="flex shrink-0 items-center gap-2 ps-1">
+								{summary && <ComponentGlyph glyph={summary.display.glyph} />}
+								<h1 id={title} className="text-sm font-semibold">
+									{label}
+								</h1>
+								<span className="text-xs text-muted-foreground tabular-nums">
+									{i18n.number(counts[type] ?? 0)}
+								</span>
+							</div>
+							<InputGroup
+								variant="filled"
+								className="h-8 w-55 min-w-40 shrink rounded-md"
+							>
+								<InputGroupAddon className="ps-3 text-foreground-secondary">
+									<SearchIcon />
+								</InputGroupAddon>
+								<InputGroupInput
+									type="search"
+									value={quickFilter}
+									onChange={(event) => setQuickFilter(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key === "Escape") setQuickFilter("");
+									}}
+									placeholder={t`Filter rows`}
+									aria-label={t`Filter rows`}
+								/>
+							</InputGroup>
+							{only.length > 0 && (
+								<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
+									{t`Only ${onlyCount} ${onlyNoun}`}
+									<button
+										type="button"
+										aria-label={t`Show every row`}
+										onClick={() =>
+											void navigate({
+												to: ".",
+												search: ({
+													only: _,
+													...rest
+												}: Record<string, unknown>) => rest,
+											})
+										}
+										className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+									>
+										<XIcon className="size-3" />
+									</button>
+								</span>
+							)}
+						</div>
+						<div className="flex shrink-0 items-center gap-3">
+							<ColumnChooser
+								fields={listed}
+								visible={visible}
+								disabled={!loaded}
+								onChange={choose}
+							/>
+							<span aria-hidden className="h-5 w-px bg-border" />
+							<ExportMenu
+								shown={shownRows}
+								total={items.length}
+								shownColumns={
+									fields.filter((each) => visible.has(each.name)).length
+								}
+								allColumns={fields.length}
+								disabled={!loaded}
+								onExport={exportCsv}
+							/>
+						</div>
 					</div>
 					{error ? (
 						<ReadFailed
@@ -111,48 +275,40 @@ export function ComponentsPage({
 							onRetry={() => {
 								if (rows.isError) void rows.refetch();
 								if (description.isError) void description.refetch();
+								if (seriesIndex.isError) void seriesIndex.refetch();
 							}}
 							className="items-center p-10 text-center"
 						/>
-					) : rows.data === undefined || description.data === undefined ? (
+					) : !loaded ? (
 						<SkeletonRows />
 					) : (
-						<DataGrid<ComponentBody>
-							aria-label={label}
-							columns={columns}
-							rows={rows.data.items}
-							rowId={rowId}
-							framed={false}
+						<ComponentGrid
+							ref={grid}
+							label={label}
+							fields={fields}
+							visible={visible}
+							rows={filtered}
+							series={series}
+							quickFilter={quickFilter}
+							onShownChange={setShown}
+							noRows={
+								<div className="mx-auto max-w-110 px-6 py-14 text-center">
+									<p className="font-medium text-foreground">
+										{t`No ${lower} in this network`}
+									</p>
+									{summary?.description && (
+										<p className="mt-1.5 text-muted-foreground">
+											{summary.description}
+										</p>
+									)}
+								</div>
+							}
 						/>
 					)}
 				</Card>
 			</div>
 		</div>
 	);
-}
-
-const rowId = (row: ComponentBody) => row.name;
-
-function gridColumns(
-	fields: readonly {
-		name: string;
-		default_rank: number | null;
-		is_output: boolean;
-	}[],
-): DataGridColumn<ComponentBody>[] {
-	return [
-		{ colId: "name", headerName: "name", field: "name", pinned: "left" },
-		...fields
-			.filter((field) => field.default_rank !== null && !field.is_output)
-			.sort((a, b) => (a.default_rank ?? 0) - (b.default_rank ?? 0))
-			.map(
-				(field): DataGridColumn<ComponentBody> => ({
-					colId: field.name,
-					headerName: field.name,
-					valueGetter: ({ data }) => data?.[field.name],
-				}),
-			),
-	];
 }
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"];

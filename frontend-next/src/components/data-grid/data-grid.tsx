@@ -1,6 +1,8 @@
 import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
+	GridApi,
+	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
 	SelectionChangedEvent,
@@ -16,15 +18,28 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
+import {
+	columnId,
+	type DataGridColumn,
+	type DataGridColumnOrGroup,
+	leafColumns,
+	toColDefs,
+} from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
-import { gridTheme, noRowsGridTheme } from "@/components/data-grid/theme";
+import {
+	gridTheme,
+	noRowsGridTheme,
+	sheetGridTheme,
+} from "@/components/data-grid/theme";
 import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
+	// The rows the grid shows, in its order; every column, hidden or not, with
+	// `allColumns`.
+	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
 }
 
 const ROW_SELECTION = {
@@ -40,13 +55,19 @@ export interface DataGridSort {
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
-	columns: DataGridColumn<TRow>[];
+	columns: DataGridColumnOrGroup<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
 	// False draws no border of its own, for a grid that fills a card.
 	framed?: boolean;
+	// `sheet` is the dense look of a spreadsheet, with column borders and group bands.
+	look?: "list" | "sheet";
+	// Shows only the rows whose cells' text holds it, ignoring case.
+	quickFilter?: string;
+	// How many rows the grid shows, after each filter or change of rows.
+	onShownChange?: (count: number) => void;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
@@ -77,6 +98,9 @@ export function DataGrid<TRow>({
 	empty,
 	fitRows = false,
 	framed = true,
+	look = "list",
+	quickFilter,
+	onShownChange,
 	rowClasses,
 	onRowOpen,
 	sort,
@@ -101,6 +125,10 @@ export function DataGrid<TRow>({
 				at?.column ?? column,
 			);
 		},
+		exportCsv: ({ fileName, allColumns }) => {
+			const api = grid.current?.api;
+			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
+		},
 	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
@@ -115,8 +143,7 @@ export function DataGrid<TRow>({
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			columns.map((column) => {
-				const def = toColDef(column, edition);
+			toColDefs(columns, edition, (def) => {
 				return controlled
 					? {
 							...def,
@@ -166,9 +193,17 @@ export function DataGrid<TRow>({
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
-					rows.length === 0 && noRows !== undefined
-						? noRowsGridTheme
-						: gridTheme
+					look === "sheet"
+						? sheetGridTheme
+						: rows.length === 0 && noRows !== undefined
+							? noRowsGridTheme
+							: gridTheme
+				}
+				groupHeaderHeight={look === "sheet" ? 40 : undefined}
+				quickFilterText={quickFilter}
+				onModelUpdated={
+					onShownChange &&
+					(({ api }) => onShownChange(api.getDisplayedRowCount()))
 				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
@@ -251,4 +286,43 @@ export function DataGrid<TRow>({
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
+}
+
+// A spreadsheet runs a cell that opens with one of these as a formula, so such text
+// gets a leading `'`, as `unguardFormula` in src/lib reads back.
+const FORMULA_START = /^'*[=+\-@\t\r\n]/;
+
+const guardFormula = (text: string) =>
+	FORMULA_START.test(text) ? `'${text}` : text;
+
+function exportCell<TRow>(
+	{ value, node }: ProcessCellForExportParams<TRow>,
+	own: DataGridColumn<TRow> | undefined,
+) {
+	const exported =
+		own?.exportValue === undefined
+			? value
+			: node?.data === undefined
+				? null
+				: own.exportValue(node.data);
+	if (exported === null || exported === undefined) return "";
+	return typeof exported === "string"
+		? guardFormula(exported)
+		: String(exported);
+}
+
+function exportCsv<TRow>(
+	api: GridApi<TRow>,
+	columns: DataGridColumn<TRow>[],
+	fileName: string,
+	allColumns: boolean,
+) {
+	const byId = new Map(columns.map((column) => [columnId(column), column]));
+	api.exportDataAsCsv({
+		fileName: `${fileName}.csv`,
+		allColumns,
+		skipColumnGroupHeaders: true,
+		processCellCallback: (params) =>
+			exportCell(params, byId.get(params.column.getColId())),
+	});
 }

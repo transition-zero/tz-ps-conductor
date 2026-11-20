@@ -52,3 +52,23 @@ export const gridTheme = themeQuartz.withPart(overrides).withParams({
 export const noRowsGridTheme = gridTheme.withParams({
 	autoHeightMinBodyHeight: 240,
 });
+
+// The dense look of a spreadsheet: column lines, the header on the page's own colour,
+// and a filter button that shows on hover, focus or while it filters.
+const sheetOverrides = createPart({
+	feature: "sheet",
+	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
+.ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }`,
+});
+
+export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
+	fontSize: 13,
+	headerFontSize: 12.5,
+	headerBackgroundColor: "var(--background)",
+	rowHeight: 34,
+	headerHeight: 34,
+	cellHorizontalPadding: 10,
+	columnBorder: true,
+	headerColumnBorder: true,
+	borderRadius: 0,
+});

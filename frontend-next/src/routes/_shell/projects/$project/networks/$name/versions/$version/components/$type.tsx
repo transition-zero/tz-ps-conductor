@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
 	ComponentsPage,
 	componentRowsQueryOptions,
+	componentSeriesQueryOptions,
 	componentTypeQueryOptions,
 } from "@/features/components/components-page";
 import { loadComponentTypes } from "@/features/components/utils";
@@ -35,6 +36,9 @@ export const Route = createFileRoute(
 				params.type,
 				params.version,
 			),
+		);
+		void queryClient.prefetchQuery(
+			componentSeriesQueryOptions(params.project, params.name, params.version),
 		);
 	},
 	component: function VersionComponents() {

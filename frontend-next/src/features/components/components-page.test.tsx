@@ -1,29 +1,7 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import type {
-	ComponentTypeSummary,
-	TypeSection,
-	TypeVisibility,
-} from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkMockHandler,
-	getGetNetworkResponseMock,
-	getGetNetworkSnapshotWeightingsMockHandler,
-	getGetNetworkVersionMockHandler,
-	getListAllNetworksMockHandler,
-	getListNetworksMockHandler,
-	getListNetworkVersionsMockHandler,
-} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import {
-	getGetFrameworkComponentTypeMockHandler,
-	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { arrange, CALLIOPE, NETWORK, PYPSA } from "@/test/components";
 import {
-	cleanup,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -31,163 +9,6 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-
-const NETWORK = "/projects/gb/networks/zonal";
-
-function page<T>(items: T[]) {
-	return { items, total: items.length, limit: 200, offset: 0 };
-}
-
-function type(
-	url_token: string,
-	component_type: string,
-	[slug, sectionRank]: [TypeSection, number],
-	rank: number,
-	visibility: TypeVisibility,
-	parent: string | null = null,
-): ComponentTypeSummary {
-	return {
-		component_type,
-		url_token,
-		description: `About ${component_type}.`,
-		field_count: 3,
-		display: {
-			glyph: "generic",
-			rank,
-			visibility,
-			section: { slug, rank: sectionRank },
-			parent,
-		},
-	};
-}
-
-const NODES: [TypeSection, number] = ["nodes", 10];
-const BRANCHES: [TypeSection, number] = ["branches", 20];
-const SUPPLY: [TypeSection, number] = ["supply_and_demand", 30];
-const STORAGE: [TypeSection, number] = ["storage", 40];
-const GRID: [TypeSection, number] = ["network", 50];
-
-// Listed out of order, as nothing promises the API's order.
-const PYPSA = [
-	type(
-		"transformer_types",
-		"TransformerType",
-		BRANCHES,
-		150,
-		"on_expand",
-		"transformers",
-	),
-	type("generators", "Generator", SUPPLY, 50, "always"),
-	type("buses", "Bus", NODES, 10, "always"),
-	type("lines", "Line", BRANCHES, 20, "always"),
-	type("links", "Link", BRANCHES, 30, "when_present"),
-	type("processes", "Process", BRANCHES, 35, "on_expand"),
-	type("transformers", "Transformer", BRANCHES, 40, "when_present"),
-	type("loads", "Load", SUPPLY, 60, "always"),
-	type("storage_units", "StorageUnit", STORAGE, 70, "always"),
-	type("stores", "Store", STORAGE, 80, "when_present"),
-	type("carriers", "Carrier", GRID, 90, "always"),
-	type("global_constraints", "GlobalConstraint", GRID, 100, "always"),
-	type("shunt_impedances", "ShuntImpedance", NODES, 110, "on_expand"),
-	type("shapes", "Shape", GRID, 130, "on_expand"),
-	type("line_types", "LineType", BRANCHES, 140, "on_expand", "lines"),
-];
-
-const CALLIOPE = [
-	type("nodes", "Node", NODES, 10, "always"),
-	type("techs", "Tech", ["technologies", 20], 20, "always"),
-	type("tech_nodes", "TechNode", ["technologies", 20], 30, "always"),
-	type("globals", "Global", ["network", 30], 40, "on_expand"),
-];
-
-const COUNTS = {
-	buses: 20,
-	lines: 0,
-	links: 31,
-	transformers: 2,
-	generators: 20,
-	loads: 20,
-	carriers: 6,
-};
-
-function arrange({
-	framework = "pypsa",
-	types = PYPSA,
-	counts = COUNTS,
-	versionCounts = COUNTS,
-}: {
-	framework?: string;
-	types?: ComponentTypeSummary[];
-	counts?: Record<string, number>;
-	versionCounts?: Record<string, number>;
-} = {}) {
-	const network = getGetNetworkResponseMock({
-		project: "gb",
-		name: "zonal",
-		framework,
-		version_id: "v7",
-		status: "not_run",
-		timesteps: [],
-		component_counts: counts,
-	});
-	server.use(
-		getGetNetworkMockHandler(({ request }) => {
-			const asked = new URL(request.url).searchParams.get("version");
-			return asked === null
-				? network
-				: { ...network, version_id: asked, component_counts: versionCounts };
-		}),
-		getGetNetworkVersionMockHandler(({ params }) => ({
-			version_id: String(params.versionId),
-			version_number: 3,
-			title: "Edit 3",
-			created_at: "2026-11-01T09:30:00Z",
-			copied_from: null,
-			parent_version_id: null,
-			status: "not_run",
-		})),
-		getListNetworkVersionsMockHandler({ items: [] }),
-		getListFrameworkComponentTypesMockHandler({ items: types }),
-		getGetFrameworkComponentTypeMockHandler(({ params }) => {
-			const summary = types.find((each) => each.url_token === params.type);
-			return {
-				component_type: summary?.component_type ?? "Unknown",
-				url_token: String(params.type),
-				display: (
-					summary ?? type(String(params.type), "Unknown", GRID, 1, "always")
-				).display,
-				fields: [],
-				port_families: [],
-				referenced_by: [],
-			};
-		}),
-		getListComponentsMockHandler({
-			version_id: "v7",
-			items: [],
-			total: 0,
-			limit: null,
-			offset: 0,
-		}),
-		getGetNetworkSnapshotWeightingsMockHandler({
-			version_id: "v7",
-			weightings: {},
-		}),
-		getListRunsMockHandler(page([])),
-		getListNetworksMockHandler(page([])),
-		getListAllNetworksMockHandler(page([])),
-		getListProjectsMockHandler(page([])),
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: { is_available: true, reason: "configured", detail: "" },
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-		}),
-	);
-}
 
 beforeEach(() => {
 	arrange();
@@ -369,28 +190,29 @@ test("a type behind Advanced fields that the URL opens is listed", async () => {
 });
 
 test.each([
-	["PyPSA", "pypsa", PYPSA],
-	["Calliope", "calliope", CALLIOPE],
-])("every type of a %s network opens", async (_, framework, types) => {
+	...PYPSA.map(
+		({ url_token }) => ["PyPSA", url_token, "pypsa", PYPSA] as const,
+	),
+	...CALLIOPE.map(
+		({ url_token }) => ["Calliope", url_token, "calliope", CALLIOPE] as const,
+	),
+])("a %s network's type opens: %s", async (_, token, framework, types) => {
 	// Arrange
 	arrange({ framework, types });
 
-	for (const { url_token } of types) {
-		// Act
-		await renderWithRouter({
-			initialLocation: `${NETWORK}/components/${url_token}`,
-		});
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/${token}`,
+	});
 
-		// Assert
-		const heading = await screen.findByRole("heading", { level: 1 });
-		expect(typeList().getByRole("link", { current: "page" })).toHaveTextContent(
-			heading.textContent ?? "",
-		);
-		expect(
-			screen.queryByRole("heading", { name: "Page not found" }),
-		).toBeNull();
-		cleanup();
-	}
+	// Assert
+	const heading = await screen.findByRole("heading", { level: 1 });
+	expect(typeList().getByRole("link", { current: "page" })).toHaveTextContent(
+		heading.textContent ?? "",
+	);
+	expect(
+		screen.getByRole("region", { name: heading.textContent ?? "" }),
+	).toBeVisible();
 });
 
 test("a Calliope network's list holds its own sections", async () => {

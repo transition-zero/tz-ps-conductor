@@ -64,7 +64,7 @@
 }
 
 /* The same in both modes: the easing curves and animations Tailwind has no utility for,
-   and the colour of each component type's glyph. */
+   the colour of each component type's glyph, and of each field group's band in a grid. */
 @theme {
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -86,6 +86,14 @@
 	--color-type-process: #b5704f;
 	--color-type-technology: #2f9e5b;
 	--color-type-generic: #94a3b8;
+	--color-group-basics: #78716c;
+	--color-group-electrical: #7c6cf0;
+	--color-group-capacity: #3b6fd6;
+	--color-group-costs: #9a6fb4;
+	--color-group-operation: #5c7f9e;
+	--color-group-unit-commitment: #6b7fd8;
+	--color-group-maintenance: #8a8178;
+	--color-group-time: #4f7fa6;
 
 	@keyframes underline-in {
 		from {
