@@ -21,10 +21,10 @@ type Place = { project: string; name: string };
 // one version, a newer save retires the one just read.
 const READS = 3;
 
-// Whether the time axis moved under the series part's base. A base the server no
-// longer holds, as on storage that keeps one version, counts as moved unless the
-// draft's stored fingerprint matches the target's. No series is compared yet: each
-// is flagged as one that could not be, and carries the draft's cells.
+// Whether the time axis moved under the series part's base, label by label. A base
+// the server no longer holds, as on storage that keeps one version, counts as moved
+// unless the draft's stored fingerprint matches the target's. No series is compared
+// yet: each is flagged as one that could not be, and carries the draft's cells.
 async function readSeriesAt(
 	queryClient: QueryClient,
 	{ project, name }: Place,
@@ -35,13 +35,6 @@ async function readSeriesAt(
 		return undefined;
 	}
 	const changed = new Map<string, boolean>();
-	const kept = record.seriesBaseAxis;
-	if (kept !== undefined) {
-		return {
-			axisChanged: !sameAxis(kept, axisFingerprint(targetAxis)),
-			changed,
-		};
-	}
 	const base = record.seriesBaseVersion ?? record.baseVersion;
 	const atBase = await queryClient
 		.fetchQuery(getGetNetworkQueryOptions(project, name, { version: base }))
@@ -49,10 +42,17 @@ async function readSeriesAt(
 			if (isClientError(error)) return undefined;
 			throw error;
 		});
-	const baseAxis = atBase?.timesteps;
+	if (atBase === undefined) {
+		const kept = record.seriesBaseAxis;
+		return {
+			axisChanged:
+				kept === undefined || !sameAxis(kept, axisFingerprint(targetAxis)),
+			changed,
+		};
+	}
+	const baseAxis = atBase.timesteps ?? [];
 	return {
 		axisChanged:
-			baseAxis === undefined ||
 			baseAxis.length !== targetAxis.length ||
 			baseAxis.some((label, index) => label !== targetAxis[index]),
 		changed,

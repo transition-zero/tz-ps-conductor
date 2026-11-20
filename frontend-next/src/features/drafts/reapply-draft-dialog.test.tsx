@@ -448,9 +448,10 @@ async function reapply() {
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
 }
 
-const [A, B, D] = [
+const [A, B, C, D] = [
 	"2026-01-01T00:00:00Z",
 	"2026-01-01T01:00:00Z",
+	"2026-01-01T02:00:00Z",
 	"2026-01-01T03:00:00Z",
 ];
 
@@ -483,6 +484,8 @@ function axes(atBase: string[] | null, now: string[]) {
 	);
 }
 
+const FINGERPRINT = { count: 3, first: A, last: D };
+
 test("Re-apply leaves out the series edits once the time axis has changed", async () => {
 	// Arrange
 	current = "v8";
@@ -499,6 +502,46 @@ test("Re-apply leaves out the series edits once the time axis has changed", asyn
 	// Assert
 	expect(await stored()).toEqual(
 		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("an axis of the same length and ends that differs in between counts as changed", async () => {
+	// Arrange
+	current = "v8";
+	axes([A, B, D], [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: FINGERPRINT,
+	});
+
+	// Act
+	await reapply();
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("a base the server no longer holds is compared by the draft's stored axis", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: FINGERPRINT,
+	});
+
+	// Act
+	await reapply();
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
 	);
 });
 
