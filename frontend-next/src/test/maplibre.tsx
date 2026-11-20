@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { act } from "@testing-library/react";
 import type {
 	AttributionControlProps,
 	LayerProps,
@@ -40,6 +42,7 @@ function createDouble() {
 	return {
 		props: undefined as MapProps | undefined,
 		attribution: undefined as AttributionControlProps | undefined,
+		idleOnRedraw: false,
 		// The props the mounted map was built with, as MapLibre reads initialViewState.
 		built: undefined as MapProps | undefined,
 		mounts: 0,
@@ -110,7 +113,18 @@ export function Source({
 	children,
 	...props
 }: SourceProps & { children?: ReactNode }) {
-	useContext(Drawing).sources.set(String(props.id), props);
+	const { sources } = useContext(Drawing);
+	const was = sources.get(String(props.id));
+	sources.set(String(props.id), props);
+	if (
+		mapDouble.idleOnRedraw &&
+		was !== undefined &&
+		!isDeepStrictEqual(
+			(was as { data?: unknown }).data,
+			(props as { data?: unknown }).data,
+		)
+	)
+		setTimeout(() => act(() => mapDouble.props?.onIdle?.({} as never)));
 	return <>{children}</>;
 }
 

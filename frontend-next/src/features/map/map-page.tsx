@@ -81,6 +81,7 @@ export function MapPage({
 			project={project}
 			name={name}
 			version={map.data.version_id}
+			pinned={version}
 			selected={selected}
 			onSelect={onSelect}
 		/>

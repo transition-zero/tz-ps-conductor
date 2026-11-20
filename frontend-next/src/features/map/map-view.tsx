@@ -99,18 +99,18 @@ const HOVER_AS = new Map([
 	["link-selection", "link-hits"],
 	["link-selected", "link-hits"],
 	["bus-kept", "buses"],
-	["bus-kept-dots", "bus-dots"],
 	["bus-selection", "buses"],
 	["markers-selected", "markers"],
 ]);
-const ON_TOP = [
+const ABOVE_BUBBLES = new Set([
 	"branch-selection",
 	"link-selection",
 	"bus-kept",
-	"bus-kept-dots",
 	"bus-selection",
 	"markers-selected",
-];
+	"branch-selected",
+	"link-selected",
+]);
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
@@ -127,27 +127,46 @@ const CLICKABLE = new Set([
 	"branch-hits",
 	"link-hits",
 ]);
-const SELECTABLE = INTERACTIVE.filter(
-	(id) => CLICKABLE.has(HOVER_AS.get(id) ?? id) && id !== "bubbles",
-);
 
-function readHits(
-	network: ReturnType<typeof drawNetwork>,
-	drawn: ReturnType<typeof drawZoom>,
-	features: MapGeoJSONFeature[],
-) {
-	const hits = features
-		.map(({ layer, properties }) => ({
-			band: BANDS.has(layer.id),
-			layer: HOVER_AS.get(layer.id) ?? layer.id,
-			properties,
-		}))
-		.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
+type Hit = {
+	above: boolean;
+	band: boolean;
+	layer: string;
+	properties: Record<string, unknown>;
+	feature: MapGeoJSONFeature;
+};
+
+function pick(hits: Hit[]) {
 	return (
 		hits.find(({ layer }) => POINTS.has(layer)) ??
 		hits.find(({ band }) => !band) ??
 		hits[0]
 	);
+}
+
+function readHits(
+	network: ReturnType<typeof drawNetwork>,
+	drawn: ReturnType<typeof drawZoom>,
+	features: MapGeoJSONFeature[],
+	staleBubbles = false,
+) {
+	const hits = features
+		.map((feature) => ({
+			above: ABOVE_BUBBLES.has(feature.layer.id),
+			band: BANDS.has(feature.layer.id),
+			layer: HOVER_AS.get(feature.layer.id) ?? feature.layer.id,
+			properties: feature.properties,
+			feature,
+		}))
+		.filter(
+			(hit) =>
+				(staleBubbles && hit.layer === "bubbles") ||
+				holds(network, drawn, hit.layer, hit.properties),
+		);
+	const bubble = hits.find(({ layer }) => layer === "bubbles");
+	return bubble
+		? (pick(hits.filter(({ above }) => above)) ?? bubble)
+		: pick(hits);
 }
 
 const PILL =
@@ -158,6 +177,7 @@ export function MapView({
 	project,
 	name,
 	version,
+	pinned,
 	selected,
 	onSelect,
 }: {
@@ -165,6 +185,7 @@ export function MapView({
 	project: string;
 	name: string;
 	version: string;
+	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
 }) {
@@ -351,15 +372,8 @@ export function MapView({
 								? []
 								: ref.queryRenderedFeatures(event.point, { layers: present });
 						};
-						const top = readHits(network, drawn, query(ON_TOP));
-						const [bubble] = top ? [] : query(["bubbles"]);
-						if (bubble === undefined) {
-							const hit = readHits(
-								network,
-								drawn,
-								query([...new Set([...ON_TOP, ...SELECTABLE, "merged-hits"])]),
-							);
-							if (hit?.layer === "merged-hits") return;
+						const hit = readHits(network, drawn, query(INTERACTIVE), true);
+						if (hit?.layer !== "bubbles") {
 							const next = hit
 								? selectionOf(network, hit.layer, hit.properties)
 								: undefined;
@@ -380,6 +394,7 @@ export function MapView({
 									project,
 									name,
 									version,
+									pinned,
 									type: next.type,
 									component: next.name,
 									container: pane.current,
@@ -392,6 +407,7 @@ export function MapView({
 							if (encoded !== selected) onSelect(encoded);
 							return;
 						}
+						const bubble = hit.feature;
 						const expansion = bubble.properties.expansion;
 						const now = ref.getZoom();
 						if (

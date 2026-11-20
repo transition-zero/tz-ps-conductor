@@ -104,7 +104,7 @@ export function followSelection(
 		next === null ||
 		target.project !== project ||
 		target.name !== name ||
-		(version !== undefined && target.version !== version)
+		target.pinned !== version
 	) {
 		const inside = target.container.contains(document.activeElement);
 		close();
@@ -526,6 +526,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	}
 
 	return {
+		version: map.version_id,
 		bounds,
 		hidden: map.buses.name.length - spotOf.size,
 		buses: spotOf.size,
@@ -879,6 +880,7 @@ export function drawZoom(
 
 	return {
 		drawing,
+		version: network.version,
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
 		buses: collection(
 			lone.map((spot) =>
