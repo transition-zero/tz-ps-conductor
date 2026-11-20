@@ -17,7 +17,7 @@ import {
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
-import type { drawZoom } from "@/features/map/utils";
+import type { drawZoom } from "@/features/map/draw-zoom";
 
 export type MapInk = {
 	foreground: string;

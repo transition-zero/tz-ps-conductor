@@ -20,7 +20,7 @@ import {
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { useShownValue } from "@/features/inspector/use-shown-value";
-import { parseSelected } from "@/features/map/utils";
+import { parseSelected } from "@/features/map/selection";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";

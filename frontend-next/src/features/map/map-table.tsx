@@ -28,8 +28,9 @@ import {
 	type MapType,
 } from "@/features/map/constants";
 import { MapColumns } from "@/features/map/map-columns";
-import { tableAt, useMapTable } from "@/features/map/use-map-table";
-import type { Selection } from "@/features/map/utils";
+import type { Selection } from "@/features/map/selection";
+import { tableAt } from "@/features/map/selection";
+import { useMapTable } from "@/features/map/use-map-table";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";

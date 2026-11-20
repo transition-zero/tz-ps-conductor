@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { RefObject } from "react";
 import { MAP_TYPE_GLYPH, type MapType } from "@/features/map/constants";
-import type { Selection } from "@/features/map/utils";
+import type { Selection } from "@/features/map/selection";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { placeLink } from "@/features/shell/place-link";
 import {

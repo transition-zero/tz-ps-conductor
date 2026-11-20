@@ -15,6 +15,7 @@ import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { TooltipButton } from "@/components/tooltip-button";
 import { useInspector } from "@/features/inspector/use-inspector";
+import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
@@ -32,34 +33,29 @@ import {
 	TABLE_MAX,
 	TABLE_PX,
 } from "@/features/map/constants";
+import { clusterIndex, drawZoom, holds } from "@/features/map/draw-zoom";
 import { MapFilterChip } from "@/features/map/map-filter-chip";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import { MapLegend } from "@/features/map/map-legend";
 import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
 import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
-import { ShowOnMap } from "@/features/map/show-on-map";
-import { useMapLayout } from "@/features/map/use-map-layout";
-import {
-	revealSelection,
-	tableAt,
-	useMapTable,
-} from "@/features/map/use-map-table";
 import {
 	atBuses,
-	clusterIndex,
-	drawGlyph,
 	type drawNetwork,
-	drawZoom,
-	fitPadding,
-	holds,
-	parseSelected,
-	quietBasemap,
-	type Selection,
 	selectedBuses,
 	selectionOf,
-	settleTable,
-} from "@/features/map/utils";
+} from "@/features/map/network";
+import {
+	parseSelected,
+	revealSelection,
+	type Selection,
+	tableAt,
+} from "@/features/map/selection";
+import { ShowOnMap } from "@/features/map/show-on-map";
+import { useMapLayout } from "@/features/map/use-map-layout";
+import { useMapTable } from "@/features/map/use-map-table";
+import { fitPadding, settleTable } from "@/features/map/utils";
 import {
 	NetworkCrumb,
 	ProjectCrumb,

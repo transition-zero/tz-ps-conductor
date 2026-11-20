@@ -16,8 +16,9 @@ import {
 	MAX_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
+import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
-import { clusterIndex, drawNetwork } from "@/features/map/utils";
+import { drawNetwork } from "@/features/map/network";
 import {
 	type DrawnFeature,
 	features,
