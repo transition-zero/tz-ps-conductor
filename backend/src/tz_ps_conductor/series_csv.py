@@ -106,7 +106,6 @@ class WideSeriesCsv:
 
     read: NetworkSeriesRead
     component_names: tuple[str, ...]
-    """The columns' order."""
     unit: str | None
     keeps_empty_columns: bool
     """True gives a name that holds no series an empty column, so the file is a template
@@ -165,16 +164,15 @@ def _create_columns(
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
     connection.execute(_JS_NUMBER_MACROS)
     names = tuple(dict.fromkeys(component_names))
-    if keeps_empty_columns:
-        columns = names
-    else:
-        held = {
-            row[0]
-            for row in connection.execute(
-                f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}')"
-            ).fetchall()
-        }
-        columns = tuple(name for name in names if name in held)
+    # Read even when every name keeps its column, so an unreadable staged series fails
+    # before the first chunk, while the route can still answer its problem.
+    held = {
+        row[0]
+        for row in connection.execute(
+            f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}')"
+        ).fetchall()
+    }
+    columns = names if keeps_empty_columns else tuple(name for name in names if name in held)
     connection.execute(f"CREATE TABLE {_COLUMNS_TABLE} (position INTEGER, component_name VARCHAR)")
     if columns:
         connection.executemany(

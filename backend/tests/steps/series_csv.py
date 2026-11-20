@@ -130,6 +130,15 @@ def _(lifecycle_context: LifecycleContext, series_csv_context: SeriesCsvContext)
     assert _read_text(lifecycle_context) == series_csv_context.fixture["csv"]
 
 
+@when("every read of the staged series fails")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tz_ps_duckdb_filesystem
+
+    monkeypatch.setattr(
+        tz_ps_duckdb_filesystem, "SERIES_URL", tz_ps_duckdb_filesystem.build_url("missing")
+    )
+
+
 @then(parsers.parse('the file\'s header is "{header}"'))
 def _(lifecycle_context: LifecycleContext, header: str) -> None:
     assert _read_text(lifecycle_context).split("\r\n")[0] == header

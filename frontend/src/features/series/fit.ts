@@ -317,9 +317,12 @@ function cell(cells: readonly string[], column: number): string {
 	return unguardFormula((cells[column] ?? "").trim());
 }
 
+// A component may be named like a date, so only the first cell, where the time
+// column's heading sits, is checked for a spreadsheet's date.
 function isHeader(cells: readonly string[], delimiter: string): boolean {
 	return (
 		cells.some((text) => text.trim() !== "") &&
+		!readsAsTime(cell(cells, 0)) &&
 		cells.every(
 			(text) =>
 				readValue(text, delimiter) === undefined &&
@@ -355,8 +358,7 @@ export function readSeriesTable(text: string): CsvRead {
 		second === undefined ||
 		third === undefined ||
 		!isHeader(first.cells, table.delimiter) ||
-		!isHeader(second.cells, table.delimiter) ||
-		second.cells.some((text) => readsAsTime(unguardFormula(text.trim())))
+		!isHeader(second.cells, table.delimiter)
 	) {
 		return table;
 	}

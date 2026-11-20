@@ -81,6 +81,15 @@ Feature: Downloading one attribute's series across a set of components as a CSV
     Then the API answers 404
     And the problem is a "network-not-found"
 
+  Scenario: A template whose staged series cannot be read is refused before the file starts
+    Given a running API against an empty warehouse
+    And project "acme" holds the CSV network
+    When every read of the staged series fails
+    And the CSV of "idle" is downloaded at the current version
+    Then the API answers 500
+    And the problem is a "internal-error"
+    And the object store holds no staged object
+
   Scenario: A download leaves no object behind
     Given a running API against an empty warehouse
     And project "acme" holds the CSV network

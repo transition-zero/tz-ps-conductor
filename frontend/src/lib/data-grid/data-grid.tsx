@@ -353,7 +353,8 @@ export function DataGrid<TRow>({
 		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
-	// A grid that closed, or stopped taking pastes, while the clipboard was read has none.
+	// A paste the clipboard answers after the grid closed, or stopped taking pastes, writes
+	// nothing.
 	const latestOnPaste = useRef(onPaste);
 	useEffect(() => {
 		latestOnPaste.current = onPaste;

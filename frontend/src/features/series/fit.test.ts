@@ -428,7 +428,7 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 			note: "Dates are read as day/month/year.",
 		},
 		{
-			name: "a 12-hour time reads 12 AM as midnight",
+			name: "a 12-hour time with AM reads",
 			times: ["1/12/2030 12:00 AM", "1/13/2030 12:00 AM", "1/14/2030 12:00 AM"],
 			language: "en-US",
 			note: "Dates are read as month/day/year.",
@@ -481,6 +481,32 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 			expect(fitSummary(fit, column)).toContain(`Dates are read as ${note}.`);
 		},
 	);
+
+	test("12 AM reads as midnight, not noon", () => {
+		// Arrange
+		vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+		const table = parseCsv(
+			csv([
+				["1/12/2030 12:00 AM", "0"],
+				["1/12/2030 1:00 AM", "1"],
+				["1/12/2030 2:00 AM", "2"],
+			]),
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-12T00:00", 3)),
+			HOLD,
+		);
+
+		// Assert
+		expect(valuesOf(fit).values).toEqual([0, 1, 2]);
+	});
 
 	test("a PM time reads in the afternoon", () => {
 		// Arrange
@@ -596,6 +622,40 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 		expect(fit).toEqual({
 			problem: expect.stringContaining("puts the day first"),
 		});
+	});
+
+	test("a file with no header whose first row has no value keeps that row", () => {
+		// Arrange
+		const table = readSeriesTable("13/01/2030,\n01/14/2030,2\n01/15/2030,3");
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-13T00:00", 3, 24)),
+			HOLD,
+		);
+
+		// Assert
+		expect(fit).toEqual({
+			problem: expect.stringContaining("puts the day first"),
+		});
+	});
+
+	test("a second header row whose heading looks like a date still joins the first", () => {
+		// Act
+		const table = readSeriesTable(
+			"snapshot,VIC\n,01/02/2030\n2030-01-01T00:00,1",
+		);
+
+		// Assert
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+		expect(tableHeaders(table)).toEqual(["snapshot", "VIC 01/02/2030"]);
 	});
 
 	test("another network's labels are read as ISO alone, whatever the browser's locale", () => {
