@@ -419,7 +419,7 @@ type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
 export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
-	if (network.buses <= SMALL_NETWORK_BUSES) return null;
+	if (network.buses + network.hidden <= SMALL_NETWORK_BUSES) return null;
 	return new Supercluster<SpotPoint, Gathered>({
 		radius: CLUSTER_RADIUS_PX,
 		maxZoom: CLUSTER_MAX_ZOOM,
@@ -455,7 +455,6 @@ export function drawZoom(
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
 ) {
-	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
 	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
 	let maxMw = 0;
@@ -495,7 +494,6 @@ export function drawZoom(
 		);
 	}
 
-	// 2. Lone spots, in full when nothing else is within FULL_SPACING_PX on screen
 	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
 	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
 	const pixels = (at: Position): Position => {
@@ -518,7 +516,6 @@ export function drawZoom(
 			.map((spot) => spot.id),
 	);
 
-	// 3. Branches between lone spots as themselves; the rest merged between their ends
 	const endOf = (spot: Spot): End =>
 		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
 	const lines: Feature<

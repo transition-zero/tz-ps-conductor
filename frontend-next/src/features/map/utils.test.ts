@@ -696,6 +696,22 @@ describe("clustering", () => {
 		).toHaveLength(1);
 	});
 
+	test("counts buses without coordinates towards the 60-bus limit", () => {
+		// Arrange
+		const unplaced = Array.from({ length: 59 }, (_, i) => ({
+			name: `u${i}`,
+			x: null,
+			y: null,
+		}));
+		const map = networkMap({ buses: [...grid("b", 2, 0.0001), ...unplaced] });
+
+		// Act
+		const drawn = drawAt(map, 0);
+
+		// Assert
+		expect(drawn.bubbles.features).toHaveLength(1);
+	});
+
 	test("gathers buses by their distance on screen at the current zoom", () => {
 		// Arrange
 		const wide = networkMap({ buses: grid("b", 100, 1) });
