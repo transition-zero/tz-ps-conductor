@@ -31,6 +31,8 @@ from tests.support.waits import wait_until
 _BACKENDS = ["versioned", "unversioned"]
 _UNASSIGNED = "_unassigned"
 _DESCRIPTION = "2030 pathways"
+_JSON = "application/json"
+_PROBLEM_JSON = "application/problem+json"
 
 
 @pytest.fixture
@@ -103,6 +105,13 @@ def _read_times(body: Any) -> tuple[str, str]:
 
 def _list_projects(client: TestClient) -> Any:
     return _read_body(get(client, "/api/projects"))
+
+
+def _list_project_names(client: TestClient, query: str) -> tuple[list[str], int]:
+    response = get(client, f"/api/projects?{query}")
+    body = _read_body(response)
+    assert response.headers["content-type"].startswith(_JSON), response.headers
+    return [item["name"] for item in body["items"]], body["total"]
 
 
 def _count_networks_of(client: TestClient, project: str) -> int:
@@ -392,6 +401,87 @@ def test_a_paging_query_outside_its_bounds_is_refused(client: TestClient, query:
 
     # Assert
     _confirm_problem(response, 422, "validation-failed")
+
+
+def test_a_search_matches_part_of_a_name_in_any_case_and_counts_only_the_matches(
+    client: TestClient,
+) -> None:
+    # Arrange
+    for name in ("Offshore wind", "wind 2030", "Solar"):
+        create_project(client, name)
+
+    # Act
+    matched = _list_project_names(client, "search=WIND")
+    paged = _list_project_names(client, "search=%20wind%20&limit=1&offset=1")
+
+    # Assert
+    assert matched == (["Offshore wind", "wind 2030"], 2), matched
+    assert paged == (["wind 2030"], 2), paged
+
+
+def test_a_search_reads_every_character_literally(client: TestClient) -> None:
+    # Arrange
+    create_project(client, "a_b")
+    create_project(client, "aXb")
+
+    # Act
+    matched = _list_project_names(client, "search=_b")
+
+    # Assert
+    assert matched == (["a_b"], 1), matched
+
+
+def test_a_blank_search_lists_every_project(client: TestClient) -> None:
+    # Arrange
+    create_project(client, "acme")
+
+    # Act
+    matched = _list_project_names(client, "search=%20")
+
+    # Assert
+    assert matched == (["acme"], 1), matched
+
+
+def test_names_sort_without_regard_to_case_either_way(client: TestClient) -> None:
+    # Arrange
+    for name in ("Zeta", "alpha", "acme", "Acme"):
+        create_project(client, name)
+
+    # Act
+    ascending, _ = _list_project_names(client, "sort=name")
+    descending, _ = _list_project_names(client, "sort=-name")
+
+    # Assert
+    assert ascending == ["Acme", "acme", "alpha", "Zeta"], ascending
+    assert descending == ["Zeta", "alpha", "acme", "Acme"], descending
+
+
+def test_projects_sort_by_how_many_networks_they_hold_ties_by_name(client: TestClient) -> None:
+    # Arrange
+    create_project(client, "two")
+    create_network(client, "two", "first")
+    create_network(client, "two", "second")
+    create_project(client, "one")
+    create_network(client, "one", "only")
+    create_project(client, "Beta")
+    create_project(client, "alpha")
+
+    # Act
+    most_first, _ = _list_project_names(client, "sort=-network_count")
+    fewest_first, _ = _list_project_names(client, "sort=network_count")
+
+    # Assert
+    assert most_first == ["two", "one", "alpha", "Beta"], most_first
+    assert fewest_first == ["alpha", "Beta", "one", "two"], fewest_first
+
+
+def test_an_unknown_project_sort_is_refused(client: TestClient) -> None:
+    # Act
+    response = get(client, "/api/projects?sort=size")
+
+    # Assert
+    _confirm_problem(response, 422, "validation-failed")
+    assert response.headers["content-type"].startswith(_PROBLEM_JSON), response.headers
 
 
 def test_the_unassigned_project_is_addressed_as_unassigned(client: TestClient) -> None:

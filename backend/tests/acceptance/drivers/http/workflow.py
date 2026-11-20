@@ -16,7 +16,7 @@ class HttpWorkflowDriver:
         project: str,
         network: str,
         workflow: WorkflowName,
-        values: Mapping[str, float],
+        values: Mapping[str, float | str],
     ) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
 
@@ -76,4 +76,13 @@ class HttpWorkflowDriver:
         raise NotImplementedError(_PYTHON_ONLY)
 
     def confirm_only_starting_version(self, project: str, network: str) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_gas_energy(self, step_key: str, energy_mwh: float) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_current_gas_energy(self, project: str, network: str, energy_mwh: float) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_solve_matches_current(self, project: str, network: str, step_key: str) -> None:
         raise NotImplementedError(_PYTHON_ONLY)

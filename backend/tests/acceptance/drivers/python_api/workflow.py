@@ -10,13 +10,17 @@ from tz_ps_workflow.steps import (
     Add,
     ComponentId,
     OnInfeasible,
+    Scale,
     Set,
     SolveResult,
+    add_constraint,
     check_predicate,
     load,
+    remove_constraint,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 from tests.acceptance.drivers.python_api.project import get_project
@@ -32,6 +36,9 @@ if TYPE_CHECKING:
 
 _GAS: Final = "gas"
 _GAS_KEY: Final = ComponentKey(component_type="Generator", name=_GAS)
+_WIND_KEY: Final = ComponentKey(component_type="Generator", name="wind")
+_GAS_CAP: Final = "gas-cap"
+_OBJECTIVE_TOLERANCE_EUR: Final = 0.01
 _CAPPED_GAS_PRICE: Final = 50.0
 _LOOP: Final = "raise-loop"
 _WHOLE_LOG: Final = 10_000
@@ -104,10 +111,38 @@ def _build_price_check() -> Workflow:
     )
 
 
+def _build_cap_gas() -> Workflow:
+    return (
+        Workflow("cap-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("expression", str)
+        .add_variable("cut", float)
+        .add_step("load", load, Var("base"))
+        .add_step("add-cap", add_constraint, name=_GAS_CAP, expression=Var("expression"))
+        .add_step("halve", update_constraint, name=_GAS_CAP, bound=Scale(Var("cut")))
+        .add_step("solve", solve)
+        .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
+    )
+
+
+def _build_uncap() -> Workflow:
+    return (
+        Workflow("uncap")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("constraint", str)
+        .add_step("load", load, Var("base"))
+        .add_step("uncap", remove_constraint, name=Var("constraint"))
+        .add_step("solve", solve)
+        .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
+    )
+
+
 _WORKFLOWS: Final[Mapping[WorkflowName, Callable[[], Workflow]]] = {
     "one-solve": _build_one_solve,
     "raise-gas": _build_raise_gas,
     "price-check": _build_price_check,
+    "cap-gas": _build_cap_gas,
+    "uncap": _build_uncap,
 }
 _INTEGER_VARIABLES: Final = frozenset({"max_passes"})
 
@@ -124,6 +159,29 @@ def _is_close(found: object, expected: float) -> bool:
     return isinstance(found, int | float) and math.isclose(found, expected, abs_tol=TOLERANCE)
 
 
+def _read_gas_dispatch(network: Network) -> list[float]:
+    dispatch = network.model.find_value(_GAS_KEY, "p")
+    if dispatch is None or isinstance(dispatch, str | int | float):
+        raise AssertionError(
+            f"expected the gas to hold a dispatch for each hour, found {dispatch!r}"
+        )
+    return [float(each) for each in dispatch]
+
+
+def _is_same_solve(found: object, expected: object, tolerance: float = TOLERANCE) -> bool:
+    return (
+        isinstance(found, int | float)
+        and isinstance(expected, int | float)
+        and math.isclose(found, expected, rel_tol=TOLERANCE, abs_tol=tolerance)
+    )
+
+
+def _confirm_gas_energy(network: Network, energy_mwh: float, where: str) -> None:
+    found = sum(_read_gas_dispatch(network))
+    if not _is_same_solve(found, energy_mwh):
+        raise AssertionError(f"expected {energy_mwh} MWh of gas in {where}, found {found}")
+
+
 class PythonWorkflowDriver:
     def __init__(self) -> None:
         self._run: WorkflowRun | None = None
@@ -133,7 +191,7 @@ class PythonWorkflowDriver:
         project: str,
         network: str,
         workflow: WorkflowName,
-        values: Mapping[str, float],
+        values: Mapping[str, float | str],
     ) -> None:
         held = get_project(project)
         variables: dict[str, Any] = {
@@ -323,6 +381,38 @@ class PythonWorkflowDriver:
         if found != [self._read_starting_version()]:
             raise AssertionError(
                 f"expected only the version {self._read_starting_version()}, found {found}"
+            )
+
+    def confirm_gas_energy(self, step_key: str, energy_mwh: float) -> None:
+        network = self._get_solve_result(step_key).network
+        _confirm_gas_energy(network, energy_mwh, f"the result of the solve {step_key!r}")
+
+    def confirm_current_gas_energy(self, project: str, network: str, energy_mwh: float) -> None:
+        current = get_project(project).get_network(network)
+        _confirm_gas_energy(current, energy_mwh, "the current version")
+
+    def confirm_solve_matches_current(self, project: str, network: str, step_key: str) -> None:
+        solved = self._get_solve_result(step_key).network
+        current = get_project(project).get_network(network)
+        found = [
+            (
+                each.objective,
+                each.model.find_value(_WIND_KEY, "p_nom_opt"),
+                _read_gas_dispatch(each),
+            )
+            for each in (solved, current)
+        ]
+        (objective, wind_mw, gas), (expected_objective, expected_wind_mw, expected_gas) = found
+        is_same = (
+            _is_same_solve(objective, expected_objective, _OBJECTIVE_TOLERANCE_EUR)
+            and _is_same_solve(wind_mw, expected_wind_mw)
+            and len(gas) == len(expected_gas)
+            and all(_is_same_solve(a, b) for a, b in zip(gas, expected_gas, strict=True))
+        )
+        if not is_same:
+            raise AssertionError(
+                f"expected the solve {step_key!r} to give the objective, the wind and the gas of "
+                f"the current version, {found[1]}, found {found[0]}"
             )
 
     def _read_starting_version(self) -> object:

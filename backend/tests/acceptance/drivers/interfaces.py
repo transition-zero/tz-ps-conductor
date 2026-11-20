@@ -1812,13 +1812,16 @@ class RunDriver(Protocol):
         ...
 
 
-WorkflowName = Literal["one-solve", "raise-gas", "price-check"]
+WorkflowName = Literal["one-solve", "raise-gas", "price-check", "cap-gas", "uncap"]
 """The workflows a modeller writes in a notebook, each built from the published steps.
 ``one-solve`` loads a network, solves it and saves the solved network. ``raise-gas`` loads
 it, checks it has the generator ``gas``, and solves in the loop ``raise-loop``, adding
 ``step_mw`` to the gas after each infeasible solve, up to ``max_passes`` passes, then saves
 the feasible network. ``price-check`` sets the gas price to ``gas_price``, sets it back to
-50 when the price is above 50, and solves."""
+50 when the price is above 50, and solves. ``cap-gas`` adds the constraint ``gas-cap`` of
+``expression`` in the step ``add-cap``, scales its bound by ``cut`` in the step ``halve``,
+solves and saves. ``uncap`` removes the constraint ``constraint`` in the step ``uncap``,
+solves and saves."""
 
 
 @dataclass(frozen=True)
@@ -1842,7 +1845,7 @@ class WorkflowDriver(Protocol):
         project: str,
         network: str,
         workflow: WorkflowName,
-        values: Mapping[str, float],
+        values: Mapping[str, float | str],
     ) -> None:
         """Runs ``workflow`` on the current version of the network, with ``values`` for its
         variables, and waits until the run ends."""
@@ -1914,6 +1917,22 @@ class WorkflowDriver(Protocol):
 
     def confirm_only_starting_version(self, project: str, network: str) -> None:
         """The network holds the version the run started from, and no other."""
+        ...
+
+    def confirm_gas_energy(self, step_key: str, energy_mwh: float) -> None:
+        """The generator ``gas`` gives ``energy_mwh`` over the day in the result of the solve
+        ``step_key``."""
+        ...
+
+    def confirm_current_gas_energy(self, project: str, network: str, energy_mwh: float) -> None:
+        """The generator ``gas`` gives ``energy_mwh`` over the day in the network's current
+        version."""
+        ...
+
+    def confirm_solve_matches_current(self, project: str, network: str, step_key: str) -> None:
+        """The result of the solve ``step_key`` has the objective, the capacity built of the
+        generator ``wind`` and the hourly dispatch of the generator ``gas`` of the network's
+        current version."""
         ...
 
 
