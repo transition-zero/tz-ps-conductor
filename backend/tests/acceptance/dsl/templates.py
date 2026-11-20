@@ -541,6 +541,45 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     ),
 }
 
+CALLIOPE_NOTEBOOK: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Global", "global", {"objective": "min_cost_optimisation"}),
+    ("Node", "region1", {"latitude": 40.0, "longitude": -2.0}),
+    ("Node", "region2", {"latitude": 40.0, "longitude": 1.0}),
+    (
+        "Tech",
+        "ccgt",
+        {
+            "base_tech": "supply",
+            "carrier_out[carriers=power]": True,
+            "flow_out_eff": 0.5,
+            "cost_flow_cap[costs=monetary]": 750.0,
+            "cost_flow_out[costs=monetary]": 0.02,
+        },
+    ),
+    ("Tech", "demand_power", {"base_tech": "demand", "carrier_in[carriers=power]": True}),
+    (
+        "Tech",
+        "ac",
+        {
+            "base_tech": "transmission",
+            "carrier_in[carriers=power]": True,
+            "carrier_out[carriers=power]": True,
+            "link_from": "region1",
+            "link_to": "region2",
+            "flow_cap_max": 10000.0,
+        },
+    ),
+    ("TechNode", "ccgt@region1", {"tech": "ccgt", "node": "region1", "flow_cap_max": 30000.0}),
+    ("TechNode", "demand_power@region2", {"tech": "demand_power", "node": "region2"}),
+)
+"""The two-region Calliope notebook's network: a gas plant at region1 serves a demand at
+region2 over one transmission tech, which has no TechNode. It is not one of ``TEMPLATES``,
+whose references are solved where Calliope is not installed."""
+CALLIOPE_NOTEBOOK_DEMAND = ("TechNode", "demand_power@region2", "sink_use_equals")
+"""Calliope builds no model without an input that varies over time, so the notebook's
+demand is a series."""
+
+
 LEGACY_PYPSA_FILES: Mapping[float, Path] = {
     3.0: BACKEND / "tests" / "fixtures" / "pypsa_legacy_snapshot_weightings.nc",
 }

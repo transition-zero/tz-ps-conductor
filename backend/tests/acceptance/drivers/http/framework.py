@@ -62,6 +62,17 @@ class HttpFrameworkDriver(FrameworkChecks, HttpDriver):
             {**held, "options": [option["name"] for option in held["options"]]} for held in items
         ]
 
+    def _is_taking_constraints(self, framework: str) -> bool:
+        return bool(self._read_ok(f"/frameworks/{framework}")["supports_constraints"])
+
+    def _find_constraint_vocabulary(self, framework: str) -> Description | None:
+        response = self._send("GET", f"/frameworks/{framework}/constraint-vocabulary")
+        if _is_problem(response, "framework-not-found"):
+            return None
+        expect(response, httpx.codes.OK)
+        found: Description = response.json()
+        return found
+
     def _build_type_path(self, framework: str, component_type: str) -> str:
         """A type the framework does not declare has no url token, so its name is sent in
         its place."""

@@ -55,6 +55,44 @@ class HttpNetworkObjectDriver:
     ) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
 
+    def remove_by_name(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def add_by_class_with_values_beside(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+        *,
+        replace: bool,
+    ) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def add_by_keyword(self, project: str, network: str, component_type: str, name: str) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def build_in_one_chain(
+        self,
+        project: str,
+        network: str,
+        snapshots: Sequence[str],
+        components: Sequence[tuple[str, str, Mapping[str, object]]],
+    ) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def assign_snapshots(self, project: str, network: str, snapshots: Sequence[str]) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_refused_as_call_not_taken(self) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def confirm_component_names(self, component_type: str | None, names: Sequence[str]) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
     def confirm_handle_reaches(self, component_type: str, name: str) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
 
