@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.routing import BaseRoute
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from tz_ps_mcp.server import build_mcp_server
+
+MCP_PATH = "/api/mcp"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+# A web page the browser serves from any other origin is refused with 403, and a Host
+# outside these with 421, so a page cannot reach the server through DNS rebinding.
+_TRANSPORT_SECURITY = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+    allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+)
+
+
+def is_loopback_host(host: str) -> bool:
+    return host.strip("[]") in _LOOPBACK_HOSTS
+
+
+@dataclass(frozen=True)
+class McpApp:
+    """``routes`` go on the host app's own router at ``MCP_PATH``, not under a mount: a
+    mount on ``/api`` would match every API path in full and hide the API's own 405 and
+    trailing-slash redirect."""
+
+    server: MCPServer
+    routes: list[BaseRoute]
+
+    @asynccontextmanager
+    async def run(self) -> AsyncIterator[None]:
+        """The host app's lifespan enters this; a route on its router has no lifespan
+        of its own."""
+        async with self.server.session_manager.run():
+            yield
+
+
+def build_mcp_app() -> McpApp:
+    server = build_mcp_server()
+    starlette_app = server.streamable_http_app(
+        streamable_http_path=MCP_PATH,
+        json_response=True,
+        stateless_http=True,
+        transport_security=_TRANSPORT_SECURITY,
+    )
+    return McpApp(server=server, routes=list(starlette_app.routes))
+
+
+class McpEncodingMiddleware:
+    """Drops ``Accept-Encoding`` on the MCP path, so the host's GZip middleware never
+    buffers a response the client reads as it streams."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path", "") == MCP_PATH:
+            scope = {
+                **scope,
+                "headers": [
+                    header for header in scope["headers"] if header[0] != b"accept-encoding"
+                ],
+            }
+        await self._app(scope, receive, send)

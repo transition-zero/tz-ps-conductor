@@ -15,7 +15,7 @@ import pandas as pd
 import pypsa
 import pytest
 import xarray as xr
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.routes import get_import_executor_dependency
 

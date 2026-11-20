@@ -17,7 +17,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from filelock import FileLock
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     NetworkWarehouse,

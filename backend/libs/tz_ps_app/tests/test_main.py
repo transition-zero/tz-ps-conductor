@@ -691,7 +691,7 @@ def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    def _refuse(*, allowed_origins: object) -> None:
+    def _refuse(*, allowed_origins: object, serves_mcp: object) -> None:
         raise RuntimeError("no app today")
 
     monkeypatch.setattr(app_main, "build_app", _refuse)

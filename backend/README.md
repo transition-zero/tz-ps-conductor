@@ -418,6 +418,7 @@ backend/
 - `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
 - `tz_ps_demo_data` — the `Demo` project a server writes at its first start: the two demo networks, built with the domain API, announced under the `tz_ps_conductor.demo_data` entry point. `tz-ps-http`'s `pypsa` extra installs it, so every way of starting a server holds it.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
+- `tz_ps_mcp` — the MCP server a local AI client connects to at `/api/mcp`, which `tz_ps_app` serves when the host is a loopback address, and the stdio proxy behind `tz-ps-conductor mcp`.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
 ## Durable jobs

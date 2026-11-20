@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from opentelemetry import metrics, trace
 from opentelemetry._logs import LogRecord, get_logger, get_logger_provider
 from pydantic import HttpUrl

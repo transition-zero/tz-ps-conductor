@@ -17,6 +17,8 @@ import uvicorn
 from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import HttpServerConfig
+from tz_ps_mcp import is_loopback_host
+from tz_ps_mcp.proxy import BackendUnreachableError, build_mcp_url, run_proxy
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -46,6 +48,7 @@ ROOT_IN_USE_EXIT_CODE = 4
 ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
+MCP_PROXY_FAILED_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -98,6 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
     backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
     backfill_parser.set_defaults(run=run_backfill_measures)
 
+    mcp_parser = commands.add_parser(
+        "mcp",
+        help="connect an AI client that starts MCP servers as a command to a running Conductor",
+    )
+    mcp_parser.add_argument(
+        "--url",
+        help="where Conductor serves, by default http://127.0.0.1 on the config's port",
+    )
+    mcp_parser.set_defaults(run=run_mcp_proxy)
+
     migrate_parser = commands.add_parser(
         "migrate-root",
         help="move the storage root from ~/tz-ps-composer, as every other command does first",
@@ -143,7 +156,10 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
             )
         http_server = get_config(HttpServerConfig)
-        app = build_app(allowed_origins=http_server.allowed_origins)
+        app = build_app(
+            allowed_origins=http_server.allowed_origins,
+            serves_mcp=is_loopback_host(http_server.host),
+        )
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
             uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
@@ -291,6 +307,20 @@ def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namesp
         print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
     if failed:
         sys.exit(BACKFILL_FAILED_EXIT_CODE)
+
+
+def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Holds no storage root: it only forwards to the server that holds one."""
+    base_url = args.url
+    if base_url is None:
+        http_server = get_config(HttpServerConfig)
+        if http_server.port == 0:
+            parser.error("the config asks the OS for a port, so pass --url")
+        base_url = build_url(http_server.host, http_server.port)
+    try:
+        run_proxy(build_mcp_url(base_url))
+    except BackendUnreachableError as exc:
+        parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

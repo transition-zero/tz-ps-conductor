@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import FRAMEWORK, network_url, networks_url, patch, post

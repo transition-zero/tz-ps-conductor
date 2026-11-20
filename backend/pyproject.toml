@@ -74,6 +74,9 @@ dev = [
     "pandas-stubs>=3.1.0",
     "import-linter>=2",
     "httpx>=0.27",
+    # starlette's TestClient answers httpx2 responses whenever httpx2 is installed, as mcp
+    # installs it, so the steps that hold a TestClient response type it from httpx2.
+    "httpx2>=2.16",
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
     "jsonschema>=4.26",
     "pytest-bdd>=8",
@@ -173,6 +176,7 @@ mypy_path = [
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_workflow/src",
+    "libs/tz_ps_mcp/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -247,6 +251,7 @@ root_packages = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
+    "tz_ps_mcp",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -262,6 +267,7 @@ source_modules = [
     "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
+    "tz_ps_mcp",
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
@@ -287,6 +293,7 @@ source_modules = [
     "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
+    "tz_ps_mcp",
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
@@ -312,7 +319,7 @@ type = "layers"
 layers = [
     "tz_ps_testing",
     "tz_ps_app",
-    "tz_ps_http",
+    "tz_ps_http | tz_ps_mcp",
     "tz_ps_workflow | tz_ps_demo_data",
     "tz_ps_conductor",
     "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
@@ -470,6 +477,7 @@ source = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
+    "tz_ps_mcp",
 ]
 branch = true
 parallel = true
@@ -506,3 +514,4 @@ tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-workflow = { workspace = true }
+tz-ps-mcp = { workspace = true }

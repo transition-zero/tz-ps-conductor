@@ -7,6 +7,7 @@ dependencies = [
     "tz-ps-conductor-backend[pypsa,git]",
     "tz-ps-demo-data",
     "tz-ps-http",
+    "tz-ps-mcp",
     "tz-ps-models",
     "tz-ps-pypsa",
     "fastapi>=0.142.2",
@@ -35,6 +36,7 @@ packages = ["src/tz_ps_app"]
 tz-ps-conductor-backend = { workspace = true }
 tz-ps-demo-data = { workspace = true }
 tz-ps-http = { workspace = true }
+tz-ps-mcp = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
