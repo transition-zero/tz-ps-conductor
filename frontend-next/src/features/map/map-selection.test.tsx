@@ -200,6 +200,29 @@ function features(id: string) {
 const named = (id: string, name: string) =>
 	features(id).find((f) => f.properties.name === name);
 
+function underAll(hits: [string, DrawnFeature | undefined][]) {
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
+		hits
+			.filter(
+				([layer, feature]) =>
+					feature !== undefined &&
+					(options as { layers: string[] }).layers.includes(layer),
+			)
+			.map(([layer, feature]) => ({ ...feature, layer: { id: layer } })),
+	);
+}
+
+function clickAt() {
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
+	});
+}
+
+async function settle() {
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	act(() => fireMapEvent("onIdle", {}));
+}
+
 function under(layer: string, feature: DrawnFeature | undefined) {
 	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
 		feature && (options as { layers: string[] }).layers.includes(layer)
@@ -851,6 +874,8 @@ test("when the network moves on, an open inspector reads the new version, and sa
 		}),
 	);
 
+	await settle();
+
 	// Assert
 	expect(await panel.findByText("Component not found")).toBeVisible();
 	expect(listed.map((url) => url.searchParams.get("version"))).toEqual([
@@ -1053,6 +1078,7 @@ test("while the map still draws the last version, the inspector reads that versi
 
 	// Act
 	await act(async () => release());
+	await settle();
 
 	// Assert
 	expect(await panel.findByText("Component not found")).toBeVisible();
@@ -1071,24 +1097,26 @@ test("a selected line is drawn above the bubbles, and a click there reaches it f
 	const layers = [...mapDouble.layers.keys()];
 	const line = named("branches", "l");
 	const [bubble] = features("bubbles");
-	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) => {
-		const asked = (options as { layers: string[] }).layers;
-		if (asked.includes("branch-selected"))
-			return [{ ...line, layer: { id: "branch-selected" } }];
-		if (asked.includes("bubbles"))
-			return [{ ...bubble, layer: { id: "bubbles" } }];
-		return [];
-	});
+	underAll([
+		["branch-selection", line],
+		["bubbles", bubble],
+	]);
 
 	// Act
-	act(() => {
-		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
-	});
+	clickAt();
 
 	// Assert
 	expect(layers.indexOf("branch-selected")).toBeGreaterThan(
 		layers.indexOf("bubbles"),
 	);
+	expect(layers.indexOf("bus-kept")).toBeGreaterThan(
+		layers.indexOf("branch-selected"),
+	);
+	expect(
+		features("buses")
+			.filter((f) => f.properties.kept)
+			.map((f) => f.properties.name),
+	).toEqual(["b000", "b055"]);
 	expect(layers.indexOf("bus-selection")).toBeGreaterThan(
 		layers.indexOf("bubbles"),
 	);
@@ -1151,4 +1179,122 @@ test("a click on a merged line does nothing", async () => {
 	await act(() => Promise.resolve());
 	expect(router.state.location.search).toEqual({ selected: "buses/b055" });
 	expect(await inspector("b055")).toBeVisible();
+});
+
+test("a bus under a merged line's band still takes the click", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(
+		`${NETWORK}/map?selected=buses/b055`,
+		networkMap({
+			buses: DENSE_BUSES,
+			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
+		}),
+	);
+	underAll([
+		["merged-hits", features("merged")[0]],
+		["buses", named("buses", "b055")],
+	]);
+
+	// Act
+	clickAt();
+
+	// Assert
+	expect(await inspector("b055")).toBeVisible();
+});
+
+test("a click on a selected line's end bus opens the bus", async () => {
+	// Arrange
+	const { router } = await openMap(`${NETWORK}/map?selected=lines/n-c`);
+	const line = named("branches", "n-c");
+	underAll([
+		["branch-selection", line],
+		["branch-selected", line],
+		["bus-kept", named("buses", "North")],
+	]);
+
+	// Act
+	clickAt();
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+});
+
+test("an inspector first opened while the next version loads reads the version drawn", async () => {
+	// Arrange
+	let current = "v2";
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(async ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			if (version === "v3") await held;
+			return { ...SMALL, version_id: version };
+		}),
+		getListComponentsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			listed.push(url);
+			const version = url.searchParams.get("version") ?? "v2";
+			const items = (ROWS.buses ?? []).filter(
+				(row) => version === "v2" || row.name !== "North",
+			);
+			return { version_id: version, items, total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		await panel.findByRole("textbox", { name: /Nominal voltage/ }),
+	).toHaveValue("380");
+	expect(listed.map((url) => url.searchParams.get("version"))).toEqual(["v2"]);
+
+	// Act
+	await act(async () => release());
+	await settle();
+
+	// Assert
+	expect(await panel.findByText("Component not found")).toBeVisible();
+});
+
+test("Back in Full view returns focus to the map, so Esc still leaves Full view", async () => {
+	// Arrange
+	const { router } = await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = await inspector("North");
+	await userEvent.click(await within(panel).findByText("Basics"));
+
+	// Act
+	act(() => router.history.back());
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+
+	// Assert
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+	expect(document.activeElement).toBe(dialog);
+	await userEvent.keyboard("{Escape}");
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });

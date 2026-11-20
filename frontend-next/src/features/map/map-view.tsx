@@ -82,7 +82,14 @@ function readInk(): MapInk {
 	};
 }
 
-const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
+const BANDS = new Set([
+	"link-hits",
+	"branch-hits",
+	"merged-hits",
+	"branch-selection",
+	"link-selection",
+]);
+const POINTS = new Set(["buses", "bus-dots", "markers"]);
 const HOVER_AS = new Map([
 	["link-lines", "link-hits"],
 	["branch-lines", "branch-hits"],
@@ -91,14 +98,20 @@ const HOVER_AS = new Map([
 	["link-arrows", "link-hits"],
 	["marker-counts", "markers"],
 	["bus-dot-labels", "bus-dots"],
+	["branch-selection", "branch-hits"],
 	["branch-selected", "branch-hits"],
+	["link-selection", "link-hits"],
 	["link-selected", "link-hits"],
+	["bus-kept", "buses"],
+	["bus-kept-dots", "bus-dots"],
 	["bus-selection", "buses"],
 	["markers-selected", "markers"],
 ]);
 const ON_TOP = [
-	"branch-selected",
-	"link-selected",
+	"branch-selection",
+	"link-selection",
+	"bus-kept",
+	"bus-kept-dots",
 	"bus-selection",
 	"markers-selected",
 ];
@@ -134,7 +147,11 @@ function readHits(
 			properties,
 		}))
 		.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
-	return hits.find(({ band }) => !band) ?? hits[0];
+	return (
+		hits.find(({ layer }) => POINTS.has(layer)) ??
+		hits.find(({ band }) => !band) ??
+		hits[0]
+	);
 }
 
 const PILL =
@@ -144,6 +161,7 @@ export function MapView({
 	network,
 	project,
 	name,
+	version,
 	pinned,
 	selected,
 	onSelect,
@@ -151,6 +169,7 @@ export function MapView({
 	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
+	version: string;
 	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
@@ -251,12 +270,14 @@ export function MapView({
 				: ref.queryRenderedFeatures(point, { layers: present });
 		};
 		const top = readHits(network, drawn, query(ON_TOP));
-		if (top) return { hit: top };
-		const [bubble] = query(["bubbles"]);
+		const [bubble] = top ? [] : query(["bubbles"]);
 		if (bubble) return { bubble };
-		if (readHits(network, drawn, query(["merged-hits"])))
-			return { merged: true };
-		const hit = readHits(network, drawn, query(SELECTABLE));
+		const hit = readHits(
+			network,
+			drawn,
+			query([...new Set([...ON_TOP, ...SELECTABLE, "merged-hits"])]),
+		);
+		if (hit?.layer === "merged-hits") return { merged: true };
 		return hit ? { hit } : null;
 	};
 	const spotOf = (hit: {
@@ -287,10 +308,11 @@ export function MapView({
 			openInspector({
 				project,
 				name,
-				version: pinned,
+				version,
 				type: next.type,
 				component: next.name,
 				container: pane.current,
+				returnFocus: section.current ?? pane.current,
 				onClose: () => {
 					onSelect(undefined);
 					section.current?.focus();
@@ -412,6 +434,13 @@ export function MapView({
 							}}
 							onMoveStart={() => setHover(null)}
 							onIdle={() => {
+								const open = useInspector.getState().target;
+								if (
+									open?.project === project &&
+									open.name === name &&
+									open.version !== version
+								)
+									openInspector({ ...open, version });
 								const ref = map.current;
 								if (pointer.current === null || ref === null) return;
 								hoverAt(
@@ -541,7 +570,9 @@ export function MapView({
 				<div
 					className={cn(
 						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
-						inspecting ? "end-99" : "end-3",
+						inspecting
+							? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
+							: "end-3",
 					)}
 				>
 					<Button

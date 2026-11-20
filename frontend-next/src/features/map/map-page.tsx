@@ -1,10 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import { MapView } from "@/features/map/map-view";
-import { useNetworkMap } from "@/features/map/use-network-map";
-import { drawNetwork } from "@/features/map/utils";
+import { drawNetwork, networkMapQueryOptions } from "@/features/map/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
@@ -23,7 +24,22 @@ export function MapPage({
 	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const { network, map } = useNetworkMap(project, name, version);
+	const network = useQuery({
+		...getGetNetworkQueryOptions(project, name),
+		enabled: version === undefined,
+	});
+	const at = version ?? network.data?.version_id ?? undefined;
+	const options = networkMapQueryOptions(project, name, at);
+	const map = useQuery({
+		...options,
+		enabled: version !== undefined || network.data !== undefined,
+		// Only on the current version's route, and only from the same network: an
+		// earlier version or another network must not open fitted to this one.
+		placeholderData: (previous, query) =>
+			version === undefined && query?.queryKey[0] === options.queryKey[0]
+				? keepPreviousData(previous)
+				: undefined,
+	});
 	const drawn = useMemo(
 		() =>
 			map.data === undefined
@@ -64,6 +80,7 @@ export function MapPage({
 			network={drawn}
 			project={project}
 			name={name}
+			version={map.data.version_id}
 			pinned={version}
 			selected={selected}
 			onSelect={onSelect}

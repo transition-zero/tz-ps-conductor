@@ -922,6 +922,7 @@ describe("clustering", () => {
 				buses: 1,
 				full: true,
 				shown: false,
+				kept: false,
 				selected: false,
 			},
 		]);

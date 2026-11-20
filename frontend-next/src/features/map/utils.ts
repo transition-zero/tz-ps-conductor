@@ -103,9 +103,11 @@ export function followSelection(
 		target.project !== project ||
 		target.name !== name ||
 		(version !== undefined && target.version !== version)
-	)
+	) {
+		const inside = target.container.contains(document.activeElement);
 		close();
-	else if (next.type !== target.type || next.name !== target.component)
+		if (inside) target.returnFocus.focus();
+	} else if (next.type !== target.type || next.name !== target.component)
 		open({ ...target, type: next.type, component: next.name });
 }
 
@@ -882,6 +884,7 @@ export function drawZoom(
 						buses: spot.names.length,
 						full: full.has(spot.id),
 						shown: !hidden.has("buses"),
+						kept: spot.names.some((name) => keep.has(name)),
 						selected:
 							selected?.type === "buses" && spot.names.includes(selected.name),
 					},
