@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CSSProperties } from "react";
+import type { RefObject } from "react";
 import {
 	LOAD_SHOWN_MW,
 	TOOLTIP_GAP_PX,
@@ -12,6 +12,7 @@ import {
 	type clusterIndex,
 	type drawNetwork,
 } from "@/features/map/utils";
+import { HoverCard, HoverCardContent } from "@/ui/hover-card";
 
 export type MapHover = {
 	layer: string;
@@ -28,10 +29,12 @@ export function MapTooltip({
 	hover,
 	network,
 	index,
+	container,
 }: {
 	hover: MapHover;
 	network: ReturnType<typeof drawNetwork>;
 	index: ReturnType<typeof clusterIndex>;
+	container: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
 	const number = (value: number, digits = 0) =>
@@ -182,16 +185,22 @@ export function MapTooltip({
 
 	const room = bubble ? TOOLTIP_ROOM_PX.bubble : TOOLTIP_ROOM_PX.component;
 	const above = hover.y > hover.height / 2;
-	const style: CSSProperties = {
-		left: Math.min(hover.x + TOOLTIP_GAP_PX, Math.max(hover.width - room, 0)),
-		maxWidth: Math.min(room, hover.width),
-		maxHeight: Math.max(
-			0,
-			(above ? hover.y : hover.height - hover.y) - 2 * TOOLTIP_GAP_PX,
-		),
-		...(above
-			? { bottom: hover.height - hover.y + TOOLTIP_GAP_PX }
-			: { top: hover.y + TOOLTIP_GAP_PX }),
+	const anchor = {
+		getBoundingClientRect: () => {
+			const box = container.current?.getBoundingClientRect();
+			const x = (box?.left ?? 0) + hover.x + TOOLTIP_GAP_PX;
+			const y = (box?.top ?? 0) + hover.y;
+			return {
+				x,
+				y,
+				left: x,
+				top: y,
+				right: x,
+				bottom: y,
+				width: 0,
+				height: 0,
+			};
+		},
 	};
 	const total = parts.reduce((sum, part) => sum + part.mw, 0);
 	const dot = (color: string) => (
@@ -202,78 +211,87 @@ export function MapTooltip({
 	);
 
 	return (
-		<div
-			role="tooltip"
-			style={style}
-			className="pointer-events-none absolute z-30 min-w-37.5 overflow-hidden rounded-lg border border-border-strong bg-popover px-3.5 py-3 wrap-break-word text-popover-foreground shadow-float"
-		>
-			<div className="text-xs font-medium">{title}</div>
-			{rows.length > 0 && (
-				<div className="mt-2 flex flex-col gap-1">
-					{rows.map(([label, value]) => (
-						<div key={label} className="flex justify-between gap-4 text-xs">
-							<span className="min-w-0 text-muted-foreground">{label}</span>
-							<span className="tabular-nums">{value}</span>
-						</div>
-					))}
-				</div>
-			)}
-			{bubble && parts.length > 0 && (
-				<div className="mt-2 flex flex-col gap-1">
-					{parts.map((part) => (
-						<div
-							key={part.carrier}
-							className="flex items-center justify-between gap-4 text-xs"
-						>
-							<span className="flex items-center gap-1.5 text-muted-foreground">
-								{dot(part.color)}
-								<span>{part.label}</span>
-							</span>
-							<span className="tabular-nums">{power(part.mw)}</span>
-						</div>
-					))}
-				</div>
-			)}
-			{!bubble && parts.length > 0 && (
-				<div className="mt-2.5 w-52.5 max-w-full border-t pt-2.5">
-					<div className="flex items-baseline gap-1.5">
-						<span className="text-lg font-medium tabular-nums">
-							{number(total)}
-						</span>
-						<span className="text-xs text-muted-foreground">{t`MW installed`}</span>
-					</div>
-					<div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-muted">
-						{parts.map((part) => (
-							<span
-								key={part.carrier}
-								style={{
-									width: `${(part.mw / total) * 100}%`,
-									background: part.color,
-								}}
-							/>
+		<HoverCard open>
+			<HoverCardContent
+				role="tooltip"
+				container={container}
+				anchor={anchor}
+				side={above ? "top" : "bottom"}
+				align="start"
+				sideOffset={TOOLTIP_GAP_PX}
+				alignOffset={0}
+				collisionAvoidance={{ side: "none", align: "shift" }}
+				style={{ maxWidth: Math.min(room, hover.width) }}
+				className="pointer-events-none max-h-(--available-height) w-auto min-w-37.5 overflow-hidden px-3.5 py-3 wrap-break-word data-open:animate-none data-closed:animate-none"
+			>
+				<div className="text-xs font-medium">{title}</div>
+				{rows.length > 0 && (
+					<div className="mt-2 flex flex-col gap-1">
+						{rows.map(([label, value]) => (
+							<div key={label} className="flex justify-between gap-4 text-xs">
+								<span className="min-w-0 text-muted-foreground">{label}</span>
+								<span className="tabular-nums">{value}</span>
+							</div>
 						))}
 					</div>
+				)}
+				{bubble && parts.length > 0 && (
 					<div className="mt-2 flex flex-col gap-1">
-						{parts.slice(0, TOOLTIP_ROWS.mix).map((part) => (
+						{parts.map((part) => (
 							<div
 								key={part.carrier}
 								className="flex items-center justify-between gap-4 text-xs"
 							>
-								<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+								<span className="flex items-center gap-1.5 text-muted-foreground">
 									{dot(part.color)}
-									<span className="truncate">{part.label}</span>
+									<span>{part.label}</span>
 								</span>
-								<span className="tabular-nums">{t`${number(part.mw)} MW`}</span>
+								<span className="tabular-nums">{power(part.mw)}</span>
 							</div>
 						))}
-						{parts.length > TOOLTIP_ROWS.mix && (
-							<div className="text-xs text-muted-foreground">
-								{more(parts.length - TOOLTIP_ROWS.mix)}
-							</div>
-						)}
 					</div>
-				</div>
-			)}
-		</div>
+				)}
+				{!bubble && parts.length > 0 && (
+					<div className="mt-2.5 w-52.5 max-w-full border-t pt-2.5">
+						<div className="flex items-baseline gap-1.5">
+							<span className="text-lg font-medium tabular-nums">
+								{number(total)}
+							</span>
+							<span className="text-xs text-muted-foreground">{t`MW installed`}</span>
+						</div>
+						<div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-muted">
+							{parts.map((part) => (
+								<span
+									key={part.carrier}
+									style={{
+										width: `${(part.mw / total) * 100}%`,
+										background: part.color,
+									}}
+								/>
+							))}
+						</div>
+						<div className="mt-2 flex flex-col gap-1">
+							{parts.slice(0, TOOLTIP_ROWS.mix).map((part) => (
+								<div
+									key={part.carrier}
+									className="flex items-center justify-between gap-4 text-xs"
+								>
+									<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+										{dot(part.color)}
+										<span className="truncate">{part.label}</span>
+									</span>
+									<span className="tabular-nums">{t`${number(part.mw)} MW`}</span>
+								</div>
+							))}
+							{parts.length > TOOLTIP_ROWS.mix && (
+								<div className="text-xs text-muted-foreground">
+									{more(parts.length - TOOLTIP_ROWS.mix)}
+								</div>
+							)}
+						</div>
+					</div>
+				)}
+			</HoverCardContent>
+		</HoverCard>
 	);
 }
