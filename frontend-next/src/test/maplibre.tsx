@@ -44,6 +44,7 @@ function createDouble() {
 			fitBounds: vi.fn(),
 			easeTo: vi.fn(),
 			getZoom: () => camera.zoom,
+			isMoving: () => false,
 			getLayer: (id: string) => mapDouble.layers.get(id),
 			queryRenderedFeatures: vi.fn(
 				(_point: unknown, _options: unknown): unknown[] => [],

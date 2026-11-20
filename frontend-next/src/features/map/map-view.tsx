@@ -312,9 +312,14 @@ export function MapView({
 						if (dragging) setHover(null);
 						else hoverAt(event.point, event.features ?? []);
 					}}
-					onMouseDown={() => setHover(null)}
+					onMouseDown={() => {
+						pointer.current = null;
+						setHover(null);
+					}}
 					onMouseUp={(event) => {
 						pointer.current = event.point;
+						if (!map.current?.isMoving())
+							hoverAt(event.point, event.features ?? []);
 					}}
 					onMouseOut={() => {
 						pointer.current = null;

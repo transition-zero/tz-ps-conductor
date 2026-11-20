@@ -2209,6 +2209,48 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 	);
 });
 
+test("a click without a drag shows the tooltip again on release", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	const feature = { ...named("buses", "North"), layer: { id: "buses" } };
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+	});
+	const pressed = screen.queryByRole("tooltip");
+	await act(async () => {
+		fireMapEvent("onMouseUp", {
+			point: { x: 100, y: 100 },
+			features: [feature],
+		});
+	});
+
+	// Assert
+	expect(pressed).toBeNull();
+	expect(tooltip().getByText("North")).toBeVisible();
+});
+
+test("an idle while the button is held opens no tooltip", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "North"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).not.toHaveBeenCalled();
+});
+
 test("a dot's count and a transformer's symbol are hovered as their bus and their transformer", async () => {
 	// Arrange
 	await openTips();
