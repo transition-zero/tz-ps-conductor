@@ -4,6 +4,7 @@ export type InspectorTarget = {
 	project: string;
 	name: string;
 	version: string;
+	pinned?: string;
 	type: string;
 	component: string;
 	container: HTMLElement;

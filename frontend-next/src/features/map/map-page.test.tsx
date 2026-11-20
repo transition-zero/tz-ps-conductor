@@ -979,9 +979,11 @@ const PACKED = networkMap({
 	})),
 });
 
-function bubblesOnly(found: unknown[]) {
+function bubblesOnly(found: (object | undefined)[]) {
 	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
-		(options as { layers: string[] }).layers.includes("bubbles") ? found : [],
+		(options as { layers: string[] }).layers.includes("bubbles")
+			? found.map((bubble) => ({ ...bubble, layer: { id: "bubbles" } }))
+			: [],
 	);
 }
 
@@ -1013,7 +1015,7 @@ test("clicking a bubble zooms in at most three levels, centred on it, even in a 
 	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
 		{ x: 10, y: 10 },
-		{ layers: ["bubbles"] },
+		{ layers: expect.arrayContaining(["bubbles"]) },
 	);
 	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
 		center: bubble?.geometry.coordinates,

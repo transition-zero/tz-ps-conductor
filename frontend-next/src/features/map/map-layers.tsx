@@ -72,6 +72,7 @@ export function MapLayers({
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
+	const buses = { ...drawn.buses, version: drawn.version };
 	return (
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
@@ -165,7 +166,7 @@ export function MapLayers({
 					paint={{ "icon-opacity": 0.65 }}
 				/>
 			</Source>
-			<Source id="buses" type="geojson" data={drawn.buses}>
+			<Source id="buses" type="geojson" data={buses}>
 				<Layer
 					id="bus-dots"
 					type="circle"
@@ -309,23 +310,6 @@ export function MapLayers({
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offset"],
 					"line-dasharray": [3, 2.5],
-				}}
-			/>
-			<Layer
-				id="bus-kept-dots"
-				source="buses"
-				type="circle"
-				filter={[
-					"all",
-					["get", "shown"],
-					["get", "kept"],
-					["!", ["get", "full"]],
-				]}
-				paint={{
-					"circle-radius": DOT_PX / 2,
-					"circle-color": ink.muted,
-					"circle-stroke-color": ink.halo,
-					"circle-stroke-width": DOT_PX * 0.175,
 				}}
 			/>
 			<Layer
