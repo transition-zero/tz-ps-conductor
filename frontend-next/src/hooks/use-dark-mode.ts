@@ -6,8 +6,6 @@ function subscribe(onChange: () => void) {
 	return () => observer.disconnect();
 }
 
-// The theme provider sets the root's class after it renders, so a reader of the
-// resolved theme's colours waits for the class rather than for the provider.
 export function useDarkMode() {
 	return useSyncExternalStore(subscribe, () =>
 		document.documentElement.classList.contains("dark"),

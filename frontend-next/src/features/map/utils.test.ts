@@ -40,19 +40,17 @@ describe("isPlausible", () => {
 	});
 });
 
-// Where a branch lands: MapLibre offsets a line to the right of the way it is drawn, and
-// the buses' names run west to east, so a line drawn east to west lands the other way.
 function screenSide(feature: {
-	properties: { offset: number };
+	properties: { offsetInPixels: number };
 	geometry: { coordinates: number[][] };
 }) {
 	const [[x0 = 0] = [], [x1 = 0] = []] = feature.geometry.coordinates;
-	return feature.properties.offset * (x0 < x1 ? 1 : -1);
+	return feature.properties.offsetInPixels * (x0 < x1 ? 1 : -1);
 }
 
 function screenSides(
 	features: {
-		properties: { name: string; offset: number };
+		properties: { name: string; offsetInPixels: number };
 		geometry: { coordinates: number[][] };
 	}[],
 ) {
@@ -164,7 +162,7 @@ describe("drawNetwork", () => {
 				f.properties.name,
 				f.geometry.type,
 				f.geometry.coordinates,
-				f.properties.offset,
+				f.properties.offsetInPixels,
 			]),
 		).toEqual([
 			[
@@ -248,7 +246,7 @@ describe("drawNetwork", () => {
 		const offsets = new Map(
 			[...drawn.branches.features, ...drawn.links.features].map((f) => [
 				f.properties.name,
-				f.properties.offset,
+				f.properties.offsetInPixels,
 			]),
 		);
 		expect(offsets.get("fan")).toBe(0);
@@ -265,6 +263,24 @@ describe("drawNetwork", () => {
 				lines: [
 					{ name: "drawn", bus0: "a", bus1: "b", s_nom: 100 },
 					{ name: "undrawn", bus0: "a", bus1: "unset", s_nom: 10_000 },
+				],
+			}),
+		);
+
+		// Assert
+		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
+			2.5,
+		]);
+	});
+
+	test("leaves a branch it does not draw for zero length out of the width scale", () => {
+		// Act
+		const drawn = draw(
+			networkMap({
+				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
+				lines: [{ name: "drawn", bus0: "a", bus1: "b", s_nom: 100 }],
+				transformers: [
+					{ name: "stacked", bus0: "a", bus1: "a-twin", s_nom: 10_000 },
 				],
 			}),
 		);
@@ -374,7 +390,10 @@ describe("drawNetwork", () => {
 
 		// Assert
 		const [left = [0, 0], right = [0, 0], alone = [0, 0]] =
-			drawn.markers.features.map((f) => f.properties.offset);
+			drawn.markers.features.map((f): [number, number] => [
+				f.properties.offsetXInIconUnits,
+				f.properties.offsetYInIconUnits,
+			]);
 		expect(left[0]).toBeLessThan(0);
 		expect(right[0]).toBeCloseTo(-left[0]);
 		expect(left[1]).toBeLessThan(0);
@@ -386,10 +405,16 @@ describe("drawNetwork", () => {
 
 describe("drawNetwork branch symbols", () => {
 	const symbols = (drawn: ReturnType<typeof draw>) =>
-		drawn.symbols.features.map(({ geometry, properties }) => ({
-			at: geometry.coordinates,
-			...properties,
-		}));
+		drawn.symbols.features.map(
+			({
+				geometry,
+				properties: { offsetXInIconUnits, offsetYInIconUnits, ...rest },
+			}) => ({
+				at: geometry.coordinates,
+				...rest,
+				offset: [offsetXInIconUnits, offsetYInIconUnits],
+			}),
+		);
 
 	test("puts one upright transformer symbol at each transformer's midpoint", () => {
 		// Act
@@ -429,7 +454,7 @@ describe("drawNetwork branch symbols", () => {
 		expect(at?.[1]).not.toBeCloseTo(51);
 	});
 
-	test("draws nothing for a transformer between buses at one spot", () => {
+	test("draws neither a transformer between buses at one spot nor its symbol", () => {
 		// Act
 		const drawn = draw(
 			networkMap({
@@ -440,6 +465,23 @@ describe("drawNetwork branch symbols", () => {
 
 		// Assert
 		expect(drawn.branches.features).toEqual([]);
+		expect(drawn.symbols.features).toEqual([]);
+	});
+
+	test("draws no link or arrow between buses MapLibre puts at one spot near the pole", () => {
+		// Act
+		const drawn = draw(
+			networkMap({
+				buses: [
+					{ name: "north", x: 1, y: 86 },
+					{ name: "further-north", x: 1, y: 87 },
+				],
+				links: [{ name: "polar", bus0: "north", bus1: "further-north" }],
+			}),
+		);
+
+		// Assert
+		expect(drawn.links.features).toEqual([]);
 		expect(drawn.symbols.features).toEqual([]);
 	});
 
