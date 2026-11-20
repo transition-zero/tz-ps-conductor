@@ -69,12 +69,12 @@ export function ProjectPage() {
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
 	const [followed, setFollowed] = useState<string>();
-	const [titleKey, setTitleKey] = useState(name);
+	const [visit, setVisit] = useState(0);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
 		setFollowed(undefined);
-		if (name !== followed) setTitleKey(name);
+		if (name !== followed) setVisit((n) => n + 1);
 	}
 	const showing = (fuzzy: boolean) =>
 		Boolean(
@@ -159,7 +159,7 @@ export function ProjectPage() {
 		<div>
 			<PageHeader>
 				<ProjectTitle
-					key={titleKey}
+					key={visit}
 					name={name}
 					editing={renaming}
 					onEditingChange={setRenaming}

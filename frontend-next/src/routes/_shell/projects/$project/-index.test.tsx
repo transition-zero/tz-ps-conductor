@@ -524,15 +524,18 @@ test("a rename refused after leaving and coming back leaves the new edit's edito
 	const held = new Promise<void>((resolve) => {
 		refuse = resolve;
 	});
+	let started = false;
 	server.use(
 		getUpdateProjectMockHandler(async () => {
+			started = true;
 			await held;
 			throw problem(409, "A project of that name already exists.");
 		}),
 	);
 	onTestFinished(refuse);
-	const { router } = await openPage();
+	const { router, queryClient } = await openPage();
 	await retitle("Aurelia v2");
+	await waitFor(() => expect(started).toBe(true));
 	await act(() =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
@@ -546,17 +549,62 @@ test("a rename refused after leaving and coming back leaves the new edit's edito
 	await userEvent.click(
 		within(screen.getByRole("heading", { level: 1 })).getByRole("button"),
 	);
-	const input = screen.getByRole("textbox", { name: "Project name" });
+	await screen.findByRole("textbox", { name: "Project name" });
 
 	// Act
 	refuse();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
 	// Assert
+	const input = screen.getByRole("textbox", { name: "Project name" });
 	expect(input).not.toHaveAccessibleDescription(
 		"A project of that name already exists.",
 	);
 	expect(input).toHaveValue("Aurelia");
+});
+
+test("a refusal on a renamed project is gone from a newer project that took the freed name", async () => {
+	// Arrange
+	acceptRenames();
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Aurelia v2"),
+	);
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			throw problem(409, "A project of that name already exists.");
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Aurelia v2" }),
+	);
+	const input = screen.getByRole("textbox", { name: "Project name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Taken{Enter}");
+	expect(
+		await screen.findByText("A project of that name already exists."),
+	).toBeVisible();
+	projects = [
+		...projects,
+		getGetProjectResponseMock({ name: "Aurelia", network_count: 0 }),
+	];
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Aurelia" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
+	).toBeVisible();
+	expect(
+		screen.queryByText("A project of that name already exists."),
+	).toBeNull();
 });
 
 test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
@@ -812,7 +860,7 @@ test("a project whose own read answers 404 shows Not found", async () => {
 
 test("while the project is read, nothing offers to make a network in it", async () => {
 	// Arrange
-	const { router } = await renderWithRouter({
+	const { router, queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Taken",
 	});
 	await screen.findByRole("button", { name: "New network" });
@@ -838,7 +886,12 @@ test("while the project is read, nothing offers to make a network in it", async 
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(getListNetworksQueryOptions("Aurelia").queryKey)
+				?.status,
+		).toBe("success"),
+	);
 	expect(screen.queryByRole("button", { name: "New network" })).toBeNull();
 	expect(screen.queryByRole("button", { name: /Import a network/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /Blank network/ })).toBeNull();
