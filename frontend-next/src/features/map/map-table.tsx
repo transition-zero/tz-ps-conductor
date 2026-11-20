@@ -29,6 +29,7 @@ import { useMapTable } from "@/features/map/use-map-table";
 import type { Selection } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { typeLabel } from "@/features/networks/utils";
 import { placeLink } from "@/features/shell/place-link";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -183,16 +184,6 @@ export function MapTable({
 			? state.target.component
 			: null,
 	);
-	const label: Record<MapType, string> = {
-		buses: t`Buses`,
-		lines: t`Lines`,
-		links: t`Links`,
-		transformers: t`Transformers`,
-		generators: t`Generators`,
-		loads: t`Loads`,
-		storage_units: t`Storage units`,
-		stores: t`Stores`,
-	};
 	const none: Record<MapType, string> = {
 		buses: t`No buses yet.`,
 		lines: t`No lines yet.`,
@@ -319,7 +310,7 @@ export function MapTable({
 							className="gap-1.5 px-2.5 font-normal data-pressed:bg-accent data-pressed:font-medium data-pressed:shadow-none hover:bg-accent"
 						>
 							<ComponentGlyph glyph={MAP_TYPE_GLYPH[each]} className="size-3" />
-							{label[each]}
+							{typeLabel(each)}
 							<span className="text-xs text-foreground-faint tabular-nums">
 								{i18n.number(counts[each])}
 							</span>
@@ -391,7 +382,7 @@ export function MapTable({
 								selectedRowId={picked}
 								scrollTo={reveal?.type === type ? reveal.name : null}
 								onScrolledTo={clearReveal}
-								aria-label={label[type]}
+								aria-label={typeLabel(type)}
 								className="rounded-none border-0"
 								compact
 								columns={columns}
