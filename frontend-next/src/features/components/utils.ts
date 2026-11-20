@@ -446,6 +446,7 @@ export function withOutputs(
 	}
 	return placed;
 }
+
 // The ranked outputs; where the type ranks none, each one whose input among `inputs`
 // it pairs with.
 export function defaultOutputs(

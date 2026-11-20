@@ -430,7 +430,7 @@ export function ComponentsPageCard({
 					name={name}
 					type={type}
 					current={current?.version}
-					solved={solved}
+					status={current?.outputs?.status}
 				/>
 			)}
 			{error ? (

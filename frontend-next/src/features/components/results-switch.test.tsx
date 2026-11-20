@@ -331,3 +331,17 @@ test("while the rows load, the Results switch waits", async () => {
 		await screen.findByRole("switch", { name: "Results" }),
 	).toHaveAttribute("aria-disabled", "true");
 });
+
+test("a column choice that names an output was made with them in view, so an output it leaves out stays hidden", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom", "p_nom_opt"]),
+	);
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]);
+});

@@ -6,6 +6,7 @@ import type {
 	ComponentOutputs,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getListNetworkVersionsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -225,6 +226,44 @@ test("a history read after newer versions landed still names the last solve befo
 			version("v8", 8, "succeeded"),
 		],
 	});
+
+	// Act
+	await show();
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Results are for v5, the last version solved. v7 has not been solved.",
+	);
+});
+
+test("a version whose solve found no answer says it holds no results", async () => {
+	// Act
+	await open({
+		outputs: { status: "infeasible", values: {}, series: {} },
+		versions: [version("v5", 5, "succeeded"), version("v7", 7, "infeasible")],
+	});
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Results are for v5, the last version with results. v7 holds no results.",
+	);
+});
+
+test("a history read before the rows' version landed is read again", async () => {
+	// Arrange
+	arrangeBanner({ versions: [] });
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			return {
+				items:
+					reads === 1
+						? [version("v5", 5, "succeeded")]
+						: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+			};
+		}),
+	);
 
 	// Act
 	await show();

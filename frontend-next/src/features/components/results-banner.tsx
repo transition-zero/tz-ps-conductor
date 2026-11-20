@@ -2,7 +2,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { ComponentOutputsStatus } from "@tz-ps-conductor/sdk/generated/model";
 import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useEffect, useState } from "react";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { InfoIcon } from "@/ui/icons";
 
@@ -11,7 +13,7 @@ export interface ResultsBannerProps {
 	name: string;
 	type: string;
 	current: string | null | undefined;
-	solved: boolean;
+	status: ComponentOutputsStatus | undefined;
 }
 
 // Where this version holds no solve and an earlier one does, so the empty outputs say
@@ -21,11 +23,14 @@ export function ResultsBanner({
 	name,
 	type,
 	current,
-	solved,
+	status,
 }: ResultsBannerProps) {
 	const { t, i18n } = useLingui();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const looking = !solved && keepsNetworkHistory(capabilities.data);
+	const looking =
+		status !== undefined &&
+		status !== "succeeded" &&
+		keepsNetworkHistory(capabilities.data);
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(project, name),
 		enabled: looking,
@@ -33,6 +38,15 @@ export function ResultsBanner({
 	const items = versions.data?.items ?? [];
 	const at = items.findIndex((each) => each.version_id === current);
 	const currentVersion = items[at];
+	// A history read before the rows' version landed is read once more.
+	const missing = versions.data !== undefined && at < 0 ? current : undefined;
+	const [reread, setReread] = useState<string | null>();
+	const { refetch } = versions;
+	useEffect(() => {
+		if (missing === undefined || missing === reread) return;
+		setReread(missing);
+		void refetch();
+	}, [missing, reread, refetch]);
 	const solvedVersion = items
 		.slice(0, Math.max(at, 0))
 		.filter((each) => each.status === "succeeded")
@@ -50,10 +64,17 @@ export function ResultsBanner({
 			<InfoIcon className="size-4 shrink-0 text-brand" />
 			<span className="min-w-0 flex-1 truncate">
 				{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-				<Trans>
-					Results are for <strong>v{solvedNumber}</strong>, the last version
-					solved. v{currentNumber} has not been solved.
-				</Trans>
+				{status === "not_run" ? (
+					<Trans>
+						Results are for <strong>v{solvedNumber}</strong>, the last version
+						solved. v{currentNumber} has not been solved.
+					</Trans>
+				) : (
+					<Trans>
+						Results are for <strong>v{solvedNumber}</strong>, the last version
+						with results. v{currentNumber} holds no results.
+					</Trans>
+				)}
 				{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 			</span>
 			<Link

@@ -73,15 +73,19 @@ export function useColumnChoice(
 		current = read(key);
 		setChosen(current);
 	}
-	const choose = (visible: ReadonlySet<string> | undefined) => {
-		const aware =
-			visible !== undefined &&
-			(current.aware || (outputsInView && outputs.size > 0));
-		writeChoice(key, visible);
-		writeAware(key, aware);
-		setChosen({ key, visible: visible && new Set(visible), aware });
+	const { visible } = current;
+	// frontend/ writes the same key and always lists outputs, so a choice naming one
+	// was made with them in view.
+	const aware =
+		current.aware ||
+		(visible !== undefined && [...visible].some((name) => outputs.has(name)));
+	const choose = (next: ReadonlySet<string> | undefined) => {
+		const nextAware =
+			next !== undefined && (aware || (outputsInView && outputs.size > 0));
+		writeChoice(key, next);
+		writeAware(key, nextAware);
+		setChosen({ key, visible: next && new Set(next), aware: nextAware });
 	};
-	const { visible, aware } = current;
 	const shown = visible ?? defaults;
 	const withPinned = useMemo(
 		() =>
