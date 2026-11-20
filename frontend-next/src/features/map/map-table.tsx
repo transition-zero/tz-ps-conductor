@@ -65,6 +65,7 @@ const RowActions = createContext<MapTableRow | null>(null);
 const rowName = (row: ComponentBody) => row.name;
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
 
@@ -292,10 +293,7 @@ export function MapTable({
 		],
 		[fields, hidden, shown, yes, no],
 	);
-	const actions = useMemo(
-		() => ({ type, inspected, container, onFly, onInspect }),
-		[type, inspected, container, onFly, onInspect],
-	);
+	const actions = { type, inspected, container, onFly, onInspect };
 	const listed = useMemo(
 		() =>
 			rowsAt === null
@@ -349,9 +347,7 @@ export function MapTable({
 						}
 					/>
 				)}
-				{open && chip && (
-					<div className="flex min-w-24 max-w-64 shrink-4">{chip}</div>
-				)}
+				{chip && <div className="flex min-w-24 max-w-64 shrink-4">{chip}</div>}
 				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
@@ -404,14 +400,14 @@ export function MapTable({
 						<RowActions value={actions}>
 							<DataGrid
 								ref={registerGrid}
-								selectedRowId={picked}
+								selectOnArrival={picked}
 								scrollTo={reveal?.type === type ? reveal.name : null}
 								onScrolledTo={clearReveal}
 								aria-label={typeLabel(type)}
 								className="rounded-none border-0"
 								compact
 								columns={columns}
-								rows={loading ? [] : listed}
+								rows={loading ? NO_ROWS : listed}
 								rowId={rowName}
 								rowClasses={ROW_CLASSES}
 								empty={

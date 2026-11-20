@@ -10,6 +10,7 @@ import {
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { watchScroll } from "@/components/data-grid/testing";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -240,6 +241,38 @@ test("Close table returns to Map", async () => {
 		"aria-pressed",
 		"true",
 	);
+	expect(screen.getByRole("region", { name: "Network map" })).toHaveFocus();
+});
+
+test("a table that fails to read offers Try again and leaves the map usable", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			failing
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json({
+						version_id: "v2",
+						items: ROWS.buses,
+						total: ROWS.buses?.length,
+						limit: null,
+						offset: 0,
+					}),
+		),
+	);
+	await openSplit();
+	const retry = await screen.findByRole("button", { name: "Try again" });
+	expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled();
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await row("Buses", "North")).toBeInTheDocument();
 });
 
 test("a map click in Split switches the tab, highlights and scrolls to the row, and opens no inspector", async () => {
@@ -1199,4 +1232,18 @@ test("under a filter, changing tabs leaves the drawn map as it is", async () => 
 
 	// Assert
 	expect(busesSource()).toBe(before);
+});
+
+test("closing the table keeps the filter's chip in the strip", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
+
+	// Assert
+	expect(
+		chipOf().getByRole("button", { name: "Clear filter" }),
+	).toBeInTheDocument();
 });

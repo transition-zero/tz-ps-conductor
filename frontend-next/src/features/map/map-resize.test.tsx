@@ -1,0 +1,133 @@
+import type {
+	GroupProps,
+	LayoutChangedMeta,
+	PanelProps,
+	SeparatorProps,
+} from "react-resizable-panels";
+import { beforeEach, expect, test, vi } from "vitest";
+import { useMapLayout } from "@/features/map/use-map-layout";
+import {
+	networkMap,
+	openMap,
+	serveMap,
+	serveNetwork,
+} from "@/test/network-map";
+import { act, screen, userEvent } from "@/test/render";
+
+const panels = vi.hoisted(() => ({
+	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
+	defaultSize: undefined as PanelProps["defaultSize"],
+	resize: vi.fn(),
+	size: { asPercentage: 0, inPixels: 0 },
+}));
+
+vi.mock("react-resizable-panels", () => ({
+	Group: ({ children, onLayoutChanged }: GroupProps) => {
+		panels.onLayoutChanged = onLayoutChanged;
+		return <div>{children}</div>;
+	},
+	Panel: ({ children, id, panelRef, defaultSize }: PanelProps) => {
+		if (id === "table-pane" && panelRef && "current" in panelRef) {
+			panels.defaultSize = defaultSize;
+			panelRef.current = {
+				collapse: () => {},
+				expand: () => {},
+				getSize: () => panels.size,
+				isCollapsed: () => false,
+				resize: panels.resize,
+			};
+		}
+		return <div>{children}</div>;
+	},
+	Separator: ({ "aria-label": label, onDoubleClick }: SeparatorProps) => (
+		<hr aria-label={label} onDoubleClick={onDoubleClick} />
+	),
+}));
+
+const USER: LayoutChangedMeta = { isUserInteraction: true };
+
+beforeEach(() => {
+	serveNetwork();
+	serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
+	panels.resize.mockClear();
+	panels.size = { asPercentage: 260 / 6, inPixels: 260 };
+});
+
+async function openSplit() {
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+}
+
+const settle = (share: number) =>
+	act(() =>
+		panels.onLayoutChanged?.(
+			{ "map-pane": 100 - share, "table-pane": share },
+			USER,
+		),
+	);
+
+test("a resize keeps the new height from the layout, not the pane's last measured size", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	settle(40);
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 240 });
+});
+
+test("releasing below 180 px closes to Map, resets the height and keeps focus on the map", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	settle(20);
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: false, height: 260 });
+	expect(panels.resize).toHaveBeenCalledWith(260);
+	expect(screen.getByRole("region", { name: "Network map" })).toHaveFocus();
+});
+
+test("a layout change the user did not make is not saved", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	act(() =>
+		panels.onLayoutChanged?.(
+			{ "map-pane": 60, "table-pane": 40 },
+			{ ...USER, isUserInteraction: false },
+		),
+	);
+
+	// Assert
+	expect(useMapLayout.getState().height).toBe(260);
+});
+
+test("a double-click on the handle resets the height", async () => {
+	// Arrange
+	await openSplit();
+	settle(40);
+
+	// Act
+	await userEvent.dblClick(
+		screen.getByRole("separator", { name: "Resize table" }),
+	);
+
+	// Assert
+	expect(useMapLayout.getState().height).toBe(260);
+	expect(panels.resize).toHaveBeenCalledWith(260);
+});
+
+test("the saved height opens the table", async () => {
+	// Arrange
+	useMapLayout.setState({ height: 400 });
+
+	// Act
+	await openSplit();
+
+	// Assert
+	expect(panels.defaultSize).toBe(400);
+});

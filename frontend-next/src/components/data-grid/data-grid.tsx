@@ -82,7 +82,7 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
-	selectedRowId?: string | null;
+	selectOnArrival?: string | null;
 	scrollTo?: string | null;
 	onScrolledTo?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -127,7 +127,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
-	selectedRowId,
+	selectOnArrival,
 	scrollTo,
 	onScrolledTo,
 	ref,
@@ -135,7 +135,7 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const arrived = (api: GridApi<TRow>) => {
-		if (selectedRowId !== undefined) choose(api, selectedRowId);
+		if (selectOnArrival !== undefined) choose(api, selectOnArrival);
 		if (scrollTo !== undefined && scrollTo !== null && show(api, scrollTo))
 			onScrolledTo?.();
 	};
@@ -248,7 +248,7 @@ export function DataGrid<TRow>({
 				rowSelection={
 					onSelectionChange
 						? ROW_SELECTION
-						: selectedRowId === undefined
+						: selectOnArrival === undefined
 							? undefined
 							: ONE_ROW
 				}

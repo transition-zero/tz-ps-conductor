@@ -1030,7 +1030,7 @@ test("the selected row reads as selected, follows selectRow, and holds when rows
 			rowId={plantId}
 			columns={COLUMNS}
 			rows={PLANTS}
-			selectedRowId="p2"
+			selectOnArrival="p2"
 		/>,
 	);
 	const rowOf = (id: string) => screen.findByTestId(gridTestId.rowNode(id));
@@ -1042,8 +1042,10 @@ test("the selected row reads as selected, follows selectRow, and holds when rows
 	act(() => grid.current?.selectRow("p3"));
 
 	// Assert
-	expect(await rowOf("p3")).toHaveAttribute("aria-selected", "true");
-	expect(await rowOf("p2")).toHaveAttribute("aria-selected", "false");
+	await waitFor(async () => {
+		expect(await rowOf("p3")).toHaveAttribute("aria-selected", "true");
+		expect(await rowOf("p2")).toHaveAttribute("aria-selected", "false");
+	});
 
 	// Act
 	rerender(
@@ -1053,7 +1055,7 @@ test("the selected row reads as selected, follows selectRow, and holds when rows
 			rowId={plantId}
 			columns={COLUMNS}
 			rows={[...PLANTS].reverse()}
-			selectedRowId="p1"
+			selectOnArrival="p1"
 		/>,
 	);
 

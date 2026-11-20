@@ -508,7 +508,10 @@ export function MapView({
 			container={section}
 			onType={showType}
 			onOpen={() => useMapLayout.setState({ split: true })}
-			onClose={() => useMapLayout.setState({ split: false })}
+			onClose={() => {
+				section.current?.focus();
+				useMapLayout.setState({ split: false });
+			}}
 			onFly={fly}
 			onInspect={inspect}
 		/>
@@ -546,12 +549,18 @@ export function MapView({
 			<ResizablePanelGroup
 				orientation="vertical"
 				className={cn("min-h-0 flex-1", full && "border-t")}
-				onLayoutChanged={(_, meta) => {
-					const px = table.current?.getSize().inPixels;
-					if (!meta.isUserInteraction || px === undefined) return;
-					const settled = settleTable(px);
+				onLayoutChanged={(layout, meta) => {
+					const size = table.current?.getSize();
+					const share = layout["table-pane"];
+					if (!meta.isUserInteraction || !size || share === undefined) return;
+					const settled = settleTable(
+						(share / size.asPercentage) * size.inPixels,
+					);
+					if (settled.split === false) {
+						table.current?.resize(TABLE_PX.default);
+						section.current?.focus();
+					}
 					useMapLayout.setState(settled);
-					if (settled.split === false) section.current?.focus();
 				}}
 			>
 				<ResizablePanel id="map-pane" className="flex">
@@ -885,6 +894,7 @@ export function MapView({
 							defaultSize={height}
 							minSize={TABLE_PX.min}
 							maxSize={TABLE_MAX}
+							groupResizeBehavior="preserve-pixel-size"
 							className="flex flex-col"
 						>
 							{mapTable(true)}
