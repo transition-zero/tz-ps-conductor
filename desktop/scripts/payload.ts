@@ -48,11 +48,16 @@ const EXPORTED = ["--package", "tz-ps-app", "--extra", "postgresql"];
 const BUNDLED_EXTENSION =
 	"tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension";
 
-// An unreachable repository, so the check fails if the backend would download anything.
+// An unreachable repository, so the check fails if the backend would download anything,
+// and the install path, so it fails if the extension came from the home folder.
 const LOADS_OFFLINE = `
 import asyncpg, duckdb
-from ${BUNDLED_EXTENSION} import load_postgres
-load_postgres(duckdb.connect(config={"custom_extension_repository": "http://127.0.0.1:9"}))
+from pathlib import Path
+from ${BUNDLED_EXTENSION} import BUNDLED_EXTENSIONS, load_postgres
+connection = duckdb.connect(config={"custom_extension_repository": "http://127.0.0.1:9"})
+load_postgres(connection)
+(path,) = connection.execute("SELECT install_path FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'").fetchone()
+assert Path(path).is_relative_to(BUNDLED_EXTENSIONS), path
 `;
 
 /** Downloads into `cache` once; a file already there is checked like a fresh one. */

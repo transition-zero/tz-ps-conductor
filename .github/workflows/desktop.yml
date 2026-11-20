@@ -239,11 +239,14 @@ jobs:
         if: runner.os != 'macOS'
         run: |
           if [[ $RUNNER_OS == Windows ]]; then
-            pwsh -Command 'Get-Service -Name postgresql* | Start-Service'
+            # The image installs the service disabled.
+            pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+            "$PGBIN/pg_isready" -h localhost -t 60
             export PGUSER=postgres PGPASSWORD=root
             "$PGBIN/createdb" -h localhost conductor
           else
             sudo systemctl start postgresql.service
+            pg_isready -h localhost -t 60
             sudo -u postgres psql -c "CREATE ROLE conductor LOGIN PASSWORD 'conductor'"
             sudo -u postgres createdb -O conductor conductor
             PGUSER=conductor PGPASSWORD=conductor

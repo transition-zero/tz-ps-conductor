@@ -20,10 +20,8 @@ BUNDLED_EXTENSIONS = Path(sys.prefix) / "duckdb-extensions"
 def load_postgres(
     connection: duckdb.DuckDBPyConnection, bundled: Path = BUNDLED_EXTENSIONS
 ) -> None:
-    """Without the folder, ``INSTALL`` downloads the extension into the home folder the
-    first time a machine runs it, and reads nothing from the network after that."""
     if bundled.is_dir():
-        # On, a LOAD that misses the bundled file downloads it rather than failing.
+        # Left on, a LOAD that misses the bundled file downloads it instead of failing.
         connection.execute("SET autoinstall_known_extensions = false")
         connection.execute(f"SET extension_directory = {encode_sql_literal(bundled.as_posix())}")
     else:

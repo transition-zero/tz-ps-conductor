@@ -154,8 +154,8 @@ Related: #92 (the warehouse), #1234 (the Settings window), #1245 (its first part
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| A packaged app with a PostgreSQL config starts and lists the projects, on each OS | `make smoke` on each OS, with an embedded PostgreSQL server |
-| DuckDB loads `postgres` with the network off | the payload check in `payload.ts`, with no network |
+| A packaged app with a PostgreSQL config starts and lists the projects, on each OS | an `app.spec.ts` journey on the packaged app, against the runner's own PostgreSQL on Linux and Windows; macOS, whose CI builds the app but does not open it, by hand |
+| DuckDB loads `postgres` with the network off | the payload check in `payload.ts`, against an unreachable extension repository |
 | A missing database, an unknown revision and a missing privilege each stop the start with a named message | `tz_ps_app` start-up tests against the `tz_ps_testing` PostgreSQL server |
 | A second process on the same database stops with exit code 4 | a start-up test with two processes |
 | Each row of the two check tables in #1294 gives its message | `check-database` tests against the test server, one for each row |

@@ -19,8 +19,6 @@ def offline_connection() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def _build_bundle(folder: Path) -> Path:
-    """The home's ``~/.duckdb`` is one folder for each test process, so the download is
-    once a process."""
     with duckdb.connect() as connection:
         connection.execute("INSTALL postgres")
     shutil.copytree(Path.home() / ".duckdb" / "extensions", folder)

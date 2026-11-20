@@ -14,8 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only the desktop payload names it: `uv export --package tz-ps-app` does not reach the
-# extras of tz-ps-conductor-backend.
+# Here, because `uv export --package tz-ps-app` does not reach the extras of
+# tz-ps-conductor-backend.
 postgresql = ["tz-ps-conductor-backend[postgresql]"]
 
 [project.scripts]

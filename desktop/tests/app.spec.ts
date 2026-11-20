@@ -343,6 +343,11 @@ test("serves the next launch from the same origin, so the page keeps its storage
 test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {
 	// desktop.yml sets it to the runner's own server, with PGPASSWORD beside it.
 	const url = process.env.DESKTOP_POSTGRESQL_URL;
+	if (process.env.CI && packaged !== undefined && url === undefined) {
+		throw new Error(
+			"desktop.yml starts PostgreSQL before the packaged smoke test",
+		);
+	}
 	test.skip(
 		packaged === undefined || url === undefined,
 		"Needs DESKTOP_APP_EXECUTABLE and DESKTOP_POSTGRESQL_URL, an empty database",
