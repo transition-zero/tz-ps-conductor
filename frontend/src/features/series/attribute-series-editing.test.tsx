@@ -758,49 +758,53 @@ test("a click on the chart moves the grid to that timestep", async () => {
 	restoreBox();
 });
 
+async function pasteFromMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.pointer({ keys: "[MouseRight]", target });
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+}
+
+function rangeTool(name: string) {
+	return within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+		"button",
+		{ name },
+	);
+}
+
 test("Copy in the range tools copies the selected cells", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
 	const user = userEvent.setup();
 	await renderPage();
-	await user.click(await cell(1, "ES1-solar"));
+	await select(user, [0, "ES1-solar"], [1, "ES1-solar"]);
 
 	// Act
-	await user.click(
-		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
-			"button",
-			{ name: "Copy" },
-		),
-	);
+	await user.click(rangeTool("Copy"));
 
 	// Assert
-	expect(await navigator.clipboard.readText()).toBe("0.2");
+	expect(await navigator.clipboard.readText()).toBe("0.1\n0.2");
 });
 
-test("Paste in the range tools writes the clipboard's cells from the selected one down and right", async () => {
+test("Copy all in the range tools, with no cells selected, copies every timestep with the headers", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
 	const user = userEvent.setup();
 	await renderPage();
-	await user.click(await cell(0, "ES1-solar"));
-	await navigator.clipboard.writeText("0.4\t0.5\r\n0.6\t0.7\r\n");
+	await cell(0, "ES1-solar");
 
 	// Act
-	await user.click(
-		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
-			"button",
-			{ name: "Paste" },
-		),
-	);
+	await user.click(rangeTool("Copy all"));
 
 	// Assert
-	await waitFor(async () =>
-		expect(await cell(1, "ES1-ccgt")).toHaveTextContent("0.7"),
-	);
-	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4");
-	expect(screen.getByText("4 cells edited")).toBeInTheDocument();
+	const rows = (await navigator.clipboard.readText()).split("\n");
+	expect(rows).toHaveLength(4);
+	expect(rows[0]).toContain("ES1-solar");
+	expect(rows[2]?.split("\t").slice(0, 2)).toEqual(["2030-01-01T01:00", "0.2"]);
 });
 
 test("Paste writes where the selection was when it was clicked, though the clipboard answers after the selection moves", async () => {
@@ -816,12 +820,7 @@ test("Paste writes where the selection was when it was clicked, though the clipb
 		}),
 	);
 	await user.click(await cell(0, "ES1-solar"));
-	await user.click(
-		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
-			"button",
-			{ name: "Paste" },
-		),
-	);
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
 
 	// Act
 	await user.click(await cell(2, "ES1-solar"));
@@ -870,12 +869,7 @@ test("a Paste whose clipboard answers after the grid has closed writes nothing",
 	});
 	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(answered);
 	await user.click(await cell(0, "ES1-solar"));
-	await user.click(
-		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
-			"button",
-			{ name: "Paste" },
-		),
-	);
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
 
 	// Act
 	unmount();
@@ -901,12 +895,7 @@ test("Paste the browser refuses to read the clipboard for says to use the keyboa
 	await user.click(await cell(0, "ES1-solar"));
 
 	// Act
-	await user.click(
-		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
-			"button",
-			{ name: "Paste" },
-		),
-	);
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
 
 	// Assert
 	expect(

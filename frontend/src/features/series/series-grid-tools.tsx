@@ -1,15 +1,11 @@
-import {
-	ClipboardTextIcon,
-	CopyIcon,
-	WarningCircleIcon,
-} from "@phosphor-icons/react";
+import { CopyIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import type { RefObject } from "react";
 import {
 	UndoButton,
 	type UndoHistory,
 } from "#/features/components/undo-history";
 import { Mono } from "#/features/networks/time-axis-fields";
-import { type CellRange, COMMAND, type DataGridHandle } from "#/lib/data-grid";
+import type { CellRange, DataGridHandle } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import {
 	Alert,
@@ -93,25 +89,13 @@ export function RangeTools({
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={range === undefined}
-				title={`${COMMAND}C`}
-				onClick={() => grid.current?.copy(false)}
+				onClick={() => grid.current?.copySelectedOrAll()}
 			>
 				<CopyIcon data-icon="inline-start" />
-				Copy
+				{selected > 1 ? "Copy" : "Copy all"}
 			</Button>
 			{editing !== undefined && (
 				<>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={range === undefined}
-						title={`${COMMAND}V`}
-						onClick={() => void grid.current?.paste()}
-					>
-						<ClipboardTextIcon data-icon="inline-start" />
-						Paste
-					</Button>
 					<Button
 						variant="outline"
 						size="sm"

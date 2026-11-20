@@ -74,14 +74,13 @@ export interface DataGridMenuItem {
 	onSelect: () => void;
 }
 
-export const COMMAND =
+const COMMAND =
 	typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
 		? "⌘"
 		: "Ctrl+";
 
 export interface DataGridHandle {
-	copy: (headers: boolean) => void;
-	paste: () => Promise<void>;
+	copySelectedOrAll: () => void;
 }
 
 interface DataGridProps<TRow> {
@@ -395,8 +394,7 @@ export function DataGrid<TRow>({
 		pasteInto(target, text);
 	};
 	useImperativeHandle(handle, () => ({
-		copy: range.copy,
-		paste: pasteClipboard,
+		copySelectedOrAll: range.copySelectedOrAll,
 	}));
 	const [menuRange, setMenuRange] = useState<CellRange>();
 	const pageItems =

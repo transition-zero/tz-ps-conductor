@@ -222,7 +222,7 @@ test("an output opens in the set view with its holders' page read from the serve
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Copy all" })).toBeInTheDocument();
 	expect(reads.results).toEqual([]);
 	expect(reads.pages).toEqual([
 		{ version: "v-10", components: ["ES1-solar", "ES1-ccgt"] },

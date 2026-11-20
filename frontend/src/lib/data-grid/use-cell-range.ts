@@ -441,6 +441,27 @@ export function useCellRange<TRow>({
 					copyRange(grid, headers);
 				}
 			},
+			// A rectangle of two or more cells, else every row shown with its headers.
+			copySelectedOrAll() {
+				const grid = api();
+				if (grid === undefined) {
+					return;
+				}
+				const shown = rangeOf(grid, store);
+				if (
+					shown !== undefined &&
+					shown.rowIds.length * shown.colIds.length > 1
+				) {
+					copy(grid, shown, latest.current.columns, false);
+				} else {
+					copy(
+						grid,
+						{ rowIds: shownFrom(grid, 0), colIds: rangeColumnIds(grid) },
+						latest.current.columns,
+						true,
+					);
+				}
+			},
 			current(): CellRange | undefined {
 				const grid = api();
 				return grid === undefined ? undefined : reported(grid, store);

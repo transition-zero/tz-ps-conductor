@@ -1,7 +1,6 @@
 export type { DataGridCellProps, DataGridColumn } from "./columns";
 export {
 	type CellRange,
-	COMMAND,
 	DataGrid,
 	type DataGridHandle,
 	type DataGridMenuItem,
