@@ -251,7 +251,7 @@ export function NetworksPage() {
 				listPath={getListAllNetworksQueryKey()[0]}
 				grid={grid}
 				searchBox={searchBox}
-				onRemovingChange={setRemoving}
+				onRemovingChange={(chosen) => setRemoving(chosen !== undefined)}
 			/>
 		</div>
 	);

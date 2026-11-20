@@ -20,14 +20,23 @@ import {
 } from "./record";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
-// past localStorage's few megabytes. Version 1 held only the series drafts.
-const DATABASE = "composer";
-const VERSION = 3;
+// past localStorage's few megabytes.
+const DATABASE = "conductor";
+const VERSION = 4;
+// Earlier builds kept the drafts here at version 3. Opening it at 4 closes their
+// connections and fails their later opens, so they cannot write after the copy.
+const OLD_DATABASE = "composer";
+const OLD_VERSION = 4;
 export const DRAFT_STORE = "drafts";
 const STAMPS = "stamp";
 const OLD_SERIES_STORE = "series-drafts";
-const CHANNEL = "composer.drafts";
-const BLOCKED = "composer.drafts.blocked";
+const STORES = [DRAFT_STORE, OLD_SERIES_STORE];
+// Holds MOVED once the old drafts are copied, so a copy left in the old database by a
+// failed clear is not copied again over a draft since saved or discarded.
+const META_STORE = "meta";
+const MOVED = "moved";
+const CHANNEL = "conductor.drafts";
+const BLOCKED = "conductor.drafts.blocked";
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
 export const DRAFT_VALUE_CAP = 2_000_000;
@@ -67,20 +76,14 @@ const unsettled = new Set<Promise<boolean>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
-function database(): Promise<IDBDatabase> {
-	opened ??= new Promise((resolve, reject) => {
-		const request = indexedDB.open(DATABASE, VERSION);
-		request.onupgradeneeded = () => {
-			for (const store of [DRAFT_STORE, OLD_SERIES_STORE]) {
-				if (!request.result.objectStoreNames.contains(store)) {
-					request.result.createObjectStore(store);
-				}
-			}
-			const drafts = request.transaction?.objectStore(DRAFT_STORE);
-			if (drafts !== undefined && !drafts.indexNames.contains(STAMPS)) {
-				drafts.createIndex(STAMPS, "stamp");
-			}
-		};
+function open(
+	name: string,
+	version: number,
+	upgrade: (request: IDBOpenDBRequest) => void,
+): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(name, version);
+		request.onupgradeneeded = () => upgrade(request);
 		// The open waits, rather than fails, so a draft is not read as absent; it goes
 		// on once the older tab closes.
 		request.onblocked = () => {
@@ -93,14 +96,112 @@ function database(): Promise<IDBDatabase> {
 		};
 		request.onsuccess = () => {
 			toast.dismiss(BLOCKED);
-			// Without this a later build's upgrade waits until this tab closes.
-			request.result.onversionchange = () => {
-				request.result.close();
-				opened = undefined;
-			};
 			resolve(request.result);
 		};
 		request.onerror = () => reject(request.error);
+	});
+}
+
+function createStores(request: IDBOpenDBRequest, stores = STORES) {
+	for (const store of stores) {
+		if (!request.result.objectStoreNames.contains(store)) {
+			request.result.createObjectStore(store);
+		}
+	}
+}
+
+function transact(
+	db: IDBDatabase,
+	stores: string[],
+	mode: IDBTransactionMode,
+	act: (transaction: IDBTransaction) => void,
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const transaction = db.transaction(stores, mode);
+		act(transaction);
+		transaction.oncomplete = () => resolve();
+		transaction.onabort = () => reject(transaction.error);
+		transaction.onerror = () => reject(transaction.error);
+	});
+}
+
+// Empties the old database rather than deleting it: once deleted, an old tab creates
+// it afresh at version 3 and writes drafts this build never reads. A failed copy leaves
+// it as it was, and the next load copies it again. A failed clear after the copy is not
+// an error; the next load clears it.
+async function moveOldDrafts(db: IDBDatabase): Promise<void> {
+	const old = await open(OLD_DATABASE, OLD_VERSION, (request) =>
+		createStores(request),
+	);
+	try {
+		const held: { store: string; keys: IDBValidKey[]; values: unknown[] }[] =
+			[];
+		await transact(old, STORES, "readonly", (transaction) => {
+			for (const name of STORES) {
+				const store = transaction.objectStore(name);
+				const keys = store.getAllKeys();
+				const values = store.getAll();
+				values.onsuccess = () =>
+					held.push({ store: name, keys: keys.result, values: values.result });
+			}
+		});
+		if (held.every(({ keys }) => keys.length === 0)) {
+			return;
+		}
+		// A record already here is newer than the old one, and is kept.
+		await transact(db, [...STORES, META_STORE], "readwrite", (transaction) => {
+			const meta = transaction.objectStore(META_STORE);
+			const moved = meta.getKey(MOVED);
+			moved.onsuccess = () => {
+				if (moved.result !== undefined) {
+					return;
+				}
+				meta.put(true, MOVED);
+				for (const { store: name, keys, values } of held) {
+					const store = transaction.objectStore(name);
+					keys.forEach((key, index) => {
+						const found = store.getKey(key);
+						found.onsuccess = () => {
+							if (found.result === undefined) {
+								store.put(values[index], key);
+							}
+						};
+					});
+				}
+			};
+		});
+		await transact(old, STORES, "readwrite", (transaction) => {
+			for (const name of STORES) {
+				transaction.objectStore(name).clear();
+			}
+		}).catch(() => undefined);
+	} finally {
+		old.close();
+	}
+}
+
+function database(): Promise<IDBDatabase> {
+	opened ??= open(DATABASE, VERSION, (request) => {
+		createStores(request, [...STORES, META_STORE]);
+		const drafts = request.transaction?.objectStore(DRAFT_STORE);
+		if (drafts !== undefined && !drafts.indexNames.contains(STAMPS)) {
+			drafts.createIndex(STAMPS, "stamp");
+		}
+	}).then(async (db) => {
+		// Without this a later build's upgrade waits until this tab closes.
+		db.onversionchange = () => {
+			db.close();
+			opened = undefined;
+		};
+		// A failed copy refuses every write until a later load copies it, so no draft
+		// is stored over one not yet copied, which the copy would then keep.
+		try {
+			await moveOldDrafts(db);
+		} catch (error) {
+			db.close();
+			throw error;
+		}
+		return db;
 	});
 	return opened;
 }
@@ -750,6 +851,11 @@ export async function draftsSettled(): Promise<void> {
 // A page load starts with nothing read; tests call this to read the store again.
 export function forgetLoadedDrafts(): void {
 	generation += 1;
+	void opened?.then(
+		(db) => db.close(),
+		() => undefined,
+	);
+	opened = undefined;
 	channel?.close();
 	channel = undefined;
 	loaded.clear();

@@ -305,8 +305,9 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
 
 - Every stored input, every series, and the timesteps. The timesteps are dates when every
   stored timestep parses as a date, and text when one does not.
-- The custom constraints, in `meta["composer"]["constraints"]`, where the import reads
-  them. PyPSA itself does not apply them (see above).
+- The custom constraints, in `meta["conductor"]["constraints"]`, where the import reads
+  them; it reads a file from before the rename's `meta["composer"]` when `conductor` is
+  absent. PyPSA itself does not apply them (see above).
 - For a solved version, the outputs (such as `p_nom_opt` and `p`) and the objective. The
   writer of the third-party `pypsa` library keeps `_objective` (`pypsa/network/io.py:1563`
   in PyPSA 1.4.0). The import already leaves out output attributes
@@ -322,8 +323,10 @@ GET  /api/exports/7f3c/file  -> 200, Content-Disposition: attachment; filename="
     answer that Composer gets.
   - As Composer's own text, in a file attribute that Composer owns, as the PyPSA file does
     with `meta`. The import reads the text, and leaves out the `conductor_constraints`
-    maths and its `composer_*` lookup inputs. It reads the constraints only while the file
-    still applies that maths, because the attribute outlives an edit that removes it.
+    maths and its `conductor_*` lookup inputs. It reads the constraints only while the file
+    still applies that maths, because the attribute outlives an edit that removes it. The
+    `composer_constraints` maths and `composer_*` lookups of a file from before the rename
+    are left out with a warning.
 - The labels of the timesteps, in the same attribute. Calliope indexes by date, so a label
   such as `2005-01-01T00:00:00` comes back from a date as `2005-01-01 00:00:00`; the import
   takes the labels the attribute kept while each one still names the date the file holds.
@@ -413,6 +416,28 @@ import, #1946 (PR #1960), so the two jobs read alike.
 - `frontend/` ends its poll on `cancelled` (`settleJob`), and the export's toast offers
   Cancel while the export runs.
 
+### 15. How the frontend learns that an export file is gone: **Decided**
+
+Decisions 7 and 13 cannot both hold as written. Decision 7 starts the download with a
+plain link, so the browser follows it and the page never sees the answer. Decision 13
+says the frontend reads the 410 `export-file-gone` and offers to export again. When a
+plain link gets a 410, Chrome shows a failed download, and the page learns nothing.
+
+- **Option A: the export says if its file is still there.** `NetworkExport` gains
+  `has_file`, which `GET /exports/{id}` reads from the object store. The frontend reads
+  the export before it follows the link.
+- **Option B: the frontend remembers its own downloads.** No backend change, and a
+  restart that removed the file is not found.
+- **Option C: a hidden iframe reads the 410 body.** It depends on how each browser and
+  Electron fire `load`, and no jsdom test can check it.
+
+**Decided:** A, by @thomaschristopherking (2026-11-19). It is the only option that reads
+the real state of the file.
+
+- `has_file` is True only for a succeeded export whose file is still in the object store,
+  so an export that has written its file but not yet recorded its outcome reads False.
+- The toast of an export whose file is gone offers "Export again", and downloads nothing.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_files_pypsa` (new, from `tz_ps_reader_pypsa`): the reader;
@@ -441,7 +466,8 @@ import, #1946 (PR #1960), so the two jobs read alike.
   `NetworkImports`; `Network.export`; the import takes a format.
 - `backend/libs/tz_ps_http`: the capability's schema; `POST …/networks/{name}:export`,
   `GET /exports/{id}` and `GET /exports/{id}/file`; the import route's `format`
-  parameter; the problems `unknown-file-format` and `export-file-gone`.
+  parameter; the problems `unknown-file-format` and `export-file-gone`; the export
+  resource's `has_file` (decision 15).
 - `backend/pyproject.toml`: the members, the extras, `root_packages`, `mypy_path`, the
   coverage sources, the `[tool.uv.sources]`, and the import-linter contracts. The file
   packages go in a new layer row between the solvers and `tz_ps_pypsa`, because the
@@ -493,3 +519,6 @@ import, #1946 (PR #1960), so the two jobs read alike.
 | The start-up sweep finishes a cancel's clean-up | Unit test of the sweep: a cancelled export with a file loses it |
 | A cancel that kills the write leaves no unfinished write | `tz_ps_composer` tests that list the export's directory on disk, and a `tz_ps_local_objectstore` test that a discard deletes the part file a kill left |
 | The export's toast offers Cancel | `frontend` test: Cancel calls the route, and the outcome says the export was cancelled |
+| An export says whether its file is still there | BDD scenario, HTTP: `has_file` is true before the download and false after it |
+| An export that has not recorded its outcome has no file | `tz_ps_conductor` test: the write has finished, and `has_file` is false |
+| An export whose file is gone offers to export again | `frontend` test: nothing downloads, and "Export again" starts a second export |

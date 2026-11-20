@@ -135,6 +135,9 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
+		// Off: the backend writes a demo project into an empty storage root, which costs
+		// each launch two network saves these tests do not read.
+		TZ_PS_CONDUCTOR_SEED: "0",
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;
@@ -499,7 +502,8 @@ async function readStorage(): Promise<{
 	});
 	database.close();
 	return {
-		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
+		// The page renames the key at load.
+		columns: localStorage.getItem("conductor.columns.PyPSA/generators"),
 		draft,
 	};
 }
@@ -1001,11 +1005,8 @@ function readSettingsFile(): unknown {
 	return JSON.parse(readFileSync(settingsFile(), "utf8"));
 }
 
-/** The app on the fake backend, with its config document at `settingsFile()`. */
-async function launchOnFakeBackend(
-	document: unknown,
-	extra: NodeJS.ProcessEnv = {},
-): Promise<Launched> {
+/** The fake backend in place of the real one, keeping its events in `fakeBackendEvents()`. */
+function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	test.skip(
 		process.platform === "win32",
 		"The stand-in backend is a script, which Windows will not run as a backend",
@@ -1018,11 +1019,41 @@ async function launchOnFakeBackend(
 	);
 	const state = path.join(scratch, "fake-backend-state");
 	mkdirSync(state, { recursive: true });
+	return { [BACKEND_VARIABLE]: command, FAKE_BACKEND_STATE: state };
+}
+
+function fakeBackendEvents(): string[] {
+	return readFileSync(
+		path.join(scratch, "fake-backend-state", "events"),
+		"utf8",
+	)
+		.trim()
+		.split("\n")
+		.map((line) => line.replace(/^\d+ /, ""));
+}
+
+/** A home holding the default storage folder from before the rename, with a config file
+ * that sets 3 solves at once. */
+function homeWithOldRoot(): string {
+	const home = path.join(scratch, "home");
+	const old = path.join(home, "tz-ps-composer");
+	mkdirSync(old, { recursive: true });
+	writeFileSync(
+		path.join(old, "config.json"),
+		JSON.stringify({ durable: { worker_concurrency: 3 } }),
+	);
+	return home;
+}
+
+/** The app on the fake backend, with its config document at `settingsFile()`. */
+async function launchOnFakeBackend(
+	document: unknown,
+	extra: NodeJS.ProcessEnv = {},
+): Promise<Launched> {
 	writeFileSync(settingsFile(), JSON.stringify(document));
 	const launched = await launch({
-		[BACKEND_VARIABLE]: command,
+		...fakeBackendEnvironment(),
 		[CONFIG_VARIABLE]: settingsFile(),
-		FAKE_BACKEND_STATE: state,
 		...extra,
 	});
 	await expect.poll(() => launched.backendPids().length).toBe(1);
@@ -1574,6 +1605,64 @@ function listFiles(folder: string): string[] {
 		.sort();
 }
 
+test("refuses to start, making no new folder, when the move fails", async () => {
+	// Arrange
+	const home = homeWithOldRoot();
+	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
+
+	// Act
+	const refused = spawn(executablePath, args, {
+		env: environment(path.join(scratch, "root"), {
+			...fakeBackendEnvironment(),
+			HOME: home,
+			USERPROFILE: home,
+			[ROOT_VARIABLE]: undefined,
+			FAKE_BACKEND_MIGRATE: "failed",
+		}),
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	try {
+		await untilSaid(refused, "stderr", "Conductor could not move");
+	} finally {
+		await kill(refused);
+	}
+
+	// Assert
+	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
+	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
+		true,
+	);
+	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
+});
+
+test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
+	// Arrange
+	const home = homeWithOldRoot();
+
+	// Act
+	const { app, page } = await launch({
+		HOME: home,
+		USERPROFILE: home,
+		[ROOT_VARIABLE]: undefined,
+	});
+	await expectProjectsPage(page);
+
+	// Assert
+	expect(existsSync(path.join(home, "tz-ps-composer"))).toBe(false);
+	expect(existsSync(path.join(home, "tz-ps-conductor", "config.json"))).toBe(
+		true,
+	);
+	const settings = await openSettings(app, "Solving");
+	await expect(
+		settings.getByLabel("Solves at once", { exact: true }),
+	).toHaveValue("3");
+	await settings.getByRole("tab", { name: "Storage" }).click();
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
+		path.join(home, "tz-ps-conductor"),
+	);
+	await app.close();
+});
+
 test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
@@ -2053,3 +2142,34 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });
+
+async function untilSaid(
+	child: ChildProcess,
+	stream: "stdout" | "stderr",
+	text: string,
+): Promise<void> {
+	let said = "";
+	child[stream]?.setEncoding("utf8");
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`Never said "${text}": ${said}`)),
+			60_000,
+		);
+		child[stream]?.on("data", (chunk: string) => {
+			said += chunk;
+			if (said.includes(text)) {
+				clearTimeout(timer);
+				resolve();
+			}
+		});
+	});
+}
+
+async function kill(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) {
+		return;
+	}
+	const exited = new Promise((resolve) => child.once("exit", resolve));
+	child.kill("SIGKILL");
+	await exited;
+}

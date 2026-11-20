@@ -702,24 +702,25 @@ components:
         version:
           type: string
           description: >-
-            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
-            nightly, and `0.0.0+dev` for a source checkout.
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.ZrcN` for a release
+            candidate, `X.Y.ZbN` for a beta, `X.Y.Z.devYYYYMMDD` for a nightly, and
+            `0.0.0+dev` for a source checkout.
         channel:
           type: string
-          enum: [stable, nightly, dev]
+          enum: [stable, nightly, rc, beta, dev]
           description: >-
             Which builds this one belongs with, as a fixed slug to match on.
-            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
-            other build, such as a source checkout, which is never offered an
-            update.
+            `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with
+            that label. `dev`: any other build, such as a source checkout, which
+            is never offered an update.
         newer_release:
           oneOf:
             - $ref: '#/components/schemas/NewerRelease'
             - type: 'null'
           description: >-
             The newest release newer than the running version on its channel: a
-            `stable` install is offered releases, a `nightly` install nightlies
-            and releases. Null when there is none, when the build is on the
+            `stable` install is offered releases, and a pre-release install the
+            pre-releases of its own channel and releases. Null when there is none, when the build is on the
             `dev` channel, and when the lookup found nothing or failed, which it
             logs once. It is looked up through the GitHub CLI when that is
             installed and logged in, otherwise through the GitHub REST API, and
@@ -733,10 +734,13 @@ components:
           type: string
           description: >-
             The version in the spelling `version` of the running server uses:
-            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+            `X.Y.Z` for a release, `X.Y.ZrcN`, `X.Y.ZbN` or
+            `X.Y.Z.devYYYYMMDD` for a pre-release.
         tag:
           type: string
-          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+          description: >-
+            The release's git tag, `vX.Y.Z`, `vX.Y.Z-rc.N`, `vX.Y.Z-beta.N` or
+            `vX.Y.Z-nightly.YYYYMMDD`.
         url:
           type: string
           description: The release's page, which holds its notes.
@@ -2369,7 +2373,7 @@ components:
 
     ComponentTypeSummary:
       type: object
-      required: [component_type, url_token, field_count]
+      required: [component_type, url_token, field_count, display]
       properties:
         component_type:
           type: string
@@ -2384,6 +2388,7 @@ components:
           type: integer
           minimum: 0
           description: How many fields the component type defines.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
 
     ComponentTypeSummaryPage:
       type: object
@@ -2391,12 +2396,58 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order.
+          description: In `url_token` order. A client lists them by `display.rank`.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
+
+    ComponentTypeDisplay:
+      type: object
+      required: [glyph, rank, visibility]
+      description: How a client draws the type and where it lists it.
+      properties:
+        glyph: {$ref: '#/components/schemas/TypeGlyph'}
+        rank:
+          type: integer
+          description: >-
+            Where the type sits in a list, ascending. Types of equal rank keep
+            `url_token` order.
+        visibility: {$ref: '#/components/schemas/TypeVisibility'}
+
+    TypeGlyph:
+      type: string
+      enum:
+        - node
+        - line
+        - link
+        - transformer
+        - generator
+        - load
+        - storage_unit
+        - store
+        - carrier
+        - constraint
+        - shape
+        - standard_type
+        - shunt
+        - process
+        - technology
+        - generic
+      description: >-
+        Which drawing a client shows for the type. A framework that says nothing
+        gives `generic`, and a client draws `generic` for a value it does not know.
+
+    TypeVisibility:
+      type: string
+      enum: [always, when_present, on_expand]
+      description: >-
+        When a client lists the type before the reader asks for every type:
+        `always`, even when the network holds none; `when_present`, while the
+        network holds one; `on_expand`, not at all. Once the reader asks, every
+        type is listed, at 0 or not. A framework that says nothing gives
+        `always`.
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, fields, port_families, referenced_by]
+      required: [component_type, url_token, display, fields, port_families, referenced_by]
       properties:
         component_type:
           type: string
@@ -2407,6 +2458,7 @@ components:
         description:
           type: string
           description: Present only when the read is sent `descriptions=true`.
+        display: {$ref: '#/components/schemas/ComponentTypeDisplay'}
         fields:
           type: array
           description: >-
@@ -3207,7 +3259,8 @@ components:
         One version of a network on its way to one file, or written to one. Download the
         file from `/exports/{id}/file` once `status` is `succeeded`.
       required:
-        [id, status, project, name, version_id, framework, format, file_name, submitted_at]
+        [id, status, project, name, version_id, framework, format, file_name, has_file,
+         submitted_at]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ExportStatus'}
@@ -3233,6 +3286,12 @@ components:
           description: >-
             The name the download offers: the network's name with the format's file
             extension.
+        has_file:
+          type: boolean
+          description: >-
+            Whether the file is still there to download. A full download deletes it, and
+            so does a restart of the server, so a succeeded export can have none. Read
+            this before following the download link.
         submitted_at:
           type: string
           format: date-time

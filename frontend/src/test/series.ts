@@ -98,7 +98,7 @@ export function arrangeSeries({
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "p_nom", "p_max_pu", "p_set"]),
 	);
 	return reads;

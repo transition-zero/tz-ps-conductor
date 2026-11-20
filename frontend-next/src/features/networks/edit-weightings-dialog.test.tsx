@@ -113,7 +113,14 @@ beforeEach(() => {
 			items: [...versions].reverse(),
 		})),
 		getListFrameworkComponentTypesMockHandler(() => ({
-			items: [{ url_token: "buses", component_type: "Bus", field_count: 1 }],
+			items: [
+				{
+					url_token: "buses",
+					component_type: "Bus",
+					field_count: 1,
+					display: { glyph: "generic", rank: 0, visibility: "always" },
+				},
+			],
 		})),
 		getGetNetworkSnapshotWeightingsMockHandler(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
@@ -147,6 +154,7 @@ beforeEach(() => {
 			component_type: String(params.type),
 			url_token: String(params.type),
 			fields: [],
+			display: { glyph: "generic", rank: 0, visibility: "always" },
 			port_families: [],
 			referenced_by: [],
 		})),

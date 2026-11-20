@@ -16,8 +16,10 @@ import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -29,6 +31,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -351,6 +354,41 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	expect(
 		await screen.findByTestId(gridTestId.cell("Aurelia/A", "snapshot_count")),
 	).toHaveTextContent(/^7$/);
+});
+
+test("the ⓘ on a row opens Quick look over the project's page, and its Project link closes it", async () => {
+	// Arrange
+	networks = [
+		network("A", 0, { framework: "pypsa", description: "Five buses." }),
+	];
+	server.use(
+		getGetNetworkMockHandler(networks[0]),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v1",
+			weightings: { objective: [1, 1] },
+		}),
+	);
+	const { router } = await openPage();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Quick look at A" }),
+	);
+	const drawer = within(
+		await screen.findByRole("dialog", { name: "Quick look" }),
+	);
+	expect(await drawer.findByText("Five buses.")).toBeVisible();
+
+	// Act
+	await userEvent.click(await drawer.findByRole("link", { name: /^Project/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(router.history.location.pathname).toBe("/projects/Aurelia");
 });
 
 async function openRenameFromMenu() {
@@ -713,6 +751,28 @@ test("a refusal that answers after another project opened leaves that project's 
 	expect(screen.queryByRole("alert")).toBeNull();
 	await userEvent.keyboard("{Enter}");
 	expect(saves).toBe(1);
+});
+
+test("a rename still saving when another project opens leaves that project's title its own", async () => {
+	// Arrange
+	server.use(getUpdateProjectMockHandler(() => new Promise(() => {})));
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+
+	// Act
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Assert
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Taken" }),
+	).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Taken" }));
+	expect(
+		await screen.findByRole("textbox", { name: "Project name" }),
+	).toHaveValue("Taken");
 });
 
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
@@ -1773,6 +1833,32 @@ test("deleting every network where one is refused shows the toast and brings tha
 	await waitFor(() => expect(rowNames()).toEqual(["B"]));
 });
 
+test("a read that lands while every network is being deleted does not bring them back", async () => {
+	// Arrange
+	server.use(getDeleteNetworkMockHandler(() => new Promise(() => {})));
+	const { queryClient } = await openPage();
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 networks",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await expect(
+		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
+	).rejects.toThrow();
+	expect(
+		screen.getByRole("button", { name: "Import a network" }),
+	).toBeVisible();
+});
+
 test("a refused network comes back even when the read after the delete fails", async () => {
 	// Arrange
 	let listFails = false;
@@ -1832,7 +1918,7 @@ test("a refused network comes back without dropping a network that arrived durin
 		).getByRole("button", { name: "Delete" }),
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
-	networks = [...networks.filter((n) => n.name !== "A"), network("New", 0)];
+	networks = [...networks, network("New", 0)];
 	await act(() =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
@@ -1850,7 +1936,7 @@ test("a refused network comes back without dropping a network that arrived durin
 	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
 });
 
-test("a deleted network a read brought back stays gone when the refresh after the delete fails", async () => {
+test("a network a read returns during its delete stays hidden, and gone when the refresh after fails", async () => {
 	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -1881,7 +1967,7 @@ test("a deleted network a read brought back stays gone when the refresh after th
 	await act(() =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
-	await waitFor(() => expect(rowNames()).toContain("A"));
+	expect(rowNames()).toEqual(["C"]);
 
 	// Act
 	release();

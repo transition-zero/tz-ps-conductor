@@ -225,10 +225,7 @@ export function RebaseDialog({
 				}
 			}}
 		>
-			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
-				showCloseButton={!applying}
-			>
+			<DialogContent className="sm:max-w-2xl" showCloseButton={!applying}>
 				<DialogHeader>
 					<DialogTitle>Re-apply your changes on {version}</DialogTitle>
 					<DialogDescription>

@@ -35,7 +35,7 @@ export function DeleteNetworksBar({
 	listPath: string;
 	grid: RefObject<DataGridHandle | null>;
 	searchBox: RefObject<HTMLInputElement | null>;
-	onRemovingChange?: (removing: boolean) => void;
+	onRemovingChange?: (chosen: NetworkSummary[] | undefined) => void;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -64,13 +64,13 @@ export function DeleteNetworksBar({
 		},
 	});
 
-	const markRemoving = (next: boolean) => {
-		setRemoving(next);
-		onRemovingChange?.(next);
+	const markRemoving = (chosen: NetworkSummary[] | undefined) => {
+		setRemoving(chosen !== undefined);
+		onRemovingChange?.(chosen);
 	};
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
-		markRemoving(true);
+		markRemoving(chosen);
 		grid.current?.deselectAll();
 		try {
 			await queryClient.cancelQueries({ queryKey: [listPath] });
@@ -123,7 +123,7 @@ export function DeleteNetworksBar({
 				});
 			await refresh();
 		} finally {
-			markRemoving(false);
+			markRemoving(undefined);
 		}
 	};
 

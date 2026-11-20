@@ -44,7 +44,7 @@ test.afterEach(() => {
 });
 
 function defaultFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeDefaultConfig(text: string) {

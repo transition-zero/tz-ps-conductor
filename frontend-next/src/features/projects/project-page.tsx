@@ -94,12 +94,18 @@ export function ProjectPage() {
 	const { data, error } = useQuery(projectNetworksQueryOptions(name));
 	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
+	const [removing, setRemoving] = useState<{
+		project: string;
+		names: string[];
+	}>();
+	const gone = removing?.project === name ? removing.names : undefined;
 	const rows = useMemo(
 		() =>
 			data?.items
+				.filter((network) => !gone?.includes(network.name))
 				.map(networkRow)
 				.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
-		[data],
+		[data, gone],
 	);
 	const matches = useMemo(() => {
 		const wanted = search?.toLowerCase();
@@ -133,6 +139,14 @@ export function ProjectPage() {
 				grid={grid}
 				searchBox={searchBox}
 				networks={matches}
+				onRemovingChange={(chosen) =>
+					setRemoving(
+						chosen && {
+							project: name,
+							names: chosen.map((network) => network.name),
+						},
+					)
+				}
 				showProject={false}
 				sort={toGridSort(sort)}
 				onSortChange={(next) => {
@@ -225,9 +239,13 @@ function ProjectNetworks({
 	grid,
 	searchBox,
 	networks,
+	onRemovingChange,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
+	onRemovingChange: ComponentProps<
+		typeof DeleteNetworksBar
+	>["onRemovingChange"];
 	grid: RefObject<DataGridHandle | null>;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
@@ -254,6 +272,7 @@ function ProjectNetworks({
 				listPath={getListNetworksQueryKey(project)[0]}
 				grid={grid}
 				searchBox={searchBox}
+				onRemovingChange={onRemovingChange}
 			/>
 		</>
 	);

@@ -55,6 +55,7 @@ from tz_ps_conductor.errors import (
     RefusedTimestep,
     SeriesNotFoundError,
     StorageRootInUseError,
+    StorageRootNotMovedError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
     UnknownExportFormatError,
@@ -67,6 +68,13 @@ from tz_ps_conductor.network_exports import NetworkExports
 from tz_ps_conductor.network_imports import NetworkImports
 from tz_ps_conductor.project import Project, ProjectFactory, TimestepsSliceSummary
 from tz_ps_conductor.release import get_release
+from tz_ps_conductor.seed import (
+    DemoProject,
+    SeedConfig,
+    SeedResult,
+    write_demo_project,
+    write_demo_project_at_first_start,
+)
 from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
 __version__ = get_release().version
@@ -85,6 +93,11 @@ __all__ = [
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkExports",
+    "DemoProject",
+    "SeedConfig",
+    "SeedResult",
+    "write_demo_project",
+    "write_demo_project_at_first_start",
     "NetworkImports",
     "get_import_executor",
     "get_import_staging_space",
@@ -123,6 +136,7 @@ __all__ = [
     "ComponentNotFoundError",
     "SeriesNotFoundError",
     "StorageRootInUseError",
+    "StorageRootNotMovedError",
     "TimestepsHaveSeriesError",
     "TimestepsSliceRefusedError",
     "RefusedTimestep",

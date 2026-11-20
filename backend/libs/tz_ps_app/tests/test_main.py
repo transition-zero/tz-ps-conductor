@@ -141,8 +141,10 @@ def test_a_default_config_file_that_is_not_json_is_refused(
     with pytest.raises(SystemExit) as exit_info:
         configure_run(build_parser(), root=None, port=9123)
 
+    err = capsys.readouterr().err
     assert exit_info.value.code == 2
-    assert str(path) in capsys.readouterr().err
+    assert repr(str(path)) in err
+    assert ENV_VAR not in err
     assert ENV_VAR not in os.environ
 
 
@@ -156,8 +158,10 @@ def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
     with pytest.raises(SystemExit) as exit_info:
         main(["serve", "--no-open"])
 
+    err = capsys.readouterr().err
     assert exit_info.value.code == 2
-    assert repr(str(path)) in capsys.readouterr().err
+    assert repr(str(path)) in err
+    assert ENV_VAR not in err
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
@@ -722,6 +726,23 @@ def test_a_server_construction_failure_is_reported_as_a_startup_failed_event(
     assert [json.loads(line) for line in lines] == [
         {"event": "startup-failed", "reason": "OSError", "detail": "no server today"}
     ]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_the_seed_refuses_a_root_a_server_holds(
+    start_serve: Callable[..., _Process], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Act
+    with pytest.raises(SystemExit) as refused:
+        main(["seed", "--root", str(root)])
+
+    # Assert
+    assert refused.value.code == ROOT_IN_USE_EXIT_CODE
+    assert str(root.resolve()) in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

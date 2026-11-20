@@ -294,7 +294,7 @@ run, lowest stack rung first.
    `backup/<branch>-<YYYYMMDDHHMM>` ref of it.
 2. Bring the base in:
    - **A draft** is rebased: `git rebase origin/<base>`. If its parent merged and GitHub has
-     not restacked it, follow `/stack`'s "After a parent merges" instead.
+     not restacked it, follow `tz-skills:stack`'s "After a parent merges" instead.
    - **A PR ready for review** is never rebased. Pause CodeRabbit on it first, as step 4
      does, then `git merge --no-edit origin/<base>`.
 3. Resolve each conflicting hunk:
@@ -311,15 +311,15 @@ run, lowest stack rung first.
      out of a fix, and the PR's own diff does not already change it.
 4. **Prove it before pushing:** `make lint`, the full suite of each subproject the PR or
    the resolution touches, and `make -C frontend-sdk drift` when the
-   contract is involved. Check that every hunk of the PR's own diff survived: compare
-   `git diff <fork> <old head>` with `git diff origin/<base> HEAD`, where `<fork>` is
-   `git merge-base <old head> origin/<base>` taken before step 2 (the
-   `/stack` diff check, `.claude/skills/stack/same-diff.sh`). A difference outside the
-   resolved hunks is a stop, handled like a same-logic conflict.
+   contract is involved. Check that every hunk of the PR's own diff survived: load
+   `tz-skills:stack` and run its diff check (its `same-diff.sh`) on
+   `git diff --binary <fork> <old head>` and `git diff --binary origin/<base> HEAD`,
+   where `<fork>` is `git merge-base <old head> origin/<base>` taken before step 2. A
+   difference outside the resolved hunks is a stop, handled like a same-logic conflict.
 5. Push with a lease on the head you read: a rebased draft needs it, and a merged PR's
    push is a fast-forward the lease still guards. Comment once naming the base commit
    brought in, each resolved file and how, and the checks run. Cascade the rungs above
-   with `/stack cascade <this PR>`.
+   with `/tz-skills:stack cascade <this PR>`.
 6. A merge moves a ready PR's head, so an approval given before it no longer counts for
    step 3. Mention each approver in the comment, asking them to approve the new head.
 
@@ -428,11 +428,11 @@ Leave out a section with nothing in it, except the heading line and **Did**.
 
 ## Stacks
 
-Cascade a fix up the stack with `/stack cascade <lowest changed PR>`
-(`.claude/skills/stack/SKILL.md`), lowest rung first. It keeps a backup, rebases drafts,
-merges the parent into a rung that is ready for review after pausing CodeRabbit on it,
-and checks each rung's own diff is unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that rung and gets a `needs owner`
-comment naming the files.
+Cascade a fix up the stack with `/tz-skills:stack cascade <lowest changed PR>`, lowest
+rung first. It keeps a backup, rebases drafts, merges the parent into a rung that is
+ready for review after pausing CodeRabbit on it, and checks each rung's own diff is
+unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that
+rung and gets a `needs owner` comment naming the files.
 
 ## The tracker
 

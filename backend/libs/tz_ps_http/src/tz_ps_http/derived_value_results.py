@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from tz_ps_expressions import Cells
 from tz_ps_models import (
     ConstraintProblem,
     DerivedValueResult,
@@ -16,6 +15,7 @@ from tz_ps_models import (
     ProblemSeverity,
     ReferencePreview,
 )
+from tz_ps_models.expressions import Cells
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_http.schemas import (

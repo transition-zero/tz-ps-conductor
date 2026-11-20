@@ -67,5 +67,5 @@ export const getGetCapabilitiesResponseMock = (overrideResponse: Partial<Extract
 
 export const getGetVersionResponseNewerReleaseMock = (overrideResponse: Partial<NewerRelease> = {}): NewerRelease => ({...{version: faker.string.alpha({length: {min: 10, max: 20}}), tag: faker.string.alpha({length: {min: 10, max: 20}}), url: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 
-export const getGetVersionResponseMock = (overrideResponse: Partial<Extract<AppVersion, object>> = {}): AppVersion => ({version: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['stable','nightly','dev'] as const), newer_release: faker.helpers.arrayElement([{...getGetVersionResponseNewerReleaseMock()},null,]), ...overrideResponse})
+export const getGetVersionResponseMock = (overrideResponse: Partial<Extract<AppVersion, object>> = {}): AppVersion => ({version: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['stable','nightly','rc','beta','dev'] as const), newer_release: faker.helpers.arrayElement([{...getGetVersionResponseNewerReleaseMock()},null,]), ...overrideResponse})
 

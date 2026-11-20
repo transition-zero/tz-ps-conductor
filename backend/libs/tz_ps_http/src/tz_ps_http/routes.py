@@ -161,6 +161,7 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
@@ -548,7 +549,7 @@ def create_network(
         network.timesteps = body.timesteps
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-        network.model.validate_constraints()
+        validate_constraints(network.model)
         owner.save_network(
             network, title="create network", description=_build_request_note(request)
         )
@@ -3304,6 +3305,14 @@ def _build_component_type_summary(
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
         field_count=len(component_type.parameter_types),
+        display=_build_component_type_display(component_type),
+    )
+
+
+def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
+    display = component_type.display
+    return schemas.ComponentTypeDisplay(
+        glyph=display.glyph, rank=display.rank, visibility=display.visibility
     )
 
 
@@ -3314,6 +3323,7 @@ def _build_component_type_description(
         component_type=component_type.name,
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
+        display=_build_component_type_display(component_type),
         fields=[
             _build_field_description(field, descriptions)
             for field in component_type.parameter_types
@@ -3659,7 +3669,7 @@ def export_network(
 ) -> schemas.NetworkExport:
     submitted = exports.submit(project, name, file_format=file_format, version_id=version)
     response.headers["Location"] = _build_path("exports", submitted.export_id)
-    return _build_export_resource(submitted)
+    return _build_export_resource(submitted, exports)
 
 
 @router.get(
@@ -3670,7 +3680,7 @@ def export_network(
     tags=["exports"],
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.get(export_id))
+    return _build_export_resource(exports.get(export_id), exports)
 
 
 @router.post(
@@ -3689,7 +3699,7 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     ),
 )
 def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.cancel(export_id))
+    return _build_export_resource(exports.cancel(export_id), exports)
 
 
 @router.get(
@@ -3759,7 +3769,9 @@ def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
             yield chunk
 
 
-def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+def _build_export_resource(
+    exported: NetworkExport, exports: NetworkExports
+) -> schemas.NetworkExport:
     request = exported.request
     outcome = exported.outcome
     return schemas.NetworkExport(
@@ -3771,6 +3783,7 @@ def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
         framework=request.framework,
         format=request.format,
         file_name=request.file_name,
+        has_file=exports.has_file(exported),
         submitted_at=exported.created_at,
         started_at=exported.started_at,
         finished_at=exported.finished_at,

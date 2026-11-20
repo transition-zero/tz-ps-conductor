@@ -1,5 +1,6 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
@@ -18,7 +19,6 @@ import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { versionTitle } from "#/lib/version-title";
 import {
 	Alert,

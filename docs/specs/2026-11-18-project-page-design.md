@@ -6,7 +6,7 @@ In `frontend-next`, opening a project shows a placeholder that reads "Coming soo
 
 A project's page lists its networks, the one updated last first, with their buses, lines, generators, snapshots, last solve and when each was updated. A search box narrows the list by name, and any column sorts by clicking its header; the address holds both. The project's name is the page title: hover it to see a pencil, click it to type a new name in place, and nothing on the page moves while you do. Tick networks to delete several at once from a bar at the bottom of the page. The ⓘ in the header opens Project details: how many networks, when the project was created and last updated, the last solve, and a description you can edit in place. The ⋯ menu renames or deletes the project. New network makes a network in this project.
 
-**Left out:** Move to project… (#1680, waits on the server); the row ⓘ and Quick look (#1684); Queued and Running in Last solve (#1741's Decision 1); `SelectionBar` on other pages (each adopts it when built); a server search on `list_networks` (a project's networks come in one response); the design's Last solve filter (switched off in the design); other frameworks than PyPSA.
+**Left out:** Move to project… (#1680, waits on the server); Queued and Running in Last solve (#1741's Decision 1); `SelectionBar` on other pages (each adopts it when built); a server search on `list_networks` (a project's networks come in one response); the design's Last solve filter (switched off in the design); other frameworks than PyPSA.
 
 ### Screenshots
 
@@ -15,7 +15,7 @@ From the design, 1440×900 captured at 1280×800 unless cropped. The design has 
 | Light | Dark |
 | --- | --- |
 | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-project-page/page-light.png?raw=true" alt="Project page with eight networks, light" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-project-page/page-dark.png?raw=true" alt="The same, dark" width="420"> |
-| A project with eight networks, newest updated first. Composer's Last solve has no Queued or Running (Design change 6), and has no row ⓘ (Design change 5). | The same, dark. |
+| A project with eight networks, newest updated first. Composer's Last solve has no Queued or Running (Design change 6). Its row ⓘ opens Quick look (Design change 5). | The same, dark. |
 
 | State | |
 | --- | --- |
@@ -36,7 +36,7 @@ From the design, 1440×900 captured at 1280×800 unless cropped. The design has 
 2. **The title is #2205's `PageHeaderTitle`, and its input matches it.** One page header across Home, Projects and this page (#1741's Decision 4). The design's input renders bolder and clips the name; Composer's `Editable` keeps the title's type, so starting an edit moves nothing. Picture: B.
 3. **"Try a different name."** The design's empty search says "or last solve", for a solve filter it has switched off. Picture: D.
 4. **The description edits in a textarea that wraps and grows,** with Shift+Enter for a new line (#2248's `EditableTextarea`). The design's one-line input scrolls the text out of sight. Picture: H.
-5. **No row ⓘ.** The design's Quick look button in the Name cell comes with #1684. Picture: the light page.
+5. **The row ⓘ opens Quick look,** built by #2318 to `docs/specs/2026-11-19-quick-look-design.md`. Picture: the light page.
 6. **Last solve is the current version's outcome:** Succeeded, Failed, Infeasible, Invalid or Not run, from the network's own `status`. The design also shows Queued and Running; `list_networks` carries no `unfinished_run_status` (#1741's Decision 1). A solve in progress shows in the shell's run pill once the network is open. Picture: the light page.
 7. **Loading, error and unknown project.** Placeholder rows while loading, as Home's (`frontend-next/src/features/home/recent-networks.tsx:35-44`); a failed read shows the problem's `detail` in place of the table; an unknown project shows the shell's Not found. Picture: row J.
 8. **Ticks clear whenever the rows change** (a search, a sort, a delete), and a delete is optimistic: the networks leave the table at once, and any the server refuses come back with a toast of its `detail`. This is #2205's Projects overview (its Design change 7). The design keeps a tick hidden by a search. #1741's Decision 2. Picture: row J.

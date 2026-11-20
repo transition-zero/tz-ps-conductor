@@ -87,6 +87,7 @@ from tz_ps_conductor import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project_at_first_start,
 )
 from tz_ps_conductor.errors import (
     ExportFileGoneError,
@@ -764,6 +765,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # startup before the runner recovers jobs against it.
         get_warehouse()
         get_import_store()
+        _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         # Also what registers the frameworks: discovering a solver imports its
@@ -776,6 +778,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
     await _stop_dependencies()
+
+
+def _write_the_demo_project() -> None:
+    """A failed seed must not stop the server: demo data is a convenience, and a root that
+    refuses it still holds every project a person made."""
+    try:
+        if write_demo_project_at_first_start():
+            logger.info("wrote the demo project into an empty storage root")
+    except Exception:
+        logger.exception("the demo project was not written, so the app starts empty")
 
 
 async def _stop_dependencies() -> None:

@@ -43,7 +43,7 @@ test.afterEach(() => {
 });
 
 function writeDefaultConfig(document: object) {
-	const directory = path.join(home, "tz-ps-composer");
+	const directory = path.join(home, "tz-ps-conductor");
 	mkdirSync(directory, { recursive: true });
 	writeFileSync(path.join(directory, "config.json"), JSON.stringify(document));
 }
@@ -193,7 +193,7 @@ test("works out the log folder from the document as it is now", () => {
 
 	// Assert
 	expect([before, after]).toEqual([
-		path.join(home, "tz-ps-composer", "logs"),
+		path.join(home, "tz-ps-conductor", "logs"),
 		path.join(home, "elsewhere", "logs"),
 	]);
 });
@@ -224,7 +224,7 @@ test("starts the backend in the storage folder, which it creates and which a fol
 
 	// Assert
 	expect([first.cwd, relaunched.cwd]).toEqual([
-		path.join(home, "tz-ps-composer"),
+		path.join(home, "tz-ps-conductor"),
 		path.join(home, "elsewhere"),
 	]);
 	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
