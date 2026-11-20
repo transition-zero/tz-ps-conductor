@@ -18,7 +18,7 @@ import {
 	useDeleteNetworkSeriesItem,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	editSeriesDraft,
@@ -37,6 +37,7 @@ import {
 	cellsOf,
 	DataGrid,
 	type DataGridColumn,
+	type DataGridHandle,
 	type GridCell,
 } from "#/lib/data-grid";
 import { degreesOf, displayUnit, inDegrees } from "#/lib/display-unit";
@@ -628,6 +629,7 @@ function SeriesEditor({
 }) {
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
+	const grid = useRef<DataGridHandle>(null);
 	const [setting, setSetting] = useState<CellRange>();
 	const steps = range?.rowIds.map(Number);
 	const first = steps?.reduce((low, step) => Math.min(low, step));
@@ -689,14 +691,13 @@ function SeriesEditor({
 				label={`${field.name} of ${component} over time`}
 				highlight={highlight}
 			/>
-			{!readOnly && (
-				<RangeTools
-					range={range}
-					history={history}
-					onSet={setSetting}
-					onFillDown={fillDown}
-				/>
-			)}
+			<RangeTools
+				range={range}
+				grid={grid}
+				{...(!readOnly && {
+					editing: { history, onSet: setSetting, onFillDown: fillDown },
+				})}
+			/>
 			{!readOnly && (
 				<CellProblems
 					cells={problems}
@@ -710,6 +711,7 @@ function SeriesEditor({
 			<div className="flex min-h-48 flex-1 flex-col">
 				<SeriesEditContext value={editScope}>
 					<DataGrid
+						handle={grid}
 						aria-label="Timesteps"
 						key={`${network.name}/${component}/${field.name}`}
 						columns={columns}

@@ -52,7 +52,7 @@ def _request_csv(
     body = {
         "type": component_type,
         "attribute": attribute,
-        "components": [component],
+        "components": component.split(", "),
         "version": version or _current_version(context),
     }
     return post(_client(context), f"{_results_url(network)}/series:csv", body)

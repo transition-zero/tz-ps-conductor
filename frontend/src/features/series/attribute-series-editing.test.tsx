@@ -728,6 +728,51 @@ test("a refusal names the column it concerns", async () => {
 	).toBeInTheDocument();
 });
 
+test("Copy in the range tools copies the selected cells", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await user.click(await cell(1, "ES1-solar"));
+
+	// Act
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+			"button",
+			{ name: "Copy" },
+		),
+	);
+
+	// Assert
+	expect(await navigator.clipboard.readText()).toBe("0.2");
+});
+
+test("Paste in the range tools writes the clipboard's cells from the selected one down and right", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await user.click(await cell(0, "ES1-solar"));
+	await navigator.clipboard.writeText("0.4\t0.5\r\n0.6\t0.7\r\n");
+
+	// Act
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+			"button",
+			{ name: "Paste" },
+		),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-ccgt")).toHaveTextContent("0.7"),
+	);
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4");
+	expect(screen.getByText("4 cells edited")).toBeInTheDocument();
+});
+
 test("a paste from Excel fills the cells from the focused one down and right", async () => {
 	// Arrange
 	arrangeSeries();

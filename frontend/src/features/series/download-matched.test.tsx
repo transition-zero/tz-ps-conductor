@@ -65,7 +65,7 @@ const HOLDERS = WIDE_SERIES.components.filter(
 	(name) => HELD[name] !== undefined,
 );
 
-function arrangeSet() {
+function arrangeSet(holders: readonly string[] = HOLDERS) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-7",
 		timesteps: WIDE_SERIES.timesteps,
@@ -92,7 +92,7 @@ function arrangeSet() {
 			series: {
 				generators: {
 					p_max_pu: Object.fromEntries(
-						HOLDERS.map((name) => [name, WIDE_SERIES.timesteps.length]),
+						holders.map((name) => [name, WIDE_SERIES.timesteps.length]),
 					),
 				},
 			},
@@ -139,7 +139,21 @@ test("Download CSV saves the file the server writes for every matched generator,
 	).toBeInTheDocument();
 });
 
-test("the server's file imported through Import a sheet matches every column, writes the same values back and reports every column unchanged", async () => {
+test("Download CSV of an input where no generator holds a series still downloads, as the template to fill in", async () => {
+	// Arrange
+	arrangeSet([]);
+	const requests = serveSeriesCsv(() => "timestep");
+	await renderSet();
+
+	// Act
+	await userEvent.click(await matchedButton());
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(requests[0]?.body.components).toEqual(WIDE_SERIES.components);
+});
+
+test("the server's file imported through Import a sheet leaves out the empty column, matches every other, writes the same values back and reports every column unchanged", async () => {
 	// Arrange
 	arrangeSet();
 	serveSeriesCsv(() => WIDE_SERIES.csv);

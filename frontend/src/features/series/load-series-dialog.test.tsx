@@ -364,21 +364,50 @@ test("a file the browser cannot read is refused with a message", async () => {
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
-test("a time that is not ISO 8601 is refused on the time column", async () => {
+test("a time that is not a date and time is refused on the time column", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
-	await choose(dialog, ["time,pv", "01/01/2030 00:00,1"].join("\n"));
+	await choose(dialog, ["time,pv", "1 Jan 2030 00:00,1"].join("\n"));
 
 	// Assert
 	expect(
 		await dialog.findByText(
-			/Row 2's time 01\/01\/2030 00:00 is not an ISO 8601 date and time\./,
+			/Row 2's time 1 Jan 2030 00:00 is not a date and time\./,
 		),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+});
+
+test("a file a spreadsheet saved with US dates loads, and the description says how its dates were read", async () => {
+	// Arrange
+	arrangeSeries({ version: "v-9", timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"time,pv",
+			"1/1/2030 12:00 AM,1",
+			"1/1/2030 1:00 AM,2",
+			"1/1/2030 2:00 AM,3",
+			"1/1/2030 3:00 AM,4",
+			"1/1/2030 4:00 AM,5",
+			"1/1/2030 5:00 AM,6",
+		].join("\n"),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Load 6 values" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [1, 2, 3, 4, 5, 6] });
+	expect(writes[0]?.description).toContain("Dates are read as month/day/year.");
 });
 
 test("a file holding the series' values already writes nothing and says Nothing changed", async () => {

@@ -5,7 +5,8 @@
 # `csv` is what the frontend's writeWideCsv writes for the same series, which
 # frontend/src/features/series/csv.test.ts checks, so a file equal to it reads back
 # through Import a sheet as all unchanged. The components are named in the fixture's
-# order, which is not the order the network sorts them in. "idle" holds no series.
+# order, which is not the order the network sorts them in. "idle" holds no series, so its
+# column is empty: the file is the template a person fills in.
 
 Feature: Downloading one attribute's series across a set of components as a CSV
 
@@ -22,12 +23,13 @@ Feature: Downloading one attribute's series across a set of components as a CSV
       | versioned   |
       | unversioned |
 
-  Scenario: A component that holds no series gets no column, and the columns keep the order asked for
+  Scenario: A component that holds no series gets an empty column, and the columns keep the order asked for
     Given a running API against an empty warehouse
     And project "acme" holds the CSV network
     When the CSV of "plain, idle, +plus" is downloaded at the current version
     Then the API answers 200
-    And the file's header is "timestep,plain [per unit],'+plus [per unit]"
+    And the file's header is "timestep,plain [per unit],idle [per unit],'+plus [per unit]"
+    And the file's rows are "2030-01-01T00:00,0.3333333333333333,,2.5e-10, 2030-01-01T01:00,1e+21,,10000000000000000, '=2030-01-01T02:00,0.000015,,0.1, 2030-01-01T03:00,123456789012345680000,,7"
 
   Scenario: A component name or a time label that a spreadsheet would run as a formula is guarded
     Given a running API against an empty warehouse
@@ -37,13 +39,13 @@ Feature: Downloading one attribute's series across a set of components as a CSV
     And the file's header is "timestep,'=SUM(A1) [per unit]"
     And the file's time labels are "2030-01-01T00:00, 2030-01-01T01:00, '=2030-01-01T02:00, 2030-01-01T03:00"
 
-  Scenario: A set where no component holds a series is the time labels alone
+  Scenario: A set where no component holds a series is the template, every value empty
     Given a running API against an empty warehouse
     And project "acme" holds the CSV network
     When the CSV of "idle" is downloaded at the current version
     Then the API answers 200
-    And the file's header is "timestep"
-    And the file's rows are "2030-01-01T00:00, 2030-01-01T01:00, '=2030-01-01T02:00, 2030-01-01T03:00"
+    And the file's header is "timestep,idle [per unit]"
+    And the file's rows are "2030-01-01T00:00,, 2030-01-01T01:00,, '=2030-01-01T02:00,, 2030-01-01T03:00,"
 
   Scenario: The file is the pinned version's, whatever was saved since
     Given a running API against an empty versioned warehouse

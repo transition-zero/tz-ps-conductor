@@ -25,7 +25,14 @@ import {
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
-import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { overlayRows } from "#/features/components/draft/draft";
 import {
 	editSeriesDraft,
@@ -52,6 +59,7 @@ import {
 	cellsOf,
 	DataGrid,
 	type DataGridColumn,
+	type DataGridHandle,
 	type DataGridMenuItem,
 	type GridCell,
 } from "#/lib/data-grid";
@@ -936,6 +944,7 @@ function SeriesSetBoard({
 	);
 
 	const [range, setRange] = useState<CellRange>();
+	const grid = useRef<DataGridHandle>(null);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (selected: CellRange): DataGridMenuItem[] =>
@@ -993,14 +1002,13 @@ function SeriesSetBoard({
 								/>
 							</figure>
 						)}
-						{!readOnly && (
-							<RangeTools
-								range={range}
-								history={history}
-								onSet={setSetting}
-								onFillDown={fillDown}
-							/>
-						)}
+						<RangeTools
+							range={range}
+							grid={grid}
+							{...(!readOnly && {
+								editing: { history, onSet: setSetting, onFillDown: fillDown },
+							})}
+						/>
 						{!readOnly && (
 							<CellProblems
 								cells={problems}
@@ -1013,6 +1021,7 @@ function SeriesSetBoard({
 						)}
 						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
+								handle={grid}
 								aria-label="Series"
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}

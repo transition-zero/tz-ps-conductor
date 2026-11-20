@@ -1,5 +1,5 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseCsv } from "./csv";
 import { type FitChoices, fitSummary, fitTable, readAxis } from "./fit";
 
@@ -342,9 +342,9 @@ test("a year-long axis that straddles new year is matched to the file's year by 
 	expect(held).toBeLessThanOrEqual(31 * 24);
 });
 
-test("a time that is not ISO 8601 is refused with an example of what is read", () => {
+test("a time that is not a date and time is refused with an example of what is read", () => {
 	// Arrange
-	const table = parseCsv(csv([["01/01/2030 00:00", "1"]]));
+	const table = parseCsv(csv([["1 Jan 2030 00:00", "1"]]));
 	if ("problem" in table) {
 		throw new Error(table.problem);
 	}
@@ -360,7 +360,143 @@ test("a time that is not ISO 8601 is refused with an example of what is read", (
 	// Assert
 	expect(fit).toEqual({
 		problem:
-			"Row 2's time 01/01/2030 00:00 is not an ISO 8601 date and time. Write times as 2030-01-01T00:00, 2030-01-01 00:00:00 or 2030-01-01T00:00+01:00.",
+			"Row 2's time 1 Jan 2030 00:00 is not a date and time. Write times as 2030-01-01T00:00, 2030-01-01 00:00:00, 01/01/2030 00:00 or 2030-01-01T00:00+01:00.",
+	});
+});
+
+describe("dates a spreadsheet wrote in its locale's form", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	function fitDates(times: string[], language = "en-GB") {
+		vi.spyOn(navigator, "language", "get").mockReturnValue(language);
+		const table = parseCsv(
+			csv(times.map((time, index) => [time, String(index)])),
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+		return fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-12T00:00", 3, 24)),
+			HOLD,
+		);
+	}
+
+	function valuesOf(fit: ReturnType<typeof fitDates>) {
+		if ("problem" in fit) {
+			throw new Error(fit.problem);
+		}
+		const [column] = fit.columns;
+		if (column === undefined || "problem" in column) {
+			throw new Error(column?.problem ?? "no column");
+		}
+		return { values: column.values, notes: fitSummary(fit, column) };
+	}
+
+	test.each([
+		{
+			name: "a day above 12 reads the file day first, whatever the locale",
+			times: ["12/01/2030 00:00", "13/01/2030 00:00", "14/01/2030 00:00"],
+			language: "en-US",
+			note: "Dates are read as day/month/year.",
+		},
+		{
+			name: "a second part above 12 reads the file month first, whatever the locale",
+			times: ["1/12/2030 0:00", "1/13/2030 0:00", "1/14/2030 0:00"],
+			language: "en-GB",
+			note: "Dates are read as month/day/year.",
+		},
+		{
+			name: "dots and seconds, as a German spreadsheet writes them, read day first",
+			times: [
+				"12.01.2030 00:00:00",
+				"13.01.2030 00:00:00",
+				"14.01.2030 00:00:00",
+			],
+			language: "de-DE",
+			note: "Dates are read as day/month/year.",
+		},
+		{
+			name: "a 12-hour time with AM or PM reads",
+			times: ["1/12/2030 12:00 AM", "1/13/2030 12:00 AM", "1/14/2030 12:00 AM"],
+			language: "en-US",
+			note: "Dates are read as month/day/year.",
+		},
+	])("$name", ({ times, language, note }) => {
+		// Act
+		const { values, notes } = valuesOf(fitDates(times, language));
+
+		// Assert
+		expect(values).toEqual([0, 1, 2]);
+		expect(notes).toContain(note);
+	});
+
+	test.each([
+		{ language: "en-GB", values: [0, 1, 2], note: "day/month/year" },
+		{ language: "en-US", values: [0, 1, 1], note: "month/day/year" },
+	])(
+		"dates the file cannot decide are read in the browser's order, $language",
+		({ language, values, note }) => {
+			// Arrange
+			vi.spyOn(navigator, "language", "get").mockReturnValue(language);
+			const table = parseCsv(
+				csv([
+					["01/02/2030 00:00", "0"],
+					["02/02/2030 00:00", "1"],
+					["03/02/2030 00:00", "2"],
+				]),
+			);
+			if ("problem" in table) {
+				throw new Error(table.problem);
+			}
+
+			// Act
+			const fit = fitTable(
+				table,
+				{ time: 0, values: [1] },
+				readAxis(hours("2030-02-01T00:00", 3, 24)),
+				HOLD,
+			);
+
+			// Assert
+			if ("problem" in fit) {
+				throw new Error(fit.problem);
+			}
+			const [column] = fit.columns;
+			if (column === undefined || "problem" in column) {
+				throw new Error(column?.problem ?? "no column");
+			}
+			expect(column.values).toEqual(values);
+			expect(fitSummary(fit, column)).toContain(`Dates are read as ${note}.`);
+		},
+	);
+
+	test("a file with a day first in one row and a month first in another is refused", () => {
+		// Act
+		const fit = fitDates([
+			"12/01/2030 00:00",
+			"13/01/2030 00:00",
+			"01/14/2030 00:00",
+		]);
+
+		// Assert
+		expect(fit).toEqual({
+			problem:
+				"Row 3's date 13/01/2030 00:00 puts the day first, but row 4's 01/14/2030 00:00 puts the month first.",
+		});
+	});
+
+	test("an ISO file gets no note about the order of its dates", () => {
+		// Act
+		const { notes } = valuesOf(
+			fitDates(["2030-01-12T00:00", "2030-01-13T00:00", "2030-01-14T00:00"]),
+		);
+
+		// Assert
+		expect(notes.join(" ")).not.toContain("Dates are read");
 	});
 });
 

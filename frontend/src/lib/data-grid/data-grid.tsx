@@ -1,6 +1,7 @@
 import {
 	ArrowLineDownIcon,
 	CaretDownIcon,
+	ClipboardTextIcon,
 	CopyIcon,
 	DownloadSimpleIcon,
 	EraserIcon,
@@ -24,6 +25,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -67,10 +69,16 @@ export interface DataGridMenuItem {
 	onSelect: () => void;
 }
 
-const COMMAND =
+export const COMMAND =
 	typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
 		? "⌘"
 		: "Ctrl+";
+
+// For a page's own toolbar; the range stays the wrapper's.
+export interface DataGridHandle {
+	copy: (headers: boolean) => void;
+	paste: () => Promise<void>;
+}
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
@@ -135,6 +143,7 @@ interface DataGridProps<TRow> {
 	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
 	// that takes a range is focused.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
+	handle?: RefObject<DataGridHandle | null>;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -314,6 +323,7 @@ export function DataGrid<TRow>({
 	onUndo,
 	onCellRangeSpace,
 	onCellRangeChange,
+	handle,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 
@@ -339,6 +349,36 @@ export function DataGrid<TRow>({
 		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
+	// Answers whether the grid had a cell to paste into.
+	const pasteText = (text: string): boolean => {
+		const target = range.pasteTarget();
+		if (onPaste === undefined || target === undefined) {
+			return false;
+		}
+		const { cells, dropped } = pastedCells(text, target);
+		onPaste(cells);
+		if (dropped > 0) {
+			toast(`${plural(dropped, "pasted cell")} past the grid's edge left out.`);
+		}
+		return true;
+	};
+	// Reading the clipboard needs the browser's permission, which a key press does not.
+	const pasteClipboard = async () => {
+		let text: string;
+		try {
+			text = await navigator.clipboard.readText();
+		} catch {
+			toast.error(
+				`Could not read the clipboard. Press ${COMMAND}V in the grid.`,
+			);
+			return;
+		}
+		pasteText(text);
+	};
+	useImperativeHandle(handle, () => ({
+		copy: range.copy,
+		paste: pasteClipboard,
+	}));
 	const [menuRange, setMenuRange] = useState<CellRange>();
 	const pageItems =
 		menuItems === undefined || menuRange === undefined
@@ -509,22 +549,11 @@ export function DataGrid<TRow>({
 			onPaste={
 				onPaste &&
 				((event) => {
-					const target = range.pasteTarget();
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (target !== undefined && !typing) {
+					if (!typing && pasteText(event.clipboardData.getData("text/plain"))) {
 						event.preventDefault();
-						const { cells, dropped } = pastedCells(
-							event.clipboardData.getData("text/plain"),
-							target,
-						);
-						onPaste(cells);
-						if (dropped > 0) {
-							toast(
-								`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
-							);
-						}
 					}
 				})
 			}
@@ -718,6 +747,13 @@ export function DataGrid<TRow>({
 							Copy with headers
 							<ContextMenuShortcut>{COMMAND}Shift+C</ContextMenuShortcut>
 						</ContextMenuItem>
+						{onPaste !== undefined && (
+							<ContextMenuItem onClick={() => void pasteClipboard()}>
+								<ClipboardTextIcon />
+								Paste
+								<ContextMenuShortcut>{COMMAND}V</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
 						{onCellRangeClear !== undefined && (
 							<ContextMenuItem
 								onClick={() => menuRange && onCellRangeClear(menuRange)}

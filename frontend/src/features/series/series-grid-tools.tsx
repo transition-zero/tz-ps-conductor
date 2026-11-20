@@ -1,10 +1,15 @@
-import { WarningCircleIcon } from "@phosphor-icons/react";
+import {
+	ClipboardTextIcon,
+	CopyIcon,
+	WarningCircleIcon,
+} from "@phosphor-icons/react";
+import type { RefObject } from "react";
 import {
 	UndoButton,
 	type UndoHistory,
 } from "#/features/components/undo-history";
 import { Mono } from "#/features/networks/time-axis-fields";
-import type { CellRange } from "#/lib/data-grid";
+import { type CellRange, COMMAND, type DataGridHandle } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import {
 	Alert,
@@ -62,16 +67,21 @@ export function CellProblems({
 	);
 }
 
-export function RangeTools({
-	range,
-	history,
-	onSet,
-	onFillDown,
-}: {
-	range: CellRange | undefined;
+interface RangeEditing {
 	history: UndoHistory;
 	onSet: (range: CellRange) => void;
 	onFillDown: (range: CellRange) => void;
+}
+
+export function RangeTools({
+	range,
+	grid,
+	editing,
+}: {
+	range: CellRange | undefined;
+	grid: RefObject<DataGridHandle | null>;
+	// Left out for a read-only grid, which offers only Copy.
+	editing?: RangeEditing;
 }) {
 	const selected =
 		range === undefined ? 0 : range.rowIds.length * range.colIds.length;
@@ -85,19 +95,43 @@ export function RangeTools({
 				variant="outline"
 				size="sm"
 				disabled={range === undefined}
-				onClick={() => range && onSet(range)}
+				title={`${COMMAND}C`}
+				onClick={() => grid.current?.copy(false)}
 			>
-				Set selected cells
+				<CopyIcon data-icon="inline-start" />
+				Copy
 			</Button>
-			<Button
-				variant="outline"
-				size="sm"
-				disabled={range === undefined || range.rowIds.length < 2}
-				onClick={() => range && onFillDown(range)}
-			>
-				Fill down
-			</Button>
-			<UndoButton history={history} />
+			{editing !== undefined && (
+				<>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={range === undefined}
+						title={`${COMMAND}V`}
+						onClick={() => void grid.current?.paste()}
+					>
+						<ClipboardTextIcon data-icon="inline-start" />
+						Paste
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={range === undefined}
+						onClick={() => range && editing.onSet(range)}
+					>
+						Set selected cells
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={range === undefined || range.rowIds.length < 2}
+						onClick={() => range && editing.onFillDown(range)}
+					>
+						Fill down
+					</Button>
+					<UndoButton history={editing.history} />
+				</>
+			)}
 			<span className="ms-auto text-muted-foreground text-xs">
 				{selected > 0 && `${plural(selected, "cell")} selected`}
 			</span>

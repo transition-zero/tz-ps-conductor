@@ -92,7 +92,13 @@ export function DownloadMatchedButton({
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={busy || (holders.length === 0 && !unsaved)}
+				disabled={
+					busy ||
+					((field.is_output
+						? holders.length === 0
+						: matched.length + drafted.length === 0) &&
+						!unsaved)
+				}
 				onClick={() =>
 					unsaved ? setSaving(true) : void download(version, matched)
 				}

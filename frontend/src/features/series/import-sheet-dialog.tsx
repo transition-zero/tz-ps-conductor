@@ -40,6 +40,7 @@ import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
+	blankColumns,
 	type Finer,
 	type Fit,
 	type FittedColumn,
@@ -117,7 +118,7 @@ interface SheetValues {
 }
 
 type Row =
-	| { kind: "skipped"; unmatched: boolean; unsaved?: string }
+	| { kind: "skipped"; unmatched: boolean; blank: boolean; unsaved?: string }
 	| { kind: "refused"; problem: string }
 	| {
 			kind: "ready";
@@ -210,6 +211,7 @@ function ImportSheet({
 				return {};
 			}
 			const headers = tableHeaders(table);
+			const blank = blankColumns(table);
 			const indexes = Array.from(
 				{ length: table.columns },
 				(_, index) => index,
@@ -221,7 +223,10 @@ function ImportSheet({
 				names,
 			);
 			return Object.fromEntries(
-				indexes.map((index, at) => [index, found[at] ?? NOT_IMPORTED]),
+				indexes.map((index, at) => [
+					index,
+					blank.has(index) ? NOT_IMPORTED : (found[at] ?? NOT_IMPORTED),
+				]),
 			);
 		},
 		[names],
@@ -285,6 +290,10 @@ function ImportSheet({
 		() => (parsed === undefined ? {} : matchColumns(parsed, time)),
 		[parsed, time, matchColumns],
 	);
+	const blank = useMemo(
+		() => (parsed === undefined ? new Set<number>() : blankColumns(parsed)),
+		[parsed],
+	);
 
 	const mappedKey = columns
 		.filter((index) => targets[index] !== NOT_IMPORTED)
@@ -318,6 +327,7 @@ function ImportSheet({
 				result.set(index, {
 					kind: "skipped",
 					unmatched: auto[index] === NOT_IMPORTED,
+					blank: blank.has(index),
 					unsaved:
 						auto[index] === NOT_IMPORTED && header
 							? matchByName([readSeriesHeader(header).name], unsaved)[0]
@@ -360,6 +370,7 @@ function ImportSheet({
 		columns,
 		targets,
 		auto,
+		blank,
 		columnNames,
 		noun.one,
 		fitted,
@@ -386,7 +397,17 @@ function ImportSheet({
 	const reached = new Set(
 		Object.values(targets).filter((target) => target !== NOT_IMPORTED),
 	);
-	const unreached = names.filter((name) => !reached.has(name));
+	const emptied = new Set(
+		matchByName(
+			[...blank].map((index) =>
+				headers?.[index] ? readSeriesHeader(headers[index]).name : undefined,
+			),
+			names,
+		),
+	);
+	const unreached = names.filter(
+		(name) => !reached.has(name) && !emptied.has(name),
+	);
 
 	const patch = useMemo(() => {
 		const written: Record<string, ExtendedFloat[]> = {};
@@ -702,11 +723,13 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 	if (row.kind === "skipped") {
 		return (
 			<span className="text-muted-foreground text-sm">
-				{row.unsaved !== undefined
-					? `${row.unsaved} is not saved yet`
-					: row.unmatched
-						? `No ${noun} by this name`
-						: "Not imported"}
+				{row.blank
+					? "Empty"
+					: row.unsaved !== undefined
+						? `${row.unsaved} is not saved yet`
+						: row.unmatched
+							? `No ${noun} by this name`
+							: "Not imported"}
 			</span>
 		);
 	}

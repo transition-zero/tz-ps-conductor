@@ -445,7 +445,7 @@ test("a source that cannot be fitted says why and leaves Save off", async () => 
 
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"iberia-reordered's timestep 1 is not an ISO 8601 date and time.",
+		"iberia-reordered's timestep 1 is not a date and time.",
 	);
 	expect(save(dialog)).toBeDisabled();
 });
