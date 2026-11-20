@@ -761,7 +761,12 @@ export function MapView({
 								</Button>
 							</div>
 						</div>
-						<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
+						<div
+							className={cn(
+								"pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18",
+								chip && "@max-xl:top-29",
+							)}
+						>
 							<p role="status" className="sr-only">
 								{basemap.failed && t`Map tiles didn't load`}
 							</p>

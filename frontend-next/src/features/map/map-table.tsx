@@ -78,7 +78,7 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 	return (
 		<button
 			type="button"
-			className="truncate font-medium hover:underline"
+			className="max-w-full truncate font-medium hover:underline"
 			onClick={() =>
 				actions.onFly({ type: actions.type, name: data.name }, data)
 			}
@@ -348,29 +348,23 @@ export function MapTable({
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
-				{open && chip && (
-					<div className="ms-auto flex min-w-24 max-w-66 shrink-4 ps-2">
-						{chip}
-					</div>
+				<div className="min-w-2 flex-1" />
+				{open && fields.length > 0 && (
+					<MapColumns
+						fields={fields}
+						hidden={hidden}
+						container={container}
+						onHiddenChange={(next) =>
+							setHiddenBy((was) => ({ ...was, [type]: next }))
+						}
+					/>
 				)}
-				<div
-					className={cn(
-						"flex shrink-0 items-center gap-1",
-						open && chip ? "ps-1" : "ms-auto ps-2",
-					)}
-				>
+				{open && chip && (
+					<div className="flex min-w-24 max-w-64 shrink-4">{chip}</div>
+				)}
+				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
-							{fields.length > 0 && (
-								<MapColumns
-									fields={fields}
-									hidden={hidden}
-									container={container}
-									onHiddenChange={(next) =>
-										setHiddenBy((was) => ({ ...was, [type]: next }))
-									}
-								/>
-							)}
 							<Link
 								{...placeLink(project, name, pinned ?? null, {
 									tab: "components",
