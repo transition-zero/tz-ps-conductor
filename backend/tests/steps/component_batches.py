@@ -5,8 +5,8 @@ import json
 from httpx import Response
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import network_url
 
 
 def _send_batch(context: LifecycleContext, body: str, project: str, network: str) -> None:

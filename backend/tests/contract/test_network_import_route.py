@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_http.routes import get_import_executor_dependency
 
-from tests.steps.api_client import build_client, build_config, create_network, create_project
+from tests.support.api_client import build_client, build_config, create_network, create_project
 from tests.support.file_format_packages import (
     READ,
     FileFormatPackageContext,

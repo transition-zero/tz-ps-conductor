@@ -4,8 +4,8 @@ import pytest
 from pytest_bdd import given, parsers, when
 from tz_ps_models import ComponentModel, NetworkModel
 
-from tests.steps.api_client import FRAMEWORK, create_project
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.support.api_client import FRAMEWORK, create_project
 from tz_ps_composer.dependencies import get_warehouse
 
 

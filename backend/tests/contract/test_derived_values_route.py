@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import (
+from tests.support.api_client import (
     add_components,
     build_client_on,
     build_component_bodies,

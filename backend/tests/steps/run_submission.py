@@ -7,8 +7,8 @@ import json
 
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import network_url, post
 
 
 @then(parsers.parse("the response is served as {media_type}"))

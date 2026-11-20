@@ -6,7 +6,8 @@ from typing import Any
 
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import (
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import (
     add_components,
     create_network,
     create_project,
@@ -15,7 +16,6 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "north"},

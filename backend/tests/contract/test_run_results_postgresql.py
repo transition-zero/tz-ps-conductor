@@ -9,7 +9,7 @@ import pytest
 from tz_ps_datawarehouse import WarehouseKind
 
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate
-from tests.steps.api_client import (
+from tests.support.api_client import (
     add_components,
     build_client_on,
     build_component_bodies,

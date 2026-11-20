@@ -9,9 +9,9 @@ from pytest_bdd import parsers, then, when
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 
-from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
+from tests.support.api_client import get, network_url
 
 
 def _compare_url(project: str, network: str) -> str:

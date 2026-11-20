@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pytest_bdd import parsers, when
 
-from tests.steps.api_client import components_url
 from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.read_revalidation import (
     FrameworkReadContext,
@@ -11,6 +10,7 @@ from tests.steps.read_revalidation import (
     _response,
     _send,
 )
+from tests.support.api_client import components_url
 
 
 @when("the ETag the listing was served is remembered")

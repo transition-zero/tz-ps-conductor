@@ -26,7 +26,7 @@ from tz_ps_models import ObjectKey
 from tz_ps_runner import Runner
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import (
+from tests.support.api_client import (
     DISPATCH_PER_SNAPSHOT,
     add_components,
     build_client,
@@ -42,7 +42,7 @@ from tests.steps.api_client import (
     store_dispatch_network,
     use_storage,
 )
-from tests.steps.api_lifecycle import _stub_runner, _with_series
+from tests.support.stub_runner import build_series_result, build_stub_runner
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_object_store, get_persistence
 from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
@@ -68,7 +68,9 @@ def _build_solved_client(stack: ExitStack, runner: Runner) -> TestClient:
 @pytest.fixture
 def gapped_client(run_store: DurableRunStore) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _build_solved_client(stack, _stub_runner(run_store, _with_series("gas", _GAPPED)))
+        yield _build_solved_client(
+            stack, build_stub_runner(run_store, build_series_result("gas", _GAPPED))
+        )
 
 
 @pytest.fixture
@@ -76,7 +78,7 @@ def unversioned_gapped_client(
     monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
 ) -> Iterator[TestClient]:
     use_storage(monkeypatch, storage_by_backend["unversioned"])
-    runner = _stub_runner(get_persistence().run_store, _with_series("gas", _GAPPED))
+    runner = build_stub_runner(get_persistence().run_store, build_series_result("gas", _GAPPED))
     with ExitStack() as stack:
         yield _build_solved_client(stack, runner)
 

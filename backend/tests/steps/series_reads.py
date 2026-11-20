@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import (
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import (
     JSON_MEDIA_TYPE,
     add_components,
     create_network,
@@ -16,7 +17,6 @@ from tests.steps.api_client import (
     network_url,
     patch_bytes,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 

@@ -8,9 +8,9 @@ import pytest
 from httpx import Response
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import components_url, get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
+from tests.support.api_client import components_url, get, network_url
 
 
 @dataclass

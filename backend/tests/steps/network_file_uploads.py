@@ -14,14 +14,14 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.routes import get_import_executor_dependency
 
-from tests.steps.api_client import (
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.support.api_client import (
     build_client,
     create_project,
     get,
     network_url,
     networks_url,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.network_files import FIXTURES, read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer import Network

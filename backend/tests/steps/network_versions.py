@@ -11,8 +11,8 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import NetworkKey
 
-from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import get, network_url
 from tz_ps_composer.dependencies import get_warehouse
 
 

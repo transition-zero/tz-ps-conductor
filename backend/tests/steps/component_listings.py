@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import components_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import components_url, post
 from tz_ps_composer import Project
 
 

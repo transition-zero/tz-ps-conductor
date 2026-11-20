@@ -16,8 +16,8 @@ from tz_ps_models import ObjectKey
 from tz_ps_ports import SolveCancellation, SolveCancelledError
 from tz_ps_runner import ExportFileRecord, LocalProcessExporter
 
-from tests.steps.api_client import build_client, get, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.support.api_client import build_client, get, post
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.dependencies import get_export_store, get_object_store
 from tz_ps_composer.export_space import EXPORT_PREFIX

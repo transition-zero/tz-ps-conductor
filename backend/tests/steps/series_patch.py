@@ -13,7 +13,8 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ObjectKey, SeriesIdentity
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import (
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import (
     JSON_MEDIA_TYPE,
     URL_TOKENS,
     add_components,
@@ -24,7 +25,6 @@ from tests.steps.api_client import (
     network_url,
     patch_bytes,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_composer.dependencies import get_object_store
 from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
 

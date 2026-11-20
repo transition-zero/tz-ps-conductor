@@ -10,9 +10,9 @@ from typing import Any
 
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import network_url, patch
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
+from tests.support.api_client import network_url, patch
 
 
 @when(

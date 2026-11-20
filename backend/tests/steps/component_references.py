@@ -6,8 +6,8 @@ import json
 
 from pytest_bdd import parsers, when
 
-from tests.steps.api_client import components_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.support.api_client import components_url, post
 
 
 @when(parsers.parse('{body} is sent to "{segment}" of "{project}"/"{network}"'))

@@ -4,17 +4,14 @@ from pytest_bdd import scenarios
 # module. A plain `import` runs the steps module but binds nothing, and every scenario
 # then fails with StepDefinitionNotFoundError. See the BDD acceptance tests section of
 # backend/CLAUDE.md for the full convention.
-from tests.steps.api_contract_conformance import *  # noqa: F401, F403
 from tests.steps.api_lifecycle import *  # noqa: F401, F403
 from tests.steps.api_problem_documents import *  # noqa: F401, F403
-from tests.steps.app_version import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
-from tests.steps.cors import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_constraints import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
@@ -28,7 +25,6 @@ from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
 from tests.steps.read_revalidation import *  # noqa: F401, F403
-from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_measures import *  # noqa: F401, F403
@@ -36,7 +32,5 @@ from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
-from tests.steps.telemetry_setup import *  # noqa: F401, F403
-from tests.steps.update_check import *  # noqa: F401, F403
 
 scenarios("features")

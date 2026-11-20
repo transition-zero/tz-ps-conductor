@@ -19,7 +19,7 @@ from tz_ps_models import LogLine, LogSource, RunInput, RunTarget
 from tz_ps_ports import NetworkHandover, SolveAttempt, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     FRAMEWORK,
     build_client,
     get,
@@ -27,7 +27,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tests.steps.api_lifecycle import _object_store, _with_output
+from tests.support.stub_runner import build_configured_object_store, build_output_result
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import get_config, get_warehouse
 
@@ -35,7 +35,7 @@ Order = Callable[[SolveRequest], NetworkHandover | None]
 
 
 def _finish(request: SolveRequest) -> NetworkHandover:
-    return _with_output("gas", "30")(request.output_handover)
+    return build_output_result("gas", "30")(request.output_handover)
 
 
 class _Crash(BaseException):
@@ -152,7 +152,7 @@ class _Scripted:
 def scripted(run_store: DurableRunStore) -> Iterator[_Scripted]:
     solver = _ScriptedSolver()
     executor = _ThreadedExecutor()
-    store = _object_store()
+    store = build_configured_object_store()
     solvers = SolverRegistry(SolverDependencies(store))
     solvers.add_solver(solver)
     runner = Runner(

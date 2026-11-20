@@ -9,7 +9,7 @@ from tz_ps_models import RunInput, RunTarget
 from tz_ps_runner import HandoverSpace, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     NETWORK,
     PROJECT,
     build_client,

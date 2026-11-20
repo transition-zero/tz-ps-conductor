@@ -44,7 +44,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     FRAMEWORK,
     SNAPSHOT,
     build_client,
@@ -55,7 +55,11 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tests.steps.api_lifecycle import SolvedResult, _object_store, _stub_runner
+from tests.support.stub_runner import (
+    SolvedResult,
+    build_configured_object_store,
+    build_stub_runner,
+)
 from tz_ps_composer.dependencies import get_config, get_warehouse
 
 _PROBLEM_JSON = "application/problem+json"
@@ -166,7 +170,7 @@ def _solve_with(
 ) -> Iterator[tuple[TestClient, dict[str, Any]]]:
     """The client, and the run of the dispatch network once it ended."""
     with ExitStack() as stack:
-        runner = _stub_runner(run_store, solved, is_provisioned=is_provisioned)
+        runner = build_stub_runner(run_store, solved, is_provisioned=is_provisioned)
         client = _build_client_over(stack, runner)
         store_dispatch_network(client)
         run_id = _submit(client)
@@ -250,7 +254,7 @@ def test_a_run_attempted_again_is_listed_once_at_its_latest_attempt(
 ) -> None:
     with ExitStack() as stack:
         # Arrange
-        runner = _stub_runner(run_store, _reporting({OBJECTIVE: 1500.0}))
+        runner = build_stub_runner(run_store, _reporting({OBJECTIVE: 1500.0}))
         client = _build_client_over(stack, runner)
         store_dispatch_network(client)
         run_id = _submit(client)
@@ -381,11 +385,12 @@ def test_a_run_from_a_handover_into_a_handover_reports_what_it_found_and_stores_
 ) -> None:
     with ExitStack() as stack:
         # Arrange
-        runner = _stub_runner(run_store, _reporting({OBJECTIVE: 1500.0, SOLVE_TIME: 2.5}))
+        runner = build_stub_runner(run_store, _reporting({OBJECTIVE: 1500.0, SOLVE_TIME: 2.5}))
         client = _build_client_over(stack, runner)
         input_keys = build_handover_keys("workflow-run/run-7/load")
         write_input_handover(
-            NetworkHandover.build_from_record(input_keys, _object_store()), _build_gas_network()
+            NetworkHandover.build_from_record(input_keys, build_configured_object_store()),
+            _build_gas_network(),
         )
         request = RunRequest(
             method="optimize",
@@ -448,7 +453,7 @@ def client_on_runs_from_before_times(tmp_path: Path) -> Iterator[TestClient]:
             Outcome.build_failure(FailureReason.INFEASIBLE, "no feasible dispatch"),
         )
     with ExitStack() as stack:
-        runner = _stub_runner(SqliteRunStore(database_url), _refusing("no feasible dispatch"))
+        runner = build_stub_runner(SqliteRunStore(database_url), _refusing("no feasible dispatch"))
         yield _build_client_over(stack, runner)
 
 

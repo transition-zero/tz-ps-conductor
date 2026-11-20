@@ -12,7 +12,7 @@ from httpx import Response
 from tz_ps_datawarehouse import NetworkWarehouse, Warehouse
 from tz_ps_http.routes import get_warehouse_dependency
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     NETWORK,
     PROJECT,
     build_client,

@@ -4,8 +4,8 @@ import json
 
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.api_client import network_url
 
 
 @when(parsers.re(r"the timesteps of the network are sliced to keep (?P<keep>\[.*\])$"))

@@ -9,8 +9,8 @@ from tz_ps_models import OBJECTIVE, SOLVE_TIME, SeriesIdentity
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import SNAPSHOT
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start_with_solver
+from tests.support.api_client import SNAPSHOT
 
 
 def _parse_objective(value: str) -> float | str:

@@ -44,7 +44,7 @@ from tz_ps_models import (
     WorkflowRunRequest,
 )
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     FRAMEWORK,
     JSON_MEDIA_TYPE,
     NETWORK,

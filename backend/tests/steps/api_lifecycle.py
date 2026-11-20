@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,28 +13,15 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
+from tz_ps_datawarehouse import DurableRunStore
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
-from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
-from tz_ps_ports import (
-    NetworkHandover,
-    ObjectStore,
-    SolveError,
-    SolverDependencies,
-    SolveRequest,
-    SolveTask,
-)
-from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
-from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_models import FailureReason
+from tz_ps_runner import Runner
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_COUPLED, SINGLE_SNAPSHOT_EXPANSION
-from tests.steps.api_client import (
+from tests.support.api_client import (
     DISPATCH_PER_SNAPSHOT,
-    FRAMEWORK,
-    OBJECTIVE,
-    SNAPSHOT,
-    SNAPSHOTS,
     add_components,
     add_dispatch_components,
     build_client,
@@ -53,12 +40,16 @@ from tests.steps.api_client import (
     store_dispatch_network,
     use_storage,
 )
-from tz_ps_composer.dependencies import (
-    build_object_store,
-    get_config,
-    get_persistence,
-    get_warehouse,
+from tests.support.stub_runner import (
+    SolvedResult,
+    build_input_reported_result,
+    build_output_result,
+    build_refusing_result,
+    build_series_result,
+    build_stub_runner,
+    build_undeclared_type_result,
 )
+from tz_ps_composer.dependencies import get_persistence
 
 
 @dataclass
@@ -94,121 +85,6 @@ def _client(context: LifecycleContext) -> TestClient:
 def _body(context: LifecycleContext) -> Any:
     assert context.response is not None, "no request has been sent"
     return context.response.json()
-
-
-SolvedResult = Callable[[NetworkHandover], NetworkHandover]
-"""Writes the output handover a scenario's solver reports."""
-
-
-class _StubSolver:
-    """Reports whatever result the scenario asks for, so the results endpoint can be
-    shown values a real single-snapshot dispatch does not produce."""
-
-    framework = FRAMEWORK
-
-    def __init__(self, solved: SolvedResult, *, is_provisioned: bool = True) -> None:
-        self._solved = solved
-        self._is_provisioned = is_provisioned
-
-    def is_provisioned(self) -> bool:
-        return self._is_provisioned
-
-    def solve(self, request: SolveRequest) -> NetworkHandover:
-        return self._solved(request.output_handover)
-
-
-class _InlineExecutor:
-    """Solves on the caller's thread. The app's lifespan owns the process's one DBOS
-    runtime and registers the real solvers with it, so a stub solver is only reachable
-    off the durable path."""
-
-    def __init__(self) -> None:
-        self._worker: LocalSolveWorker | None = None
-
-    def bind(self, worker: LocalSolveWorker) -> None:
-        # After construction, because a Runner builds its worker and needs the executor to.
-        self._worker = worker
-
-    def cancel_solve(self, job_id: str) -> None:
-        return None
-
-    def submit_solve(
-        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
-    ) -> None:
-        assert self._worker is not None, "no worker bound"
-        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
-        self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
-
-
-def _stub_runner(
-    run_store: DurableRunStore, solved: SolvedResult, *, is_provisioned: bool = True
-) -> Runner:
-    store = _object_store()
-    solvers = SolverRegistry(SolverDependencies(store))
-    solvers.add_solver(_StubSolver(solved, is_provisioned=is_provisioned))
-    executor = _InlineExecutor()
-    runner = Runner(
-        run_store=run_store,
-        # The same warehouse the app reads, so the version the solve authors is one a
-        # scenario can then fetch back over HTTP.
-        networks=get_warehouse().networks,
-        projects=get_warehouse().projects,
-        solvers=solvers,
-        executor=executor,
-        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
-    )
-    executor.bind(runner.worker)
-    return runner
-
-
-def _object_store() -> ObjectStore:
-    return build_object_store(get_config(StorageConfig))
-
-
-Dispatch = Mapping[SeriesIdentity, tuple[float, ...]]
-"""One solved series each, keyed by component type, component name and attribute."""
-
-
-def _reporting(series: Dispatch, timesteps: tuple[str, ...] = (SNAPSHOT,)) -> SolvedResult:
-    def _write(handover: NetworkHandover) -> NetworkHandover:
-        return write_solved_handover(
-            handover,
-            metadata={RUN_OBJECTIVE: OBJECTIVE},
-            timesteps=timesteps,
-            series=series,
-        )
-
-    return _write
-
-
-def _generator(name: str, attribute: str = "p") -> SeriesIdentity:
-    return SeriesIdentity("Generator", name, attribute)
-
-
-def _with_output(name: str, value: str) -> SolvedResult:
-    return _reporting({_generator(name): (float(value),)})
-
-
-def _with_series(name: str, values: tuple[float, ...] = DISPATCH_PER_SNAPSHOT) -> SolvedResult:
-    """A solver reporting a value per snapshot, which the statics path cannot produce."""
-    return _reporting({_generator(name): values}, SNAPSHOTS)
-
-
-def _with_an_input_reported(name: str) -> SolvedResult:
-    """A solver reads its results off frames that carry the inputs as well, so one can
-    report p_max_pu beside the p it solved for."""
-    return _reporting({_generator(name): (30.0,), _generator(name, "p_max_pu"): (0.9,)})
-
-
-def _with_an_undeclared_type(type_name: str) -> SolvedResult:
-    return _reporting({_generator("gas"): (30.0,), SeriesIdentity(type_name, "thing", "p"): (1.0,)})
-
-
-def _refusing(reason: FailureReason) -> SolvedResult:
-    def _refuse(handover: NetworkHandover) -> NetworkHandover:
-        raise SolveError(reason, detail="no feasible dispatch")
-
-    return _refuse
 
 
 @given("a running API against an empty warehouse")
@@ -269,7 +145,7 @@ def _start_with_solver(
     *,
     is_provisioned: bool = True,
 ) -> None:
-    runner = _stub_runner(run_store, solved, is_provisioned=is_provisioned)
+    runner = build_stub_runner(run_store, solved, is_provisioned=is_provisioned)
     context.runner = runner
     context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
@@ -281,7 +157,7 @@ def _(
     name: str,
     value: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, _with_output(name, value))
+    _start_with_solver(lifecycle_context, run_store, build_output_result(name, value))
 
 
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
@@ -290,7 +166,7 @@ def _(
     run_store: DurableRunStore,
     name: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, _with_series(name))
+    _start_with_solver(lifecycle_context, run_store, build_series_result(name))
 
 
 @given(
@@ -302,7 +178,7 @@ def _(
     name: str,
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
-    _start_with_solver(lifecycle_context, run_store, _with_series(name, gapped))
+    _start_with_solver(lifecycle_context, run_store, build_series_result(name, gapped))
 
 
 @given(
@@ -320,7 +196,7 @@ def _(
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     use_storage(monkeypatch, storage_by_backend[backend])
-    runner = _stub_runner(get_persistence().run_store, _with_series(name, gapped))
+    runner = build_stub_runner(get_persistence().run_store, build_series_result(name, gapped))
     lifecycle_context.client = build_client(
         lifecycle_context.stack, {get_runner_dependency: lambda: runner}
     )
@@ -332,7 +208,7 @@ def _(
     run_store: DurableRunStore,
     reason: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, _refusing(FailureReason(reason)))
+    _start_with_solver(lifecycle_context, run_store, build_refusing_result(FailureReason(reason)))
 
 
 @given(parsers.parse('a running API whose solver also reports p_max_pu for generator "{name}"'))
@@ -341,7 +217,7 @@ def _(
     run_store: DurableRunStore,
     name: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, _with_an_input_reported(name))
+    _start_with_solver(lifecycle_context, run_store, build_input_reported_result(name))
 
 
 @given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
@@ -350,7 +226,7 @@ def _(
     run_store: DurableRunStore,
     type_name: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, _with_an_undeclared_type(type_name))
+    _start_with_solver(lifecycle_context, run_store, build_undeclared_type_result(type_name))
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))

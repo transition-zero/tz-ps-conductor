@@ -25,7 +25,7 @@ from tz_ps_testing.workflow_steps import (
 )
 from tz_ps_workflow import Branch, Output, Var, Workflow, list_steps
 
-from tests.steps.api_client import build_client, get
+from tests.support.api_client import build_client, get
 from tests.support.workflow_run_records import EXECUTOR, create_workflow_run
 from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 

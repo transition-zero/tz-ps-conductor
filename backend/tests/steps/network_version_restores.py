@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from pytest_bdd import parsers, when
 
-from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _client
 from tests.steps.network_versions import VersionsContext
+from tests.support.api_client import network_url
 
 
 @when(parsers.parse('version "{label}" of network "{network}" of "{project}" is restored'))

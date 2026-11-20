@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP
 
-from tests.steps.api_client import build_client, build_client_on, get
+from tests.support.api_client import build_client, build_client_on, get
 from tests.support.file_format_packages import (
     READ,
     WRITE,

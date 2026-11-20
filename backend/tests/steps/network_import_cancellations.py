@@ -17,9 +17,9 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageTimeoutError
 
 import tz_ps_composer.network as network_module
-from tests.steps.api_client import build_client, build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.steps.network_file_uploads import PYPSA_NETCDF
+from tests.support.api_client import build_client, build_config, get, network_url, post
 from tests.support.network_files import read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer import Project

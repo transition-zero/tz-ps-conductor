@@ -11,7 +11,7 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate
-from tests.steps.api_client import (
+from tests.support.api_client import (
     add_components,
     build_client_on,
     build_component_bodies,
