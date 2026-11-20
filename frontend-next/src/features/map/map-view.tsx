@@ -3,6 +3,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
+import type { AJAXError } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
 	type KeyboardEvent,
@@ -232,7 +233,11 @@ export function MapView({
 							setNoWebGL(true);
 							return;
 						}
-						if (basemap.loaded || basemap.failed) return;
+						const styleFailed = Object.values(BASEMAP_STYLE).some(
+							(url) =>
+								url === (event.error as Partial<AJAXError> | undefined)?.url,
+						);
+						if ((basemap.loaded && !styleFailed) || basemap.failed) return;
 						if (section.current?.contains(document.activeElement))
 							section.current.focus();
 						setBasemap((was) => ({ ...was, failed: true }));

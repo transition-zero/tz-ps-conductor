@@ -400,6 +400,26 @@ test("a map read slower than the pending delay builds the map once", async () =>
 	expect(mapDouble.mounts).toBe(1);
 });
 
+test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	onTestFinished(() => document.documentElement.classList.remove("dark"));
+	act(() => document.documentElement.classList.add("dark"));
+	const error = Object.assign(new Error("style failed"), {
+		url: BASEMAP_STYLE.dark,
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
 test("an error after the basemap has loaded keeps the basemap", async () => {
 	// Arrange
 	serveMap(AURELIA);
