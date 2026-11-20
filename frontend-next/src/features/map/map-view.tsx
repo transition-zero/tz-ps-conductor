@@ -69,7 +69,7 @@ function readInk(): MapInk {
 }
 
 const FOCUSABLE =
-	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
