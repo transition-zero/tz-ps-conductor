@@ -25,7 +25,6 @@ const FORMAT = {
 	buses: (count: number) => `${count} buses`,
 };
 
-// Drawn zoomed right in, where nothing clusters.
 function draw(map: NetworkMap, format = FORMAT) {
 	return drawZoom(drawNetwork(map, format), MAX_ZOOM, null);
 }

@@ -176,9 +176,7 @@ export function ComponentInspectorPanel({
 		storage_units: t`Storage unit`,
 		stores: t({ message: "Store", context: "component type" }),
 	};
-	const typeName = Object.hasOwn(typeNames, target.type)
-		? typeNames[target.type]
-		: (description.data?.component_type ?? target.type);
+	const typeName = typeNames[target.type] ?? target.type;
 	const groupName = useGroupNames();
 	const shown = useShownValue();
 

@@ -418,6 +418,7 @@ test("a description save that interrupts a newer read of the project reads it ag
 			return { ...project, network_count: networks.length };
 		}),
 	);
+	onTestFinished(release);
 	networks = [...networks, network("B", 0)];
 	void queryClient.invalidateQueries({
 		queryKey: getGetProjectQueryKey("Aurelia"),
@@ -429,6 +430,7 @@ test("a description save that interrupts a newer read of the project reads it ag
 
 	// Act
 	await userEvent.keyboard("Kept{Enter}");
+	await waitFor(() => expect(reads).toBe(2));
 	release();
 
 	// Assert

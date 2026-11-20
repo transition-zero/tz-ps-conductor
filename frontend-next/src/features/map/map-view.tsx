@@ -236,13 +236,14 @@ export function MapView({
 	const moved = useRef(false);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const index = useMemo(
-		() => clusterIndex(network, selectedBuses(network, selection)),
+	const keep = useMemo(
+		() => selectedBuses(network, selection),
 		[network, selection],
 	);
+	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff, selection),
-		[network, zoom, index, kindsOff, selection],
+		() => drawZoom(network, zoom, index, kindsOff, selection, keep),
+		[network, zoom, index, kindsOff, selection, keep],
 	);
 	const openInspector = useInspector((state) => state.open);
 	const [menu, setMenu] = useState<{
@@ -605,20 +606,9 @@ export function MapView({
 										}
 										const spot = spotOf(picked.hit);
 										if (spot && spot.names.length > 1) {
-											const rect = map.current
-												?.getContainer()
-												.getBoundingClientRect();
 											setMenu({
 												open: true,
-												target: {
-													at: {
-														x: (rect?.left ?? 0) + event.point.x,
-														y: (rect?.top ?? 0) + event.point.y,
-													},
-													kind: "spot",
-													names: spot.names,
-													title: network.format.buses(spot.names.length),
-												},
+												target: menuAt(event.originalEvent),
 											});
 											return;
 										}
@@ -665,7 +655,7 @@ export function MapView({
 								container={section}
 								project={project}
 								name={name}
-								version={pinned}
+								pinned={pinned}
 								onInspect={inspect}
 								onPick={split ? pick : inspect}
 								onSelect={(next) => {
@@ -831,7 +821,7 @@ export function MapView({
 	);
 }
 
-export function MapViewBar({
+function MapViewBar({
 	project,
 	name,
 	container,
