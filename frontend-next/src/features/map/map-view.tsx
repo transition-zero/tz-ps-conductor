@@ -3,20 +3,14 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import {
+	AttributionControl,
 	type MapGeoJSONFeature,
 	Map as MapLibre,
 	type MapRef,
 	type Point,
 } from "@vis.gl/react-maplibre";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import {
-	type KeyboardEvent,
-	type RefObject,
-	useCallback,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
@@ -48,6 +42,7 @@ import {
 } from "@/features/shell/crumbs";
 import tzIcon from "@/features/shell/tz-icon.svg";
 import { useDarkMode } from "@/hooks/use-dark-mode";
+import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -81,25 +76,6 @@ function readInk(): MapInk {
 		store: value("color-type-store"),
 		selected: value("ring"),
 	};
-}
-
-const FOCUSABLE =
-	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
-
-function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
-	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-		(element) => element.tabIndex >= 0,
-	);
-	const first = all[0];
-	const last = all.at(-1);
-	const active = document.activeElement;
-	if (event.shiftKey && (active === first || active === root)) {
-		event.preventDefault();
-		last?.focus();
-	} else if (!event.shiftKey && active === last) {
-		event.preventDefault();
-		first?.focus();
-	}
 }
 
 const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
@@ -154,14 +130,14 @@ export function MapView({
 	network,
 	project,
 	name,
-	version,
+	pinned,
 	selected,
 	onSelect,
 }: {
 	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
-	version: string;
+	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
 }) {
@@ -191,9 +167,11 @@ export function MapView({
 	const pointer = useRef<Point | null>(null);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
+	const keep = [...selectedBuses(network, selection)].sort().join("\u0000");
 	const index = useMemo(
-		() => clusterIndex(network, selectedBuses(network, selection)),
-		[network, selection],
+		() =>
+			clusterIndex(network, new Set(keep === "" ? [] : keep.split("\u0000"))),
+		[network, keep],
 	);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index, kindsOff, selection),
@@ -253,9 +231,12 @@ export function MapView({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (!full) return;
-				if (event.key === "Escape") exitFull();
-				if (event.key === "Tab") trapTab(event.currentTarget, event);
+				if (event.key === "Escape") {
+					const open = useInspector.getState().target;
+					if (open) open.onClose();
+					else if (full) exitFull();
+				}
+				if (full && event.key === "Tab") trapTab(event.currentTarget, event);
 			}}
 			className={cn(
 				"flex flex-1 flex-col bg-background outline-none",
@@ -299,7 +280,7 @@ export function MapView({
 					maxPitch={0}
 					dragRotate={false}
 					touchPitch={false}
-					attributionControl={{ compact: true }}
+					attributionControl={false}
 					style={{ position: "absolute", inset: 0 }}
 					interactiveLayerIds={INTERACTIVE}
 					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
@@ -348,7 +329,13 @@ export function MapView({
 								: undefined;
 							if (next === null) return;
 							const encoded = next && `${next.type}/${next.name}`;
-							if (next === undefined || encoded === selected) {
+							const open = useInspector.getState().target;
+							const inspected =
+								open?.project === project &&
+								open.name === name &&
+								open.type === next?.type &&
+								open.component === next.name;
+							if (next === undefined || (encoded === selected && inspected)) {
 								if (selected !== undefined) onSelect(undefined);
 								return;
 							}
@@ -356,13 +343,16 @@ export function MapView({
 								openInspector({
 									project,
 									name,
-									version,
+									version: pinned,
 									type: next.type,
 									component: next.name,
 									container: pane.current,
-									onClose: () => onSelect(undefined),
+									onClose: () => {
+										onSelect(undefined);
+										section.current?.focus();
+									},
 								});
-							onSelect(encoded);
+							if (encoded !== selected) onSelect(encoded);
 							return;
 						}
 						const expansion = bubble.properties.expansion;
@@ -385,6 +375,7 @@ export function MapView({
 						)
 					}
 				>
+					<AttributionControl position="bottom-left" compact />
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
 				{live && <MapTooltip hover={live} network={network} index={index} />}

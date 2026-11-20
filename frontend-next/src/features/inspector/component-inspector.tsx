@@ -1,12 +1,14 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +18,8 @@ import {
 } from "@/features/inspector/use-inspector";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { isApiNotFound } from "@/lib/errors";
+import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -103,29 +107,38 @@ export function ComponentInspectorPanel({
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const rows = useQuery(
-		getListComponentsQueryOptions(target.project, target.name, target.type, {
-			version: target.version,
-		}),
-	);
+	const network = useQuery({
+		...getGetNetworkQueryOptions(target.project, target.name),
+		enabled: target.version === undefined,
+	});
+	const version = target.version ?? network.data?.version_id ?? undefined;
+	const rows = useQuery({
+		...getListComponentsQueryOptions(
+			target.project,
+			target.name,
+			target.type,
+			version === undefined ? undefined : { version },
+		),
+		enabled: target.version !== undefined || network.data !== undefined,
+	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
 	const [all, setAll] = useState(false);
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-	const typeName =
-		{
-			buses: t`Bus`,
-			lines: t`Line`,
-			links: t`Link`,
-			transformers: t`Transformer`,
-			generators: t`Generator`,
-			loads: t({ message: "Load", context: "component type" }),
-			storage_units: t`Storage unit`,
-			stores: t({ message: "Store", context: "component type" }),
-		}[target.type] ??
-		description.data?.component_type ??
-		target.type;
+	const typeNames: Record<string, string> = {
+		buses: t`Bus`,
+		lines: t`Line`,
+		links: t`Link`,
+		transformers: t`Transformer`,
+		generators: t`Generator`,
+		loads: t({ message: "Load", context: "component type" }),
+		storage_units: t`Storage unit`,
+		stores: t({ message: "Store", context: "component type" }),
+	};
+	const typeName = Object.hasOwn(typeNames, target.type)
+		? typeNames[target.type]
+		: (description.data?.component_type ?? target.type);
 	const groupName: Record<ParameterGroup, string> = {
 		basics: t`Basics`,
 		electrical: t`Electrical`,
@@ -156,7 +169,9 @@ export function ComponentInspectorPanel({
 		return String(value);
 	};
 
-	const error = rows.error ?? description.error;
+	if (isApiNotFound(rows.error) || isApiNotFound(network.error))
+		throw notFound();
+	const error = rows.error ?? network.error ?? description.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed =
 		body && description.data ? rowsOf(description.data.fields, body) : [];
@@ -170,6 +185,7 @@ export function ComponentInspectorPanel({
 				className="p-4"
 				onRetry={() => {
 					if (rows.error) void rows.refetch();
+					if (network.error) void network.refetch();
 					if (description.error) void description.refetch();
 				}}
 			/>
@@ -264,6 +280,12 @@ export function ComponentInspectorPanel({
 			tabIndex={-1}
 			aria-labelledby={title}
 			onKeyDown={(event) => {
+				if (event.key === "Tab") {
+					const modal = event.currentTarget.closest<HTMLElement>(
+						'[aria-modal="true"]',
+					);
+					if (modal) trapTab(modal, event);
+				}
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
 				target.onClose();

@@ -3,7 +3,7 @@ import { create } from "zustand";
 export type InspectorTarget = {
 	project: string;
 	name: string;
-	version: string;
+	version?: string;
 	type: string;
 	component: string;
 	container: HTMLElement;

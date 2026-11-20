@@ -13,6 +13,7 @@ import {
 	FULL_SPACING_PX,
 	GLYPH_PX,
 	MAP_GLYPHS,
+	MAP_TYPES,
 	MARKER_PX,
 	type MapKind,
 	MERGED_PX,
@@ -81,10 +82,11 @@ export function validateMapSearch(search: Record<string, unknown>): {
 export function parseSelected(selected: string | undefined): Selection | null {
 	const at = selected?.indexOf("/") ?? -1;
 	if (selected === undefined || at < 1) return null;
-	return { type: selected.slice(0, at), name: selected.slice(at + 1) };
+	const type = selected.slice(0, at);
+	const name = selected.slice(at + 1);
+	return MAP_TYPES.has(type) && name !== "" ? { type, name } : null;
 }
 
-// Back and Forward move the selection in the URL; an open inspector follows it there.
 export function followSelection(
 	{
 		project,
@@ -711,9 +713,15 @@ export function drawZoom(
 						return true;
 		return false;
 	};
+	const keep = selectedBuses(network, selected);
 	const full = new Set(
 		lone
-			.filter((_, i) => index === null || !crowded(lonePixels[i] ?? [0, 0]))
+			.filter(
+				(spot, i) =>
+					index === null ||
+					spot.names.some((name) => keep.has(name)) ||
+					!crowded(lonePixels[i] ?? [0, 0]),
+			)
 			.map((spot) => spot.id),
 	);
 

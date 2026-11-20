@@ -1,0 +1,20 @@
+import type { KeyboardEvent } from "react";
+
+const FOCUSABLE =
+	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+export function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
+	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+		(element) => element.tabIndex >= 0,
+	);
+	const first = all[0];
+	const last = all.at(-1);
+	const active = document.activeElement;
+	if (event.shiftKey && (active === first || active === root)) {
+		event.preventDefault();
+		last?.focus();
+	} else if (!event.shiftKey && active === last) {
+		event.preventDefault();
+		first?.focus();
+	}
+}
