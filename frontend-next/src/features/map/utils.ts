@@ -107,6 +107,11 @@ export function parseSelected(selected: string | undefined): Selection | null {
 	return isMapType(type) && name !== "" ? { type, name } : null;
 }
 
+export function enterSelection(selected: string | undefined) {
+	const reveal = parseSelected(selected);
+	useMapTable.setState({ type: reveal?.type ?? "buses", reveal });
+}
+
 export function revealSelection(selected: string | undefined) {
 	const next = parseSelected(selected);
 	const { type, grid } = useMapTable.getState();

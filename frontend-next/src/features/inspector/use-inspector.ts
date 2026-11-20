@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { useMapTable } from "@/features/map/use-map-table";
 import {
+	enterSelection,
 	parseSelected,
 	revealSelection,
 	validateMapSearch,
@@ -58,10 +58,8 @@ export function followSelection(
 
 export const inspectorRoute = {
 	validateSearch: validateMapSearch,
-	onEnter: ({ search }: { search: { selected?: string } }) => {
-		const reveal = parseSelected(search.selected);
-		useMapTable.setState({ type: reveal?.type ?? "buses", reveal });
-	},
+	onEnter: ({ search }: { search: { selected?: string } }) =>
+		enterSelection(search.selected),
 	onStay: ({
 		params,
 		search,
