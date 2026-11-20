@@ -12,6 +12,7 @@ import {
 import {
 	type CSSProperties,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -45,8 +46,10 @@ import {
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import type { BatchRefusal } from "@/features/drafts/utils";
@@ -97,6 +100,27 @@ export function componentSeriesQueryOptions(
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+
+// Whether the draft still holds what was refused: an edit taken back by Undo, or a
+// field set back, leaves nothing to mark.
+function holdsRefused(
+	record: DraftRecord | undefined,
+	{ entry: { type, name }, field }: BatchRefusal,
+): boolean {
+	const entry = record?.entries.find(
+		(each) => each.type === type && each.name === name,
+	);
+	if (entry === undefined)
+		return (
+			field !== undefined && record?.series[type]?.[field]?.[name] !== undefined
+		);
+	return (
+		entry.op !== "update" ||
+		field === undefined ||
+		field === "name" ||
+		field in entry.patch
+	);
+}
 
 export interface ComponentsPageProps {
 	project: string;
@@ -214,27 +238,30 @@ export function ComponentsPageCard({
 		seriesIndex.data !== undefined;
 	const items = rows.data?.items ?? NO_ROWS;
 	const draft = useDraft(project, name);
-	const held = useSaveVersion(
-		(state) => state.refused[draftKey(project, name)] ?? NO_REFUSALS,
-	);
+	const record = useDraftRecord(project, name);
+	const key = draftKey(project, name);
+	const held = useSaveVersion((state) => state.refused[key] ?? NO_REFUSALS);
+	// A discarded or emptied draft takes its refusals with it.
+	useEffect(() => {
+		if (record === undefined) useSaveVersion.getState().refuse(key, []);
+	}, [record, key]);
 	const refusals = useMemo(
 		() =>
-			version !== undefined || draft === undefined
+			version !== undefined
 				? NO_REFUSALS
-				: held.filter((each) => each.entry.type === type),
-		[held, version, draft, type],
+				: held.filter(
+						(each) => each.entry.type === type && holdsRefused(record, each),
+					),
+		[held, version, record, type],
 	);
 	const focus = useSaveVersion((state) => state.focus);
-	const focusCell = useMemo(
-		() =>
-			version === undefined &&
-			focus?.project === project &&
-			focus.name === name &&
-			focus.type === type
-				? { rowId: focus.key, colId: focus.field }
-				: undefined,
-		[focus, version, project, name, type],
-	);
+	const target =
+		version === undefined &&
+		focus?.project === project &&
+		focus.name === name &&
+		focus.type === type
+			? focus
+			: undefined;
 	const componentType = summary?.component_type ?? "";
 	// An earlier version shows what it saved, without the draft.
 	const draftRows = useMemo(
@@ -318,6 +345,30 @@ export function ComponentsPageCard({
 		[fields],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	// A field the grid has no column for is found on the row's name.
+	const targetColumn =
+		target === undefined
+			? undefined
+			: fields.some((each) => each.name === target.field)
+				? target.field
+				: "name";
+	// Go to cell clears the filter and shows the column that would hide its cell.
+	const [seenTarget, setSeenTarget] = useState<typeof target>();
+	if (target !== seenTarget) {
+		setSeenTarget(target);
+		if (target !== undefined && targetColumn !== undefined) {
+			setQuickFilter("");
+			if (!visible.has(targetColumn) && targetColumn !== "name")
+				choose(new Set([...visible, targetColumn]));
+		}
+	}
+	const focusCell = useMemo(
+		() =>
+			target === undefined || targetColumn === undefined
+				? undefined
+				: { rowId: target.key, colId: targetColumn },
+		[target, targetColumn],
+	);
 	const base = rows.data?.version_id;
 	const typeItems = types.data?.items;
 	const editing = useMemo((): EditScope | undefined => {
@@ -505,6 +556,7 @@ export function ComponentsPageCard({
 					editing={editing}
 					refusals={refusals}
 					focusCell={focusCell}
+					onFocusCellUsed={useSaveVersion.getState().consumeFocus}
 					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}

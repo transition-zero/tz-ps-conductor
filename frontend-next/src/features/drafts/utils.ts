@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	currentName,
@@ -8,6 +8,7 @@ import {
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -39,9 +40,14 @@ export function suggestTitle(
 		if (counts.size === 0) return [];
 		const parts = [...counts].map(([type, count]) => {
 			const componentType = typeNames.get(type);
-			return count === 1 && componentType !== undefined
-				? `1 ${singular(componentType)}`
-				: `${count} ${type.replaceAll("_", " ")}`;
+			const one = (
+				typeSingularLabel(type) ??
+				(componentType === undefined
+					? typeLabel(type)
+					: singular(componentType))
+			).toLowerCase();
+			const other = typeLabel(type).toLowerCase();
+			return plural(count, { one: `# ${one}`, other: `# ${other}` });
 		});
 		return [verbs[op](parts.join(", "))];
 	});

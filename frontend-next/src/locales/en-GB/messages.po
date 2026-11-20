@@ -177,6 +177,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
+#: src/features/drafts/utils.ts
+msgid "{count, plural, one {# {one}} other {# {other}}}"
+msgstr "{count, plural, one {# {one}} other {# {other}}}"
+
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
@@ -658,6 +662,10 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/networks/utils.ts
+msgid "Bus"
+msgstr "Bus"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Buses"
@@ -701,6 +709,10 @@ msgstr "Capacity"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgid "Carrier"
+msgstr "Carrier"
 
 #: src/features/networks/utils.ts
 msgid "Carriers"
@@ -1488,6 +1500,10 @@ msgstr "From"
 msgid "From version"
 msgstr "From version"
 
+#: src/features/networks/utils.ts
+msgid "Generator"
+msgstr "Generator"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Generators"
@@ -1502,10 +1518,18 @@ msgstr "Generators"
 msgid "Give each option a value."
 msgstr "Give each option a value."
 
+#: src/features/networks/utils.ts
+msgid "Global"
+msgstr "Global"
+
 #: src/features/networks/constraints-card.tsx
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgid "Global constraint"
+msgstr "Global constraint"
 
 #: src/features/networks/utils.ts
 msgid "Global constraints"
@@ -1742,6 +1766,14 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/utils.ts
+msgid "Line"
+msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgid "Line type"
+msgstr "Line type"
+
+#: src/features/networks/utils.ts
 msgid "Line types"
 msgstr "Line types"
 
@@ -1751,8 +1783,16 @@ msgid "Lines"
 msgstr "Lines"
 
 #: src/features/networks/utils.ts
+msgid "Link"
+msgstr "Link"
+
+#: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgid "Load"
+msgstr "Load"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
@@ -2013,6 +2053,10 @@ msgstr "No time axis for now. You can add one later."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/networks/utils.ts
+msgid "Node"
+msgstr "Node"
+
 #: src/features/components/type-list.tsx
 #: src/features/networks/utils.ts
 msgid "Nodes"
@@ -2051,6 +2095,10 @@ msgstr "Not started"
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing changed."
+msgstr "Nothing changed."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
@@ -2228,6 +2276,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgid "Process"
+msgstr "Process"
 
 #: src/features/networks/utils.ts
 msgid "Processes"
@@ -2478,7 +2530,7 @@ msgstr "Save version…"
 msgid "Saved a new version"
 msgstr "Saved a new version"
 
-#. placeholder {0}: i18n.number(number + 1)
+#. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/shell/restore-version.tsx
@@ -2546,6 +2598,10 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/networks/utils.ts
+msgid "Shape"
+msgstr "Shape"
+
+#: src/features/networks/utils.ts
 msgid "Shapes"
 msgstr "Shapes"
 
@@ -2580,6 +2636,10 @@ msgstr "Show every row"
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
+
+#: src/features/networks/utils.ts
+msgid "Shunt impedance"
+msgstr "Shunt impedance"
 
 #: src/features/networks/utils.ts
 msgid "Shunt impedances"
@@ -2659,8 +2719,16 @@ msgid "Storage"
 msgstr "Storage"
 
 #: src/features/networks/utils.ts
+msgid "Storage unit"
+msgstr "Storage unit"
+
+#: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
+
+#: src/features/networks/utils.ts
+msgid "Store"
+msgstr "Store"
 
 #: src/features/networks/utils.ts
 msgid "Stores"
@@ -2696,6 +2764,14 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
+
+#: src/features/networks/utils.ts
+msgid "Tech"
+msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgid "Tech node"
+msgstr "Tech node"
 
 #: src/features/networks/utils.ts
 msgid "Tech nodes"
@@ -2875,6 +2951,14 @@ msgstr "To"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
+
+#: src/features/networks/utils.ts
+msgid "Transformer"
+msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgid "Transformer type"
+msgstr "Transformer type"
 
 #: src/features/networks/utils.ts
 msgid "Transformer types"

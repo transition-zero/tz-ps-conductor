@@ -82,22 +82,29 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
-	// Scrolled to and focused when it is set or changes, and once the rows render.
+	// Scrolled to and focused when it is set or changes. A row a column filter hides
+	// is shown first; until its row and column show, it waits.
 	focusCell?: { rowId: string; colId: string };
+	// Called once `focusCell` has been focused.
+	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
-function focusOn<TRow>(
-	api: GridApi<TRow> | undefined,
-	target: { rowId: string; colId: string } | undefined,
-) {
-	const node = target === undefined ? undefined : api?.getRowNode(target.rowId);
-	if (api === undefined || target === undefined || node?.rowIndex == null) {
-		return;
+type FocusTarget = { rowId: string; colId: string };
+
+// True once the cell is focused.
+function focusOn<TRow>(api: GridApi<TRow>, target: FocusTarget): boolean {
+	const node = api.getRowNode(target.rowId);
+	if (node === undefined) return false;
+	if (node.rowIndex == null) {
+		if (api.isColumnFilterPresent()) api.setFilterModel(null);
+		return false;
 	}
+	if (api.getColumn(target.colId)?.isVisible() !== true) return false;
 	api.ensureNodeVisible(node);
 	api.ensureColumnVisible(target.colId);
 	api.setFocusedCell(node.rowIndex, target.colId);
+	return true;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -129,6 +136,7 @@ export function DataGrid<TRow>({
 	noRows,
 	onSelectionChange,
 	focusCell,
+	onFocusCellUsed,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
@@ -168,9 +176,20 @@ export function DataGrid<TRow>({
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
 
+	const pendingFocus = useRef<FocusTarget>(undefined);
+	const focusUsed = useRef(onFocusCellUsed);
+	focusUsed.current = onFocusCellUsed;
+	const tryFocus = useCallback((api: GridApi<TRow> | undefined) => {
+		const target = pendingFocus.current;
+		if (api === undefined || target === undefined || !focusOn(api, target))
+			return;
+		pendingFocus.current = undefined;
+		focusUsed.current?.();
+	}, []);
 	useEffect(() => {
-		focusOn(grid.current?.api, focusCell);
-	}, [focusCell]);
+		pendingFocus.current = focusCell;
+		tryFocus(grid.current?.api);
+	}, [focusCell, tryFocus]);
 
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
@@ -249,10 +268,11 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={
 					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
 				}
-				onModelUpdated={
-					onShownChange &&
-					(({ api }) => onShownChange(api.getDisplayedRowCount()))
-				}
+				onModelUpdated={({ api }) => {
+					onShownChange?.(api.getDisplayedRowCount());
+					tryFocus(api);
+				}}
+				onDisplayedColumnsChanged={({ api }) => tryFocus(api)}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
 				stopEditingWhenCellsLoseFocus
@@ -264,7 +284,7 @@ export function DataGrid<TRow>({
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
-				onFirstDataRendered={({ api }) => focusOn(api, focusCell)}
+				onFirstDataRendered={({ api }) => tryFocus(api)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
 				onSelectionChanged={

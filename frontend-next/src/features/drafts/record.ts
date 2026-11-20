@@ -429,14 +429,6 @@ export function withoutSaved(
 	);
 }
 
-// Whether both parts of the draft rest on `version`.
-export function restsOn(record: DraftRecord, version: string): boolean {
-	return (
-		record.baseVersion === version &&
-		(record.seriesBaseVersion ?? version) === version
-	);
-}
-
 const counted = new WeakMap<object, number>();
 
 function countOf(cells: object): number {

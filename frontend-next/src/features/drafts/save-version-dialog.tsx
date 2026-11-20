@@ -13,7 +13,7 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Draft, emptyDraft, toBatch } from "@/features/drafts/draft";
 import { componentPart, type DraftRecord } from "@/features/drafts/record";
-import { clearSaved, draftKey, followVersion } from "@/features/drafts/store";
+import { clearSaved, draftKey } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import {
@@ -51,14 +51,16 @@ export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
 	const close = useSaveVersion((state) => state.close);
 	const [busy, setBusy] = useState(false);
+	const [solving, setSolving] = useState(false);
+	const locked = busy || solving;
 	return (
 		<Dialog
 			open={network !== null}
 			onOpenChange={(next) => {
-				if (!next && !busy) close();
+				if (!next && !locked) close();
 			}}
 		>
-			<DialogContent className="sm:max-w-130" showCloseButton={!busy}>
+			<DialogContent className="sm:max-w-130" showCloseButton={!locked}>
 				{network && (
 					<SaveVersionDialogBody
 						key={`${network.project}/${network.name}/${network.solve}`}
@@ -67,7 +69,12 @@ export function SaveVersionDialog() {
 						solve={network.solve}
 						busy={busy}
 						onBusyChange={setBusy}
-						onDone={close}
+						onSolvingChange={setSolving}
+						onDone={() => {
+							setBusy(false);
+							setSolving(false);
+							close();
+						}}
 					/>
 				)}
 			</DialogContent>
@@ -81,6 +88,7 @@ function SaveVersionDialogBody({
 	solve,
 	busy,
 	onBusyChange,
+	onSolvingChange,
 	onDone,
 }: {
 	project: string;
@@ -88,6 +96,7 @@ function SaveVersionDialogBody({
 	solve: boolean;
 	busy: boolean;
 	onBusyChange: (busy: boolean) => void;
+	onSolvingChange: (solving: boolean) => void;
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -118,8 +127,12 @@ function SaveVersionDialogBody({
 	}, [types.data]);
 	const draft = componentPart(record);
 	const [typed, setTitle] = useState<string>();
+	// What the save sent, kept once it landed: the draft it cleared no longer says.
+	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title =
-		typed ?? (draft === undefined ? "" : suggestTitle(draft, names));
+		landed?.title ??
+		typed ??
+		(draft === undefined ? "" : suggestTitle(draft, names));
 	const [description, setDescription] = useState("");
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
@@ -129,7 +142,8 @@ function SaveVersionDialogBody({
 	// Set once the save landed, so a solve that failed after it solves that version
 	// when tried again rather than saving a second time.
 	const saved = useRef<string>(undefined);
-	const count = changeCount(record);
+	const count = landed?.count ?? changeCount(record);
+	const failed = t`Could not save the version. Try again.`;
 
 	useEffect(() => {
 		if (record === undefined && saved.current === undefined) onDone();
@@ -142,10 +156,7 @@ function SaveVersionDialogBody({
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
-			setOutcome({
-				kind: "failed",
-				message: t`Could not save the version. Try again.`,
-			});
+			setOutcome({ kind: "failed", message: failed });
 			return;
 		}
 		const mapped = mapBatchProblem(problem, sources, sent, tokens);
@@ -154,7 +165,10 @@ function SaveVersionDialogBody({
 			setOutcome(
 				mapped.title !== undefined && mapped.form === undefined
 					? undefined
-					: { kind: "failed", message: mapped.form ?? problem.detail ?? "" },
+					: {
+							kind: "failed",
+							message: mapped.form || problem.detail || failed,
+						},
 			);
 			return;
 		}
@@ -178,32 +192,42 @@ function SaveVersionDialogBody({
 			const written = await editComponentsWithJson(project, name, batch, {
 				headers: { "If-Match": `"${record.baseVersion}"` },
 			});
+			const sentRecord: DraftRecord = {
+				baseVersion: record.baseVersion,
+				entries: record.entries,
+				series: {},
+			};
+			// The current version back means the batch changed nothing.
+			if (written.version_id === record.baseVersion) {
+				await clearSaved(project, name, sentRecord);
+				toast.add({ title: t`Nothing changed.`, type: "success" });
+				onDone();
+				return undefined;
+			}
 			saved.current = written.version_id;
+			setLanded({ title: batch.title ?? title, count });
 			await Promise.all([
 				invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
 				queryClient.invalidateQueries({
 					queryKey: getListNetworksQueryKey(project),
 				}),
 			]);
-			if (written.version_id !== record.baseVersion) {
-				await followVersion(project, name, record.baseVersion, {
-					version_id: written.version_id,
-					parent_version_id: record.baseVersion,
-				});
-			}
-			const sentRecord: DraftRecord = {
-				baseVersion: record.baseVersion,
-				entries: record.entries,
-				series: {},
-			};
+			// What is left of the draft stays on its base, to be re-applied.
 			await clearSaved(project, name, sentRecord);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
-			const number = current.data?.version_number;
+			const number = await queryClient
+				.fetchQuery(
+					getGetNetworkVersionQueryOptions(project, name, written.version_id),
+				)
+				.then(
+					(version) => version.version_number,
+					() => undefined,
+				);
 			toast.add({
 				title:
 					number === undefined
 						? t`Saved a new version`
-						: t`Saved v${i18n.number(number + 1)}`,
+						: t`Saved v${i18n.number(number)}`,
 				description:
 					written.warnings.length === 0
 						? batch.title
@@ -241,9 +265,8 @@ function SaveVersionDialogBody({
 	const blank = title.trim() === "";
 	const cannotSave =
 		busy ||
-		blank ||
-		unchangedSinceRefusal ||
-		(draft === undefined && saved.current === undefined);
+		(landed === undefined &&
+			(blank || unchangedSinceRefusal || draft === undefined));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -273,7 +296,7 @@ function SaveVersionDialogBody({
 					id="version-title"
 					className="h-11.5 rounded-lg px-3"
 					value={title}
-					disabled={busy}
+					disabled={busy || landed !== undefined}
 					aria-invalid={blank || titleProblem !== undefined}
 					aria-describedby={
 						blank || titleProblem !== undefined
@@ -369,7 +392,16 @@ function SaveVersionDialogBody({
 					heading: t`Save and solve`,
 					fields,
 					disabled: cannotSave,
+					busy,
 					save,
+					onSubmittingChange: onSolvingChange,
+					onSolved: () => {
+						onDone();
+						void navigate({
+							to: "/projects/$project/networks/$name/solve",
+							params: { project, name },
+						});
+					},
 					onSaveOnly: () =>
 						void save().then((version) => {
 							if (version !== undefined) onDone();

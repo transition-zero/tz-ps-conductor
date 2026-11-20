@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model";
+import type { NetworkUpdate, Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -16,6 +16,7 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -89,12 +90,13 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	const [cancelling, setCancelling] = useState(false);
+	// The run the confirmation names, kept though another run takes the latest's place.
+	const [cancelling, setCancelling] = useState<Run>();
 	const latest = useQuery({
 		...latestRunQueryOptions(project, name),
 		enabled: !readOnly,
 	}).data?.items[0];
-	const drafted = (useDraftRecord(project, name)?.entries.length ?? 0) > 0;
+	const drafted = changeCount(useDraftRecord(project, name)) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),
@@ -201,7 +203,7 @@ export function NetworkMenu() {
 						<>
 							<DropdownMenuSeparator />
 							{drafted && latest !== undefined && isInFlight(latest) && (
-								<DropdownMenuItem onClick={() => setCancelling(true)}>
+								<DropdownMenuItem onClick={() => setCancelling(latest)}>
 									<CircleStopIcon />
 									{t`Cancel solve`}
 								</DropdownMenuItem>
@@ -231,11 +233,13 @@ export function NetworkMenu() {
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			{latest !== undefined && (
+			{cancelling !== undefined && (
 				<CancelSolve
-					open={cancelling && isInFlight(latest)}
-					onOpenChange={setCancelling}
-					run={latest}
+					open
+					onOpenChange={(open) => {
+						if (!open) setCancelling(undefined);
+					}}
+					run={cancelling}
 					project={project}
 					name={name}
 				/>

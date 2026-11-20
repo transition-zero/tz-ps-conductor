@@ -25,6 +25,8 @@ export const useSaveVersion = create<{
 		field?: string,
 	) => void;
 	goTo: (target: CellTarget) => void;
+	// Once the grid has focused the cell, so a later visit does not.
+	consumeFocus: () => void;
 }>((set) => ({
 	network: null,
 	refused: {},
@@ -50,4 +52,5 @@ export const useSaveVersion = create<{
 			};
 		}),
 	goTo: (focus) => set({ network: null, focus }),
+	consumeFocus: () => set({ focus: null }),
 }));

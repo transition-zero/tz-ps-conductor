@@ -20,7 +20,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FloatingField } from "@/features/runs/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
@@ -62,10 +62,16 @@ export interface Post {
 export interface SaveFirst {
 	heading: string;
 	fields: ReactNode;
+	// The save cannot be sent; Keep editing stays available.
 	disabled: boolean;
+	// The save is in flight.
+	busy: boolean;
 	// Resolves to the version saved, or undefined when nothing was saved.
 	save: () => Promise<string | undefined>;
 	onSaveOnly: () => void;
+	// Whether the save or the solve after it is being sent.
+	onSubmittingChange: (submitting: boolean) => void;
+	onSolved: () => void;
 }
 
 export function SolveForm({
@@ -223,6 +229,20 @@ function OptionsForm({
 				const saved = await saveFirst.save();
 				if (saved === undefined) return;
 				solving = saved;
+				// What the method can run on is judged again on the version just saved.
+				try {
+					const judged = await queryClient.fetchQuery({
+						...getListNetworkMethodsQueryOptions(project, name),
+						staleTime: 0,
+					});
+					const verdict = judged.items.find(
+						(each) => each.name === value.method,
+					);
+					if (judged.version_id === saved && verdict?.is_available === false) {
+						setRefused({ method: value.method, detail: verdict.detail });
+						return;
+					}
+				} catch {}
 			} else {
 				try {
 					const fresh = await queryClient.fetchQuery(
@@ -273,7 +293,7 @@ function OptionsForm({
 				void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 				if (!isInFlight(run))
 					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-				onDone();
+				(saveFirst?.onSolved ?? onDone)();
 			} catch (error) {
 				void queryClient.invalidateQueries({
 					queryKey: latestRunQueryOptions(project, name).queryKey,
@@ -329,6 +349,10 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const onSubmittingChange = saveFirst?.onSubmittingChange;
+	useEffect(() => {
+		onSubmittingChange?.(submitting);
+	}, [submitting, onSubmittingChange]);
 	const options = optionsOf(values.method);
 	const method = methods.find((each) => each.name === values.method);
 	const layout = layOutOptions(options);
@@ -514,7 +538,7 @@ function OptionsForm({
 								type="button"
 								variant={saveFirst === undefined ? "ghost" : "outline"}
 								size="lg"
-								disabled={submitting || saveFirst?.disabled === true}
+								disabled={submitting || saveFirst?.busy === true}
 								onClick={onDone}
 							>
 								{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
