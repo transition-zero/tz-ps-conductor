@@ -1148,3 +1148,18 @@ test("a filter dropped with its bus does not come back with it", async () => {
 	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
 	expect(fadeOf("buses", "Capital")).toBe(1);
 });
+
+test("under a filter, changing tabs leaves the drawn map as it is", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+	const busesSource = () =>
+		(mapDouble.sources.get("buses") as unknown as { data: unknown }).data;
+	const before = busesSource();
+
+	// Act
+	await userEvent.click(tab(/^Generators/));
+
+	// Assert
+	expect(busesSource()).toBe(before);
+});

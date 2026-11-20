@@ -230,30 +230,50 @@ export function MapView({
 	} | null>(null);
 	const setFilter = (bus: string | null) =>
 		setChosen(bus === null ? null : { bus, at: selected });
-	if (chosen !== null) {
-		const held = network.ports.buses.some(({ name }) => name === chosen.bus);
-		const inside =
-			selection === null ||
-			atBuses(network, selection.type, new Set([chosen.bus])).has(
-				selection.name,
-			);
-		if (!held || (chosen.at !== selected && !inside)) setChosen(null);
-		else if (chosen.at !== selected) setChosen({ ...chosen, at: selected });
-	}
-	const filter = chosen?.bus ?? null;
-	const fade = useMemo(
-		() =>
-			filter !== null
-				? { lit: new Set([filter]), fade: DIM.filter, edges: true }
-				: split && type !== "buses"
-					? {
-							lit: new Set(network.ports[type].flatMap(({ buses }) => buses)),
-							fade: DIM.tab,
-							edges: false,
-						}
-					: null,
-		[network, filter, split, type],
+	const bus = chosen?.bus ?? null;
+	const held = useMemo(
+		() => bus !== null && network.ports.buses.some(({ name }) => name === bus),
+		[network, bus],
 	);
+	const filtered = useMemo(
+		() =>
+			bus === null
+				? null
+				: new Map(
+						MAP_TYPES.map((each) => [
+							each,
+							atBuses(network, each, new Set([bus])),
+						]),
+					),
+		[network, bus],
+	);
+	if (chosen !== null && !held) setChosen(null);
+	else if (chosen !== null && chosen.at !== selected)
+		setChosen(
+			selection === null || filtered?.get(selection.type)?.has(selection.name)
+				? { ...chosen, at: selected }
+				: null,
+		);
+	const filter = held ? bus : null;
+	const filterFade = useMemo(
+		() =>
+			filter === null
+				? null
+				: { lit: new Set([filter]), fade: DIM.filter, edges: true },
+		[filter],
+	);
+	const tabFade = useMemo(
+		() =>
+			split && type !== "buses"
+				? {
+						lit: new Set(network.ports[type].flatMap(({ buses }) => buses)),
+						fade: DIM.tab,
+						edges: false,
+					}
+				: null,
+		[network, split, type],
+	);
+	const fade = filterFade ?? tabFade;
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index, kindsOff, selection, fade),
 		[network, zoom, index, kindsOff, selection, fade],
@@ -414,18 +434,6 @@ export function MapView({
 	};
 	const height = useMapLayout((state) => state.height);
 	const table = useRef<PanelImperativeHandle | null>(null);
-	const filtered = useMemo(
-		() =>
-			filter === null
-				? null
-				: new Map(
-						MAP_TYPES.map((each) => [
-							each,
-							atBuses(network, each, new Set([filter])),
-						]),
-					),
-		[network, filter],
-	);
 	const chip = filter !== null && (
 		<MapFilterChip
 			bus={filter}
@@ -786,6 +794,18 @@ export function MapView({
 								</span>
 							)}
 						</div>
+						{chip && (
+							<div
+								className={cn(
+									"pointer-events-none absolute top-3 z-10 flex max-w-64 min-w-0",
+									inspecting
+										? "end-111 @max-5xl:hidden"
+										: "end-15 @max-2xl:top-17 @max-sm:max-w-40",
+								)}
+							>
+								{chip}
+							</div>
+						)}
 						<div
 							className={cn(
 								"pointer-events-none absolute top-3 z-10 flex items-start gap-2",
@@ -794,7 +814,6 @@ export function MapView({
 									: "end-3",
 							)}
 						>
-							<div className="flex max-w-64 min-w-0">{chip}</div>
 							<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
 								<Button
 									variant="ghost"
