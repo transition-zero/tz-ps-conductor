@@ -2,23 +2,37 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { editComponentsWithJson } from "@tz-ps-conductor/sdk/generated/components/components";
+import {
+	editComponentsWithFormData,
+	editComponentsWithJson,
+} from "@tz-ps-conductor/sdk/generated/components/components";
+import type {
+	ComponentBatch,
+	SeriesPatch,
+	WriteWarning,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryKey,
+	updateNetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Draft, emptyDraft, toBatch } from "@/features/drafts/draft";
-import { componentPart, type DraftRecord } from "@/features/drafts/record";
+import {
+	afterBatch,
+	componentPart,
+	seriesPart,
+} from "@/features/drafts/record";
 import { clearSaved, draftKey, followVersion } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import {
 	type BatchRefusal,
 	changeCount,
+	draftPatch,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
@@ -117,9 +131,9 @@ function SaveVersionDialogBody({
 		};
 	}, [types.data]);
 	const draft = componentPart(record);
+	const series = seriesPart(record);
 	const [typed, setTitle] = useState<string>();
-	const title =
-		typed ?? (draft === undefined ? "" : suggestTitle(draft, names));
+	const title = typed ?? suggestTitle(draft, series, names);
 	const [description, setDescription] = useState("");
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
@@ -175,9 +189,33 @@ function SaveVersionDialogBody({
 		const sent = draft ?? emptyDraft(record.baseVersion);
 		const { batch, sources } = toBatch(sent, title.trim(), description);
 		try {
-			const written = await editComponentsWithJson(project, name, batch, {
-				headers: { "If-Match": `"${record.baseVersion}"` },
-			});
+			let patch: SeriesPatch | undefined;
+			if (series !== undefined) {
+				const built = await draftPatch(
+					queryClient,
+					{ project, name, framework },
+					series,
+					draft,
+				);
+				if ("stale" in built) {
+					setOutcome({
+						kind: "failed",
+						message: t`The series changed since you drafted them, so nothing was saved. Your draft is kept.`,
+					});
+					return undefined;
+				}
+				if ("problems" in built) {
+					setOutcome({ kind: "failed", message: built.problems.join(" ") });
+					return undefined;
+				}
+				patch =
+					Object.keys(built.patch).length === 0
+						? undefined
+						: draft === undefined
+							? built.patch
+							: afterBatch(built.patch, draft);
+			}
+			const written = await send(batch, patch, record.baseVersion);
 			saved.current = written.version_id;
 			await Promise.all([
 				invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
@@ -191,14 +229,13 @@ function SaveVersionDialogBody({
 					parent_version_id: record.baseVersion,
 				});
 			}
-			const sentRecord: DraftRecord = {
-				baseVersion: record.baseVersion,
-				entries: record.entries,
-				series: {},
-			};
-			await clearSaved(project, name, sentRecord);
+			await clearSaved(project, name, record);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			const number = current.data?.version_number;
+			if (!written.created) {
+				toast.add({ title: t`Nothing changed.`, type: "success" });
+				return written.version_id;
+			}
 			toast.add({
 				title:
 					number === undefined
@@ -222,6 +259,40 @@ function SaveVersionDialogBody({
 		}
 	};
 
+	// A batch holds at least one operation, so a draft of series alone is written by
+	// the series route.
+	const send = async (
+		batch: ComponentBatch,
+		patch: SeriesPatch | undefined,
+		base: string,
+	): Promise<{
+		version_id: string;
+		created: boolean;
+		warnings: readonly WriteWarning[];
+	}> => {
+		const headers = { "If-Match": `"${base}"` };
+		if (batch.operations.length === 0) {
+			const written = await updateNetworkSeries(
+				project,
+				name,
+				patch ?? {},
+				{ title: batch.title, description: batch.description },
+				{ headers },
+			);
+			return { ...written, warnings: [] };
+		}
+		const written =
+			patch === undefined
+				? await editComponentsWithJson(project, name, batch, { headers })
+				: await editComponentsWithFormData(
+						project,
+						name,
+						{ batch, series: patch },
+						{ headers },
+					);
+		return { ...written, created: true };
+	};
+
 	const goTo = (refusal: BatchRefusal) => {
 		useSaveVersion.getState().goTo({
 			project,
@@ -243,7 +314,7 @@ function SaveVersionDialogBody({
 		busy ||
 		blank ||
 		unchangedSinceRefusal ||
-		(draft === undefined && saved.current === undefined);
+		(record === undefined && saved.current === undefined);
 	const next = current.data?.version_number;
 
 	const fields = (

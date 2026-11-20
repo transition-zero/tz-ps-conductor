@@ -157,6 +157,14 @@ msgstr "{chosen, plural, one {# set} other {# set}}"
 msgid "{compact} changes"
 msgstr "{compact} changes"
 
+#: src/features/drafts/utils.ts
+msgid "{component} {attribute} has no value at {at}."
+msgstr "{component} {attribute} has no value at {at}."
+
+#: src/features/drafts/utils.ts
+msgid "{component} is no longer in {name}."
+msgstr "{component} is no longer in {name}."
+
 #: src/features/history/compare-table.tsx
 msgid "{component}, {words}, Base: {value}"
 msgstr "{component}, {words}, Base: {value}"
@@ -298,6 +306,10 @@ msgstr "{m}m {s}s"
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
+
+#: src/features/drafts/utils.ts
+msgid "{missing, plural, one {# timestep} other {# timesteps}}"
+msgstr "{missing, plural, one {# timestep} other {# timesteps}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
@@ -1257,6 +1269,15 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
+#. placeholder {0}: first.attribute
+#: src/features/drafts/utils.ts
+msgid "edit {0} for {parts}"
+msgstr "edit {0} for {parts}"
+
+#: src/features/drafts/utils.ts
+msgid "edit {count} series"
+msgstr "edit {count} series"
+
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
@@ -2053,6 +2074,10 @@ msgid "not ticked"
 msgstr "not ticked"
 
 #: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing changed."
+msgstr "Nothing changed."
+
+#: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."
 
@@ -2757,6 +2782,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The series changed since you drafted them, so nothing was saved. Your draft is kept."
+msgstr "The series changed since you drafted them, so nothing was saved. Your draft is kept."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."

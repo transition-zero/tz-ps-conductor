@@ -1,13 +1,32 @@
-import { t } from "@lingui/core/macro";
-import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model";
+import { plural, t } from "@lingui/core/macro";
+import type { QueryClient } from "@tanstack/react-query";
+import type {
+	ExtendedFloat,
+	Error as Problem,
+	SeriesPatch,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
+} from "@/features/components/components-page";
 import {
 	currentName,
 	type Draft,
 	type DraftEntry,
+	deletedBy,
 	type EntryKey,
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
-import { changedSeries } from "@/features/drafts/series-draft";
+import {
+	type ChangedSeries,
+	changedSeries,
+	editedSeries,
+	extendedFloat,
+	fallbackOf,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
+import { readAttributeSeries } from "@/features/drafts/series-read";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -19,9 +38,42 @@ export function changeCount(record: DraftRecord | undefined): number {
 const singular = (componentType: string) =>
 	componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();
 
+function counted(
+	typeNames: ReadonlyMap<string, string>,
+	type: string,
+	count: number,
+) {
+	const componentType = typeNames.get(type);
+	return count === 1 && componentType !== undefined
+		? `1 ${singular(componentType)}`
+		: `${count} ${type.replaceAll("_", " ")}`;
+}
+
+function seriesTitle(
+	series: SeriesDraft | undefined,
+	typeNames: ReadonlyMap<string, string>,
+): string {
+	const changed = changedSeries(series);
+	const groups = new Map<string, ChangedSeries[]>();
+	for (const each of changed) {
+		const key = JSON.stringify([each.type, each.attribute]);
+		groups.set(key, [...(groups.get(key) ?? []), each]);
+	}
+	const [only] = groups.values();
+	if (only === undefined) return "";
+	const [first] = only;
+	if (groups.size === 1 && first !== undefined) {
+		const parts = counted(typeNames, first.type, only.length);
+		return t`edit ${first.attribute} for ${parts}`;
+	}
+	const count = changed.length;
+	return t`edit ${count} series`;
+}
+
 // `typeNames` maps each url token to its `component_type`.
 export function suggestTitle(
-	draft: Draft,
+	draft: Draft | undefined,
+	series: SeriesDraft | undefined,
 	typeNames: ReadonlyMap<string, string>,
 ): string {
 	const verbs: Record<DraftEntry["op"], (parts: string) => string> = {
@@ -31,21 +83,19 @@ export function suggestTitle(
 	};
 	const clauses = (["create", "update", "delete"] as const).flatMap((op) => {
 		const counts = new Map<string, number>();
-		for (const entry of draft.entries) {
+		for (const entry of draft?.entries ?? []) {
 			if (entry.op === op) {
 				counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
 			}
 		}
 		if (counts.size === 0) return [];
-		const parts = [...counts].map(([type, count]) => {
-			const componentType = typeNames.get(type);
-			return count === 1 && componentType !== undefined
-				? `1 ${singular(componentType)}`
-				: `${count} ${type.replaceAll("_", " ")}`;
-		});
+		const parts = [...counts].map(([type, count]) =>
+			counted(typeNames, type, count),
+		);
 		return [verbs[op](parts.join(", "))];
 	});
-	const title = clauses.join("; ");
+	const edited = seriesTitle(series, typeNames);
+	const title = [...clauses, ...(edited === "" ? [] : [edited])].join("; ");
 	return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
@@ -116,4 +166,112 @@ export function mapBatchProblem(
 		mapped.refusals.push({ ...found, message });
 	}
 	return mapped;
+}
+
+export type DraftPatch =
+	| { patch: SeriesPatch }
+	| { problems: string[] }
+	| { stale: true };
+
+// Keyed by the draft's keys, as the draft is; only the edited components are read.
+// Each edited series in full, since a series write replaces a series whole: the values
+// held at the draft's base, or the component's fallback where it holds none, with the
+// draft's cells over them. A component the draft creates holds nothing yet, and takes
+// its fallback from the create; one it deletes is left out. A series the edits leave
+// as held is not sent. The held values are read afresh: a cached copy can predate the
+// base, and the If-Match would not catch it.
+export async function draftPatch(
+	queryClient: QueryClient,
+	{
+		project,
+		name,
+		framework,
+	}: { project: string; name: string; framework: string },
+	draft: SeriesDraft,
+	components: Draft | undefined,
+): Promise<DraftPatch> {
+	const patch: SeriesPatch = {};
+	const problems: string[] = [];
+	const grouped = new Map<string, Map<string, ChangedSeries[]>>();
+	for (const each of changedSeries(draft)) {
+		const attributes = grouped.get(each.type) ?? new Map();
+		attributes.set(each.attribute, [
+			...(attributes.get(each.attribute) ?? []),
+			each,
+		]);
+		grouped.set(each.type, attributes);
+	}
+	for (const [type, attributes] of grouped) {
+		const [description, rows, network] = await Promise.all([
+			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
+			queryClient.fetchQuery(componentRowsQueryOptions(project, name, type)),
+			queryClient.ensureQueryData(getGetNetworkQueryOptions(project, name)),
+		]);
+		const timesteps = network.timesteps ?? [];
+		const created = new Map(
+			(components?.entries ?? []).flatMap((entry) =>
+				entry.op === "create" && entry.type === type
+					? [[entry.name, entry.body] as const]
+					: [],
+			),
+		);
+		const kept = (component: string) =>
+			components === undefined ||
+			deletedBy(components, { type, name: component }) === undefined;
+		for (const [attribute, edited] of attributes) {
+			const field = description.fields.find((item) => item.name === attribute);
+			const saved = edited
+				.map((each) => each.component)
+				.filter((component) => !created.has(component) && kept(component));
+			const held =
+				saved.length === 0
+					? undefined
+					: await readAttributeSeries(
+							{ project, network: name, type, attribute, components: saved },
+							timesteps.length,
+						);
+			if (held !== undefined && held.version_id !== draft.baseVersion) {
+				return { stale: true };
+			}
+			for (const { component, cells, values: whole } of edited) {
+				if (!kept(component)) continue;
+				const body =
+					created.get(component) ??
+					rows.items.find((row) => row.name === component);
+				if (body === undefined) {
+					problems.push(t`${component} is no longer in ${name}.`);
+					continue;
+				}
+				const before = held?.series[component];
+				const values = editedSeries(
+					whole === undefined ? before : Array.from(whole, extendedFloat),
+					held?.timesteps.length ?? timesteps.length,
+					field && fallbackOf(field, body[attribute]),
+					cells,
+				);
+				const missing = values.filter((value) => value === undefined).length;
+				if (missing > 0) {
+					const at = plural(missing, {
+						one: "# timestep",
+						other: "# timesteps",
+					});
+					problems.push(t`${component} ${attribute} has no value at ${at}.`);
+				} else if (
+					!(
+						before !== undefined &&
+						before.length === values.length &&
+						before.every((value, index) => value === values[index])
+					)
+				) {
+					const typePatch = patch[type] ?? {};
+					typePatch[attribute] = {
+						...typePatch[attribute],
+						[component]: values as ExtendedFloat[],
+					};
+					patch[type] = typePatch;
+				}
+			}
+		}
+	}
+	return problems.length > 0 ? { problems } : { patch };
 }

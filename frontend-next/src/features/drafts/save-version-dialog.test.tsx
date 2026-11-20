@@ -9,7 +9,9 @@ import type {
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
+	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
@@ -40,6 +42,7 @@ const RUNS = "*/projects/:project/networks/:name/runs";
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 2 }),
+	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 ];
 
 const GENERATORS = [
@@ -68,6 +71,20 @@ const METHODS = [
 ] as RunMethod[];
 
 const NUMBERS: Record<string, number> = { v7: 3, v8: 4 };
+const STEPS = [
+	"2026-01-01T00:00:00Z",
+	"2026-01-01T01:00:00Z",
+	"2026-01-01T02:00:00Z",
+];
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "Z1 gas",
+	patch: { p_nom: 2000 },
+	before: { p_nom: 1600 },
+};
+// The first step of Z2 wind's p_max_pu typed as 0.5.
+const SERIES = { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } };
 
 let current: string;
 let batches: { body: ComponentBatch; ifMatch: string | null }[];
@@ -89,7 +106,7 @@ beforeEach(() => {
 				framework: "pypsa",
 				version_id: current,
 				status: "not_run",
-				timesteps: [],
+				timesteps: STEPS,
 				component_counts: { generators: 2 },
 			}),
 		),
@@ -361,4 +378,142 @@ test("a refused save lists the refusal with Go to cell, which focuses the cell h
 		within(refused).getByTitle("p_nom must be at least 0 (got -5)."),
 	).toBeInTheDocument();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+// Read by hand: undici's formData() refuses the File that jsdom's realm hands it.
+async function multipart(request: Request): Promise<Record<string, string>> {
+	const boundary = /boundary=(.+)$/.exec(
+		request.headers.get("content-type") ?? "",
+	)?.[1];
+	const text = await request.text();
+	return Object.fromEntries(
+		text.split(`--${boundary}`).flatMap((part) => {
+			const name = /name="([^"]+)"/.exec(part)?.[1];
+			const body = part.split("\r\n\r\n").slice(1).join("\r\n\r\n");
+			return name === undefined ? [] : [[name, body.replace(/\r\n$/, "")]];
+		}),
+	);
+}
+
+function storeDraft(entries: unknown[]) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries,
+		series: SERIES,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler({
+			version_id: "v7",
+			timesteps: STEPS,
+			series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+		}),
+	);
+}
+
+test("a draft holding series saves them with its components, and its series part is cleared", async () => {
+	// Arrange
+	storeDraft([EDIT]);
+	const sent: { batch: unknown; series: unknown; ifMatch: string | null }[] =
+		[];
+	server.use(
+		http.post(BATCH, async ({ request }) => {
+			const parts = await multipart(request);
+			sent.push({
+				batch: JSON.parse(parts.batch ?? ""),
+				series: JSON.parse(parts.series ?? ""),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByText("2 changes")).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toEqual({
+		ifMatch: '"v7"',
+		batch: {
+			title: "Edit 1 generator; edit p_max_pu for 1 generator",
+			operations: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z1 gas",
+					body: { p_nom: 2000 },
+				},
+			],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
+	});
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a draft of series alone is saved through the series route", async () => {
+	// Arrange
+	storeDraft([]);
+	const patches: {
+		body: unknown;
+		title: string | null;
+		ifMatch: string | null;
+	}[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push({
+				body: await request.json(),
+				title: new URL(request.url).searchParams.get("title"),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "Edit p_max_pu for 1 generator",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Edit p_max_pu for 1 generator",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		body: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
+		title: "Edit p_max_pu for 1 generator",
+		ifMatch: '"v7"',
+	});
+	expect(batches).toEqual([]);
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });

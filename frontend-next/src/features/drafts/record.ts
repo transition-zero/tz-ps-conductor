@@ -287,7 +287,7 @@ function savedName(component: Draft, key: EntryKey): string | undefined {
 
 // What each series is named once the component draft is saved. A deleted component's
 // series are left out.
-function afterBatch<T>(
+export function afterBatch<T>(
 	byType: ByComponent<T>,
 	component: Draft,
 ): ByComponent<T> {
