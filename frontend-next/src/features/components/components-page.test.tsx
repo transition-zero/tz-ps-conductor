@@ -372,34 +372,6 @@ test("Advanced fields is not offered when the only type behind it is the one ope
 	).toBeNull();
 });
 
-test("Filter types lists the types whose name matches, from behind Advanced fields too, and says when none does", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByRole("heading", { level: 1, name: "Buses" });
-	const filter = typeList().getByRole("searchbox", { name: "Filter types" });
-
-	// Act
-	await userEvent.type(filter, "LINE");
-
-	// Assert
-	expect(listed()).toEqual(["Lines0", "Line types0"]);
-	expect(typeList().queryByRole("button", { name: "Branches" })).toBeNull();
-
-	// Act
-	await userEvent.clear(filter);
-	await userEvent.type(filter, "p_nom");
-
-	// Assert
-	expect(typeList().queryAllByRole("link")).toEqual([]);
-	expect(typeList().getByText("No type matches “p_nom”.")).toBeVisible();
-
-	// Act
-	await userEvent.clear(filter);
-
-	// Assert
-	expect(listed()).toContain("Carriers6");
-});
-
 test("Hide components list folds the list away until Show components list, and it stays hidden on another type", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({

@@ -7,7 +7,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
-import { typeLabel } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export interface ListedType {
@@ -105,27 +104,6 @@ export function typeSections(
 		sections,
 		hides: ordered.some(({ url_token }) => !unfolded.has(url_token)),
 	};
-}
-
-export function matchingTypes(
-	declared: readonly ComponentTypeSummary[],
-	counts: Readonly<Record<string, number>>,
-	query: string,
-): ListedType[] {
-	const words = query.trim().toLowerCase();
-	return inListOrder(declared)
-		.filter(
-			({ url_token }) =>
-				url_token.includes(words) ||
-				typeLabel(url_token).toLowerCase().includes(words),
-		)
-		.map(({ url_token, display }) => ({
-			token: url_token,
-			glyph: display.glyph,
-			count: counts[url_token] ?? 0,
-			advanced: false,
-			children: [],
-		}));
 }
 
 // The first type the network holds, else the first one listed.

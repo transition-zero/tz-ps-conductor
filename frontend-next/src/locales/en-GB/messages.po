@@ -1228,10 +1228,6 @@ msgstr "Field"
 msgid "Filter input"
 msgstr "Filter input"
 
-#: src/features/components/type-list.tsx
-msgid "Filter types"
-msgstr "Filter types"
-
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
 msgstr "Filter versions"
@@ -1740,10 +1736,6 @@ msgstr "No snapshot matches."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
-
-#: src/features/components/type-list.tsx
-msgid "No type matches “{typed}”."
-msgstr "No type matches “{typed}”."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
