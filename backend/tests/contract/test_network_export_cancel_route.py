@@ -9,12 +9,11 @@ from dataclasses import dataclass, field
 import pytest
 from dbos import WorkflowStatusString
 from fastapi.testclient import TestClient
-from tz_ps_http.routes import get_export_executor_dependency
 from tz_ps_models import ObjectKey
 from tz_ps_ports import SolveCancellation, SolveCancelledError
 from tz_ps_runner import ExportFileRecord, LocalProcessExporter
 
-from tests.support.api_client import build_client, create_project
+from tests.support.api_client import build_client, create_project, set_export_executor
 from tests.support.file_transfers import (
     NETCDF_MEDIA_TYPE,
     HeldExports,
@@ -66,7 +65,8 @@ def held_exports() -> HeldExports:
 @pytest.fixture
 def held_client(held_exports: HeldExports) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        client = build_client(stack, {get_export_executor_dependency: lambda: held_exports})
+        client = build_client(stack)
+        set_export_executor(stack.enter_context(pytest.MonkeyPatch.context()), held_exports)
         create_project(client)
         import_file(client, _NETWORK)
         yield client
