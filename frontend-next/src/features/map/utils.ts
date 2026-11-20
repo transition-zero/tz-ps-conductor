@@ -44,12 +44,11 @@ type Group = {
 	glyph: string;
 	color: string | null;
 	outline: boolean;
-	count: number;
 	scale: "power" | "demand" | "energy";
-	value: number;
 };
 
-type Marker = Omit<Group, "scale" | "value"> & {
+type Marker = Omit<Group, "scale"> & {
+	count: number;
 	label: string;
 	size: number;
 	offsetXInIconUnits: number;
@@ -388,8 +387,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			groups.set(spot, bySpot);
 			const seen = bySpot.get(key);
 			if (seen) {
-				seen.count += 1;
-				seen.value += value;
 				members.get(id)?.members.push(member);
 				return;
 			}
@@ -399,8 +396,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 				bus: spot.id,
 				glyph,
 				scale,
-				value,
-				count: 1,
 				outline: scale === "energy",
 				color: carrier === null ? null : (carriers.get(carrier)?.color ?? null),
 			});
@@ -412,25 +407,29 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	add("storage_unit", storage_units, storage_units.p_nom);
 	add("store", stores, stores.e_nom);
 
+	const held = (id: string) => members.get(id)?.members ?? [];
+	const heldValue = (id: string) =>
+		held(id).reduce((sum, member) => sum + member.value, 0);
 	const all = [...groups.values()].flatMap((bySpot) => [...bySpot.values()]);
 	const largest = new Map<Group["scale"], number>();
 	for (const group of all)
 		largest.set(
 			group.scale,
-			Math.max(largest.get(group.scale) ?? 0, group.value),
+			Math.max(largest.get(group.scale) ?? 0, heldValue(group.id)),
 		);
 	const markers: Feature<Point, Marker>[] = [];
 	for (const spot of spots.values()) {
 		const sized = [...(groups.get(spot)?.values() ?? [])].map(
-			({ scale, value, ...marker }) => {
+			({ scale, ...marker }) => {
 				const max = largest.get(scale) ?? 0;
 				const size =
 					max > 0
 						? MARKER_PX.min +
 							(MARKER_PX.max - MARKER_PX.min) *
-								Math.sqrt(Math.max(0, value) / max)
+								Math.sqrt(Math.max(0, heldValue(marker.id)) / max)
 						: MARKER_PX.min;
-				return { ...marker, size, label: format.count(marker.count) };
+				const count = held(marker.id).length;
+				return { ...marker, count, size, label: format.count(count) };
 			},
 		);
 		const orbit =
