@@ -342,6 +342,26 @@ test("a basemap that fails to load leaves the network on a plain background with
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
 
+test("a device without WebGL2 says it can't draw the map, with no Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const error = Object.assign(new Error("WebGL2 is required"), {
+		name: "GPUInitializationError",
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByText("This device can't draw the map")).toBeVisible();
+	expect(screen.getByText(/hardware acceleration/)).toBeVisible();
+	expect(screen.queryByTestId("map")).toBeNull();
+	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 test("Retry mounts the basemap again", async () => {
 	// Arrange
 	serveMap(AURELIA);

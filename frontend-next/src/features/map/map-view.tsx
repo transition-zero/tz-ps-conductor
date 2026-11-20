@@ -35,6 +35,7 @@ import tzIcon from "@/features/shell/tz-icon.svg";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import {
 	LocateFixedIcon,
 	Maximize2Icon,
@@ -103,6 +104,7 @@ export function MapView({
 		failed: false,
 	});
 	const [full, setFull] = useState(false);
+	const [noWebGL, setNoWebGL] = useState(false);
 	const section = useRef<HTMLElement | null>(null);
 	const trigger = useRef<HTMLButtonElement | null>(null);
 	const enterFull = () => {
@@ -141,6 +143,17 @@ export function MapView({
 	const bounds = drawn.bounds ?? undefined;
 	const hidden = drawn.hidden;
 
+	if (noWebGL)
+		return (
+			<Empty className="pb-24">
+				<EmptyHeader>
+					<EmptyTitle>{t`This device can't draw the map`}</EmptyTitle>
+					<EmptyDescription>
+						{t`Turn on hardware acceleration in your browser's settings, then reload the page.`}
+					</EmptyDescription>
+				</EmptyHeader>
+			</Empty>
+		);
 	return (
 		<section
 			ref={section}
@@ -208,7 +221,11 @@ export function MapView({
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-					onError={() => {
+					onError={(event) => {
+						if (event.error?.name === "GPUInitializationError") {
+							setNoWebGL(true);
+							return;
+						}
 						if (basemap.loaded || basemap.failed) return;
 						if (section.current?.contains(document.activeElement))
 							section.current.focus();
