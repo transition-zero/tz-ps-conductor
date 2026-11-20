@@ -70,7 +70,13 @@ export function MapLayers({
 			["case", SELECTED, ink.selected, ink.halo],
 		],
 		"icon-size": ["/", ["get", "size"], GLYPH_PX],
-		"icon-offset": ["get", "offset"],
+		"icon-offset": [
+			"semiliteral",
+			[
+				["number", ["get", "offsetXInIconUnits"]],
+				["number", ["get", "offsetYInIconUnits"]],
+			],
+		],
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
@@ -102,7 +108,7 @@ export function MapLayers({
 						"line-color": ink.foreground,
 						"line-opacity": ["case", SELECTED, 0, ["*", 0.32, FADE]],
 						"line-width": ["get", "width"],
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 				<Layer
@@ -111,7 +117,7 @@ export function MapLayers({
 					paint={{
 						"line-opacity": 0,
 						"line-width": HIT_PX,
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>
@@ -123,7 +129,7 @@ export function MapLayers({
 						"line-color": ink.link,
 						"line-opacity": ["case", SELECTED, 0, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 						"line-dasharray": [3, 2.5],
 					}}
 				/>
@@ -133,7 +139,7 @@ export function MapLayers({
 					paint={{
 						"line-opacity": 0,
 						"line-width": HIT_PX,
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>
@@ -145,7 +151,13 @@ export function MapLayers({
 					layout={{
 						"icon-image": fill("transformer", ink.transformer),
 						"icon-size": TRANSFORMER_PX / GLYPH_PX,
-						"icon-offset": ["get", "offset"],
+						"icon-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "offsetXInIconUnits"]],
+								["number", ["get", "offsetYInIconUnits"]],
+							],
+						],
 						"icon-rotation-alignment": "viewport",
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
@@ -160,7 +172,13 @@ export function MapLayers({
 						"icon-image": fill("arrow", ink.link),
 						"icon-size": ARROW_PX / GLYPH_PX,
 						"icon-rotate": ["get", "rotate"],
-						"icon-offset": ["get", "offset"],
+						"icon-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "offsetXInIconUnits"]],
+								["number", ["get", "offsetYInIconUnits"]],
+							],
+						],
 						"icon-rotation-alignment": "map",
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
@@ -240,7 +258,13 @@ export function MapLayers({
 						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": BADGE_TEXT_PX,
-						"text-offset": ["get", "badge"],
+						"text-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "badgeXInEms"]],
+								["number", ["get", "badgeYInEms"]],
+							],
+						],
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
 					}}
@@ -287,7 +311,7 @@ export function MapLayers({
 					"line-color": ink.selected,
 					"line-opacity": ["*", 0.2, FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
-					"line-offset": ["get", "offset"],
+					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
@@ -300,7 +324,7 @@ export function MapLayers({
 					"line-color": ink.selected,
 					"line-opacity": FADE,
 					"line-width": ["get", "width"],
-					"line-offset": ["get", "offset"],
+					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
@@ -312,7 +336,7 @@ export function MapLayers({
 					"line-color": ink.selected,
 					"line-opacity": ["*", 0.2, FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
-					"line-offset": ["get", "offset"],
+					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
@@ -324,27 +348,8 @@ export function MapLayers({
 					"line-color": ink.selected,
 					"line-opacity": FADE,
 					"line-width": ["get", "width"],
-					"line-offset": ["get", "offset"],
+					"line-offset": ["get", "offsetInPixels"],
 					"line-dasharray": [3, 2.5],
-				}}
-			/>
-			<Layer
-				id="bus-kept-dots"
-				source="buses"
-				type="circle"
-				filter={[
-					"all",
-					["get", "shown"],
-					["get", "kept"],
-					["!", ["get", "full"]],
-				]}
-				paint={{
-					"circle-radius": DOT_PX / 2,
-					"circle-opacity": FADE,
-					"circle-stroke-opacity": FADE,
-					"circle-color": ink.muted,
-					"circle-stroke-color": ink.halo,
-					"circle-stroke-width": DOT_PX * 0.175,
 				}}
 			/>
 			<Layer
@@ -394,7 +399,13 @@ export function MapLayers({
 				layout={{
 					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
 					"icon-size": ["/", ["+", ["get", "size"], RING_PX * 2], GLYPH_PX],
-					"icon-offset": ["get", "ring"],
+					"icon-offset": [
+						"semiliteral",
+						[
+							["number", ["get", "ringXInIconUnits"]],
+							["number", ["get", "ringYInIconUnits"]],
+						],
+					],
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}

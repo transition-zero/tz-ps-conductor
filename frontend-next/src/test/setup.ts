@@ -18,7 +18,6 @@ vi.mock("zustand", async () => ({
 	...(await import("@/test/zustand")),
 }));
 
-// MapLibre needs WebGL, which jsdom lacks.
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
 beforeAll(() => {

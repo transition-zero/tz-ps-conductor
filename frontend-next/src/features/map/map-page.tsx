@@ -33,8 +33,6 @@ export function MapPage({
 	const map = useQuery({
 		...options,
 		enabled: version !== undefined || network.data !== undefined,
-		// Only on the current version's route, and only from the same network: an
-		// earlier version or another network must not open fitted to this one.
 		placeholderData: (previous, query) =>
 			version === undefined && query?.queryKey[0] === options.queryKey[0]
 				? keepPreviousData(previous)

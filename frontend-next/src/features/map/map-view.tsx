@@ -77,7 +77,6 @@ import {
 } from "@/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
-// MapLibre finds its worker beside its own module, which Vite's bundles move.
 const mapLib = import("maplibre-gl").then((lib) => {
 	lib.setWorkerUrl(workerUrl);
 	return lib;
@@ -123,18 +122,18 @@ const HOVER_AS = new Map([
 	["link-selection", "link-hits"],
 	["link-selected", "link-hits"],
 	["bus-kept", "buses"],
-	["bus-kept-dots", "bus-dots"],
 	["bus-selection", "buses"],
 	["markers-selected", "markers"],
 ]);
-const ON_TOP = [
+const ABOVE_BUBBLES = new Set([
 	"branch-selection",
 	"link-selection",
 	"bus-kept",
-	"bus-kept-dots",
 	"bus-selection",
 	"markers-selected",
-];
+	"branch-selected",
+	"link-selected",
+]);
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
@@ -151,27 +150,46 @@ const CLICKABLE = new Set([
 	"branch-hits",
 	"link-hits",
 ]);
-const SELECTABLE = INTERACTIVE.filter(
-	(id) => CLICKABLE.has(HOVER_AS.get(id) ?? id) && id !== "bubbles",
-);
 
-function readHits(
-	network: ReturnType<typeof drawNetwork>,
-	drawn: ReturnType<typeof drawZoom>,
-	features: MapGeoJSONFeature[],
-) {
-	const hits = features
-		.map(({ layer, properties }) => ({
-			band: BANDS.has(layer.id),
-			layer: HOVER_AS.get(layer.id) ?? layer.id,
-			properties,
-		}))
-		.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
+type Hit = {
+	above: boolean;
+	band: boolean;
+	layer: string;
+	properties: Record<string, unknown>;
+	feature: MapGeoJSONFeature;
+};
+
+function pick(hits: Hit[]) {
 	return (
 		hits.find(({ layer }) => POINTS.has(layer)) ??
 		hits.find(({ band }) => !band) ??
 		hits[0]
 	);
+}
+
+function readHits(
+	network: ReturnType<typeof drawNetwork>,
+	drawn: ReturnType<typeof drawZoom>,
+	features: MapGeoJSONFeature[],
+	staleBubbles = false,
+) {
+	const hits = features
+		.map((feature) => ({
+			above: ABOVE_BUBBLES.has(feature.layer.id),
+			band: BANDS.has(feature.layer.id),
+			layer: HOVER_AS.get(feature.layer.id) ?? feature.layer.id,
+			properties: feature.properties,
+			feature,
+		}))
+		.filter(
+			(hit) =>
+				(staleBubbles && hit.layer === "bubbles") ||
+				holds(network, drawn, hit.layer, hit.properties),
+		);
+	const bubble = hits.find(({ layer }) => layer === "bubbles");
+	return bubble
+		? (pick(hits.filter(({ above }) => above)) ?? bubble)
+		: pick(hits);
 }
 
 export function MapView({
@@ -342,22 +360,20 @@ export function MapView({
 		| null => {
 		const ref = map.current;
 		if (ref === null) return null;
-		const query = (layers: string[]) => {
-			const present = layers.filter((id) => ref.getLayer(id));
-			return present.length === 0
-				? []
-				: ref.queryRenderedFeatures(point, { layers: present });
-		};
-		const top = readHits(network, drawn, query(ON_TOP));
-		const [bubble] = top ? [] : query(["bubbles"]);
-		if (bubble) return { bubble };
-		const hit = readHits(
-			network,
-			drawn,
-			query([...new Set([...ON_TOP, ...SELECTABLE, "merged-hits"])]),
-		);
-		if (hit?.layer === "merged-hits") return { merged: true };
-		return hit ? { hit } : null;
+		const present = INTERACTIVE.filter((id) => ref.getLayer(id));
+		const hit =
+			present.length === 0
+				? undefined
+				: readHits(
+						network,
+						drawn,
+						ref.queryRenderedFeatures(point, { layers: present }),
+						true,
+					);
+		if (hit === undefined) return null;
+		if (hit.layer === "bubbles") return { bubble: hit.feature };
+		if (hit.layer === "merged-hits") return { merged: true };
+		return { hit };
 	};
 	const spotOf = (hit: {
 		layer: string;
@@ -388,6 +404,7 @@ export function MapView({
 				project,
 				name,
 				version,
+				pinned,
 				type: next.type,
 				component: next.name,
 				container: pane.current,
@@ -580,7 +597,6 @@ export function MapView({
 									}}
 									initialViewState={{
 										bounds,
-										// A getter, read when the map is built: by then the pane has its size.
 										get fitBoundsOptions() {
 											return fitOptions();
 										},
@@ -681,11 +697,12 @@ export function MapView({
 										else inspect(next);
 									}}
 									onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-									onError={() =>
-										setBasemap((was) =>
-											was.loaded || was.failed ? was : { ...was, failed: true },
-										)
-									}
+									onError={() => {
+										if (basemap.loaded || basemap.failed) return;
+										if (section.current?.contains(document.activeElement))
+											section.current.focus();
+										setBasemap((was) => ({ ...was, failed: true }));
+									}}
 								>
 									<AttributionControl position="bottom-left" compact />
 									<MapLayers drawn={drawn} ink={readInk()} />
@@ -900,30 +917,30 @@ export function MapViewBar({
 	const { t } = useLingui();
 	return (
 		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
-			<Link
-				to="/"
-				aria-label={t`Conductor`}
-				className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
-			>
-				<img
-					src={tzIcon}
-					alt=""
-					className="size-5.5 dark:brightness-0 dark:invert"
-				/>
-			</Link>
-			<ProjectCrumb project={project} inNetwork container={container} />
-			<NetworkCrumb project={project} name={name} container={container} />
-			<VersionBadge project={project} name={name} container={container} />
-			<span aria-hidden className="text-xl font-extralight text-border-strong">
-				/
-			</span>
-			<span className="px-2.5 text-sm font-medium">{t`Map`}</span>
-			<Button
-				variant="ghost"
-				className="ms-auto"
-				title={t`Exit full view (Esc)`}
-				onClick={onExit}
-			>
+			<div className="flex min-w-0 flex-1 items-center gap-2">
+				<Link
+					to="/"
+					aria-label={t`Conductor`}
+					className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
+				>
+					<img
+						src={tzIcon}
+						alt=""
+						className="size-5.5 dark:brightness-0 dark:invert"
+					/>
+				</Link>
+				<ProjectCrumb project={project} inNetwork container={container} />
+				<NetworkCrumb project={project} name={name} container={container} />
+				<VersionBadge project={project} name={name} container={container} />
+				<span
+					aria-hidden
+					className="shrink-0 text-xl font-extralight text-border-strong"
+				>
+					/
+				</span>
+				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
+			</div>
+			<Button variant="ghost" title={t`Exit full view (Esc)`} onClick={onExit}>
 				<Minimize2Icon />
 				{t`Exit full view`}
 			</Button>

@@ -5,7 +5,7 @@ import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
-	type FieldDescription,
+	type ComponentTypeDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -58,8 +58,17 @@ function isSet(value: unknown) {
 	return value !== undefined && value !== null;
 }
 
-function rowsOf(fields: FieldDescription[], body: ComponentBody): Row[] {
+function rowsOf(
+	{ fields, port_families: families }: ComponentTypeDescription,
+	body: ComponentBody,
+): Row[] {
 	const inputs = fields.filter((field) => !field.is_output);
+	const baseOf = (key: string) => {
+		const family = families.find(({ pattern }) =>
+			new RegExp(pattern).test(key),
+		);
+		return fields.find((field) => field.name === family?.base);
+	};
 	const known = new Set(fields.map((field) => field.name));
 	return [
 		...inputs.map((field) => ({
@@ -78,17 +87,24 @@ function rowsOf(fields: FieldDescription[], body: ComponentBody): Row[] {
 		})),
 		...Object.keys(body)
 			.filter((key) => !NOT_ATTRIBUTES.has(key) && !known.has(key))
-			.map((key) => ({
-				name: key,
-				label: key,
-				unit: null,
-				bool: typeof body[key] === "boolean",
-				numeric: typeof body[key] === "number",
-				value: body[key],
-				fallback: null,
-				group: null,
-				usual: true,
-			})),
+			.map((key) => {
+				const base = baseOf(key);
+				return {
+					name: key,
+					label: key,
+					unit: base?.unit ?? null,
+					bool: base
+						? base.value_type === "bool"
+						: typeof body[key] === "boolean",
+					numeric: base
+						? base.value_type === "float" || base.value_type === "int"
+						: typeof body[key] === "number",
+					value: body[key],
+					fallback: null,
+					group: null,
+					usual: true,
+				};
+			}),
 	];
 }
 
@@ -111,11 +127,13 @@ export function ComponentInspectorPanel({
 }) {
 	const { t } = useLingui();
 	const title = useId();
-	const rows = useQuery(
-		getListComponentsQueryOptions(target.project, target.name, target.type, {
+	const rows = useQuery({
+		...getListComponentsQueryOptions(target.project, target.name, target.type, {
 			version: target.version,
 		}),
-	);
+		staleTime: "static",
+		gcTime: Number.POSITIVE_INFINITY,
+	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
@@ -140,8 +158,7 @@ export function ComponentInspectorPanel({
 	if (isApiNotFound(rows.error)) throw notFound();
 	const error = rows.error ?? description.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
-	const listed =
-		body && description.data ? rowsOf(description.data.fields, body) : [];
+	const listed = body && description.data ? rowsOf(description.data, body) : [];
 	const rest = listed.filter((row) => !row.usual).length;
 
 	let content: React.ReactNode;
