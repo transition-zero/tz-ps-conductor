@@ -955,18 +955,17 @@ test("Tab from the inspector's last control stays inside Full view", async () =>
 	// Arrange
 	const panel = await inspectInFullView();
 	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
-	const focusable = [
-		...dialog.querySelectorAll<HTMLElement>("button, input, a[href]"),
-	];
-	const last = focusable.at(-1);
-	expect(panel).toContainElement(last ?? null);
+	const last = [
+		...panel.querySelectorAll<HTMLElement>("button, input, a[href]"),
+	].at(-1);
 	last?.focus();
 
 	// Act
 	await userEvent.tab();
 
 	// Assert
-	expect(document.activeElement).toBe(focusable[0]);
+	expect(document.activeElement).not.toBe(last);
+	expect(dialog).toContainElement(document.activeElement as HTMLElement);
 });
 
 test("a selected generator at a crowded bus draws that bus in full, with its marker", async () => {

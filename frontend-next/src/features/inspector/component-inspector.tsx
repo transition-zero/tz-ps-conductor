@@ -15,6 +15,7 @@ import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
+import { useShownValue } from "@/features/inspector/use-shown-value";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound } from "@/lib/errors";
@@ -107,7 +108,7 @@ export function ComponentInspectorPanel({
 }: {
 	target: InspectorTarget;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const title = useId();
 	const rows = useQuery(
 		getListComponentsQueryOptions(target.project, target.name, target.type, {
@@ -148,22 +149,7 @@ export function ComponentInspectorPanel({
 		spores: t`SPORES`,
 		results: t`Results`,
 	};
-	const shown = (value: unknown, numeric: boolean) => {
-		if (!isSet(value)) return "";
-		if (typeof value === "number")
-			return i18n.number(value, { maximumSignificantDigits: 15 });
-		if (
-			numeric &&
-			(value === "Infinity" || value === "-Infinity" || value === "NaN")
-		)
-			return i18n.number(Number(value));
-		if (typeof value === "object")
-			return t`Curve · ${plural(Object.keys(value as object).length, {
-				one: "# point",
-				other: "# points",
-			})}`;
-		return String(value);
-	};
+	const shown = useShownValue();
 
 	if (isApiNotFound(rows.error)) throw notFound();
 	const error = rows.error ?? description.error;

@@ -21,6 +21,7 @@ import {
 	PARALLEL_GAP_PX,
 	RING_PX,
 	SMALL_NETWORK_BUSES,
+	TABLE_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import { GLYPHS } from "@/features/networks/constants";
@@ -115,6 +116,12 @@ export function followSelection(
 		if (inside) target.returnFocus.focus();
 	} else if (next.type !== target.type || next.name !== target.component)
 		open({ ...target, type: next.type, component: next.name });
+}
+
+export function settleTable(px: number) {
+	return px < TABLE_PX.close
+		? { split: false, height: TABLE_PX.default }
+		: { height: px };
 }
 
 // The design's padding, shrunk in a pane too small to hold it.

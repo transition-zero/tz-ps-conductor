@@ -12,6 +12,8 @@ import {
 import type { PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import type { PanelImperativeHandle } from "react-resizable-panels";
+import type { DataGridHandle } from "@/components/data-grid";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
@@ -20,12 +22,17 @@ import {
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
 	type MapKind,
+	type MapType,
+	TABLE_MAX,
+	TABLE_PX,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import { MapLegend } from "@/features/map/map-legend";
 import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
+import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
+import { useMapLayout } from "@/features/map/use-map-layout";
 import {
 	clusterIndex,
 	drawGlyph,
@@ -37,6 +44,7 @@ import {
 	type Selection,
 	selectedBuses,
 	selectionOf,
+	settleTable,
 } from "@/features/map/utils";
 import {
 	NetworkCrumb,
@@ -56,6 +64,12 @@ import {
 	MinusIcon,
 	PlusIcon,
 } from "@/ui/icons";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@/ui/resizable";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 // MapLibre finds its worker beside its own module, which Vite's bundles move.
 const mapLib = import("maplibre-gl").then((lib) => {
@@ -363,6 +377,53 @@ export function MapView({
 		);
 		return selection && { at, kind: "component", selection };
 	};
+	const split = useMapLayout((state) => state.split);
+	const height = useMapLayout((state) => state.height);
+	const table = useRef<PanelImperativeHandle | null>(null);
+	const grid = useRef<DataGridHandle | null>(null);
+	const [type, setType] = useState<MapType>("buses");
+	const showType = (next: MapType) => {
+		setType(next);
+		useMapLayout.setState({ split: true });
+	};
+	const fly = (next: Selection) => {
+		useInspector.getState().close();
+		onSelect(`${next.type}/${next.name}`);
+		const buses = selectedBuses(network, next);
+		const points = network.spots
+			.filter((spot) => spot.names.some((bus) => buses.has(bus)))
+			.map((spot) => spot.at);
+		const ref = map.current;
+		if (ref === null || points.length === 0) return;
+		const xs = points.map(([x]) => x);
+		const ys = points.map(([, y]) => y);
+		ref.fitBounds(
+			[
+				[Math.min(...xs), Math.min(...ys)],
+				[Math.max(...xs), Math.max(...ys)],
+			],
+			{ ...fitOptions(), maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()) },
+		);
+	};
+	const mapTable = (open: boolean) => (
+		<MapTable
+			counts={network.counts}
+			project={project}
+			name={name}
+			version={version}
+			pinned={pinned}
+			open={open}
+			type={type}
+			picked={selection?.type === type ? selection.name : null}
+			grid={grid}
+			container={section}
+			onType={showType}
+			onOpen={() => useMapLayout.setState({ split: true })}
+			onClose={() => useMapLayout.setState({ split: false })}
+			onFly={fly}
+			onInspect={inspect}
+		/>
+	);
 	const bounds = network.bounds ?? undefined;
 	const unplotted = network.hidden;
 
@@ -393,261 +454,329 @@ export function MapView({
 					onExit={exitFull}
 				/>
 			)}
-			<div
-				ref={pane}
-				className={cn("@container relative flex-1", full && "border-t")}
+			<ResizablePanelGroup
+				orientation="vertical"
+				className={cn("min-h-0 flex-1", full && "border-t")}
+				onLayoutChanged={(_, meta) => {
+					const size = table.current?.getSize().inPixels;
+					if (meta.isUserInteraction && size !== undefined)
+						useMapLayout.setState(settleTable(size));
+				}}
 			>
-				<ContextMenu
-					open={menu.open}
-					onOpenChange={(open, details) => {
-						if (!open) setMenu((was) => ({ ...was, open: false }));
-						else {
-							const touch = details.event && "touches" in details.event;
-							const target =
-								touch && moved.current ? null : menuAt(details.event);
-							if (target) setMenu({ open: true, target });
-						}
-					}}
-				>
-					<ContextMenuTrigger
-						render={<div className="absolute inset-0" />}
-						onTouchStart={() => {
-							moved.current = false;
-						}}
-					>
-						<MapLibre
-							key={`${basemap.attempt}:${basemap.failed}`}
-							ref={attach}
-							mapLib={mapLib}
-							mapStyle={
-								basemap.failed
-									? BASEMAP_FALLBACK
-									: BASEMAP_STYLE[dark ? "dark" : "light"]
-							}
-							locale={{
-								"Map.Title": t`Map`,
-								"AttributionControl.ToggleAttribution": t`Toggle attribution`,
-								"AttributionControl.MapFeedback": t`Map feedback`,
-							}}
-							initialViewState={{
-								bounds,
-								// A getter, read when the map is built: by then the pane has its size.
-								get fitBoundsOptions() {
-									return fitOptions();
-								},
-							}}
-							maxZoom={MAX_ZOOM}
-							maxPitch={0}
-							dragRotate={false}
-							touchPitch={false}
-							attributionControl={false}
-							style={{ position: "absolute", inset: 0 }}
-							interactiveLayerIds={INTERACTIVE}
-							cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
-							onMouseMove={(event) => {
-								pointer.current = event.point;
-								if (event.originalEvent.buttons !== 0) setHover(null);
-								else hoverAt(event.point, event.features ?? []);
-							}}
-							onMouseDown={() => setHover(null)}
-							onMouseUp={(event) => {
-								pointer.current = event.point;
-							}}
-							onMouseOut={() => {
-								pointer.current = null;
-								setHover(null);
-							}}
-							onMoveStart={() => {
-								moved.current = true;
-								setHover(null);
-							}}
-							onIdle={() => {
-								const open = useInspector.getState().target;
-								if (
-									open?.project === project &&
-									open.name === name &&
-									open.version !== version
-								)
-									openInspector({ ...open, version });
-								const ref = map.current;
-								if (pointer.current === null || ref === null) return;
-								hoverAt(
-									pointer.current,
-									ref.queryRenderedFeatures(pointer.current, {
-										layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
-									}),
-								);
-							}}
-							onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
-							onClick={(event) => {
-								const picked = pickAt(event.point);
-								if (picked === null) {
-									if (selected !== undefined) onSelect(undefined);
-									return;
+				<ResizablePanel id="map-pane" className="flex">
+					<div ref={pane} className="@container relative flex-1">
+						<ContextMenu
+							open={menu.open}
+							onOpenChange={(open, details) => {
+								if (!open) setMenu((was) => ({ ...was, open: false }));
+								else {
+									const touch = details.event && "touches" in details.event;
+									const target =
+										touch && moved.current ? null : menuAt(details.event);
+									if (target) setMenu({ open: true, target });
 								}
-								if ("merged" in picked) return;
-								if ("bubble" in picked) {
-									zoomInto(picked.bubble);
-									return;
-								}
-								const spot = spotOf(picked.hit);
-								if (spot && spot.names.length > 1) {
-									const rect = map.current
-										?.getContainer()
-										.getBoundingClientRect();
-									setMenu({
-										open: true,
-										target: {
-											at: {
-												x: (rect?.left ?? 0) + event.point.x,
-												y: (rect?.top ?? 0) + event.point.y,
-											},
-											kind: "spot",
-											names: spot.names,
-											title: network.format.buses(spot.names.length),
-										},
-									});
-									return;
-								}
-								const next = selectionOf(
-									network,
-									picked.hit.layer,
-									picked.hit.properties,
-								);
-								if (next === null) return;
-								const open = useInspector.getState().target;
-								const inspected =
-									open?.project === project &&
-									open.name === name &&
-									open.type === next.type &&
-									open.component === next.name;
-								if (`${next.type}/${next.name}` === selected && inspected)
-									onSelect(undefined);
-								else inspect(next);
 							}}
-							onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-							onError={() =>
-								setBasemap((was) =>
-									was.loaded || was.failed ? was : { ...was, failed: true },
-								)
-							}
 						>
-							<AttributionControl position="bottom-left" compact />
-							<MapLayers drawn={drawn} ink={readInk()} />
-						</MapLibre>
-					</ContextMenuTrigger>
-					<MapMenu
-						menu={menu.target}
-						finalFocus={() =>
-							useInspector
-								.getState()
-								.target?.container.querySelector<HTMLElement>("aside") ??
-							section.current
-						}
-						container={section}
-						project={project}
-						name={name}
-						version={pinned}
-						onInspect={inspect}
-						onSelect={(next) => {
-							useInspector.getState().close();
-							onSelect(`${next.type}/${next.name}`);
-						}}
-					/>
-				</ContextMenu>
-				{live && <MapTooltip hover={live} network={network} index={index} />}
-				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
-					<ShowOnMap
-						hidden={kindsOff}
-						onHiddenChange={setKindsOff}
-						container={section}
-					/>
-					<MapLegend network={network} container={section} />
-					<Button
-						ref={trigger}
-						variant="ghost"
-						size="icon-lg"
-						aria-label={t`Full view`}
-						title={full ? t`Exit full view` : t`Full view`}
-						aria-hidden={full || undefined}
-						tabIndex={full ? -1 : undefined}
-						onClick={full ? exitFull : enterFull}
-					>
-						{full ? <Minimize2Icon /> : <Maximize2Icon />}
-					</Button>
-				</div>
-				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
-					<p role="status" className="sr-only">
-						{basemap.failed && t`Map tiles didn't load`}
-					</p>
-					{basemap.failed && (
-						<span className={cn(PILL, "ps-3.5 pe-1.5")}>
-							<span aria-hidden>{t`Map tiles didn't load`}</span>
-							<Button
-								variant="ghost"
-								size="sm"
-								className="rounded-full"
-								onClick={() => {
-									section.current?.focus();
-									setBasemap((was) => ({
-										attempt: was.attempt + 1,
-										loaded: false,
-										failed: false,
-									}));
+							<ContextMenuTrigger
+								render={<div className="absolute inset-0" />}
+								onTouchStart={() => {
+									moved.current = false;
 								}}
 							>
-								{t`Retry`}
+								<MapLibre
+									key={`${basemap.attempt}:${basemap.failed}`}
+									ref={attach}
+									mapLib={mapLib}
+									mapStyle={
+										basemap.failed
+											? BASEMAP_FALLBACK
+											: BASEMAP_STYLE[dark ? "dark" : "light"]
+									}
+									locale={{
+										"Map.Title": t`Map`,
+										"AttributionControl.ToggleAttribution": t`Toggle attribution`,
+										"AttributionControl.MapFeedback": t`Map feedback`,
+									}}
+									initialViewState={{
+										bounds,
+										// A getter, read when the map is built: by then the pane has its size.
+										get fitBoundsOptions() {
+											return fitOptions();
+										},
+									}}
+									maxZoom={MAX_ZOOM}
+									maxPitch={0}
+									dragRotate={false}
+									touchPitch={false}
+									attributionControl={false}
+									style={{ position: "absolute", inset: 0 }}
+									interactiveLayerIds={INTERACTIVE}
+									cursor={
+										live && CLICKABLE.has(live.layer) ? "pointer" : undefined
+									}
+									onMouseMove={(event) => {
+										pointer.current = event.point;
+										if (event.originalEvent.buttons !== 0) setHover(null);
+										else hoverAt(event.point, event.features ?? []);
+									}}
+									onMouseDown={() => setHover(null)}
+									onMouseUp={(event) => {
+										pointer.current = event.point;
+									}}
+									onMouseOut={() => {
+										pointer.current = null;
+										setHover(null);
+									}}
+									onMoveStart={() => {
+										moved.current = true;
+										setHover(null);
+									}}
+									onIdle={() => {
+										const open = useInspector.getState().target;
+										if (
+											open?.project === project &&
+											open.name === name &&
+											open.version !== version
+										)
+											openInspector({ ...open, version });
+										const ref = map.current;
+										if (pointer.current === null || ref === null) return;
+										hoverAt(
+											pointer.current,
+											ref.queryRenderedFeatures(pointer.current, {
+												layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+											}),
+										);
+									}}
+									onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
+									onClick={(event) => {
+										const picked = pickAt(event.point);
+										if (picked === null) {
+											if (selected !== undefined) onSelect(undefined);
+											return;
+										}
+										if ("merged" in picked) return;
+										if ("bubble" in picked) {
+											zoomInto(picked.bubble);
+											return;
+										}
+										const spot = spotOf(picked.hit);
+										if (spot && spot.names.length > 1) {
+											const rect = map.current
+												?.getContainer()
+												.getBoundingClientRect();
+											setMenu({
+												open: true,
+												target: {
+													at: {
+														x: (rect?.left ?? 0) + event.point.x,
+														y: (rect?.top ?? 0) + event.point.y,
+													},
+													kind: "spot",
+													names: spot.names,
+													title: network.format.buses(spot.names.length),
+												},
+											});
+											return;
+										}
+										const next = selectionOf(
+											network,
+											picked.hit.layer,
+											picked.hit.properties,
+										);
+										if (next === null) return;
+										if (split) {
+											setType(next.type);
+											grid.current?.scrollToRow(next.name);
+											const encoded = `${next.type}/${next.name}`;
+											if (encoded !== selected) onSelect(encoded);
+											return;
+										}
+										const open = useInspector.getState().target;
+										const inspected =
+											open?.project === project &&
+											open.name === name &&
+											open.type === next.type &&
+											open.component === next.name;
+										if (`${next.type}/${next.name}` === selected && inspected)
+											onSelect(undefined);
+										else inspect(next);
+									}}
+									onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
+									onError={() =>
+										setBasemap((was) =>
+											was.loaded || was.failed ? was : { ...was, failed: true },
+										)
+									}
+								>
+									<AttributionControl position="bottom-left" compact />
+									<MapLayers drawn={drawn} ink={readInk()} />
+								</MapLibre>
+							</ContextMenuTrigger>
+							<MapMenu
+								menu={menu.target}
+								finalFocus={() =>
+									useInspector
+										.getState()
+										.target?.container.querySelector<HTMLElement>("aside") ??
+									section.current
+								}
+								container={section}
+								project={project}
+								name={name}
+								version={pinned}
+								onInspect={inspect}
+								onSelect={(next) => {
+									useInspector.getState().close();
+									onSelect(`${next.type}/${next.name}`);
+								}}
+							/>
+						</ContextMenu>
+						{live && (
+							<MapTooltip hover={live} network={network} index={index} />
+						)}
+						<div className="absolute start-3 top-3 z-10 flex gap-2">
+							<div className="rounded-xl border bg-card p-1 shadow-float">
+								<ToggleGroup
+									aria-label={t`Layout`}
+									className="h-10 rounded-lg"
+									value={[split ? "split" : "map"]}
+									onValueChange={([next]) => {
+										if (next !== undefined)
+											useMapLayout.setState({ split: next === "split" });
+									}}
+								>
+									<ToggleGroupItem value="map" title={t`Map only`}>
+										{t`Map`}
+									</ToggleGroupItem>
+									<ToggleGroupItem
+										value="split"
+										title={t`Map above, table below`}
+									>
+										{t`Split`}
+									</ToggleGroupItem>
+								</ToggleGroup>
+							</div>
+							<div className="flex gap-1 rounded-xl border bg-card p-1 shadow-float">
+								<ShowOnMap
+									hidden={kindsOff}
+									onHiddenChange={setKindsOff}
+									container={section}
+								/>
+								<MapLegend network={network} container={section} />
+								<Button
+									ref={trigger}
+									variant="ghost"
+									size="icon-lg"
+									aria-label={t`Full view`}
+									title={full ? t`Exit full view` : t`Full view`}
+									aria-hidden={full || undefined}
+									tabIndex={full ? -1 : undefined}
+									onClick={full ? exitFull : enterFull}
+								>
+									{full ? <Minimize2Icon /> : <Maximize2Icon />}
+								</Button>
+							</div>
+						</div>
+						<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
+							<p role="status" className="sr-only">
+								{basemap.failed && t`Map tiles didn't load`}
+							</p>
+							{basemap.failed && (
+								<span className={cn(PILL, "ps-3.5 pe-1.5")}>
+									<span aria-hidden>{t`Map tiles didn't load`}</span>
+									<Button
+										variant="ghost"
+										size="sm"
+										className="rounded-full"
+										onClick={() => {
+											section.current?.focus();
+											setBasemap((was) => ({
+												attempt: was.attempt + 1,
+												loaded: false,
+												failed: false,
+											}));
+										}}
+									>
+										{t`Retry`}
+									</Button>
+								</span>
+							)}
+							{unplotted > 0 && (
+								<span className={cn(PILL, "px-3.5")}>
+									{t`${plural(unplotted, {
+										one: "# bus not shown",
+										other: "# buses not shown",
+									})}`}
+								</span>
+							)}
+						</div>
+						<div
+							className={cn(
+								"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
+								inspecting
+									? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
+									: "end-3",
+							)}
+						>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={t`Zoom in`}
+								title={t`Zoom in`}
+								onClick={() => map.current?.zoomIn()}
+							>
+								<PlusIcon />
 							</Button>
-						</span>
-					)}
-					{unplotted > 0 && (
-						<span className={cn(PILL, "px-3.5")}>
-							{t`${plural(unplotted, {
-								one: "# bus not shown",
-								other: "# buses not shown",
-							})}`}
-						</span>
-					)}
-				</div>
-				<div
-					className={cn(
-						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
-						inspecting
-							? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
-							: "end-3",
-					)}
-				>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={t`Zoom in`}
-						title={t`Zoom in`}
-						onClick={() => map.current?.zoomIn()}
-					>
-						<PlusIcon />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={t`Zoom out`}
-						title={t`Zoom out`}
-						onClick={() => map.current?.zoomOut()}
-					>
-						<MinusIcon />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={t`Fit to network`}
-						title={t`Fit to network`}
-						onClick={() =>
-							bounds && map.current?.fitBounds(bounds, fitOptions())
-						}
-					>
-						<LocateFixedIcon />
-					</Button>
-				</div>
-			</div>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={t`Zoom out`}
+								title={t`Zoom out`}
+								onClick={() => map.current?.zoomOut()}
+							>
+								<MinusIcon />
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={t`Fit to network`}
+								title={t`Fit to network`}
+								onClick={() =>
+									bounds && map.current?.fitBounds(bounds, fitOptions())
+								}
+							>
+								<LocateFixedIcon />
+							</Button>
+						</div>
+					</div>
+				</ResizablePanel>
+				{split && (
+					<>
+						<ResizableHandle
+							withHandle
+							aria-label={t`Resize table`}
+							title={t`Drag to resize · double-click to reset`}
+							disableDoubleClick
+							onDoubleClick={() => {
+								table.current?.resize(TABLE_PX.default);
+								useMapLayout.setState({ height: TABLE_PX.default });
+							}}
+						/>
+						<ResizablePanel
+							id="table-pane"
+							panelRef={table}
+							defaultSize={height}
+							minSize={TABLE_PX.min}
+							maxSize={TABLE_MAX}
+							className="flex flex-col"
+						>
+							{mapTable(true)}
+						</ResizablePanel>
+					</>
+				)}
+			</ResizablePanelGroup>
+			{!split && mapTable(false)}
 		</section>
 	);
 }

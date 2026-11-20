@@ -1,6 +1,7 @@
 import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
+	GridApi,
 	RowClassParams,
 	RowClickedEvent,
 	SelectionChangedEvent,
@@ -20,10 +21,12 @@ import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
 import { gridTheme } from "@/components/data-grid/theme";
+import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
+	scrollToRow: (id: string) => void;
 }
 
 const ROW_SELECTION = {
@@ -39,6 +42,8 @@ export interface DataGridSort {
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
+	className?: string;
+	compact?: boolean;
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -55,6 +60,8 @@ interface DataGridProps<TRow> {
 	ref?: Ref<DataGridHandle>;
 }
 
+const COMPACT = { row: 34, header: 36 };
+
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
@@ -66,6 +73,8 @@ const OWN_CLICK =
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
 	"aria-label": label,
+	className,
+	compact = false,
 	columns,
 	rows,
 	rowId,
@@ -80,6 +89,14 @@ export function DataGrid<TRow>({
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const pending = useRef<string | null>(null);
+	const reveal = (api: GridApi<TRow>) => {
+		const node =
+			pending.current === null ? null : api.getRowNode(pending.current);
+		if (!node) return;
+		pending.current = null;
+		api.ensureNodeVisible(node, "middle");
+	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		focus: () => {
@@ -92,6 +109,11 @@ export function DataGrid<TRow>({
 				Math.min(at?.rowIndex ?? 0, last),
 				at?.column ?? column,
 			);
+		},
+		scrollToRow: (id) => {
+			pending.current = id;
+			const api = grid.current?.api;
+			if (api) reveal(api);
 		},
 	}));
 
@@ -149,11 +171,11 @@ export function DataGrid<TRow>({
 	return (
 		<div
 			data-grid=""
-			className={
-				fitRows
-					? "overflow-hidden rounded-xl border border-border bg-card"
-					: "min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card"
-			}
+			className={cn(
+				"overflow-hidden rounded-xl border border-border bg-card",
+				!fitRows && "min-h-0 flex-1",
+				className,
+			)}
 		>
 			<AgGridReact<TRow>
 				ref={grid}
@@ -161,13 +183,18 @@ export function DataGrid<TRow>({
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
 				rowData={rows}
+				rowHeight={compact ? COMPACT.row : undefined}
+				headerHeight={compact ? COMPACT.header : undefined}
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
-				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				onRowDataUpdated={({ api }) => {
+					if (onSelectionChange) api.deselectAll();
+					reveal(api);
+				}}
 				onSelectionChanged={
 					onSelectionChange &&
 					(({ api }: SelectionChangedEvent<TRow>) =>

@@ -70,3 +70,8 @@ export type MapKind =
 	| "stores"
 	| "names";
 export const LEGEND_CARRIERS = 6;
+
+export const MAP_TYPES = Object.keys(MAP_TYPE_GLYPH) as MapType[];
+export const TABLE_PX = { default: 260, min: 56, close: 180 };
+export const TABLE_MAX = "75%";
+export const PICKED_ROW = "bg-brand/7!";

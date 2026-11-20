@@ -5,7 +5,7 @@ import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { createRef } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
+import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import {
 	act,
@@ -826,4 +826,95 @@ test("a click in the tick column beside the box does not open the row", async ()
 
 	// Assert
 	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+const MANY: Plant[] = Array.from({ length: 40 }, (_, i) => ({
+	id: `p${i}`,
+	name: `Plant ${i}`,
+	technology: "solar",
+	capacity: i,
+}));
+
+test("scrollToRow scrolls to its row, and to one that arrives later", async () => {
+	// Arrange
+	const scrolled = watchScroll();
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY}
+		/>,
+	);
+	await screen.findByText("Plant 0");
+
+	// Act
+	act(() => grid.current?.scrollToRow("p30"));
+
+	// Assert
+	const far = scrolled.at(-1) ?? 0;
+	expect(far).toBeGreaterThan(0);
+
+	// Act
+	act(() => grid.current?.scrollToRow("q5"));
+	expect(scrolled.at(-1)).toBe(far);
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[]}
+			empty={<p>Loading</p>}
+		/>,
+	);
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY.map((plant) => ({ ...plant, id: `q${plant.capacity}` }))}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => {
+		const near = scrolled.at(-1) ?? 0;
+		expect(near).toBeGreaterThan(0);
+		expect(near).toBeLessThan(far);
+	});
+});
+
+test("a compact grid draws shorter rows than the default", async () => {
+	// Arrange
+	const heightOf = async () =>
+		Number.parseFloat(
+			(await screen.findByTestId(gridTestId.rowNode("p1"))).style.height,
+		);
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
+	);
+	const tall = await heightOf();
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			compact
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () => expect(await heightOf()).toBeLessThan(tall));
 });

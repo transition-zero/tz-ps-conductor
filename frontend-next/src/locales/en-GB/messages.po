@@ -151,6 +151,11 @@ msgstr "{0} MW"
 msgid "{0} MWh"
 msgstr "{0} MWh"
 
+#. placeholder {0}: data.name
+#: src/features/map/map-table.tsx
+msgid "{0} row actions"
+msgstr "{0} row actions"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -558,6 +563,7 @@ msgid "Bus names"
 msgstr "Bus names"
 
 #: src/features/map/map-legend.tsx
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -649,6 +655,14 @@ msgstr "Clear selection"
 msgid "Close"
 msgstr "Close"
 
+#: src/features/map/map-table.tsx
+msgid "Close inspector"
+msgstr "Close inspector"
+
+#: src/features/map/map-table.tsx
+msgid "Close table"
+msgstr "Close table"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
@@ -686,6 +700,14 @@ msgstr "Complete"
 #: src/features/inspector/component-inspector.tsx
 msgid "Component not found"
 msgstr "Component not found"
+
+#: src/features/map/map-table.tsx
+msgid "Component table"
+msgstr "Component table"
+
+#: src/features/map/map-table.tsx
+msgid "Component types"
+msgstr "Component types"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
@@ -876,7 +898,7 @@ msgid "Current version"
 msgstr "Current version"
 
 #. placeholder {0}: Object.keys(value as object).length
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-shown-value.ts
 msgid "Curve · {0, plural, one {# point} other {# points}}"
 msgstr "Curve · {0, plural, one {# point} other {# points}}"
 
@@ -980,6 +1002,10 @@ msgstr "Does not equal"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Done"
 msgstr "Done"
+
+#: src/features/map/map-view.tsx
+msgid "Drag to resize · double-click to reset"
+msgstr "Drag to resize · double-click to reset"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop a .nc file here"
@@ -1122,6 +1148,10 @@ msgstr "Facts"
 msgid "Failed"
 msgstr "Failed"
 
+#: src/features/map/map-table.tsx
+msgid "False"
+msgstr "False"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
@@ -1187,6 +1217,7 @@ msgstr "Full view"
 msgid "Generator"
 msgstr "Generator"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -1365,6 +1396,10 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/map/map-view.tsx
+msgid "Layout"
+msgstr "Layout"
+
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"
@@ -1403,6 +1438,7 @@ msgstr "Like"
 msgid "Line"
 msgstr "Line"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
@@ -1414,6 +1450,7 @@ msgstr "Lines"
 msgid "Link"
 msgstr "Link"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Links"
@@ -1438,6 +1475,7 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Loads"
@@ -1467,8 +1505,16 @@ msgid "Map"
 msgstr "Map"
 
 #: src/features/map/map-view.tsx
+msgid "Map above, table below"
+msgstr "Map above, table below"
+
+#: src/features/map/map-view.tsx
 msgid "Map feedback"
 msgstr "Map feedback"
+
+#: src/features/map/map-view.tsx
+msgid "Map only"
+msgstr "Map only"
 
 #: src/features/map/map-view.tsx
 msgid "Map tiles didn't load"
@@ -1610,6 +1656,7 @@ msgstr "Newest versions"
 msgid "Next"
 msgstr "Next"
 
+#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -1630,6 +1677,10 @@ msgstr "No custom constraints."
 msgid "No description."
 msgstr "No description."
 
+#: src/features/map/map-table.tsx
+msgid "No generators yet."
+msgstr "No generators yet."
+
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -1637,6 +1688,18 @@ msgstr "No global constraints."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
 msgstr "no header"
+
+#: src/features/map/map-table.tsx
+msgid "No lines yet."
+msgstr "No lines yet."
+
+#: src/features/map/map-table.tsx
+msgid "No links yet."
+msgstr "No links yet."
+
+#: src/features/map/map-table.tsx
+msgid "No loads yet."
+msgstr "No loads yet."
 
 #. placeholder {0}: query.trim()
 #. placeholder {0}: search.trim()
@@ -1670,9 +1733,21 @@ msgstr "No rows to show"
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
+#: src/features/map/map-table.tsx
+msgid "No storage units yet."
+msgstr "No storage units yet."
+
+#: src/features/map/map-table.tsx
+msgid "No stores yet."
+msgstr "No stores yet."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/map/map-table.tsx
+msgid "No transformers yet."
+msgstr "No transformers yet."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -1776,7 +1851,12 @@ msgstr "Open history"
 msgid "Open History"
 msgstr "Open History"
 
+#: src/features/map/map-table.tsx
+msgid "Open in Components"
+msgstr "Open in Components"
+
 #: src/features/map/map-menu.tsx
+#: src/features/map/map-table.tsx
 msgid "Open in inspector"
 msgstr "Open in inspector"
 
@@ -1961,6 +2041,10 @@ msgstr "Report a bug"
 msgid "Reset"
 msgstr "Reset"
 
+#: src/features/map/map-view.tsx
+msgid "Resize table"
+msgstr "Resize table"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -2125,6 +2209,10 @@ msgstr "Show on map"
 msgid "Show on the map"
 msgstr "Show on the map"
 
+#: src/features/map/map-table.tsx
+msgid "Show table"
+msgstr "Show table"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
@@ -2164,6 +2252,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/map/map-view.tsx
+msgid "Split"
+msgstr "Split"
+
 #: src/features/inspector/component-inspector.tsx
 msgid "SPORES"
 msgstr "SPORES"
@@ -2190,6 +2282,7 @@ msgstr "Storage"
 msgid "Storage unit"
 msgstr "Storage unit"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Storage units"
@@ -2206,6 +2299,7 @@ msgctxt "component type"
 msgid "Store"
 msgstr "Store"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Stores"
@@ -2397,6 +2491,7 @@ msgstr "Toggle attribution"
 msgid "Transformer"
 msgstr "Transformer"
 
+#: src/features/map/map-table.tsx
 #: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Transformers"
@@ -2405,6 +2500,10 @@ msgstr "Transformers"
 #: src/features/map/map-legend.tsx
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
+
+#: src/features/map/map-table.tsx
+msgid "True"
+msgstr "True"
 
 #: src/features/projects/projects-page.tsx
 msgid "Try a different name, or start a new project."

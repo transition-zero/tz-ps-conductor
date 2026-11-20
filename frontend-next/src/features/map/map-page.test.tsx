@@ -541,7 +541,7 @@ test("Esc closes Full view after a click on its bar's text", async () => {
 	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
 	// Act
-	await userEvent.click(within(view).getByText("Map"));
+	await userEvent.click(within(view).getByText("Map", { selector: "span" }));
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
