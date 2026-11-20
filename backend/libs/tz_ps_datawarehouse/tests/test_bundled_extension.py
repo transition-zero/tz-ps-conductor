@@ -52,6 +52,6 @@ def test_a_bundle_without_the_extension_fails_rather_than_downloading_it(
     bundled = tmp_path / "duckdb-extensions"
     bundled.mkdir()
 
-    # Act, Assert
+    # Act / Assert
     with pytest.raises(duckdb.IOException, match="not found"):
         load_postgres(offline_connection, bundled)
