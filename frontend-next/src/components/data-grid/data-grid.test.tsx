@@ -835,7 +835,7 @@ const MANY: Plant[] = Array.from({ length: 40 }, (_, i) => ({
 	capacity: i,
 }));
 
-test("scrollToRow scrolls to its row, and to one that arrives later", async () => {
+test("scrollToRow scrolls to a row the grid holds, and to no other", async () => {
 	// Arrange
 	const scrolled = watchScroll();
 	const grid = createRef<DataGridHandle>();
@@ -851,25 +851,20 @@ test("scrollToRow scrolls to its row, and to one that arrives later", async () =
 	await screen.findByText("Plant 0");
 
 	// Act
-	act(() => grid.current?.scrollToRow("p30"));
+	let found: boolean | undefined;
+	act(() => {
+		found = grid.current?.scrollToRow("p30");
+	});
 
 	// Assert
+	expect(found).toBe(true);
 	const far = scrolled.at(-1) ?? 0;
 	expect(far).toBeGreaterThan(0);
 
 	// Act
-	act(() => grid.current?.scrollToRow("q5"));
-	expect(scrolled.at(-1)).toBe(far);
-	rerender(
-		<DataGrid
-			ref={grid}
-			aria-label="Plants"
-			rowId={plantId}
-			columns={COLUMNS}
-			rows={[]}
-			empty={<p>Loading</p>}
-		/>,
-	);
+	act(() => {
+		found = grid.current?.scrollToRow("q5");
+	});
 	rerender(
 		<DataGrid
 			ref={grid}
@@ -881,11 +876,43 @@ test("scrollToRow scrolls to its row, and to one that arrives later", async () =
 	);
 
 	// Assert
-	await waitFor(() => {
-		const near = scrolled.at(-1) ?? 0;
-		expect(near).toBeGreaterThan(0);
-		expect(near).toBeLessThan(far);
-	});
+	expect(found).toBe(false);
+	await screen.findByText("Plant 5");
+	expect(scrolled.at(-1)).toBe(far);
+});
+
+test("scrollTo scrolls once its row arrives, and says so", async () => {
+	// Arrange
+	const scrolled = watchScroll();
+	const onScrolledTo = vi.fn();
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[]}
+			empty={<p>Loading</p>}
+			scrollTo="p30"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY}
+			empty={<p>Loading</p>}
+			scrollTo="p30"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	expect(onScrolledTo).toHaveBeenCalled();
 });
 
 test("a compact grid draws shorter rows than the default", async () => {

@@ -151,6 +151,18 @@ msgstr "{0} MW"
 msgid "{0} MWh"
 msgstr "{0} MWh"
 
+#. placeholder {0}: i18n.number(shown)
+#. placeholder {1}: i18n.number(names.length)
+#: src/features/map/map-columns.tsx
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
+#. placeholder {0}: i18n.number(shownCount)
+#. placeholder {1}: i18n.number(fields.length)
+#: src/features/map/map-columns.tsx
+msgid "{0} of {1} shown"
+msgstr "{0} of {1} shown"
+
 #. placeholder {0}: data.name
 #: src/features/map/map-table.tsx
 msgid "{0} row actions"
@@ -515,7 +527,7 @@ msgstr "Avg load"
 msgid "Back"
 msgstr "Back"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Basics"
 msgstr "Basics"
 
@@ -599,7 +611,7 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
@@ -688,6 +700,10 @@ msgstr "Column filtered"
 msgid "Column of ticks"
 msgstr "Column of ticks"
 
+#: src/features/map/map-columns.tsx
+msgid "Columns"
+msgstr "Columns"
+
 #: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
@@ -720,7 +736,7 @@ msgstr "Components"
 msgid "Conductor"
 msgstr "Conductor"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Constraint"
 msgstr "Constraint"
 
@@ -761,7 +777,7 @@ msgstr "Copy a network…"
 msgid "Copy saved"
 msgstr "Copy saved"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Costs"
 msgstr "Costs"
 
@@ -1031,11 +1047,11 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Electrical"
 msgstr "Electrical"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -1485,7 +1501,7 @@ msgstr "Loads"
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Maintenance"
 msgstr "Maintenance"
 
@@ -1536,7 +1552,7 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Model settings"
 msgstr "Model settings"
 
@@ -1664,6 +1680,11 @@ msgstr "No buses yet."
 #: src/features/map/map-legend.tsx
 msgid "No carrier matches"
 msgstr "No carrier matches"
+
+#. placeholder {0}: query.trim()
+#: src/features/map/map-columns.tsx
+msgid "No column matches \"{0}\"."
+msgstr "No column matches \"{0}\"."
 
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
@@ -1880,7 +1901,7 @@ msgstr "Open row in Components"
 msgid "Open table"
 msgstr "Open table"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Operation"
 msgstr "Operation"
 
@@ -1897,6 +1918,7 @@ msgid "OR"
 msgstr "OR"
 
 #: src/features/inspector/component-inspector.tsx
+#: src/features/map/map-columns.tsx
 msgid "Other"
 msgstr "Other"
 
@@ -2057,7 +2079,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Results"
 msgstr "Results"
 
@@ -2124,6 +2146,10 @@ msgstr "Saving components"
 msgid "Search carriers"
 msgstr "Search carriers"
 
+#: src/features/map/map-columns.tsx
+msgid "Search columns"
+msgstr "Search columns"
+
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
@@ -2183,10 +2209,19 @@ msgstr "Series in the way"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#. placeholder {0}: field.display_name
+#: src/features/map/map-columns.tsx
+msgid "Show {0}"
+msgstr "Show {0}"
+
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"
+
+#: src/features/map/map-columns.tsx
+msgid "Show all {label} columns"
+msgstr "Show all {label} columns"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
@@ -2256,7 +2291,7 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 msgid "Split"
 msgstr "Split"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "SPORES"
 msgstr "SPORES"
 
@@ -2272,7 +2307,7 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Storage"
 msgstr "Storage"
 
@@ -2450,7 +2485,7 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "ticked"
 msgstr "ticked"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Time"
 msgstr "Time"
 
@@ -2521,7 +2556,7 @@ msgstr "Try again."
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
 

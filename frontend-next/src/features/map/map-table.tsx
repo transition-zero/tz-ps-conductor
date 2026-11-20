@@ -4,7 +4,13 @@ import { Link, notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { createContext, type RefObject, useContext, useMemo } from "react";
+import {
+	createContext,
+	type RefObject,
+	useContext,
+	useMemo,
+	useState,
+} from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -19,6 +25,8 @@ import {
 	type MapType,
 	PICKED_ROW,
 } from "@/features/map/constants";
+import { MapColumns } from "@/features/map/map-columns";
+import { useMapTable } from "@/features/map/use-map-table";
 import type { Selection } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -47,7 +55,7 @@ type MapTableRow = {
 	type: MapType;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
-	onFly: (selection: Selection) => void;
+	onFly: (selection: Selection, row: ComponentBody) => void;
 	onInspect: (selection: Selection) => void;
 };
 
@@ -55,54 +63,68 @@ const RowActions = createContext<MapTableRow | null>(null);
 
 const rowName = (row: ComponentBody) => row.name;
 
+const NONE: ReadonlySet<string> = new Set();
+
+const registerGrid = (grid: DataGridHandle | null) =>
+	useMapTable.setState({ grid });
+
+const clearReveal = () => useMapTable.setState({ reveal: null });
+
 function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
+	const actions = useContext(RowActions);
+	if (data === undefined || actions === null) return null;
+	return (
+		<button
+			type="button"
+			className="truncate font-medium hover:underline"
+			onClick={() =>
+				actions.onFly({ type: actions.type, name: data.name }, data)
+			}
+		>
+			{data.name}
+		</button>
+	);
+}
+
+function MapTableActions({ data }: DataGridCellProps<ComponentBody>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	const selection = { type: actions.type, name: data.name };
 	return (
-		<span className="flex h-full items-center justify-between gap-1">
-			<button
-				type="button"
-				className="truncate font-medium hover:underline"
-				onClick={() => actions.onFly(selection)}
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={t`${data.name} row actions`}
+						className="text-muted-foreground opacity-40 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+					/>
+				}
 			>
-				{data.name}
-			</button>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t`${data.name} row actions`}
-							className="text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
-						/>
-					}
-				>
-					<EllipsisIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent
-					align="end"
-					className="w-50"
-					container={actions.container}
-				>
-					{actions.inspected === data.name ? (
-						<DropdownMenuItem
-							onClick={() => useInspector.getState().target?.onClose()}
-						>
-							<PanelRightCloseIcon />
-							{t`Close inspector`}
-						</DropdownMenuItem>
-					) : (
-						<DropdownMenuItem onClick={() => actions.onInspect(selection)}>
-							<PanelRightIcon />
-							{t`Open in inspector`}
-						</DropdownMenuItem>
-					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</span>
+				<EllipsisIcon />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="end"
+				className="w-50"
+				container={actions.container}
+			>
+				{actions.inspected === data.name ? (
+					<DropdownMenuItem
+						onClick={() => useInspector.getState().target?.onClose()}
+					>
+						<PanelRightCloseIcon />
+						{t`Close inspector`}
+					</DropdownMenuItem>
+				) : (
+					<DropdownMenuItem onClick={() => actions.onInspect(selection)}>
+						<PanelRightIcon />
+						{t`Open in inspector`}
+					</DropdownMenuItem>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 
@@ -115,7 +137,6 @@ export function MapTable({
 	open,
 	type,
 	picked,
-	grid,
 	container,
 	onType,
 	onOpen,
@@ -131,16 +152,20 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
-	grid: RefObject<DataGridHandle | null>;
 	container: RefObject<HTMLElement | null>;
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
-	onFly: (selection: Selection) => void;
+	onFly: (selection: Selection, row: ComponentBody) => void;
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
+	const reveal = useMapTable((state) => state.reveal);
+	const [hiddenBy, setHiddenBy] = useState<
+		Partial<Record<MapType, ReadonlySet<string>>>
+	>({});
+	const hidden = hiddenBy[type] ?? NONE;
 	const rows = useQuery({
 		...getListComponentsQueryOptions(project, name, type, { version }),
 		enabled: open,
@@ -178,7 +203,40 @@ export function MapTable({
 	};
 	const yes = t`True`;
 	const no = t`False`;
-	const fields = description.data?.fields;
+	const items = rows.data?.items;
+	const families = description.data?.port_families;
+	const members = useMemo(() => {
+		const patterns = (families ?? [])
+			.filter((family) => family.input)
+			.map((family) => ({
+				base: family.base,
+				match: new RegExp(family.pattern),
+			}));
+		const found = new Map<string, string>();
+		for (const item of items ?? [])
+			for (const key of Object.keys(item))
+				for (const { base, match } of patterns)
+					if (match.test(key)) found.set(key, base);
+		return [...found].sort(([a], [b]) =>
+			a.localeCompare(b, undefined, { numeric: true }),
+		);
+	}, [items, families]);
+	const fields = useMemo(
+		() =>
+			(description.data?.fields ?? [])
+				.filter((field) => !field.is_output)
+				.flatMap((field) => [
+					field,
+					...members
+						.filter(([, base]) => base === field.name)
+						.map(([member]) => ({
+							...field,
+							name: member,
+							display_name: member,
+						})),
+				]),
+		[description.data, members],
+	);
 	const columns = useMemo<DataGridColumn<ComponentBody>[]>(
 		() => [
 			{
@@ -190,33 +248,42 @@ export function MapTable({
 				valueGetter: ({ data }) => data?.name,
 				cellRenderer: MapTableName,
 			},
-			...(fields ?? [])
-				.filter((field) => !field.is_output)
-				.map((field): DataGridColumn<ComponentBody> => {
-					const numeric =
-						field.value_type === "float" || field.value_type === "int";
-					const unset = (row: ComponentBody | undefined) =>
-						row?.[field.name] === undefined || row[field.name] === null;
-					return {
-						colId: field.name,
-						headerName: field.unit ? `${field.name} ${field.unit}` : field.name,
-						numeric,
-						valueGetter: ({ data }) =>
-							unset(data) ? field.default : data?.[field.name],
-						valueFormatter: ({ value }) =>
-							typeof value === "boolean"
-								? value
-									? yes
-									: no
-								: typeof value === "number"
-									? i18n.number(value, { maximumFractionDigits: 3 })
-									: shown(value, numeric) || "—",
-						cellClass: (row) =>
-							unset(row) ? "italic text-foreground-faint" : undefined,
-					};
-				}),
+			{
+				colId: "actions",
+				headerName: "",
+				pinned: "left",
+				width: 44,
+				minWidth: 44,
+				sortable: false,
+				resizable: false,
+				suppressMovable: true,
+				cellClass: "flex items-center justify-center px-0!",
+				cellRenderer: MapTableActions,
+			},
+			...fields.map((field): DataGridColumn<ComponentBody> => {
+				const numeric =
+					field.value_type === "float" || field.value_type === "int";
+				const unset = (row: ComponentBody | undefined) =>
+					row?.[field.name] === undefined || row[field.name] === null;
+				return {
+					colId: field.name,
+					headerName: field.unit ? `${field.name} ${field.unit}` : field.name,
+					hide: hidden.has(field.name),
+					numeric,
+					valueGetter: ({ data }) =>
+						unset(data) ? field.default : data?.[field.name],
+					valueFormatter: ({ value }) =>
+						typeof value === "boolean"
+							? value
+								? yes
+								: no
+							: shown(value, numeric) || "—",
+					cellClass: (row) =>
+						unset(row) ? "italic text-foreground-faint" : undefined,
+				};
+			}),
 		],
-		[fields, shown, yes, no, i18n],
+		[fields, hidden, shown, yes, no],
 	);
 	const rowClasses = useMemo(
 		() => ({
@@ -267,6 +334,16 @@ export function MapTable({
 				<div className="ms-auto flex shrink-0 items-center gap-1 ps-2">
 					{open ? (
 						<>
+							{fields.length > 0 && (
+								<MapColumns
+									fields={fields}
+									hidden={hidden}
+									container={container}
+									onHiddenChange={(next) =>
+										setHiddenBy((was) => ({ ...was, [type]: next }))
+									}
+								/>
+							)}
 							<Link
 								{...placeLink(project, name, pinned ?? null, {
 									tab: "components",
@@ -315,7 +392,9 @@ export function MapTable({
 					) : (
 						<RowActions value={actions}>
 							<DataGrid
-								ref={grid}
+								ref={registerGrid}
+								scrollTo={reveal}
+								onScrolledTo={clearReveal}
 								aria-label={label[type]}
 								className="rounded-none border-0"
 								compact

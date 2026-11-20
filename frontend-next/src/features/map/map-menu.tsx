@@ -28,6 +28,7 @@ export function MapMenu({
 	name,
 	version,
 	onInspect,
+	onPick,
 	onSelect,
 }: {
 	menu: MapMenuTarget | null;
@@ -37,6 +38,7 @@ export function MapMenu({
 	name: string;
 	version?: string;
 	onInspect: (selection: Selection) => void;
+	onPick: (selection: Selection) => void;
 	onSelect: (selection: Selection) => void;
 }) {
 	const { t } = useLingui();
@@ -75,7 +77,7 @@ export function MapMenu({
 						menu.names.map((bus) => (
 							<ContextMenuItem
 								key={bus}
-								onClick={() => onInspect({ type: "buses", name: bus })}
+								onClick={() => onPick({ type: "buses", name: bus })}
 							>
 								<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
 								{bus}

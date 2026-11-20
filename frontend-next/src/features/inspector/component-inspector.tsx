@@ -11,6 +11,7 @@ import {
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { useGroupNames } from "@/features/inspector/use-group-names";
 import {
 	type InspectorTarget,
 	useInspector,
@@ -133,22 +134,7 @@ export function ComponentInspectorPanel({
 	const typeName = Object.hasOwn(typeNames, target.type)
 		? typeNames[target.type]
 		: (description.data?.component_type ?? target.type);
-	const groupName: Record<ParameterGroup, string> = {
-		basics: t`Basics`,
-		electrical: t`Electrical`,
-		capacity: t`Capacity`,
-		costs: t`Costs`,
-		operation: t`Operation`,
-		storage: t`Storage`,
-		unit_commitment: t`Unit commitment`,
-		maintenance: t`Maintenance`,
-		emissions: t`Emissions`,
-		constraint: t`Constraint`,
-		model_settings: t`Model settings`,
-		time: t`Time`,
-		spores: t`SPORES`,
-		results: t`Results`,
-	};
+	const groupName = useGroupNames();
 	const shown = useShownValue();
 
 	if (isApiNotFound(rows.error)) throw notFound();

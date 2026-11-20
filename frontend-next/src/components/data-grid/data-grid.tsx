@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
-	scrollToRow: (id: string) => void;
+	scrollToRow: (id: string) => boolean;
 }
 
 const ROW_SELECTION = {
@@ -57,6 +57,8 @@ interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	onSelectionChange?: (rows: TRow[]) => void;
+	scrollTo?: string | null;
+	onScrolledTo?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -85,17 +87,21 @@ export function DataGrid<TRow>({
 	sort,
 	onSortChange,
 	onSelectionChange,
+	scrollTo,
+	onScrolledTo,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
-	const pending = useRef<string | null>(null);
-	const reveal = (api: GridApi<TRow>) => {
-		const node =
-			pending.current === null ? null : api.getRowNode(pending.current);
-		if (!node) return;
-		pending.current = null;
-		api.ensureNodeVisible(node, "middle");
+	const show = (api: GridApi<TRow>, id: string) => {
+		const node = api.getRowNode(id);
+		if (node) api.ensureNodeVisible(node);
+		return node !== undefined;
+	};
+	const arrived = (api: GridApi<TRow>) => {
+		if (scrollTo === undefined || scrollTo === null) return;
+		show(api, scrollTo);
+		onScrolledTo?.();
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -111,9 +117,8 @@ export function DataGrid<TRow>({
 			);
 		},
 		scrollToRow: (id) => {
-			pending.current = id;
 			const api = grid.current?.api;
-			if (api) reveal(api);
+			return api ? show(api, id) : false;
 		},
 	}));
 
@@ -191,9 +196,10 @@ export function DataGrid<TRow>({
 				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
+				onFirstDataRendered={({ api }) => arrived(api)}
 				onRowDataUpdated={({ api }) => {
 					if (onSelectionChange) api.deselectAll();
-					reveal(api);
+					arrived(api);
 				}}
 				onSelectionChanged={
 					onSelectionChange &&

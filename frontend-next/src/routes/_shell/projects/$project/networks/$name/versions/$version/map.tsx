@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { MapPage } from "@/features/map/map-page";
+import { useMapTable } from "@/features/map/use-map-table";
 import {
 	followSelection,
 	networkMapQueryOptions,
+	revealSelection,
 	validateMapSearch,
 } from "@/features/map/utils";
 
@@ -11,7 +13,14 @@ export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/map",
 )({
 	validateSearch: validateMapSearch,
-	onStay: ({ params, search }) => followSelection(params, search.selected),
+	onEnter: ({ search }) => {
+		useMapTable.setState({ type: "buses", reveal: null });
+		revealSelection(search.selected);
+	},
+	onStay: ({ params, search }) => {
+		followSelection(params, search.selected);
+		revealSelection(search.selected);
+	},
 	onLeave: () => useInspector.getState().close(),
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	loader: ({ context: { queryClient }, params, cause }) =>
