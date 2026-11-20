@@ -1197,9 +1197,9 @@ test("a bubble takes the pointer cursor while hovered", async () => {
 	await screen.findByTestId("map");
 
 	// Act
-	hover("bubbles", features("bubbles")[0]);
+	await hover("bubbles", features("bubbles")[0]);
 	const hovered = mapDouble.props?.cursor;
-	hover("bubbles", undefined);
+	await hover("bubbles", undefined);
 
 	// Assert
 	expect(hovered).toBe("pointer");
@@ -1213,7 +1213,7 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
-	hover("bubbles", undefined, { x: 10, y: 10 });
+	await hover("bubbles", undefined, { x: 10, y: 10 });
 
 	// Act
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([]);
@@ -1242,7 +1242,7 @@ test("a pointer that has left the map takes no cursor from a later redraw", asyn
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
-	hover("bubbles", undefined, { x: 10, y: 10 });
+	await hover("bubbles", undefined, { x: 10, y: 10 });
 	act(() => {
 		fireMapEvent("onMouseOut", {});
 	});
@@ -1286,12 +1286,12 @@ test("buses at identical coordinates show as one bus named for their count", asy
 
 type DrawnFeature = ReturnType<typeof features>[number];
 
-function hover(
+async function hover(
 	layer: string,
 	feature: DrawnFeature | undefined,
 	point = { x: 100, y: 100 },
 ) {
-	act(() => {
+	await act(async () => {
 		fireMapEvent("onMouseMove", {
 			point,
 			features: feature ? [{ ...feature, layer: { id: layer } }] : [],
@@ -1302,6 +1302,17 @@ function hover(
 
 function tooltip() {
 	return within(screen.getByRole("tooltip"));
+}
+
+function room() {
+	return screen
+		.getByRole("tooltip")
+		.parentElement?.style.getPropertyValue("--available-height");
+}
+
+function placed() {
+	const tip = screen.getByRole("tooltip");
+	return [tip.dataset.side, tip.parentElement?.style.transform];
 }
 
 const named = (id: string, name: string) =>
@@ -1373,7 +1384,7 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	await openTips();
 
 	// Act
-	hover("buses", named("buses", "North"));
+	await hover("buses", named("buses", "North"));
 
 	// Assert
 	const tip = tooltip();
@@ -1397,9 +1408,9 @@ test("a bus without a carrier reads AC, and one without load or capacity hides t
 	await openTips();
 
 	// Act
-	hover("bus-dots", named("buses", "Isle"));
+	await hover("bus-dots", named("buses", "Isle"));
 	const isle = screen.getByRole("tooltip").textContent;
-	hover("buses", named("buses", "Capital"));
+	await hover("buses", named("buses", "Capital"));
 
 	// Assert
 	expect(isle).toBe("IsleCarrierACVoltage0 kV");
@@ -1414,11 +1425,11 @@ test("hovering a line shows its rating and length, and a transformer its rating"
 	await openTips();
 
 	// Act
-	hover("branch-hits", named("branches", "n-c"));
+	await hover("branch-hits", named("branches", "n-c"));
 	const line = tooltip();
 	const rating = line.getByText("Rating").nextSibling?.textContent;
 	const length = line.getByText("Length").nextSibling?.textContent;
-	hover("branch-hits", named("branches", "t"));
+	await hover("branch-hits", named("branches", "t"));
 
 	// Assert
 	expect([rating, length]).toEqual(["1,490 MVA", "312 km"]);
@@ -1434,9 +1445,9 @@ test("hovering a link shows its carrier, DC when unset, and its capacity", async
 	await openTips();
 
 	// Act
-	hover("link-hits", named("links", "hvdc"));
+	await hover("link-hits", named("links", "hvdc"));
 	const unset = tooltip().getByText("Carrier").nextSibling?.textContent;
-	hover("link-hits", named("links", "h2"));
+	await hover("link-hits", named("links", "h2"));
 
 	// Assert
 	expect(unset).toBe("DC");
@@ -1451,16 +1462,16 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 	await openTips();
 
 	// Act
-	hover("markers", marker("Capital", "load"));
+	await hover("markers", marker("Capital", "load"));
 	const load = screen.getByRole("tooltip").textContent;
-	hover("markers", marker("North", "generator"));
+	await hover("markers", marker("North", "generator"));
 	const generator = screen.getByRole("tooltip").textContent;
-	hover(
+	await hover(
 		"markers",
 		features("markers").find((f) => f.properties.outline === true),
 	);
 	const store = screen.getByRole("tooltip").textContent;
-	hover(
+	await hover(
 		"markers",
 		features("markers").find(
 			(f) =>
@@ -1482,7 +1493,7 @@ test("hovering a marker for several components lists the largest six and counts 
 	await openTips();
 
 	// Act
-	hover("markers", marker("Capital", "generator"));
+	await hover("markers", marker("Capital", "generator"));
 
 	// Assert
 	const tip = tooltip();
@@ -1515,7 +1526,7 @@ test("hovering a bubble counts its buses and installed capacity, with its top th
 	await screen.findByTestId("map");
 
 	// Act
-	hover(
+	await hover(
 		"bubbles",
 		features("bubbles").find((f) => Number(f.geometry.coordinates[0]) < 9),
 	);
@@ -1559,7 +1570,7 @@ test("hovering a merged line splits its counts and capacity by type, and keeps t
 	await screen.findByTestId("map");
 
 	// Act
-	hover("merged-hits", features("merged")[0]);
+	await hover("merged-hits", features("merged")[0]);
 
 	// Assert
 	expect(
@@ -1589,7 +1600,7 @@ test("buses at identical coordinates list their buses on hover", async () => {
 	await screen.findByTestId("map");
 
 	// Act
-	hover("buses", features("buses")[0]);
+	await hover("buses", features("buses")[0]);
 
 	// Assert
 	const tip = tooltip();
@@ -1612,15 +1623,13 @@ test("the tooltip sits below the pointer in the map's top half and above it in t
 	await openTips();
 
 	// Act
-	hover("buses", named("buses", "North"), { x: 100, y: 100 });
-	const top = screen.getByRole("tooltip").style;
-	const below = { top: top.top, bottom: top.bottom, left: top.left };
-	hover("buses", named("buses", "North"), { x: 990, y: 700 });
+	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	const below = placed();
+	await hover("buses", named("buses", "North"), { x: 990, y: 700 });
 
 	// Assert
-	expect(below).toEqual({ top: "114px", bottom: "", left: "114px" });
-	const { style } = screen.getByRole("tooltip");
-	expect([style.top, style.bottom, style.left]).toEqual(["", "114px", "760px"]);
+	expect(below).toEqual(["bottom", "translate(114px, 114px)"]);
+	expect(placed()).toEqual(["top", "translate(1004px, 686px)"]);
 });
 
 test("in a pane narrower than the tooltip, the tooltip is no wider than the pane", async () => {
@@ -1633,11 +1642,10 @@ test("in a pane narrower than the tooltip, the tooltip is no wider than the pane
 	await openTips();
 
 	// Act
-	hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 
 	// Assert
-	const { style } = screen.getByRole("tooltip");
-	expect([style.left, style.maxWidth]).toEqual(["0px", "200px"]);
+	expect(screen.getByRole("tooltip").style.maxWidth).toBe("200px");
 });
 
 test("the tooltip goes when the pointer moves off, presses to drag, or the map moves", async () => {
@@ -1646,10 +1654,10 @@ test("the tooltip goes when the pointer moves off, presses to drag, or the map m
 	const north = named("buses", "North");
 
 	// Act
-	hover("buses", north);
-	hover("buses", undefined);
+	await hover("buses", north);
+	await hover("buses", undefined);
 	const afterLeave = screen.queryByRole("tooltip");
-	hover("buses", north);
+	await hover("buses", north);
 	act(() => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 120, y: 100 },
@@ -1658,7 +1666,7 @@ test("the tooltip goes when the pointer moves off, presses to drag, or the map m
 		});
 	});
 	const whileDragging = screen.queryByRole("tooltip");
-	hover("buses", north);
+	await hover("buses", north);
 	act(() => {
 		fireMapEvent("onMoveStart", {});
 	});
@@ -1674,7 +1682,7 @@ test("only a bubble takes the pointer: buses and lines are not clickable yet", a
 	await openTips();
 
 	// Act
-	hover("buses", named("buses", "North"));
+	await hover("buses", named("buses", "North"));
 
 	// Assert
 	expect(mapDouble.props?.cursor).toBeUndefined();
@@ -1713,7 +1721,7 @@ test("on a line beside a link, the stroke under the pointer wins over the link's
 	});
 
 	// Act
-	act(() => {
+	await act(async () => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 100, y: 100 },
 			features: [
@@ -1749,7 +1757,7 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 		initialLocation: `${NETWORK}/map`,
 	});
 	await screen.findByTestId("map");
-	hover("buses", named("buses", "Capital"));
+	await hover("buses", named("buses", "Capital"));
 	expect(screen.getByRole("tooltip")).toBeVisible();
 
 	// Act
@@ -1814,11 +1822,11 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 	await vi.waitFor(() => expect(features("merged")).toEqual([]));
 
 	// Act
-	hover("bubbles", oldBubble);
+	await hover("bubbles", oldBubble);
 	const bubble = screen.queryByRole("tooltip");
-	hover("merged-hits", oldMerged);
+	await hover("merged-hits", oldMerged);
 	const merged = screen.queryByRole("tooltip");
-	hover("bubbles", westOf("bubbles"));
+	await hover("bubbles", westOf("bubbles"));
 
 	// Assert
 	expect(bubble).toBeNull();
@@ -1829,7 +1837,7 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 test("the tooltip goes when the pointer leaves the map for a control over it", async () => {
 	// Arrange
 	await openTips();
-	hover("buses", named("buses", "North"));
+	await hover("buses", named("buses", "North"));
 
 	// Act
 	act(() => {
@@ -1877,11 +1885,11 @@ test("an empty carrier reads as unset: DC on a link, AC on a bus, a dash on a ge
 	await openUnset();
 
 	// Act
-	hover("link-hits", named("links", "dc"));
+	await hover("link-hits", named("links", "dc"));
 	const link = tooltip().getByText("Carrier").nextSibling?.textContent;
-	hover("buses", named("buses", "North"));
+	await hover("buses", named("buses", "North"));
 	const bus = tooltip().getByText("Carrier").nextSibling?.textContent;
-	hover("markers", marker("North", "generator"));
+	await hover("markers", marker("North", "generator"));
 
 	// Assert
 	expect([link, bus]).toEqual(["DC", "AC"]);
@@ -1893,7 +1901,7 @@ test("a bus with a negative average load shows it", async () => {
 	await openUnset();
 
 	// Act
-	hover("buses", named("buses", "South"));
+	await hover("buses", named("buses", "South"));
 
 	// Assert
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
@@ -1906,7 +1914,7 @@ test("loads grouped at buses sharing one spot each keep their bus", async () => 
 	await openUnset();
 
 	// Act
-	hover("markers", marker("Twin", "load"));
+	await hover("markers", marker("Twin", "load"));
 
 	// Assert
 	const tip = tooltip();
@@ -1924,7 +1932,7 @@ test("a count past a thousand reads in the app's number format", async () => {
 	await openUnset();
 
 	// Act
-	hover("markers", marker("Twin", "generator"));
+	await hover("markers", marker("Twin", "generator"));
 
 	// Assert
 	expect(tooltip().getByText("wind · 1,006")).toBeVisible();
@@ -1936,7 +1944,7 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 	await openUnset();
 
 	// Act
-	hover("markers", marker("South", "generator"));
+	await hover("markers", marker("South", "generator"));
 
 	// Assert
 	expect(tooltip().getByText("big").nextSibling).toHaveTextContent("1 GW");
@@ -1963,9 +1971,9 @@ test("the tooltip is no wider than the room its placement keeps", async () => {
 	await screen.findByTestId("map");
 
 	// Act
-	hover("bubbles", features("bubbles")[0]);
+	await hover("bubbles", features("bubbles")[0]);
 	const bubble = screen.getByRole("tooltip").style.maxWidth;
-	hover("merged-hits", features("merged")[0]);
+	await hover("merged-hits", features("merged")[0]);
 
 	// Assert
 	expect(bubble).toBe(`${TOOLTIP_ROOM_PX.bubble}px`);
@@ -1999,13 +2007,13 @@ test("values under one keep their leading digits, and a zero average load hides"
 	await openSmall();
 
 	// Act
-	hover("buses", named("buses", "Low"));
+	await hover("buses", named("buses", "Low"));
 	const bus = screen.getByRole("tooltip").textContent;
-	hover("branch-hits", named("branches", "short"));
+	await hover("branch-hits", named("branches", "short"));
 	const line = tooltip().getByText("Length").nextSibling?.textContent;
-	hover("markers", marker("Low", "load"));
+	await hover("markers", marker("Low", "load"));
 	const load = tooltip().getByText("Demand").nextSibling?.textContent;
-	hover("buses", named("buses", "Idle"));
+	await hover("buses", named("buses", "Idle"));
 
 	// Assert
 	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW");
@@ -2018,7 +2026,7 @@ test("a lone component's capacity reads in the same unit as in a group", async (
 	await openSmall();
 
 	// Act
-	hover("markers", marker("Far", "generator"));
+	await hover("markers", marker("Far", "generator"));
 
 	// Assert
 	expect(tooltip().getByText("Capacity").nextSibling).toHaveTextContent(
@@ -2044,7 +2052,7 @@ test("a hit the current drawing does not hold opens no tooltip, and the next one
 		});
 	});
 	const alone = screen.queryByRole("tooltip");
-	act(() => {
+	await act(async () => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 100, y: 100 },
 			features: [stale, { ...named("buses", "North"), layer: { id: "buses" } }],
@@ -2069,7 +2077,7 @@ test("a bubble from an earlier drawing opens no tooltip", async () => {
 	});
 
 	// Act
-	hover("bubbles", bubble);
+	await hover("bubbles", bubble);
 
 	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
@@ -2078,7 +2086,7 @@ test("a bubble from an earlier drawing opens no tooltip", async () => {
 test("a drag takes the tooltip away, and the next idle reads what lies under the release point", async () => {
 	// Arrange
 	await openTips();
-	hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 
 	// Act
 	act(() => {
@@ -2118,7 +2126,7 @@ test("a dot's count and a transformer's symbol are hovered as their bus and thei
 	});
 	const transformer = tooltip().getByText("Rating").nextSibling?.textContent;
 	const title = screen.getByRole("tooltip").firstChild?.textContent;
-	hover("bus-dot-labels", named("buses", "South"));
+	await hover("bus-dot-labels", named("buses", "South"));
 
 	// Assert
 	expect([title, transformer]).toEqual(["t", "300 MVA"]);
@@ -2138,13 +2146,13 @@ test("in a short pane the tooltip is kept to the room on its side of the pointer
 	await openTips();
 
 	// Act
-	hover("markers", marker("Capital", "generator"), { x: 100, y: 100 });
-	const below = screen.getByRole("tooltip").style.maxHeight;
-	hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
+	await hover("markers", marker("Capital", "generator"), { x: 100, y: 100 });
+	const below = room();
+	await hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
 
 	// Assert
-	expect(below).toBe("192px");
-	expect(screen.getByRole("tooltip").style.maxHeight).toBe("222px");
+	expect(below).toBe("201px");
+	expect(room()).toBe("231px");
 });
 
 test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
@@ -2155,9 +2163,9 @@ test("a marker's count badge and a link's arrow are hovered as their marker and 
 	);
 
 	// Act
-	hover("marker-counts", marker("Capital", "generator"));
+	await hover("marker-counts", marker("Capital", "generator"));
 	const badge = screen.getByRole("tooltip").firstChild?.textContent;
-	hover("link-arrows", arrow);
+	await hover("link-arrows", arrow);
 
 	// Assert
 	expect(badge).toBe("Onshore wind · 8");
@@ -2188,9 +2196,9 @@ test("a fractional voltage keeps its fraction, alone and at a shared spot, and a
 	await screen.findByTestId("map");
 
 	// Act
-	hover("buses", named("buses", "Feeder"));
+	await hover("buses", named("buses", "Feeder"));
 	const alone = tooltip().getByText("Voltage").nextSibling?.textContent;
-	hover("buses", named("buses", "Twin"));
+	await hover("buses", named("buses", "Twin"));
 
 	// Assert
 	expect(alone).toBe("1.5 kV");
@@ -2209,7 +2217,7 @@ test("loads that sum to float noise hide the average load", async () => {
 	await screen.findByTestId("map");
 
 	// Act
-	hover("buses", named("buses", "Feeder"));
+	await hover("buses", named("buses", "Feeder"));
 
 	// Assert
 	expect(tooltip().queryByText("Avg load")).toBeNull();
@@ -2600,7 +2608,7 @@ test("a hidden bus's name opens no tooltip", async () => {
 	await userEvent.keyboard("{Escape}");
 
 	// Act
-	hover("buses", named("buses", "North"));
+	await hover("buses", named("buses", "North"));
 
 	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
