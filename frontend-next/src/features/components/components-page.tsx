@@ -13,6 +13,7 @@ import {
 	type CSSProperties,
 	useCallback,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -32,6 +33,7 @@ import { useTypeList } from "@/features/components/use-type-list";
 import {
 	defaultColumns,
 	gridFields,
+	incomingFields,
 	inDeclaredOrder,
 	outputKeysOf,
 	outputsBeside,
@@ -43,6 +45,7 @@ import {
 	type DraftRow,
 	editField,
 	overlayRows,
+	renameComponent,
 	revertField,
 } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
@@ -296,8 +299,18 @@ export function ComponentsPageCard({
 	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
 	const base = rows.data?.version_id;
 	const typeItems = types.data?.items;
+	const referencedBy = description.data?.referenced_by;
+	// Read through a ref, so a draft write does not rebuild the scope and the columns.
+	const latestRows = useRef(draftRows);
+	useLayoutEffect(() => {
+		latestRows.current = draftRows;
+	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
+		const tokens = new Map(
+			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
+		);
+		const incoming = incomingFields(referencedBy ?? [], tokens);
 		const write = (change: Parameters<typeof updateDraft>[3]) =>
 			useDraftUndo
 				.getState()
@@ -307,9 +320,7 @@ export function ComponentsPageCard({
 		return {
 			project,
 			name,
-			tokens: new Map(
-				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-			),
+			tokens,
 			fields: shownFields,
 			edit: (row, field, value) =>
 				write((current) =>
@@ -317,10 +328,35 @@ export function ComponentsPageCard({
 				),
 			revert: (row, field) =>
 				write((current) =>
-					revertField(current, { type, name: row.key }, field),
+					revertField(current, { type, name: row.key }, field, incoming),
+				),
+			rename: (row, to) =>
+				write((current) =>
+					renameComponent(
+						current,
+						{ type, name: row.key },
+						to,
+						row.saved,
+						incoming,
+					),
+				),
+			namesInUse: (key) =>
+				new Set(
+					latestRows.current
+						.filter((each) => each.key !== key)
+						.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
 				),
 		};
-	}, [version, base, project, name, typeItems, shownFields, type]);
+	}, [
+		version,
+		base,
+		project,
+		name,
+		typeItems,
+		referencedBy,
+		shownFields,
+		type,
+	]);
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {

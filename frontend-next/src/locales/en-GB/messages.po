@@ -120,7 +120,7 @@ msgid "{0} MW"
 msgstr "{0} MW"
 
 #. placeholder {0}: field.display_name
-#. placeholder {1}: data.key
+#. placeholder {1}: row.key
 #: src/features/components/component-grid.tsx
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
@@ -351,6 +351,10 @@ msgstr "{name} changed since you opened this, so nothing was solved."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/components/name-editor.tsx
+msgid "{name} is already in use."
+msgstr "{name} is already in use."
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
@@ -451,6 +455,10 @@ msgstr "+{0} more"
 msgid "2 picked"
 msgstr "2 picked"
 
+#: src/features/components/name-editor.tsx
+msgid "A component cannot be named {name}."
+msgstr "A component cannot be named {name}."
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
@@ -470,6 +478,10 @@ msgstr "A name cannot contain /, ? or #"
 #: src/features/forms/names.ts
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
+
+#: src/features/components/name-editor.tsx
+msgid "A name is required."
+msgstr "A name is required."
 
 #: src/features/networks/overview-header.tsx
 msgid "A network named {name} already exists in this project."
@@ -1214,6 +1226,10 @@ msgid "Done"
 msgstr "Done"
 
 #: src/features/components/component-grid.tsx
+msgid "Draft · saved value {savedName}"
+msgstr "Draft · saved value {savedName}"
+
+#: src/features/components/component-grid.tsx
 msgid "Draft · saved value {text}"
 msgstr "Draft · saved value {text}"
 
@@ -1805,6 +1821,8 @@ msgid "Move to project…"
 msgstr "Move to project…"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/component-grid.tsx
+#: src/features/components/name-editor.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
@@ -2346,10 +2364,9 @@ msgstr "Results are for v{solvedNumber}, the last version solved. v{currentNumbe
 msgid "Retry"
 msgstr "Retry"
 
-#. placeholder {0}: field.display_name
 #: src/features/components/component-grid.tsx
-msgid "Revert {0}"
-msgstr "Revert {0}"
+msgid "Revert {label}"
+msgstr "Revert {label}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts

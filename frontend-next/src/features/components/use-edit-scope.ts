@@ -12,6 +12,10 @@ export interface EditScope {
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	revert: (row: DraftRow, field: string) => void;
+	rename: (row: DraftRow, name: string) => void;
+	// The names a rename of the row keyed `key` may not take: every other row's name,
+	// and the saved name a rename gave up, which stays taken until the save.
+	namesInUse: (key: string) => ReadonlySet<string>;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

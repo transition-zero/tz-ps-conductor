@@ -149,10 +149,128 @@ export interface DraftRow {
 	changed: readonly string[];
 }
 
-export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
+// A field, of any type, whose value names a component of the renamed type. A port
+// family's `pattern` is the family's own, which each member's whole name matches;
+// a plain field's is null.
+export interface IncomingField {
+	type: string;
+	field: string;
+	pattern: string | null;
+}
+
+function currentName(entry: DraftEntry): string {
+	return entry.op === "update" && typeof entry.patch.name === "string"
+		? entry.patch.name
+		: entry.name;
+}
+
+function namesTheType(attribute: string, incoming: IncomingField): boolean {
+	return incoming.pattern === null
+		? attribute === incoming.field
+		: new RegExp(incoming.pattern).test(attribute);
+}
+
+function rewrite(
+	attributes: Attributes,
+	type: string,
+	from: string,
+	to: string,
+	incoming: readonly IncomingField[],
+): Attributes {
+	const fields = incoming.filter((field) => field.type === type);
+	let rewritten: Attributes | undefined;
+	for (const [attribute, value] of Object.entries(attributes)) {
+		if (
+			value === from &&
+			fields.some((field) => namesTheType(attribute, field))
+		) {
+			rewritten ??= { ...attributes };
+			rewritten[attribute] = to;
+		}
+	}
+	return rewritten ?? attributes;
+}
+
+function withoutNoOps(entry: UpdateEntry, patch: Attributes): UpdateEntry[] {
+	const kept = Object.entries(patch).filter(
+		([field, value]) => !sameValue(value, entry.before[field]),
+	);
+	if (kept.length === 0) {
+		return [];
+	}
+	const before = Object.fromEntries(
+		kept.map(([field]) => [field, entry.before[field]]),
+	);
+	return [{ ...entry, patch: Object.fromEntries(kept), before }];
+}
+
+function rewriteReferences(
+	draft: Draft,
+	renamed: EntryKey,
+	from: string,
+	to: string,
+	incoming: readonly IncomingField[],
+): Draft {
+	if (from === to) {
+		return draft;
+	}
+	return {
+		...draft,
+		entries: draft.entries.flatMap((entry) => {
+			if (sameKey(entry, renamed)) {
+				return [entry];
+			}
+			if (entry.op === "create") {
+				const body = rewrite(entry.body, entry.type, from, to, incoming);
+				return [body === entry.body ? entry : { ...entry, body }];
+			}
+			if (entry.op === "update") {
+				const patch = rewrite(entry.patch, entry.type, from, to, incoming);
+				return patch === entry.patch ? [entry] : withoutNoOps(entry, patch);
+			}
+			return [entry];
+		}),
+	};
+}
+
+// `incoming` lists the fields that can name a component of `key.type`: a reference
+// to the old name inside another draft entry follows the rename. The server rewrites
+// saved components itself.
+export function renameComponent(
+	draft: Draft,
+	key: EntryKey,
+	newName: string,
+	saved: ComponentBody | undefined,
+	incoming: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op === "delete") {
+		return draft;
+	}
+	const from = entry === undefined ? key.name : currentName(entry);
+	const rewritten = rewriteReferences(draft, key, from, newName, incoming);
+	if (entry?.op === "create") {
+		return replaceEntry(rewritten, key, { ...entry, name: newName });
+	}
+	return replaceEntry(
+		rewritten,
+		key,
+		withField(entry, key, "name", newName, saved),
+	);
+}
+
+export function revertField(
+	draft: Draft,
+	key: EntryKey,
+	field: string,
+	incoming: readonly IncomingField[],
+): Draft {
 	const entry = findEntry(draft, key);
 	if (entry?.op !== "update" || !(field in entry.patch)) {
 		return draft;
+	}
+	if (field === "name") {
+		return renameComponent(draft, key, key.name, undefined, incoming);
 	}
 	return replaceEntry(
 		draft,

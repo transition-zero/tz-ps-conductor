@@ -5,6 +5,7 @@ import type {
 	ComponentOutputs,
 	ComponentTypeSummary,
 	FieldDescription,
+	IncomingReference,
 	NetworkSeriesIndexSeries,
 	NetworkVersion,
 	PortFamily,
@@ -116,6 +117,7 @@ export function arrange({
 	versionCounts = COUNTS,
 	fields = {},
 	families = {},
+	referencedBy = {},
 	rows = {},
 	versionRows = rows,
 	series = {},
@@ -129,6 +131,8 @@ export function arrange({
 	// By url token.
 	fields?: Record<string, FieldDescription[]>;
 	families?: Record<string, PortFamily[]>;
+	// By url token: the fields of other types that name one of its components.
+	referencedBy?: Record<string, IncomingReference[]>;
 	rows?: Record<string, ComponentBody[]>;
 	versionRows?: Record<string, ComponentBody[]>;
 	series?: NetworkSeriesIndexSeries;
@@ -173,7 +177,7 @@ export function arrange({
 				).display,
 				fields: fields[String(params.type)] ?? [],
 				port_families: families[String(params.type)] ?? [],
-				referenced_by: [],
+				referenced_by: referencedBy[String(params.type)] ?? [],
 			};
 		}),
 		getListComponentsMockHandler(({ params, request }) => {

@@ -8,11 +8,13 @@ import {
 	type ComponentTypeSummary,
 	type FieldDescription,
 	type FieldReference,
+	type IncomingReference,
 	type Network,
 	ParameterGroup,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { IncomingField } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -481,5 +483,18 @@ export function referenceTargets(
 	return reference.component_types.flatMap((componentType) => {
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
+
+// The fields of other types, by url token, that can name a component of this type.
+export function incomingFields(
+	referencedBy: readonly IncomingReference[],
+	tokens: ReadonlyMap<string, string>,
+): IncomingField[] {
+	return referencedBy.flatMap((reference) => {
+		const holder = tokens.get(reference.component_type);
+		return holder === undefined
+			? []
+			: [{ type: holder, field: reference.field, pattern: reference.pattern }];
 	});
 }

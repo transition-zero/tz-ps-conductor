@@ -1,0 +1,107 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+import { Input } from "@/ui/input";
+
+export interface TextCellEditorProps {
+	label: string;
+	initial: string;
+	// The character typed over the cell to open it, which replaces its value.
+	typed?: string;
+	placeholder?: string;
+	numeric?: boolean;
+	cell: { width: number; height: number };
+	check: (text: string) => { value: unknown } | { error: string };
+	onCommit: (value: unknown) => void;
+	close: () => void;
+}
+
+// Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
+// check when focus leaves, leaves the cell as it was.
+export function TextCellEditor({
+	label,
+	initial,
+	typed,
+	placeholder,
+	numeric = false,
+	cell,
+	check,
+	onCommit,
+	close,
+}: TextCellEditorProps) {
+	const [text, setText] = useState(typed ?? initial);
+	const [error, setError] = useState<string>();
+	const input = useRef<HTMLInputElement>(null);
+	// Read on unmount, which a click elsewhere causes without a blur.
+	const pending = useRef({ text: typed ?? initial, settled: false });
+	const latest = useRef({ check, onCommit });
+	latest.current = { check, onCommit };
+
+	useLayoutEffect(() => {
+		const element = input.current;
+		if (element === null) return;
+		element.focus();
+		if (typed === undefined) element.select();
+		else element.setSelectionRange(typed.length, typed.length);
+	}, [typed]);
+
+	useEffect(
+		() => () => {
+			const { text, settled } = pending.current;
+			if (settled || text === initial) return;
+			const checked = latest.current.check(text);
+			if ("value" in checked) latest.current.onCommit(checked.value);
+		},
+		[initial],
+	);
+
+	return (
+		<div style={{ width: cell.width }}>
+			<Input
+				ref={input}
+				value={text}
+				placeholder={placeholder}
+				aria-label={label}
+				aria-invalid={error !== undefined}
+				style={{ height: Math.max(cell.height, 32) }}
+				className={cn(
+					"rounded-none bg-background shadow-none dark:bg-background",
+					numeric && "text-end tabular-nums",
+				)}
+				onChange={(event) => {
+					setText(event.target.value);
+					pending.current.text = event.target.value;
+					setError(undefined);
+				}}
+				onKeyDownCapture={(event) => {
+					if (event.key === "Escape") pending.current.settled = true;
+				}}
+				onKeyDown={(event) => {
+					if (event.key !== "Enter") return;
+					// AG Grid's popup wrapper ends the edit on any Enter that reaches it.
+					if (event.nativeEvent.isComposing) {
+						event.stopPropagation();
+						return;
+					}
+					event.preventDefault();
+					const checked = check(text);
+					if ("error" in checked) {
+						setError(checked.error);
+						event.stopPropagation();
+						return;
+					}
+					pending.current.settled = true;
+					onCommit(checked.value);
+					close();
+				}}
+			/>
+			{error !== undefined && (
+				<p
+					role="alert"
+					className="mt-1 w-max max-w-64 rounded-md border border-destructive/30 bg-popover px-2 py-1 text-xs text-destructive shadow-md"
+				>
+					{error}
+				</p>
+			)}
+		</div>
+	);
+}
