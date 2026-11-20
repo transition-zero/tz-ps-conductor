@@ -73,7 +73,7 @@ export function MapLayers({
 					paint={{
 						"line-opacity": 0,
 						"line-width": HIT_PX,
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>
@@ -95,7 +95,7 @@ export function MapLayers({
 					paint={{
 						"line-opacity": 0,
 						"line-width": HIT_PX,
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>

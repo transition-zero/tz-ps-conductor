@@ -2226,3 +2226,21 @@ test("an earlier version's map is kept after it has gone unused past the cache's
 		requested.filter((url) => url.searchParams.get("version") === "v1"),
 	).toHaveLength(1);
 });
+
+test("a branch's and a link's hover band sit on their offset strokes", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const offset = (id: string) =>
+		(mapDouble.layers.get(id) as { paint: Record<string, unknown> }).paint[
+			"line-offset"
+		];
+	expect(offset("branch-hits")).toEqual(offset("branch-lines"));
+	expect(offset("link-hits")).toEqual(offset("link-lines"));
+	expect(offset("branch-lines")).toEqual(["get", "offsetInPixels"]);
+});
