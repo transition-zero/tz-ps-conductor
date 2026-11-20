@@ -290,3 +290,23 @@ def test_a_group_named_twice_fails_the_group_names_check(tmp_path: Path) -> None
     # Act and Assert
     with pytest.raises(AssertionError):
         driver.confirm_measure_group_names("opex", {}, "techs", ["ccgt"], over_time=False)
+
+
+def test_a_run_that_saved_no_version_fails_the_saved_version_check(tmp_path: Path) -> None:
+    # Arrange
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
+    driver._run = {"id": "run-1", "status": "failed", "output_version_id": None}
+    driver._network_path = _NETWORK
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        return httpx.Response(
+            httpx.codes.OK,
+            json={"status": "invalid", "metadata": {}},
+            request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+        )
+
+    driver._send = send  # type: ignore[method-assign]
+
+    # Act and Assert
+    with pytest.raises(AssertionError, match="to save a version"):
+        driver.confirm_saved_version_invalid()

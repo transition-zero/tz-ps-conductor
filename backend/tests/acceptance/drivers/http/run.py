@@ -430,9 +430,10 @@ class HttpRunDriver(HttpDriver):
 
     def confirm_saved_version_invalid(self) -> None:
         run = self._get_run()
-        response = self._send(
-            "GET", self._network_path, params={"version": run["output_version_id"]}
-        )
+        version_id = run["output_version_id"]
+        if version_id is None:
+            raise AssertionError(f"expected run {run['id']!r} to save a version, found none")
+        response = self._send("GET", self._network_path, params={"version": version_id})
         expect(response, httpx.codes.OK)
         saved = response.json()
         if (saved["status"], saved["metadata"]) != ("invalid", {}):
