@@ -136,6 +136,25 @@ test("a paste into the sheet with no cell selected opens Load from CSV with the 
 	).toBeEnabled();
 });
 
+test("Copy all in the sheet copies every timestep's label beside its value", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const user = userEvent.setup();
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+
+	// Act
+	await user.click(sheet.getByRole("button", { name: "Copy all" }));
+
+	// Assert
+	const rows = (await navigator.clipboard.readText()).split("\n");
+	expect(rows).toHaveLength(4);
+	expect(rows.slice(1).map((row) => row.split("\t"))).toEqual(
+		LABELS.map((label, index) => [label, ["0.5", "0.6", "0.7"][index]]),
+	);
+});
+
 test("a held series is drawn as a chart in the sheet", async () => {
 	// Arrange
 	arrangeSeries();

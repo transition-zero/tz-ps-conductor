@@ -667,6 +667,7 @@ function SeriesEditor({
 				headerName: "Timestep",
 				valueGetter: ({ data }) =>
 					data === undefined ? undefined : timestepLabel(data.label),
+				exportValue: (row) => row.label,
 				flex: 1,
 				suppressNavigable: true,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",

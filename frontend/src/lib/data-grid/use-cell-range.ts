@@ -37,12 +37,13 @@ const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
 
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
-function takesRange(column: Column): boolean {
+function holdsValue(column: Column): boolean {
 	const def = column.getColDef();
-	return (
-		def.suppressNavigable !== true &&
-		(def.field !== undefined || def.valueGetter !== undefined)
-	);
+	return def.field !== undefined || def.valueGetter !== undefined;
+}
+
+function takesRange(column: Column): boolean {
+	return column.getColDef().suppressNavigable !== true && holdsValue(column);
 }
 
 // Pixels inside the viewport's edge where a held drag starts to scroll.
@@ -489,7 +490,8 @@ export function useCellRange<TRow>({
 					copyRange(grid, headers);
 				}
 			},
-			// A rectangle of two or more cells, else every row shown with its headers.
+			// A rectangle of two or more cells, else every row shown with its headers, in
+			// every column that holds a value, those the range skips included.
 			copySelectedOrAll() {
 				const grid = api();
 				if (grid === undefined) {
@@ -504,7 +506,13 @@ export function useCellRange<TRow>({
 				} else {
 					copy(
 						grid,
-						{ rowIds: shownFrom(grid, 0), colIds: rangeColumnIds(grid) },
+						{
+							rowIds: shownFrom(grid, 0),
+							colIds: grid
+								.getAllDisplayedColumns()
+								.filter(holdsValue)
+								.map((column) => column.getColId()),
+						},
 						latest.current.columns,
 						true,
 					);
