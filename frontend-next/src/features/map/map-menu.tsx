@@ -64,7 +64,7 @@ export function MapMenu({
 		>
 			<ContextMenuGroup className="flex min-h-0 flex-col">
 				<ContextMenuLabel>{title}</ContextMenuLabel>
-				<ScrollArea className="min-h-0">
+				<ScrollArea className="flex min-h-0 flex-col">
 					{menu.kind === "bubble" && (
 						<ContextMenuItem onClick={menu.onZoom}>
 							<ScanIcon />
