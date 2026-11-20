@@ -4,6 +4,7 @@ import {
 	getGetImportResponseMock,
 	getImportNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
+import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
@@ -121,6 +122,7 @@ beforeEach(() => {
 		getListFrameworksMockHandler({
 			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
 		}),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
 		getGetCapabilitiesMockHandler(),
 	);
 });
@@ -356,10 +358,38 @@ test("a count reads the network's time axis as its snapshots", async () => {
 	).toHaveTextContent(/^7$/);
 });
 
-test("a count opens its type, but a type the network does not hold, as a Calliope network's buses, is a plain number", async () => {
+test("a count opens its type whenever the network's framework declares it, and is a plain number where it does not", async () => {
 	// Arrange
+	const declared = (tokens: string[]) =>
+		tokens.map(
+			(url_token): ComponentTypeSummary => ({
+				url_token,
+				component_type: url_token,
+				description: "",
+				field_count: 1,
+				display: {
+					glyph: "generic",
+					rank: 1,
+					visibility: "always",
+					section: { slug: "other", rank: 1 },
+					parent: null,
+				},
+			}),
+		);
+	server.use(
+		getListFrameworkComponentTypesMockHandler(({ params }) => ({
+			items: declared(
+				params.framework === "pypsa"
+					? ["buses", "lines", "generators"]
+					: ["nodes", "techs"],
+			),
+		})),
+	);
 	networks = [
-		network("pypsa", 0, { component_counts: { buses: 5 } }),
+		network("pypsa", 0, {
+			framework: "pypsa",
+			component_counts: { buses: 5 },
+		}),
 		network("calliope", 1, {
 			framework: "calliope",
 			component_counts: { nodes: 3, techs: 4 },
@@ -376,6 +406,11 @@ test("a count opens its type, but a type the network does not hold, as a Calliop
 	expect(within(buses).getByRole("link", { name: "5" })).toHaveAttribute(
 		"href",
 		"/projects/Aurelia/networks/pypsa/components/buses",
+	);
+	const lines = screen.getByTestId(gridTestId.cell("Aurelia/pypsa", "lines"));
+	expect(await within(lines).findByRole("link", { name: "0" })).toHaveAttribute(
+		"href",
+		"/projects/Aurelia/networks/pypsa/components/lines",
 	);
 	for (const type of ["buses", "lines", "generators"]) {
 		const cell = screen.getByTestId(gridTestId.cell("Aurelia/calliope", type));

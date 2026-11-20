@@ -136,6 +136,7 @@ beforeEach(() => {
 			return page([project("gb")]);
 		}),
 		getListAllNetworksMockHandler(page([])),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
 	);
 });
 

@@ -372,6 +372,29 @@ test("Advanced fields is not offered when the only type behind it is the one ope
 	).toBeNull();
 });
 
+test("Advanced fields stays open across hiding and showing the list", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	await userEvent.click(
+		typeList().getByRole("button", { name: "Advanced fields" }),
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Hide components list" }),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show components list" }),
+	);
+
+	// Assert
+	expect(listed()).toContain("Shapes0");
+	expect(
+		typeList().getByRole("button", { name: "Hide advanced fields" }),
+	).toHaveAttribute("aria-expanded", "true");
+});
+
 test("Hide components list folds the list away until Show components list, and it stays hidden on another type", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
@@ -581,6 +604,8 @@ test("while the rows load, the card names the type and its count over skeleton r
 	).toBeVisible();
 	expect(within(table).getByText("20")).toBeVisible();
 	expect(table).toHaveAttribute("aria-busy", "true");
+	expect(within(table).queryByRole("grid")).toBeNull();
+	expect(table.querySelectorAll("[data-slot=skeleton]")).toHaveLength(30);
 });
 
 test("a read that failed says so in the card, and Try again reads it again", async () => {

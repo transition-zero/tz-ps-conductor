@@ -22,7 +22,6 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
-// Sections by rank, types by rank, each type with a parent straight after it.
 function inListOrder(
 	declared: readonly ComponentTypeSummary[],
 ): ComponentTypeSummary[] {

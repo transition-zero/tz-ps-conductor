@@ -9,7 +9,7 @@ import {
 import { type CSSProperties, useId, useMemo } from "react";
 import { DataGrid, type DataGridColumn } from "@/components/data-grid";
 import { TypeList } from "@/features/components/type-list";
-import { useTypeListHidden } from "@/features/components/use-type-list-hidden";
+import { useTypeList } from "@/features/components/use-type-list";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -72,8 +72,8 @@ export function ComponentsPage({
 	const failed =
 		(rows.data === undefined && rows.isError) ||
 		(description.data === undefined && description.isError);
-	const listHidden = useTypeListHidden((state) => state.hidden);
-	const toggleList = useTypeListHidden((state) => state.toggle);
+	const listHidden = useTypeList((state) => state.hidden);
+	const toggleList = useTypeList((state) => state.toggleHidden);
 	const columns = useMemo(
 		() => gridColumns(description.data?.fields ?? []),
 		[description.data],

@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, type Ref, useMemo, useState } from "react";
 import {
 	DataGrid,
@@ -67,8 +69,15 @@ function ProjectCell({ value }: Cell<string>) {
 function CountCell({ data, value, column }: Cell<number>) {
 	const { t, i18n } = useLingui();
 	const type = column?.getColId();
+	const declared = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(data?.framework ?? ""),
+		enabled: data !== undefined,
+		select: ({ items }) => items.some(({ url_token }) => url_token === type),
+	});
 	if (!data || !type) return null;
-	if (!(type in data.component_counts)) return i18n.number(value ?? 0);
+	if (!declared.data && !(type in data.component_counts)) {
+		return i18n.number(value ?? 0);
+	}
 	const titles: Record<string, string> = {
 		buses: t`Open buses`,
 		lines: t`Open lines`,

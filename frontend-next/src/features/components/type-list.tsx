@@ -5,6 +5,7 @@ import type {
 	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useState } from "react";
+import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
@@ -33,7 +34,8 @@ export function TypeList({
 	counts,
 }: TypeListProps) {
 	const { t, i18n } = useLingui();
-	const [all, setAll] = useState(false);
+	const all = useTypeList((state) => state.advanced);
+	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const [revealing, setRevealing] = useState(false);
 	const [folded, setFolded] = useState<ReadonlySet<TypeSection>>(new Set());
 	const { sections, hides } = typeSections(declared, counts, {
@@ -75,7 +77,7 @@ export function TypeList({
 					revealing &&
 						advanced &&
 						token !== type &&
-						"overflow-hidden motion-safe:animate-type-reveal",
+						"animate-type-reveal-glow motion-safe:animate-type-reveal motion-safe:overflow-hidden",
 				)}
 			>
 				<ComponentGlyph glyph={glyph} />
@@ -134,7 +136,7 @@ export function TypeList({
 							type="button"
 							aria-expanded={all}
 							onClick={() => {
-								setAll(!all);
+								toggleAdvanced();
 								setRevealing(!all);
 							}}
 							className="-mx-2 mt-1 flex items-center gap-1.5 border-t px-4 pt-3 pb-1 text-start text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:underline"
