@@ -267,7 +267,7 @@ export function MapTable({
 				colId: "name",
 				headerName: "name",
 				pinned: "left",
-				width: 200,
+				initialWidth: 200,
 				suppressMovable: true,
 				valueGetter: ({ data }) => data?.name,
 				cellRenderer: MapTableName,

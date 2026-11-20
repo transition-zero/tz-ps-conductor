@@ -21,6 +21,7 @@ type EditionNeutralKeys =
 	| "hide"
 	| "flex"
 	| "width"
+	| "initialWidth"
 	| "minWidth"
 	| "wrapText"
 	| "autoHeight"
