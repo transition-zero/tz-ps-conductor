@@ -6,7 +6,7 @@ import pytest
 import xarray as xr
 from tz_ps_testing.paths import BACKEND
 
-from tests.acceptance.support.server import OwnServers
+from tests.acceptance.support.server import OwnServers, build_server_client
 from tests.acceptance.support.warehouses import (
     NETWORK,
     PROJECT,
@@ -51,7 +51,7 @@ def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network
     server = own_servers.start(storage)
 
     # Assert
-    with httpx.Client(base_url=server.url) as client:
+    with build_server_client(server.url) as client:
         network = _read(client, "")
         versions = _read(client, "/versions")
         demand = _read(client, "/series/loads/p_set/demand")
