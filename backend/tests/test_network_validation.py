@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 import pytest
+import tz_ps_calliope
 import tz_ps_pypsa
 from tz_ps_models import ComponentKey, ComponentModel, Framework, InvalidNetworkValuesError
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
@@ -132,6 +133,16 @@ def test_a_reference_to_a_component_that_does_not_exist_is_reported() -> None:
 
     # Act / Assert
     _assert_one_problem(network, "Generator.wind.bus", "'ghost'")
+
+
+def test_a_calliope_tech_node_naming_a_tech_the_network_does_not_hold_is_reported() -> None:
+    # Arrange
+    network = Network(name="n", framework=tz_ps_calliope.FRAMEWORK_NAME)
+    network.add_component("Node", "region1")
+    network.add_component("TechNode", "ccgt@region1", tech="ccgt", node="region1")
+
+    # Act / Assert
+    _assert_one_problem(network, "TechNode.ccgt@region1.tech", "'ccgt'")
 
 
 def test_a_series_of_the_wrong_length_is_reported(

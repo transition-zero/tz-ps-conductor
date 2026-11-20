@@ -21,13 +21,8 @@ from tz_ps_http.routes import get_export_executor_dependency
 from tests.steps.api_client import build_client, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.steps.calliope_solve import CalliopeSolveContext
-from tests.steps.network_file_uploads import (
-    FIXTURES,
-    FRAMEWORK_BY_FORMAT,
-    PYPSA_NETCDF,
-    _upload,
-    read_upload,
-)
+from tests.steps.network_file_uploads import FRAMEWORK_BY_FORMAT, PYPSA_NETCDF, _upload
+from tests.support.network_files import FIXTURES, read_upload
 from tests.support.waits import wait_until
 
 _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed", "cancelled")

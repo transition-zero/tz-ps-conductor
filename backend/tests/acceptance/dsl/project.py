@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING
 from tz_ps_datawarehouse import WarehouseKind
 
 from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT, ListingOrder
-from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
+from tests.acceptance.dsl.templates import (
+    CALLIOPE_NOTEBOOK,
+    CALLIOPE_NOTEBOOK_DEMAND,
+    TEMPLATES,
+    BuiltTemplate,
+    build_snapshots,
+)
 from tests.acceptance.support.alias import optional
 from tests.acceptance.support.clock import wait_for_next_second
 from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
@@ -20,15 +26,61 @@ _SPACING_HOURS = {"hourly": 1, "three-hourly": 3, "six-hourly": 6}
 _PROJECT = "weightings"
 _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
+_CALLIOPE = "Calliope"
+_NOTEBOOK_SNAPSHOTS = 48
+_NOTEBOOK_DEMAND = 1000.0
 _BUS = "electricity"
 _LOAD = "demand"
 _BUILT_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
     ("Bus", _BUS, {}),
     ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
 )
+# Three buses; links "charger_a" and "charger_b" (extendable) and "charger_c" (fixed), all
+# carrier "battery charger", from "zone_1", "zone_1" and "zone_3" to "zone_2"; link
+# "discharger" (fixed, carrier "battery discharger") from "zone_2" to "zone_1"; generators
+# "gas" (fixed, carrier "gas") and "wind" (extendable, carrier "wind"); and load "demand",
+# which names no carrier. No Carrier is held.
+_BATTERY_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Bus", "zone_1", {}),
+    ("Bus", "zone_2", {}),
+    ("Bus", "zone_3", {}),
+    (
+        "Link",
+        "charger_a",
+        {
+            "bus0": "zone_1",
+            "bus1": "zone_2",
+            "carrier": "battery charger",
+            "p_nom_extendable": True,
+        },
+    ),
+    (
+        "Link",
+        "charger_b",
+        {
+            "bus0": "zone_1",
+            "bus1": "zone_2",
+            "carrier": "battery charger",
+            "p_nom_extendable": True,
+        },
+    ),
+    (
+        "Link",
+        "charger_c",
+        {"bus0": "zone_3", "bus1": "zone_2", "carrier": "battery charger", "p_nom": 10.0},
+    ),
+    (
+        "Link",
+        "discharger",
+        {"bus0": "zone_2", "bus1": "zone_1", "carrier": "battery discharger", "p_nom": 10.0},
+    ),
+    ("Generator", "gas", {"bus": "zone_1", "carrier": "gas", "p_nom": 100.0}),
+    ("Generator", "wind", {"bus": "zone_1", "carrier": "wind", "p_nom_extendable": True}),
+    ("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
+)
 _RENAMED_PROJECT = "renamed"
 _UNASSIGNED = "the unassigned project"
-_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED}
+_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED, "git": WarehouseKind.GIT}
 LISTING_ORDERS: Mapping[str, ListingOrder] = {
     "by name": "name",
     "with the last updated first": "last updated first",
@@ -86,13 +138,29 @@ class ProjectDsl:
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
         self._has_network(framework, snapshots, spacing, _BUILT_COMPONENTS)
 
+    def has_battery_network(self) -> None:
+        self._has_network(_FRAMEWORK, 2, None, _BATTERY_COMPONENTS)
+
     def has_network_over(self, framework: str, snapshots: Sequence[str]) -> None:
         """The network of ``has_network``, over snapshots of these labels."""
         self.has_project()
         self._save_network(framework, snapshots, _BUILT_COMPONENTS)
 
-    def has_empty_network(self, snapshots: int | None = None, spacing: str | None = None) -> None:
-        self._has_network(_FRAMEWORK, optional(snapshots, default=1), spacing, [])
+    def has_empty_network(
+        self,
+        snapshots: int | None = None,
+        spacing: str | None = None,
+        framework: str | None = None,
+    ) -> None:
+        self._has_network(
+            optional(framework, default=_FRAMEWORK), optional(snapshots, default=1), spacing, []
+        )
+
+    def has_calliope_notebook_network(self) -> None:
+        self._has_network(_CALLIOPE, _NOTEBOOK_SNAPSHOTS, None, CALLIOPE_NOTEBOOK)
+        self._root.drivers.network.has_series(
+            *CALLIOPE_NOTEBOOK_DEMAND, [_NOTEBOOK_DEMAND] * _NOTEBOOK_SNAPSHOTS
+        )
 
     def _has_network(
         self,
