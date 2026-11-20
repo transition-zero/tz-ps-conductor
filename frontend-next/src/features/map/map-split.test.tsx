@@ -3,6 +3,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
@@ -869,4 +870,176 @@ test("a reveal waiting for its tab's rows is dropped when Back clears the select
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1]);
 	expect(top).toBeGreaterThan(0);
 	expect(Math.max(0, ...scrolled)).toBeLessThan(top);
+});
+
+async function showNorthInTable() {
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+	await screen.findByRole("grid", { name: "Buses" });
+}
+
+const chipOf = () =>
+	within(screen.getByRole("region", { name: "Component table" }));
+
+test("a map click on a component outside the filter clears it and selects the row; one inside keeps it", async () => {
+	// Arrange
+	const { router } = await openMap();
+	await showNorthInTable();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
+	expect(chipOf().getByText("North bus")).toBeInTheDocument();
+
+	// Act
+	click("buses", named("buses", "Capital"));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
+	);
+	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
+	expect(await row("Buses", "Capital")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+test("a type's rows wait for its columns", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "lines") await held;
+			return {
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: FIELDS[String(params.type)] ?? [],
+				display: { glyph: "node", rank: 0, visibility: "always" },
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+	await openSplit();
+	await screen.findByRole("grid", { name: "Buses" });
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.queryByText("n-c")).not.toBeInTheDocument();
+	release();
+	expect(await row("Lines", "n-c")).toBeInTheDocument();
+});
+
+test("Clear from the keyboard leaves focus on the map", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+	chipOf().getByRole("button", { name: "Clear filter" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
+	expect(document.activeElement).toBe(
+		screen.getByRole("region", { name: "Network map" }),
+	);
+});
+
+test("every layer that draws takes its feature's fade, the selection's too", async () => {
+	// Act
+	await openMap();
+
+	// Assert
+	const blind = [...mapDouble.layers]
+		.filter(([id]) => !id.endsWith("-hits"))
+		.filter(
+			([, layer]) =>
+				!JSON.stringify((layer as { paint?: unknown }).paint ?? {}).includes(
+					'["get","fade"]',
+				),
+		)
+		.map(([id]) => id);
+	expect(blind).toEqual([]);
+});
+
+test("a filter on a bus the next version drops is gone", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return version === "v3"
+				? {
+						...networkMap({
+							buses: [
+								{ name: "Capital", x: 11, y: 51 },
+								{ name: "South", x: 11.5, y: 48 },
+							],
+						}),
+						version_id: "v3",
+					}
+				: { ...MAP, version_id: "v2" };
+		}),
+	);
+	const { queryClient } = await openMap();
+	await showNorthInTable();
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("North bus")).not.toBeInTheDocument(),
+	);
+	expect(tab(/^Buses/)).toHaveTextContent("Buses2");
+	expect(fadeOf("buses", "Capital")).toBe(1);
+});
+
+test("the chip holds a long bus name in full for assistive technology", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	await showNorthInTable();
+
+	// Assert
+	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
+});
+
+test("an empty tab under the filter names the bus", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+
+	// Act
+	await userEvent.click(tab(/^Loads/));
+
+	// Assert
+	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
 });

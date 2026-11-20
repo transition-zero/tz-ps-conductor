@@ -99,7 +99,7 @@ export function MapLayers({
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
 						"line-color": ["case", SELECTED, ink.selected, ink.foreground],
-						"line-opacity": ["case", SELECTED, 1, ["*", 0.32, FADE]],
+						"line-opacity": ["case", SELECTED, FADE, ["*", 0.32, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 					}}
@@ -120,7 +120,7 @@ export function MapLayers({
 					type="line"
 					paint={{
 						"line-color": ["case", SELECTED, ink.selected, ink.link],
-						"line-opacity": ["case", SELECTED, 1, ["*", 0.65, FADE]],
+						"line-opacity": ["case", SELECTED, FADE, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 						"line-dasharray": [3, 2.5],
@@ -284,7 +284,7 @@ export function MapLayers({
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": 0.2,
+					"line-opacity": ["*", 0.2, FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offset"],
 				}}
@@ -297,6 +297,7 @@ export function MapLayers({
 				layout={{ "line-cap": "round", "line-join": "round" }}
 				paint={{
 					"line-color": ink.selected,
+					"line-opacity": FADE,
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offset"],
 				}}
@@ -308,7 +309,7 @@ export function MapLayers({
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": 0.2,
+					"line-opacity": ["*", 0.2, FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offset"],
 				}}
@@ -320,6 +321,7 @@ export function MapLayers({
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
+					"line-opacity": FADE,
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offset"],
 					"line-dasharray": [3, 2.5],
@@ -337,6 +339,8 @@ export function MapLayers({
 				]}
 				paint={{
 					"circle-radius": DOT_PX / 2,
+					"circle-opacity": FADE,
+					"circle-stroke-opacity": FADE,
 					"circle-color": ink.muted,
 					"circle-stroke-color": ink.halo,
 					"circle-stroke-width": DOT_PX * 0.175,
@@ -353,6 +357,7 @@ export function MapLayers({
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}
+				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
 				source="buses"
@@ -367,6 +372,7 @@ export function MapLayers({
 						DOT_PX / 2 + RING_PX,
 					],
 					"circle-opacity": 0,
+					"circle-stroke-opacity": FADE,
 					"circle-stroke-color": ink.selected,
 					"circle-stroke-width": 2,
 				}}
@@ -377,6 +383,7 @@ export function MapLayers({
 				type="symbol"
 				filter={SELECTED}
 				layout={markerLayout}
+				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
 				id="marker-ring"
@@ -390,6 +397,7 @@ export function MapLayers({
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}
+				paint={{ "icon-opacity": FADE }}
 			/>
 		</>
 	);

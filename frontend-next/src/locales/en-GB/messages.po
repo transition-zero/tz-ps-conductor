@@ -1685,10 +1685,6 @@ msgid "Next"
 msgstr "Next"
 
 #: src/features/map/map-table.tsx
-msgid "No buses at the filtered buses."
-msgstr "No buses at the filtered buses."
-
-#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -1715,8 +1711,8 @@ msgid "No description."
 msgstr "No description."
 
 #: src/features/map/map-table.tsx
-msgid "No generators at the filtered buses."
-msgstr "No generators at the filtered buses."
+msgid "No generators at {filter} bus."
+msgstr "No generators at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No generators yet."
@@ -1731,24 +1727,24 @@ msgid "no header"
 msgstr "no header"
 
 #: src/features/map/map-table.tsx
-msgid "No lines at the filtered buses."
-msgstr "No lines at the filtered buses."
+msgid "No lines at {filter} bus."
+msgstr "No lines at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No lines yet."
 msgstr "No lines yet."
 
 #: src/features/map/map-table.tsx
-msgid "No links at the filtered buses."
-msgstr "No links at the filtered buses."
+msgid "No links at {filter} bus."
+msgstr "No links at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No links yet."
 msgstr "No links yet."
 
 #: src/features/map/map-table.tsx
-msgid "No loads at the filtered buses."
-msgstr "No loads at the filtered buses."
+msgid "No loads at {filter} bus."
+msgstr "No loads at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No loads yet."
@@ -1787,16 +1783,16 @@ msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
 #: src/features/map/map-table.tsx
-msgid "No storage units at the filtered buses."
-msgstr "No storage units at the filtered buses."
+msgid "No storage units at {filter} bus."
+msgstr "No storage units at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No storage units yet."
 msgstr "No storage units yet."
 
 #: src/features/map/map-table.tsx
-msgid "No stores at the filtered buses."
-msgstr "No stores at the filtered buses."
+msgid "No stores at {filter} bus."
+msgstr "No stores at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No stores yet."
@@ -1807,8 +1803,8 @@ msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
 
 #: src/features/map/map-table.tsx
-msgid "No transformers at the filtered buses."
-msgstr "No transformers at the filtered buses."
+msgid "No transformers at {filter} bus."
+msgstr "No transformers at {filter} bus."
 
 #: src/features/map/map-table.tsx
 msgid "No transformers yet."

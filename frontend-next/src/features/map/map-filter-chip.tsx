@@ -1,4 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
+import { PILL } from "@/features/map/constants";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
 
@@ -10,14 +12,19 @@ export function MapFilterChip({
 	onClear: () => void;
 }) {
 	const { t } = useLingui();
+	const label = t`${bus} bus`;
 	return (
-		<span className="pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-border-strong bg-card ps-3.5 pe-1.5 text-sm font-medium shadow-float">
-			{t`${bus} bus`}
+		<span
+			className={cn(PILL, "max-w-64 min-w-0 gap-1 ps-3.5 pe-1.5 font-medium")}
+		>
+			<span className="truncate" title={label}>
+				{label}
+			</span>
 			<Button
 				variant="ghost"
 				size="xs"
 				aria-label={t`Clear filter`}
-				className="rounded-full font-normal text-foreground-secondary"
+				className="shrink-0 rounded-full font-normal text-foreground-secondary"
 				onClick={onClear}
 			>
 				<XIcon />

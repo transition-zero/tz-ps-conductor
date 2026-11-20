@@ -24,6 +24,7 @@ import {
 	MAX_ZOOM,
 	type MapKind,
 	type MapType,
+	PILL,
 	TABLE_MAX,
 	TABLE_PX,
 } from "@/features/map/constants";
@@ -173,9 +174,6 @@ function readHits(
 	);
 }
 
-const PILL =
-	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
-
 export function MapView({
 	network,
 	project,
@@ -226,7 +224,11 @@ export function MapView({
 	);
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const [filter, setFilter] = useState<string | null>(null);
+	const [chosen, setFilter] = useState<string | null>(null);
+	const filter =
+		chosen !== null && network.ports.buses.some(({ name }) => name === chosen)
+			? chosen
+			: null;
 	const fade = useMemo(
 		() =>
 			filter !== null
@@ -413,7 +415,13 @@ export function MapView({
 		[network, filter],
 	);
 	const chip = filter !== null && (
-		<MapFilterChip bus={filter} onClear={() => setFilter(null)} />
+		<MapFilterChip
+			bus={filter}
+			onClear={() => {
+				setFilter(null);
+				section.current?.focus();
+			}}
+		/>
 	);
 	const showType = (next: MapType) => {
 		useMapTable.setState({ type: next, reveal: null });
@@ -421,6 +429,8 @@ export function MapView({
 	};
 	const pick = (next: Selection) => {
 		const encoded = `${next.type}/${next.name}`;
+		if (filter !== null && !filtered?.get(next.type)?.has(next.name))
+			setFilter(null);
 		revealSelection(encoded);
 		if (encoded !== selected) onSelect(encoded);
 	};
@@ -453,6 +463,7 @@ export function MapView({
 		<MapTable
 			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
 			shown={filtered?.get(type) ?? null}
+			filter={filter}
 			chip={chip}
 			project={project}
 			name={name}

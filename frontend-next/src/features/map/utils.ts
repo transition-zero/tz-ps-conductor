@@ -901,7 +901,7 @@ export function drawZoom(
 			selected: picked(`${branch.type}s`, branch.name),
 			fade,
 		};
-		const faded = (symbol: Feature<Point, BranchSymbol>) => ({
+		const withFade = (symbol: Feature<Point, BranchSymbol>) => ({
 			...symbol,
 			properties: { ...symbol.properties, fade },
 		});
@@ -922,7 +922,7 @@ export function drawZoom(
 			);
 			for (const leg of real)
 				symbols.push(
-					faded(
+					withFade(
 						branchSymbol(
 							"arrow",
 							branch.name,
@@ -950,7 +950,9 @@ export function drawZoom(
 			full.has(first.to.id)
 		)
 			symbols.push(
-				faded(branchSymbol("transformer", branch.name, ...ends, branch.offset)),
+				withFade(
+					branchSymbol("transformer", branch.name, ...ends, branch.offset),
+				),
 			);
 	}
 

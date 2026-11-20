@@ -74,4 +74,6 @@ export const LEGEND_CARRIERS = 6;
 export const MAP_TYPES = Object.keys(MAP_TYPE_GLYPH) as MapType[];
 export const TABLE_PX = { default: 260, min: 56, close: 180 };
 export const TABLE_MAX = "75vh";
+export const PILL =
+	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 export const DIM = { tab: 0.35, filter: 0.15 };

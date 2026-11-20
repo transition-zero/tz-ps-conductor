@@ -140,6 +140,7 @@ export function MapTable({
 	type,
 	picked,
 	shown: only,
+	filter,
 	chip,
 	container,
 	onType,
@@ -157,6 +158,7 @@ export function MapTable({
 	type: MapType;
 	picked: string | null;
 	shown: ReadonlySet<string> | null;
+	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
 	onType: (type: MapType) => void;
@@ -207,15 +209,14 @@ export function MapTable({
 		storage_units: t`No storage units yet.`,
 		stores: t`No stores yet.`,
 	};
-	const noneAt: Record<MapType, string> = {
-		buses: t`No buses at the filtered buses.`,
-		lines: t`No lines at the filtered buses.`,
-		links: t`No links at the filtered buses.`,
-		transformers: t`No transformers at the filtered buses.`,
-		generators: t`No generators at the filtered buses.`,
-		loads: t`No loads at the filtered buses.`,
-		storage_units: t`No storage units at the filtered buses.`,
-		stores: t`No stores at the filtered buses.`,
+	const noneAt: Partial<Record<MapType, string>> = {
+		lines: t`No lines at ${filter} bus.`,
+		links: t`No links at ${filter} bus.`,
+		transformers: t`No transformers at ${filter} bus.`,
+		generators: t`No generators at ${filter} bus.`,
+		loads: t`No loads at ${filter} bus.`,
+		storage_units: t`No storage units at ${filter} bus.`,
+		stores: t`No stores at ${filter} bus.`,
 	};
 	const yes = t`True`;
 	const no = t`False`;
@@ -417,7 +418,7 @@ export function MapTable({
 								className="rounded-none border-0"
 								compact
 								columns={columns}
-								rows={listed}
+								rows={loading ? [] : listed}
 								rowId={rowName}
 								rowClasses={ROW_CLASSES}
 								empty={
@@ -429,7 +430,7 @@ export function MapTable({
 										</div>
 									) : (
 										<p className="px-4 py-6 text-center text-sm text-muted-foreground">
-											{only === null ? none[type] : noneAt[type]}
+											{(only !== null && noneAt[type]) || none[type]}
 										</p>
 									)
 								}
