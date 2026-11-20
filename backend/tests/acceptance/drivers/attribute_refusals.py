@@ -7,11 +7,14 @@ if TYPE_CHECKING:
 
     from tests.acceptance.drivers.interfaces import AttributeRefusal
 
-# The words of the refusal pydantic, and the series check behind it, give each cause.
+# The words of the refusal pydantic, and the series and curve checks behind it, give each
+# cause.
 _MESSAGE_BY_CAUSE: Mapping[AttributeRefusal, str] = {
     "missing": "Field required",
     "unknown": "Extra inputs are not permitted",
     "not series-capable": "is not series-capable",
+    "takes no curve": "takes no curve",
+    "breakpoint twice": "is written twice",
 }
 
 

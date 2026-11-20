@@ -22,15 +22,23 @@ ComponentRefusal = Literal["taken", "stale", "not held", "invalid value"]
 network changed since the modeller read it, the network does not hold the component named,
 or a value is not one its attribute takes."""
 
-AttributeRefusal = Literal["missing", "unknown", "not series-capable"]
+AttributeRefusal = Literal[
+    "missing", "unknown", "not series-capable", "takes no curve", "breakpoint twice"
+]
 """Why one attribute of a component is refused: the framework requires it and fills nothing
-for it, the component has no attribute of that name, or its value may not vary over time."""
+for it, the component has no attribute of that name, its value may not vary over time, it
+takes no curve, or its curve names one breakpoint twice."""
 
 EditKind = Literal["add", "change", "rename", "remove", "remove with dependents"]
 
-WarningKind = Literal["names nothing", "below zero"]
-"""What a write warns of: a reference that names no component the network holds, or a
-capacity set below zero."""
+WarningKind = Literal["names nothing", "below zero", "not rising"]
+"""What a write or an import warns of: a reference that names no component the network
+holds, a capacity set below zero, or a curve whose breakpoints do not rise."""
+
+Curve = Sequence[tuple[float, float]]
+"""A curve's breakpoints in the order held, each an output and the value there."""
+
+HandleEditKind = Literal["set", "set curve", "clear", "read value", "read curve", "read component"]
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,17 @@ class ComponentEdit:
     name: str
     attributes: Mapping[str, object] = field(default_factory=dict)
     cleared: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class HandleEdit:
+    """One call on a component's handle. ``values`` holds what a ``set`` or a ``set curve``
+    writes, and a mapping value is a curve; ``attributes`` names what a ``clear`` empties or
+    a read reads."""
+
+    kind: HandleEditKind
+    values: Mapping[str, object] = field(default_factory=dict)
+    attributes: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -446,6 +465,17 @@ class ComponentDriver(Protocol):
         attributes: Mapping[str, object],
     ) -> None: ...
 
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        """A list value is a series and a mapping value is a curve."""
+        ...
+
     def read(self, project: str, network: str) -> None: ...
 
     def rename(
@@ -525,6 +555,22 @@ class ComponentDriver(Protocol):
         """The component holds no value of its own for ``attribute``."""
         ...
 
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        """The component's ``attribute`` holds ``curve``, in its order, or holds no curve."""
+        ...
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None: ...
+
     def confirm_new_version(self) -> None:
         """The network holds one version more than before the last write."""
         ...
@@ -566,6 +612,131 @@ class ComponentDriver(Protocol):
         ...
 
 
+class NetworkObjectDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    The network object is the one a notebook holds in memory. The driver reads it from the
+    project at its first call and works on it until the scenario ends, without a save. It
+    keeps the refusal and the answer of its last call, and the handle it took last."""
+
+    def get_handle(self, project: str, network: str, component_type: str, name: str) -> None:
+        """A refusal is kept, not raised."""
+        ...
+
+    def update_through_handle(self, edits: Sequence[HandleEdit]) -> None:
+        """Chains ``edits`` on the handle got last, each on what the edit before answered. A
+        refusal is kept, not raised."""
+        ...
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        *,
+        replace: bool = False,
+    ) -> None:
+        """By the type's name. With ``replace``, in place of the component of that name. A
+        refusal is kept, not raised."""
+        ...
+
+    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+        """By the type's name."""
+        ...
+
+    def find_by_class(self, project: str, network: str, component_type: str, name: str) -> None: ...
+
+    def find_by_foreign_class(self, project: str, network: str) -> None:
+        """Finds and lists by a class whose type no registered framework declares. Each
+        refusal is kept, not raised."""
+        ...
+
+    def add_by_class(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        *,
+        replace: bool = False,
+    ) -> None:
+        """A refusal is kept, not raised."""
+        ...
+
+    def remove_by_class(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None: ...
+
+    def confirm_handle_reaches(self, component_type: str, name: str) -> None:
+        """The handle's component is the one the network object holds."""
+        ...
+
+    def confirm_handle_answered(self) -> None:
+        """Each edit of the last chain landed and answered the handle."""
+        ...
+
+    def confirm_handle_reads(self, attribute: str, value: object) -> None:
+        """``value`` is a number, a text, a yes-or-no value, a list for a series, or None for
+        no value."""
+        ...
+
+    def confirm_handle_reads_curve(self, attribute: str, curve: Curve | None) -> None: ...
+
+    def confirm_handle_lacks(self, attribute: str) -> None:
+        """The handle's component holds no attribute of that name at all."""
+        ...
+
+    def confirm_handle_answered_curve(self, curve: Curve | None) -> None:
+        """The last read through the handle landed and answered ``curve``, or no curve."""
+        ...
+
+    def confirm_refused_at(self, attributes: Sequence[str], *, names_set_curve: bool) -> None:
+        """The last call was refused for exactly ``attributes``. With ``names_set_curve``, the
+        refusal tells the modeller to set a curve as a curve."""
+        ...
+
+    def confirm_refused_as_not_held(self, component_type: str, name: str) -> None: ...
+
+    def confirm_refused_as_taken(self, component_type: str, name: str) -> None: ...
+
+    def confirm_refused_as_undeclared_type(self) -> None:
+        """Both the lookup and the listing were refused."""
+        ...
+
+    def confirm_holds(self, component_type: str, name: str, attribute: str, value: object) -> None:
+        """The network object's component holds ``value`` in ``attribute``."""
+        ...
+
+    def confirm_absent(self, component_type: str, name: str) -> None: ...
+
+    def confirm_results_dropped(self, component_type: str, name: str, attribute: str) -> None:
+        """The network object is not run, and its component holds no ``attribute`` output."""
+        ...
+
+    def confirm_found(self, component_type: str, name: str, attribute: str, value: object) -> None:
+        """The last find by class found the component as an object of its class, holding ``value``
+        in ``attribute``."""
+        ...
+
+    def confirm_found_by_class(
+        self, component_type: str, name: str, attribute: str | None, value: object
+    ) -> None:
+        """A find by class now finds the component, holding ``value`` in ``attribute``
+        unless ``attribute`` is None."""
+        ...
+
+    def confirm_answered_network_object(self) -> None: ...
+
+    def confirm_removed(self, component_type: str, name: str) -> None:
+        """The last removal by class answered the component the network object held before it."""
+        ...
+
+    def confirm_answered_nothing(self) -> None: ...
+
+
 class ImportDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
@@ -581,6 +752,11 @@ class ImportDriver(Protocol):
         """Writes the file with PyPSA, outside the system under test. A weighting left out
         is 1 at every snapshot. ``generator`` names the file's one generator and gives its
         nominal power."""
+        ...
+
+    def has_pypsa_file_with_curves(self, attribute: str, curves: Mapping[str, Curve]) -> None:
+        """Writes the file with PyPSA, outside the system under test, with a generator for
+        each of ``curves`` holding its curve on ``attribute`` in the order given."""
         ...
 
     def has_pypsa_network(

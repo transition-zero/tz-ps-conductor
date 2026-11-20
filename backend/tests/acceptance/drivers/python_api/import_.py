@@ -14,7 +14,11 @@ from tests.acceptance.drivers.pypsa_import import (
     WEIGHTING_OTHER_THAN_ONE,
 )
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
-from tests.acceptance.support.pypsa_files import build_pypsa_network, write_pypsa_file
+from tests.acceptance.support.pypsa_files import (
+    build_pypsa_network,
+    write_pypsa_file,
+    write_pypsa_file_with_curves,
+)
 from tz_ps_composer import Network, Project
 from tz_ps_composer.logging_config import add_log_handler
 
@@ -23,7 +27,7 @@ if TYPE_CHECKING:
 
     import pypsa
 
-    from tests.acceptance.drivers.interfaces import Weighting, WriteWarning
+    from tests.acceptance.drivers.interfaces import Curve, Weighting, WriteWarning
 
 _TITLE = "acceptance"
 
@@ -64,6 +68,9 @@ class PythonImportDriver:
             warnings,
             [FoundWarning(None, warning.location, warning.message) for warning in self._warnings],
         )
+
+    def has_pypsa_file_with_curves(self, attribute: str, curves: Mapping[str, Curve]) -> None:
+        self._file = write_pypsa_file_with_curves(self._files / FILE_NAME, attribute, curves)
 
     def has_pypsa_network(
         self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]

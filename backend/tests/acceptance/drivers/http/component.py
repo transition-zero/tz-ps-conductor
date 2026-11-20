@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         AttributeRefusal,
         ComponentReference,
         ComponentRefusal,
+        Curve,
         ReferrerKind,
         WarningKind,
         WriteWarning,
@@ -72,6 +73,52 @@ class HttpComponentDriver(HttpDriver):
             json={"component_type": component_type, "name": name, **attributes},
         )
         expect(response, httpx.codes.CREATED)
+
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        self.save_edits(project, network, [ComponentEdit("change", component_type, name, values)])
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected the values to be set, found {self._refusal.status_code}: "
+                f"{self._refusal.text}"
+            )
+
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        held = self._get_component(project, network, component_type, name).get(attribute)
+        found = (
+            [(float(output), value) for output, value in held.items()]
+            if isinstance(held, Mapping)
+            else None
+        )
+        if found != (None if curve is None else list(curve)):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold the {attribute} curve {curve}, "
+                f"found {held!r}"
+            )
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        """A read answers a curve in place of the attribute's value."""
+        found = self._get_component(project, network, component_type, name).get(attribute)
+        if found is not None and not isinstance(found, Mapping):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold no single {attribute}, found {found!r}"
+            )
 
     def read(self, project: str, network: str) -> None:
         response = self._send("GET", _network_path(project, network))

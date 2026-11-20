@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tz_ps_datawarehouse import VersionConflictError
-from tz_ps_models import ReferenceStrength, UnresolvedReference, list_negative_capacities
+from tz_ps_models import (
+    ReferenceStrength,
+    UnresolvedReference,
+    ValueShapeError,
+    list_negative_capacities,
+)
 from tz_ps_models.errors import InvalidNetworkValuesError
+from tz_ps_models.values import is_curve_value
 
 from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
 from tests.acceptance.drivers.interfaces import ComponentEdit
@@ -27,6 +33,7 @@ if TYPE_CHECKING:
         AttributeRefusal,
         ComponentReference,
         ComponentRefusal,
+        Curve,
         EditKind,
         ReferrerKind,
         WriteWarning,
@@ -45,6 +52,7 @@ _REFUSALS = (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     InvalidNetworkValuesError,
+    ValueShapeError,
     VersionConflictError,
 )
 
@@ -74,6 +82,45 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         held.add_component(component_type, name, **attributes)
         held.save(title=_TITLE)
+
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        held = _get_network(project, network)
+        _set_values(held, component_type, name, values)
+        held.save(title=_TITLE)
+
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        held = _get_network(project, network).get_component_handle(component_type, name)
+        found = held.find_curve(attribute)
+        listed = None if found is None else list(found.items())
+        if listed != (None if curve is None else list(curve)):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold the {attribute} curve {curve}, "
+                f"found {listed}"
+            )
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        found = getattr(_get_component(project, network, component_type, name), attribute)
+        if found is not None:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold no single {attribute}, found {found!r}"
+            )
 
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
@@ -246,8 +293,10 @@ class PythonComponentDriver:
 
     def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
         refusal, edit = self._refusal, self._edit_refused
-        if not isinstance(refusal, InvalidComponentAttributesError) or edit is None:
-            raise AssertionError(f"expected InvalidComponentAttributesError, found {refusal!r}")
+        if not isinstance(refusal, InvalidComponentAttributesError | ValueShapeError) or (
+            edit is None
+        ):
+            raise AssertionError(f"expected an attribute refusal, found {refusal!r}")
         found = [
             (f"{edit.component_type}.{edit.name}.{failure.attribute}", failure.message)
             for failure in refusal.failures
@@ -285,7 +334,13 @@ class PythonComponentDriver:
 def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
     """The components the edit removed."""
     if edit.kind == "add":
-        network.add_component(edit.component_type, edit.name, **edit.attributes)
+        constants = {
+            attribute: value
+            for attribute, value in edit.attributes.items()
+            if not is_curve_value(value)
+        }
+        network.add_component(edit.component_type, edit.name, **constants)
+        _set_values(network, edit.component_type, edit.name, edit.attributes)
     elif edit.kind == "change":
         network.update_component(
             edit.component_type, edit.name, set=edit.attributes, clear=edit.cleared
@@ -297,6 +352,21 @@ def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
     else:
         return network.remove_component_and_dependents(edit.component_type, edit.name)
     return []
+
+
+def _set_values(
+    network: Network, component_type: str, name: str, values: Mapping[str, object]
+) -> None:
+    """A notebook sets a curve through the component's handle; the network's own writes
+    refuse one."""
+    curves: dict[str, Any] = {
+        attribute: value for attribute, value in values.items() if is_curve_value(value)
+    }
+    others = {attribute: value for attribute, value in values.items() if attribute not in curves}
+    if others:
+        network.update_component(component_type, name, set=others)
+    if curves:
+        network.get_component_handle(component_type, name).set_curve(**curves)
 
 
 def _find_written(edit: ComponentEdit) -> tuple[str, str] | None:

@@ -294,11 +294,62 @@ class TestLookup:
             Network.parse_model(payload)
 
 
+def _with_a_plain_bus(*parsed: Bus) -> Network:
+    # The PyPSA importer leaves a plain ComponentModel under a typed key when it cannot
+    # build a row, and the components setter is the one way to place one without it.
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.components = [*parsed, ComponentModel(name="zone_1", component_type="Bus")]
+    return network
+
+
+class TestPlainComponentModel:
+    def test_a_lookup_by_class_does_not_find_it(self) -> None:
+        assert _with_a_plain_bus().find_component(Bus, "zone_1") is None
+
+    def test_a_lookup_by_type_name_finds_it(self) -> None:
+        found = _with_a_plain_bus().find_component("Bus", "zone_1")
+        assert found is not None and not isinstance(found, Bus)
+
+    def test_a_listing_by_class_holds_only_the_parsed_components(self) -> None:
+        network = _with_a_plain_bus(Bus(name="zone_2"))
+
+        assert [bus.name for bus in network.list_components(Bus)] == ["zone_2"]
+        assert {bus.name for bus in network.list_components("Bus")} == {"zone_1", "zone_2"}
+
+    def test_a_removal_by_class_is_refused_and_keeps_it(self) -> None:
+        network = _with_a_plain_bus()
+
+        with pytest.raises(ComponentNotFoundError, match="no component 'zone_1' of type 'Bus'"):
+            network.remove_component(Bus(name="zone_1"))
+
+        assert network.find_component("Bus", "zone_1") is not None
+
+    def test_a_removal_by_class_if_present_answers_nothing(self) -> None:
+        network = _with_a_plain_bus()
+
+        assert network.remove_component_if_present(Bus(name="zone_1")) is None
+        assert network.find_component("Bus", "zone_1") is not None
+
+    def test_a_replacement_by_class_takes_its_place(self) -> None:
+        network = _with_a_plain_bus()
+        plain = network.find_component("Bus", "zone_1")
+
+        network.add_or_replace_component(Bus(name="zone_1", v_nom=400))
+
+        assert plain is not None and not isinstance(plain, Bus)
+        found = network.find_component(Bus, "zone_1")
+        assert found is not None and found.v_nom == 400
+
+
 class TestEquality:
     def test_not_equal_to_non_network(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n != "not a network"
         assert n != 42
+
+
+class _ForeignComponent(ComponentModel):
+    component_type: str = "Technology"
 
 
 def _load_on_unregistered_framework() -> Network:
@@ -404,6 +455,12 @@ class TestUnregisteredFramework:
         with pytest.raises(InvalidComponentAttributesError) as refused:
             n.add_component("Generator", "g", p_max_pu=values)
         assert [failure.attribute for failure in refused.value.failures] == ["p_max_pu"]
+
+    def test_a_lookup_by_another_framework_class_answers_empty(self) -> None:
+        network = _load_on_unregistered_framework()
+
+        assert network.find_component(_ForeignComponent, "t1") is None
+        assert network.list_components(_ForeignComponent) == []
 
     def test_component_methods_permissive_for_unregistered_framework(self) -> None:
         n = _load_on_unregistered_framework()
@@ -1122,6 +1179,38 @@ class TestSetParameter:
                     values=(10.0,),
                 ),
             )
+
+    @pytest.mark.parametrize(
+        "parameter",
+        [
+            Parameter(attribute="efficiency", value_kind=ValueKind.CONSTANT, values=(0.6,)),
+            Parameter(attribute="efficiency", values=(0.1, 0.2, 0.3)),
+        ],
+        ids=["constant", "series"],
+    )
+    def test_a_value_over_a_curve_is_refused_and_keeps_the_curve(
+        self, parameter: Parameter
+    ) -> None:
+        # Arrange
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("t0", "t1", "t2")
+        network.add_component("Bus", "gas")
+        network.add_component("Bus", "elec")
+        network.add_component("Link", "ccgt", bus0="gas", bus1="elec", p_nom=100)
+        network.get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 1.0, 0.5: 0.9})
+        link = network.find_component("Link", "ccgt")
+        assert link is not None
+
+        # Act
+        with pytest.raises(ValueError, match="already holds a curve") as refusal:
+            network.set_parameter(link, parameter)
+
+        # Assert
+        assert not isinstance(refusal.value, InvalidComponentAttributesError)
+        held = link.find_parameter("efficiency")
+        assert held is not None
+        assert held.value_kind is ValueKind.CURVE
+        assert held.values.tolist() == [1.0, 0.9]
 
     def _with_a_generic_generator(self) -> tuple[Network, ComponentModel]:
         """A network holding a `Generator` as a plain `ComponentModel`.
