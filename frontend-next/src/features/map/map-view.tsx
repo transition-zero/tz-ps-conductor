@@ -113,6 +113,7 @@ export function MapView({
 		pane,
 		network,
 		drawn,
+		lit: filterFade?.lit ?? null,
 		onEmpty: () => {
 			if (selected !== undefined) onSelect(undefined);
 		},

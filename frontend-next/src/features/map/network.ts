@@ -513,6 +513,7 @@ export function selectionOf(
 	network: Network,
 	layer: string,
 	properties: Record<string, unknown>,
+	lit: ReadonlySet<string> | null = null,
 ): Selection | null {
 	const name = String(properties.name ?? "");
 	if (layer === "buses" || layer === "bus-dots")
@@ -521,7 +522,8 @@ export function selectionOf(
 			: null;
 	if (layer === "markers") {
 		const group = network.members.get(String(properties.id));
-		const lead = group?.members.reduce((most, member) =>
+		const at = group?.members.filter(({ bus }) => lit?.has(bus));
+		const lead = (at?.length ? at : group?.members)?.reduce((most, member) =>
 			member.value > most.value ? member : most,
 		);
 		return group && lead ? { type: `${group.type}s`, name: lead.name } : null;

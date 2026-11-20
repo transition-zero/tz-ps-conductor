@@ -23,6 +23,7 @@ export function useMapPointer({
 	pane,
 	network,
 	drawn,
+	lit,
 	onEmpty,
 	onChoose,
 }: {
@@ -30,6 +31,7 @@ export function useMapPointer({
 	pane: RefObject<HTMLDivElement | null>;
 	network: Network;
 	drawn: ReturnType<typeof drawZoom>;
+	lit: ReadonlySet<string> | null;
 	onEmpty: () => void;
 	onChoose: (next: Selection) => void;
 }) {
@@ -114,6 +116,7 @@ export function useMapPointer({
 			network,
 			picked.hit.layer,
 			picked.hit.properties,
+			lit,
 		);
 		return selection && { at, kind: "component", selection };
 	};
@@ -181,6 +184,7 @@ export function useMapPointer({
 					network,
 					picked.hit.layer,
 					picked.hit.properties,
+					lit,
 				);
 				if (next !== null) onChoose(next);
 			},

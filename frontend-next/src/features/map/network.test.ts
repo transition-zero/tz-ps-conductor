@@ -2,7 +2,12 @@ import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
 import { MAX_ZOOM } from "@/features/map/constants";
 import { clusterIndex, drawZoom } from "@/features/map/draw-zoom";
-import { atBuses, drawNetwork, isPlausible } from "@/features/map/network";
+import {
+	atBuses,
+	drawNetwork,
+	isPlausible,
+	selectionOf,
+} from "@/features/map/network";
 import { networkMap } from "@/test/network-map";
 
 const FORMAT = {
@@ -553,6 +558,38 @@ describe("drawNetwork branch symbols", () => {
 			[0, 0],
 			[0, 0],
 		]);
+	});
+});
+
+describe("selectionOf", () => {
+	const network = drawNetwork(
+		networkMap({
+			buses: [
+				{ name: "North", x: 1, y: 50 },
+				{ name: "Heat", x: 1, y: 50 },
+			],
+			generators: [
+				{ name: "north wind", bus: "North", carrier: "wind", p_nom: 10 },
+				{ name: "heat wind", bus: "Heat", carrier: "wind", p_nom: 90 },
+			],
+		}),
+		FORMAT,
+	);
+	const id = network.markers[0]?.properties.id;
+
+	test("picks a marker's largest member", () => {
+		// Act / Assert
+		expect(selectionOf(network, "markers", { id })).toEqual({
+			type: "generators",
+			name: "heat wind",
+		});
+	});
+
+	test("picks a marker's largest member at the lit buses when it has one", () => {
+		// Act / Assert
+		expect(selectionOf(network, "markers", { id }, new Set(["North"]))).toEqual(
+			{ type: "generators", name: "north wind" },
+		);
 	});
 });
 
