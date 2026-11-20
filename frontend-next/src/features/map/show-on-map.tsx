@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { type RefObject, useId } from "react";
 import type { MapKind } from "@/features/map/constants";
+import { MAP_TYPE_GLYPH } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Button } from "@/ui/button";
@@ -26,15 +27,15 @@ export function ShowOnMap({
 	const { t } = useLingui();
 	const id = useId();
 	const rows: [MapKind, string, string | null][] = [
-		["buses", t`Buses`, "node"],
-		["lines", t`Lines`, "line"],
-		["links", t`Links`, "link"],
-		["transformers", t`Transformers`, "transformer"],
-		["generators", t`Generators`, "generator"],
-		["loads", t`Loads`, "load"],
-		["storage_units", t`Storage units`, "storage_unit"],
+		["buses", t`Buses`, MAP_TYPE_GLYPH.buses],
+		["lines", t`Lines`, MAP_TYPE_GLYPH.lines],
+		["links", t`Links`, MAP_TYPE_GLYPH.links],
+		["transformers", t`Transformers`, MAP_TYPE_GLYPH.transformers],
+		["generators", t`Generators`, MAP_TYPE_GLYPH.generators],
+		["loads", t`Loads`, MAP_TYPE_GLYPH.loads],
+		["storage_units", t`Storage units`, MAP_TYPE_GLYPH.storage_units],
 		["stores", t`Stores`, null],
-		["names", t`Bus names`, "node"],
+		["names", t`Bus names`, MAP_TYPE_GLYPH.buses],
 	];
 	return (
 		<Popover>

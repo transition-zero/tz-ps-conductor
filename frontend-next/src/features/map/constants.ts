@@ -47,16 +47,17 @@ export const LOAD_SHOWN_MW = 0.0005;
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
 export const TOOLTIP_ROWS = { several: 6, mix: 5, bubble: 3 };
 
-export const MAP_TYPES = new Set([
-	"buses",
-	"lines",
-	"links",
-	"transformers",
-	"generators",
-	"loads",
-	"storage_units",
-	"stores",
-]);
+export const MAP_TYPE_GLYPH = {
+	buses: "node",
+	lines: "line",
+	links: "link",
+	transformers: "transformer",
+	generators: "generator",
+	loads: "load",
+	storage_units: "storage_unit",
+	stores: "store",
+} as const;
+export type MapType = keyof typeof MAP_TYPE_GLYPH;
 
 export type MapKind =
 	| "buses"

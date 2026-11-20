@@ -13,9 +13,10 @@ import {
 	FULL_SPACING_PX,
 	GLYPH_PX,
 	MAP_GLYPHS,
-	MAP_TYPES,
+	MAP_TYPE_GLYPH,
 	MARKER_PX,
 	type MapKind,
+	type MapType,
 	MERGED_PX,
 	PARALLEL_GAP_PX,
 	RING_PX,
@@ -71,7 +72,10 @@ export function networkMapQueryOptions(
 	);
 }
 
-export type Selection = { type: string; name: string };
+export type Selection = { type: MapType; name: string };
+
+const isMapType = (type: string): type is MapType =>
+	Object.hasOwn(MAP_TYPE_GLYPH, type);
 
 export function validateMapSearch(search: Record<string, unknown>): {
 	selected?: string;
@@ -86,7 +90,7 @@ export function parseSelected(selected: string | undefined): Selection | null {
 	if (selected === undefined || at < 1) return null;
 	const type = selected.slice(0, at);
 	const name = selected.slice(at + 1);
-	return MAP_TYPES.has(type) && name !== "" ? { type, name } : null;
+	return isMapType(type) && name !== "" ? { type, name } : null;
 }
 
 export function followSelection(
@@ -573,7 +577,11 @@ export function selectionOf(
 		);
 		return group && lead ? { type: `${group.type}s`, name: lead.name } : null;
 	}
-	if (layer === "branch-hits") return { type: `${properties.type}s`, name };
+	if (layer === "branch-hits")
+		return {
+			type: properties.type === "transformer" ? "transformers" : "lines",
+			name,
+		};
 	if (layer === "link-hits") return { type: "links", name };
 	return null;
 }

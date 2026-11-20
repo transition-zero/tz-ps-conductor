@@ -209,7 +209,10 @@ export function MapView({
 		[network, zoom, index, kindsOff, selection],
 	);
 	const openInspector = useInspector((state) => state.open);
-	const [menu, setMenu] = useState<MapMenuTarget | null>(null);
+	const [menu, setMenu] = useState<{
+		open: boolean;
+		target: MapMenuTarget | null;
+	}>({ open: false, target: null });
 	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -243,6 +246,11 @@ export function MapView({
 		setZoom(Math.floor(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
+		const controls = instance
+			.getContainer()
+			.querySelector(".maplibregl-control-container");
+		const keepBrowserMenu = (event: Event) => event.stopPropagation();
+		controls?.addEventListener("contextmenu", keepBrowserMenu);
 		instance.setMissingStyleImageResolver((id) => {
 			const glyph = drawGlyph(id);
 			if (glyph !== null)
@@ -251,6 +259,7 @@ export function MapView({
 		return () => {
 			map.current = null;
 			instance.setMissingStyleImageResolver(null);
+			controls?.removeEventListener("contextmenu", keepBrowserMenu);
 		};
 	}, []);
 	// Not event.features, which can hold the last feature hovered.
@@ -323,8 +332,12 @@ export function MapView({
 	};
 	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
 		const rect = pane.current?.getBoundingClientRect();
-		if (!(event instanceof MouseEvent) || rect === undefined) return null;
-		const at = { x: event.clientX, y: event.clientY };
+		const held =
+			event && "touches" in event
+				? (event as TouchEvent).touches[0]
+				: (event as MouseEvent | undefined);
+		if (held === undefined || rect === undefined) return null;
+		const at = { x: held.clientX, y: held.clientY };
 		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
 		if (picked === null || "merged" in picked) return null;
 		if ("bubble" in picked)
@@ -384,10 +397,14 @@ export function MapView({
 				className={cn("@container relative flex-1", full && "border-t")}
 			>
 				<ContextMenu
-					open={menu !== null}
-					onOpenChange={(open, details) =>
-						setMenu(open ? menuAt(details.event) : null)
-					}
+					open={menu.open}
+					onOpenChange={(open, details) => {
+						if (!open) setMenu((was) => ({ ...was, open: false }));
+						else {
+							const target = menuAt(details.event);
+							if (target) setMenu({ open: true, target });
+						}
+					}}
 				>
 					<ContextMenuTrigger render={<div className="absolute inset-0" />}>
 						<MapLibre
@@ -466,13 +483,16 @@ export function MapView({
 								if (spot && spot.names.length > 1) {
 									const rect = pane.current?.getBoundingClientRect();
 									setMenu({
-										at: {
-											x: (rect?.left ?? 0) + event.point.x,
-											y: (rect?.top ?? 0) + event.point.y,
+										open: true,
+										target: {
+											at: {
+												x: (rect?.left ?? 0) + event.point.x,
+												y: (rect?.top ?? 0) + event.point.y,
+											},
+											kind: "spot",
+											names: spot.names,
+											title: network.format.buses(spot.names.length),
 										},
-										kind: "spot",
-										names: spot.names,
-										title: network.format.buses(spot.names.length),
 									});
 									return;
 								}
@@ -504,13 +524,22 @@ export function MapView({
 						</MapLibre>
 					</ContextMenuTrigger>
 					<MapMenu
-						menu={menu}
+						menu={menu.target}
+						finalFocus={() =>
+							useInspector
+								.getState()
+								.target?.container.querySelector<HTMLElement>("aside") ??
+							section.current
+						}
 						container={section}
 						project={project}
 						name={name}
 						version={pinned}
 						onInspect={inspect}
-						onSelect={(next) => onSelect(`${next.type}/${next.name}`)}
+						onSelect={(next) => {
+							useInspector.getState().close();
+							onSelect(`${next.type}/${next.name}`);
+						}}
 					/>
 				</ContextMenu>
 				{live && <MapTooltip hover={live} network={network} index={index} />}

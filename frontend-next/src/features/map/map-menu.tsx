@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { RefObject } from "react";
+import { MAP_TYPE_GLYPH, type MapType } from "@/features/map/constants";
 import type { Selection } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import {
@@ -17,11 +18,9 @@ export type MapMenuTarget = { at: { x: number; y: number } } & (
 	| { kind: "bubble"; title: string; onZoom: () => void }
 );
 
-const glyphOf = (type: string) =>
-	type === "buses" ? "node" : type.slice(0, -1);
-
 export function MapMenu({
 	menu,
+	finalFocus,
 	container,
 	project,
 	name,
@@ -30,6 +29,7 @@ export function MapMenu({
 	onSelect,
 }: {
 	menu: MapMenuTarget | null;
+	finalFocus: () => HTMLElement | null;
 	container: RefObject<HTMLElement | null>;
 	project: string;
 	name: string;
@@ -43,7 +43,7 @@ export function MapMenu({
 		getBoundingClientRect: () =>
 			DOMRect.fromRect({ x: menu.at.x, y: menu.at.y, width: 0, height: 0 }),
 	};
-	const select: Record<string, string> = {
+	const select: Record<MapType, string> = {
 		buses: t`Select bus`,
 		lines: t`Select line`,
 		links: t`Select link`,
@@ -55,7 +55,11 @@ export function MapMenu({
 	};
 	const title = menu.kind === "component" ? menu.selection.name : menu.title;
 	return (
-		<ContextMenuContent anchor={anchor} container={container}>
+		<ContextMenuContent
+			anchor={anchor}
+			container={container}
+			finalFocus={finalFocus}
+		>
 			<ContextMenuGroup>
 				<ContextMenuLabel>{title}</ContextMenuLabel>
 				{menu.kind === "bubble" && (
@@ -70,7 +74,7 @@ export function MapMenu({
 							key={bus}
 							onClick={() => onInspect({ type: "buses", name: bus })}
 						>
-							<ComponentGlyph glyph="node" className="size-3.5" />
+							<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
 							{bus}
 						</ContextMenuItem>
 					))}
@@ -81,11 +85,8 @@ export function MapMenu({
 							{t`Open in inspector`}
 						</ContextMenuItem>
 						<ContextMenuItem onClick={() => onSelect(menu.selection)}>
-							<ComponentGlyph
-								glyph={glyphOf(menu.selection.type)}
-								className="size-3.5"
-							/>
-							{select[menu.selection.type] ?? t`Select`}
+							<ComponentGlyph glyph={MAP_TYPE_GLYPH[menu.selection.type]} />
+							{select[menu.selection.type]}
 						</ContextMenuItem>
 						<ContextMenuItem
 							render={

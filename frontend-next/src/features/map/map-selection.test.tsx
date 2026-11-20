@@ -1318,3 +1318,103 @@ test("a selected marker is ringed, the ring centred on the marker", async () => 
 	expect(rx).toBeCloseTo((x * size) / (size + 6));
 	expect(ry).toBeCloseTo((y * size) / (size + 6));
 });
+
+test("Select closes an open inspector and keeps the new selection", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "North"));
+	await inspector("North");
+	rightClick("branch-hits", named("branches", "n-c"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select line" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	expect(named("branches", "n-c")?.properties.selected).toBe(true);
+});
+
+test("a long press on a bus opens its menu", async () => {
+	// Arrange
+	await openMap();
+	under("buses", named("buses", "North"));
+
+	// Act
+	fireEvent.touchStart(screen.getByTestId("map"), {
+		touches: [{ clientX: 200, clientY: 200 }],
+	});
+	await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+
+	// Assert
+	expect(
+		within(await screen.findByRole("menu")).getByText("North"),
+	).toBeVisible();
+});
+
+test("a right-click on the attribution keeps the browser's own menu", async () => {
+	// Arrange
+	await openMap();
+	under("buses", named("buses", "North"));
+
+	// Act
+	const shown = fireEvent.contextMenu(
+		screen.getByRole("link", { name: "OpenStreetMap" }),
+		{ clientX: 200, clientY: 200 },
+	);
+
+	// Assert
+	expect(shown).toBe(true);
+	await act(() => Promise.resolve());
+	expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("a long list of buses scrolls inside the menu", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "Twin A"));
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(menu.querySelector('[data-slot="scroll-area"]')).not.toBeNull();
+});
+
+test("Esc with the menu open closes only the menu, in Full view with an inspector open", async () => {
+	// Arrange
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	await inspector("North");
+	rightClick("branch-hits", named("branches", "n-c"));
+	await screen.findByRole("menu");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(screen.getByRole("complementary", { name: "North" })).toBeVisible();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Open in inspector moves focus into the inspector", async () => {
+	// Arrange
+	await openMap();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Open in inspector" }),
+	);
+
+	// Assert
+	const panel = await inspector("North");
+	await waitFor(() =>
+		expect(panel).toContainElement(document.activeElement as HTMLElement),
+	);
+});

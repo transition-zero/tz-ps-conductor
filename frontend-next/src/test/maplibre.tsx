@@ -33,6 +33,9 @@ function createDouble() {
 	const instance = {
 		getZoom: () => camera.zoom,
 		setMissingStyleImageResolver: vi.fn(),
+		getContainer: () =>
+			document.querySelector<HTMLElement>('[data-testid="map"]') ??
+			document.createElement("div"),
 		addImage: vi.fn(),
 		keyboard: { disableRotation: vi.fn() },
 		touchZoomRotate: { disableRotation: vi.fn() },
@@ -121,5 +124,9 @@ export function Layer(props: LayerProps) {
 
 export function AttributionControl(props: AttributionControlProps) {
 	mapDouble.attribution = props;
-	return null;
+	return (
+		<div className="maplibregl-control-container">
+			<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
+		</div>
+	);
 }
