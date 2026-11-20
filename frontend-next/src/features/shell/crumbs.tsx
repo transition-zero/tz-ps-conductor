@@ -493,6 +493,7 @@ export function VersionBadge({
 									<Link
 										to="/projects/$project/networks/$name/versions"
 										params={{ project, name }}
+										search={readOnly ? { version: readOnly.version_id } : {}}
 									/>
 								),
 							},

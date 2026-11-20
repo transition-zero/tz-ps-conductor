@@ -75,29 +75,8 @@ export function componentTypeLink(
 			});
 }
 
-// Types `?only=` for the links the app writes. The value itself is read with
-// readComponentTypeOnly, which keeps what the parsed search loses.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
 	only?: string;
 } {
 	return typeof search.only === "string" ? { only: search.only } : {};
-}
-
-// `?only=` narrows a type's table to one component. The router's parsed search turns a
-// typed `?only=1e3` into 1000 and `?only=true` into a boolean, so read the name from the
-// raw query, `router.history.location.search`; a link the app writes quotes such a name
-// as JSON.
-export function readComponentTypeOnly(searchStr: string): string | undefined {
-	const raw = new URLSearchParams(searchStr).get("only");
-	if (raw === null) return undefined;
-	return (raw.startsWith('"') ? jsonString(raw) : undefined) ?? raw;
-}
-
-function jsonString(text: string): string | undefined {
-	try {
-		const value: unknown = JSON.parse(text);
-		return typeof value === "string" ? value : undefined;
-	} catch {
-		return undefined;
-	}
 }

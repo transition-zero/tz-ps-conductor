@@ -11,17 +11,9 @@ In `frontend-next/`, a network's **History** tab (`/projects/$project/networks/$
 - **Swap**, and a **stepper** that moves Compare to a newer or older version;
 - the **ways in** that the Overview epic (#2236) held back until a compare page existed: the Overview card's Changes button, Compare versions in the ⋯ menu, and Changes on a version switcher row.
 
-The design is the design prototype (tag `handover-2026-11-05`, settings `design-settings/latest.json`). What renders on its History tab (`/n/:id/scenarios`):
+The design is the default History tab of the design: a version panel on the left (its This network / All networks toggle, footer, rows, rail and A/B tokens), a compare table on the right (its header, stepper, swap, groups, Delta and empty states), two columns, and only the Compare column stepping. The epic cites the files and decisions behind each part.
 
-- `src/pages/net/ScenariosPage.tsx:25-27` renders `LineagePage`, because `sb:lineage-look` defaults to `graph` (`src/lib/style-lab.ts:1052`);
-- `src/pages/net/LineagePage.tsx:43` returns `CompareVersionsView`, because `HISTORY_CANVAS=false` and `HISTORY_IS_COMPARE=true` (`src/pages/net/history/flags.ts:5,13`);
-- `src/pages/net/history/CompareVersionsView.tsx:234-240` draws `ProjectTile` (the left panel) and `CompareThree` (the table), with the layout defaulting to `project` and the change style to `delta` (`flags.ts:16-17`; a URL parameter can override them, `CompareVersionsView.tsx:130-147`), two columns (`THREE_COLUMNS=false`, D1221) and only the Compare column stepping (D1254);
-- `src/pages/net/history/ProjectTile.tsx`: the panel, its This network / All networks toggle and footer;
-- `src/pages/net/overview/VersionGraph.tsx` in `rowsOnly` mode: the rows, the rail, the A/B tokens (D1256, D1258, D1261);
-- `src/pages/net/history/CompareThree.tsx`: the table, its header, stepper, swap, groups, Delta and empty states;
-- `src/pages/net/history/versionDiff.ts` and `canvas/diff.ts`: what is compared and how a change is counted.
-
-**Not the design** (parked, archived or "Was:"): `HistoryList` and its RestoreDialog (D1218, `LineagePage.tsx:44,187-230`), the canvas and train-tracks map (`flags.ts:3-5`), the stress test (D1220), `ScenariosTable`, `VersionListView`, `CompareTwoView` and `CompareVersions` (`OLD_TWO_COLUMN=false`), `SidePicker` (the table is read-only here), the `SAVED_LINE` under-column lines, the Highlight and Plain change styles (`TopBar.tsx:1164`).
+**Not the design** (parked, archived or "Was:"): the history list and its restore dialog, the canvas and train-tracks map, the stress test, the older table and two-column compare views, the side picker (the table is read-only here), the under-column saved lines, and the Highlight and Plain change styles.
 
 Read it for behaviour; nothing is ported from it. `frontend/src/features/versions/` is the reference implementation:
 
@@ -38,12 +30,13 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/version
 - **Copies:** no list of a network's copies.
 - **Paging** the version list (#655).
 - **Editing** a version's title or message.
+- **Reading `?only=` back** on the Components tab: History only writes it. The Components epic reads it, and must keep a hand-typed `?only=1e3` or `?only=true` as written, which the router's parsed search turns into a number or a boolean.
 - **Export CSV folder and View as Python,** which the design's ⋯ menu offers. The ⋯ menu keeps what `frontend-next/` has today, plus Compare versions (decision 14).
 
 ## Why this is not trivial
 
 - **Version numbers are not unique.** `version_number` counts depth, so a person's save and a run's results on the same parent share a number (`docs/specs/2026-10-27-network-history-lanes-design.md`, decision 7). The design picks and steps by vN; picks, the URL and the stepper must use the version id.
-- **The API and the design pivot differently.** `compare_network_versions` groups each type by component, then field; the design groups by attribute, then component. The pivot and the change count (`CompareThree.tsx:115`) are client work.
+- **The API and the design pivot differently.** `compare_network_versions` groups each type by component, then field; the design groups by attribute, then component. The pivot and the change count are client work.
 - **The API compares more than the design draws.** Description, series, custom constraints, derived values and weightings come back in the compare. A table that leaves them out says "No differences" when only a series changed.
 - **The design's scope toggle and draft row have no API.** Compare takes two versions of one network, and there are no server drafts.
 - **The Components tab is still a placeholder,** so "Open table →" and the value links land on Coming soon.
@@ -99,7 +92,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 - **Time axis:** when it changed and some summary differs, Snapshots, Start and End are all drawn (decision 10A), the equal ones muted as context and not counted. With the same count, start and end but `changed`: one row, "Labels differ", as `frontend/` says (`compare-sections.tsx:283-315`). No snapshots reads "None".
 - **Weightings with the same summary but `changed`:** "Values differ".
 - **Derived values** show name, expression and unit rows; a unit-only change is a change (decision 10's "no units" is about values, not this field).
-- **"N changes" in the header** = one per changed component per attribute, plus one per added and one per removed component, plus one per changed row in the other sections (the header count equals the changed rows drawn). This differs from the prototype, which counts per attribute (`CompareThree.tsx:115`), and from the API's `summary`, which counts components. Mockups 1 and 6 use it.
+- **"N changes" in the header** = one per changed component per attribute, plus one per added and one per removed component, plus one per changed row in the other sections (the header count equals the changed rows drawn). This differs from the design, which counts per attribute, and from the API's `summary`, which counts components. Mockups 1 and 6 use it.
 
 ### Errors and states
 
@@ -135,10 +128,10 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 
 ### The design, corrected
 
-- The layout and change style are **defaults**, `project` and `delta`; a `layout` or `change` URL parameter overrides them in the prototype (`CompareVersionsView.tsx:130-147`). We build the defaults only.
-- **The Delta column has no heading** (`CompareThree.tsx:42`); only the values show.
-- The prototype's **Constraints** group is PyPSA's global constraints; the API's **custom constraints** are a separate section (decision 9).
-- The prototype's Time axis group carries one scalar Weighting row (`canvas/diff.ts:11-22`); the API's weightings are a section of their own, drawn per decision 9.
+- The layout and change style are **defaults**, `project` and `delta`; a `layout` or `change` URL parameter overrides them in the design. We build the defaults only.
+- **The Delta column has no heading**; only the values show.
+- The design's **Constraints** group is PyPSA's global constraints; the API's **custom constraints** are a separate section (decision 9).
+- The design's Time axis group carries one scalar Weighting row; the API's weightings are a section of their own, drawn per decision 9.
 
 ## Changes by package
 

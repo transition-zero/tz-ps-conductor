@@ -13,10 +13,7 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
-import {
-	componentTypeLink,
-	readComponentTypeOnly,
-} from "@/features/shell/tab-links";
+import { componentTypeLink } from "@/features/shell/tab-links";
 import { act, renderWithRouter } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -82,10 +79,6 @@ beforeEach(() => {
 	);
 });
 
-function onlyOf(router: { history: { location: { search: string } } }) {
-	return readComponentTypeOnly(router.history.location.search);
-}
-
 const NAMES = ["0001", "1e3", "true", "null", '{"a":1}', "Z1 2"];
 
 for (const [route, version] of [
@@ -96,19 +89,6 @@ for (const [route, version] of [
 		version === null
 			? `${NETWORK}/components/links`
 			: `${NETWORK}/versions/${version}/components/links`;
-
-	test.each(NAMES)(
-		`the raw reader keeps a typed ?only=%s on ${route} Components tab as written`,
-		async (name) => {
-			// Act
-			const { router } = await renderWithRouter({
-				initialLocation: `${base}?only=${encodeURIComponent(name)}`,
-			});
-
-			// Assert
-			expect(onlyOf(router)).toBe(name);
-		},
-	);
 
 	test.each([...NAMES, '"quoted"'])(
 		`${route} Components tab reads back the ?only=%s a link writes`,
@@ -124,7 +104,6 @@ for (const [route, version] of [
 			);
 
 			// Assert
-			expect(onlyOf(router)).toBe(name);
 			expect(router.state.location.search).toMatchObject({ only: name });
 		},
 	);

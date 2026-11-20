@@ -359,13 +359,19 @@ export interface SectionGroup {
 
 const LISTED_FIELDS = ["expression", "unit", "description"];
 
-function weightKey({ values, other_snapshots }: WeightingSummary) {
-	return JSON.stringify([
-		other_snapshots,
-		values
-			.map(({ value, snapshots }) => [value, snapshots])
-			.sort(([a = 0, b = 0], [c = 0, d = 0]) => a - c || b - d),
-	]);
+function sameWeighting(a: WeightingSummary, b: WeightingSummary) {
+	const sorted = ({ values }: WeightingSummary) =>
+		[...values].sort((x, y) => x.value - y.value || x.snapshots - y.snapshots);
+	const left = sorted(a);
+	const right = sorted(b);
+	return (
+		a.other_snapshots === b.other_snapshots &&
+		left.length === right.length &&
+		left.every(
+			({ value, snapshots }, index) =>
+				value === right[index]?.value && snapshots === right[index]?.snapshots,
+		)
+	);
 }
 
 function namedLists(
@@ -473,7 +479,7 @@ function weightingRows({
 		.filter((weighting) => weighting.changed)
 		.map((weighting): PlainRow => {
 			const { name, from, to } = weighting;
-			return weightKey(from) === weightKey(to)
+			return sameWeighting(from, to)
 				? { key: name, counted: true, kind: "values-differ", name }
 				: { key: name, counted: true, kind: "weighting", name, from, to };
 		});

@@ -524,6 +524,23 @@ test("the switcher has no Changes on the Current row or the first version, and t
 	await expectComparing("v2", "v3");
 });
 
+test("the switcher's Open History on an earlier version opens it against its parent", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3`,
+	});
+	const menu = await openSwitcher();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Open History" }),
+	);
+
+	// Assert
+	await expectComparing("v2", "v3");
+	expect(router.state.location.search).toEqual({ from: "v2", to: "v3" });
+});
+
 test("a pick order from one comparison does not carry into the pair a way in opens", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({

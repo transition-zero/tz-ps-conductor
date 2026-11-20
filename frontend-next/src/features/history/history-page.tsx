@@ -7,13 +7,7 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	type CSSProperties,
-	type ReactNode,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useEffect } from "react";
 import { CompareVersions } from "@/features/history/compare-versions";
 import {
 	buildHistory,
@@ -50,14 +44,14 @@ export function HistoryPage({
 	checked: boolean;
 }) {
 	const navigate = useNavigate();
+	const router = useRouter();
 	const versions = useNetworkVersions(project, name);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	if (isApiNotFound(network.error)) throw notFound();
 	const items = versions.data?.items;
 	const current = network.data?.version_id ?? undefined;
 	const networkFailed = network.isError ? network.error : null;
-	const [validated, setValidated] = useState(false);
-	const pinned = isPinned(search) && (checked || validated);
+	const pinned = isPinned(search) && checked;
 	const pair = pinned
 		? pinnedPair(search)
 		: resolvePair(search, items ?? [], current);
@@ -85,26 +79,11 @@ export function HistoryPage({
 				...(pickOrder === undefined ? {} : { pickOrder }),
 			}),
 		});
-	const written = pairSearch(pair);
-	const key = `${written.from}/${written.to}`;
-	const resolved =
-		!pinned &&
-		!networkFailed &&
-		items?.some((item) => item.version_id === current) === true;
-	const sent = useRef<string | null>(null);
-	// Checks and pins a pair the route did not, once, so a refreshed list cannot move it.
-	useEffect(() => {
-		if (pinned) sent.current = null;
-		if (!resolved || sent.current === key) return;
-		sent.current = key;
-		setValidated(true);
-		if (
-			search.from !== written.from ||
-			search.to !== written.to ||
-			search.version !== undefined
-		)
-			void show(pair);
-	});
+	// The route checks and pins a pair it could not read on arrival.
+	const retry = (refetch: () => Promise<unknown>) => {
+		void refetch();
+		if (!checked) void router.invalidate();
+	};
 
 	const choose = (next: Pair, id: string) => {
 		const kept = [next.from, next.to];
@@ -128,7 +107,6 @@ export function HistoryPage({
 			? null
 			: () => choose({ from: pair.from, to: id }, id);
 
-	const router = useRouter();
 	const canGoBack = useRouterState({
 		select: ({ location }) => location.state.canGoBack === true,
 	});
@@ -147,7 +125,7 @@ export function HistoryPage({
 			<VersionPanel
 				items={items}
 				error={versions.error}
-				onRetry={() => void versions.refetch()}
+				onRetry={() => retry(versions.refetch)}
 				current={current}
 				pair={pair}
 				onPick={pick}
@@ -159,7 +137,7 @@ export function HistoryPage({
 				current={current}
 				pair={pair}
 				error={networkFailed}
-				onRetry={() => void network.refetch()}
+				onRetry={() => retry(network.refetch)}
 				onPickAgain={() => {
 					void show(NO_PICKS, []);
 					void versions.refetch();
