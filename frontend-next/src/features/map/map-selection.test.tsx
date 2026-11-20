@@ -1298,3 +1298,23 @@ test("Back in Full view returns focus to the map, so Esc still leaves Full view"
 	await userEvent.keyboard("{Escape}");
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
+
+test("a selected marker is ringed, the ring centred on the marker", async () => {
+	// Act
+	await openMap(`${NETWORK}/map?selected=generators/wind`);
+
+	// Assert
+	const ring = mapDouble.layers.get("marker-ring") as {
+		filter: unknown;
+		layout: Record<string, unknown>;
+	};
+	expect(ring.filter).toEqual(["get", "selected"]);
+	expect(ring.layout["icon-offset"]).toEqual(["get", "ring"]);
+	const marker = features("markers").find((f) => f.properties.selected);
+	const properties = marker?.properties ?? {};
+	const size = Number(properties.size);
+	const [x, y] = properties.offset as [number, number];
+	const [rx, ry] = properties.ring as [number, number];
+	expect(rx).toBeCloseTo((x * size) / (size + 6));
+	expect(ry).toBeCloseTo((y * size) / (size + 6));
+});

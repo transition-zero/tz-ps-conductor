@@ -27,6 +27,7 @@ export const ARROW_PX = 13;
 // Shapes the map draws that no component type has, on ComponentGlyph's 12-unit grid.
 export const MAP_GLYPHS: Record<string, string> = {
 	arrow: "M0 1.4 12 6 0 10.6z",
+	ring: "M6 .6a5.4 5.4 0 1 1 0 10.8A5.4 5.4 0 1 1 6 .6z",
 };
 
 export const SMALL_NETWORK_BUSES = 60;
@@ -40,6 +41,7 @@ export const MERGED_PX = { min: 1, max: 4 };
 export const BUBBLE_ZOOM_STEPS = 3;
 
 export const HIT_PX = 12;
+export const RING_PX = 3;
 export const TOOLTIP_GAP_PX = 14;
 export const LOAD_SHOWN_MW = 0.0005;
 export const TOOLTIP_ROOM_PX = { component: 240, bubble: 220 };
