@@ -24,6 +24,7 @@ import { type Draft, emptyDraft, toBatch } from "@/features/drafts/draft";
 import {
 	afterBatch,
 	componentPart,
+	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
 import { clearSaved, draftKey, followVersion } from "@/features/drafts/store";
@@ -145,6 +146,13 @@ function SaveVersionDialogBody({
 	// when tried again rather than saving a second time.
 	const saved = useRef<string>(undefined);
 	const count = changeCount(record);
+	// Rests on another version than the current one; the 412 path covers what this
+	// tab has not seen yet.
+	const stale =
+		record !== undefined &&
+		currentId !== "" &&
+		saved.current === undefined &&
+		!restsOn(record, currentId);
 
 	useEffect(() => {
 		if (record === undefined && saved.current === undefined) onDone();
@@ -183,7 +191,7 @@ function SaveVersionDialogBody({
 	};
 
 	// The network is read again, so the header shows the draft stale.
-	const stale = async () => {
+	const refusedStale = async () => {
 		await invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		useReapplyDraft.getState().open({ project, name });
@@ -192,8 +200,10 @@ function SaveVersionDialogBody({
 	const save = async (): Promise<string | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
+		if (stale) return undefined;
 		sending.current = true;
 		onBusyChange(true);
+		useSaveVersion.getState().setSaving(draftKey(project, name));
 		const sent = draft ?? emptyDraft(record.baseVersion);
 		const { batch, sources } = toBatch(sent, title.trim(), description);
 		try {
@@ -206,7 +216,7 @@ function SaveVersionDialogBody({
 					draft,
 				);
 				if ("stale" in built) {
-					await stale();
+					await refusedStale();
 					return undefined;
 				}
 				if ("problems" in built) {
@@ -257,13 +267,14 @@ function SaveVersionDialogBody({
 			return written.version_id;
 		} catch (error) {
 			if (refusalOf(error, "").stale) {
-				await stale();
+				await refusedStale();
 				return undefined;
 			}
 			refuse(error, sources, sent);
 			return undefined;
 		} finally {
 			sending.current = false;
+			useSaveVersion.getState().setSaving(null);
 			onBusyChange(false);
 		}
 	};
@@ -321,6 +332,7 @@ function SaveVersionDialogBody({
 	const blank = title.trim() === "";
 	const cannotSave =
 		busy ||
+		stale ||
 		blank ||
 		unchangedSinceRefusal ||
 		(record === undefined && saved.current === undefined);

@@ -68,7 +68,7 @@ export function RunControls({
 					<RunStatusLabel run={run} />
 				</Link>
 			)}
-			{drafted ? (
+			{stale ? null : drafted ? (
 				<span className="inline-flex shrink-0 items-stretch">
 					<Button onClick={() => openSave(true)} className="rounded-e-none">
 						<CustomSavePlay />

@@ -38,7 +38,7 @@ msgstr "(empty)"
 msgid "(unchanged)"
 msgstr "(unchanged)"
 
-#. placeholder {0}: entries.length
+#. placeholder {0}: changeCount(record)
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "{0, plural, one {# change} other {# changes}}"
 msgstr "{0, plural, one {# change} other {# changes}}"
@@ -156,10 +156,6 @@ msgstr "{changes, plural, one {# change} other {# changes}}"
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "{clashes, plural, one {# field was also changed in v{now}. Yours replaces it.} other {# fields were also changed in v{now}. Yours replace them.}}"
-msgstr "{clashes, plural, one {# field was also changed in v{now}. Yours replaces it.} other {# fields were also changed in v{now}. Yours replace them.}}"
 
 #: src/features/shell/crumbs.tsx
 msgid "{compact} changes"
@@ -279,8 +275,12 @@ msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "{field}: {before} → {mine} · v{now} has {theirs}"
-msgstr "{field}: {before} → {mine} · v{now} has {theirs}"
+msgid "{entryName}.{field} was also changed in {on}; yours wins."
+msgstr "{entryName}.{field} was also changed in {on}; yours wins."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field}: {before} → {mine} · {on} has {theirs}"
+msgstr "{field}: {before} → {mine} · {on} has {theirs}"
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
@@ -405,6 +405,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{number}, {0}"
 msgstr "{number}, {0}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{on} also changed {fields}"
+msgstr "{on} also changed {fields}"
+
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
@@ -441,6 +445,14 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{taken} is taken in {on}"
+msgstr "{taken} is taken in {on}"
+
+#: src/features/networks/overview-header.tsx
+msgid "{to} already had a draft in this browser, so the draft made on {name} was not moved."
+msgstr "{to} already had a draft in this browser, so the draft made on {name} was not moved."
 
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -615,12 +627,12 @@ msgid "All projects"
 msgstr "All projects"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "already deleted in v{now}"
-msgstr "already deleted in v{now}"
+msgid "already deleted in {on}"
+msgstr "already deleted in {on}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "already so in v{now}"
-msgstr "already so in v{now}"
+msgid "already so in {on}"
+msgstr "already so in {on}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/shell/crumbs.tsx
@@ -1312,10 +1324,9 @@ msgstr "Draft discarded"
 msgid "Drop"
 msgstr "Drop"
 
-#. placeholder {0}: item.entry.name
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Drop {0}"
-msgstr "Drop {0}"
+msgid "Drop {entryName}"
+msgstr "Drop {entryName}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop a .nc file here"
@@ -1754,6 +1765,14 @@ msgstr "Keep editing"
 msgid "Keep solving"
 msgstr "Keep solving"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep the old name"
+msgstr "Keep the old name"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep the old name of {entryName}"
+msgstr "Keep the old name of {entryName}"
+
 #. placeholder {0}: i18n.number(kept)
 #. placeholder {1}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -2017,6 +2036,10 @@ msgstr "No {lower} in this network"
 msgid "No buses yet."
 msgstr "No buses yet."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "No clashes."
+msgstr "No clashes."
+
 #: src/features/components/column-chooser.tsx
 msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
@@ -2046,8 +2069,8 @@ msgid "no header"
 msgstr "no header"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "no longer in v{now}"
-msgstr "no longer in v{now}"
+msgid "no longer in {on}"
+msgstr "no longer in {on}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "No matching rows"
@@ -2387,12 +2410,12 @@ msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-applied on v{now}"
-msgstr "Re-applied on v{now}"
+msgid "Re-applied on {on}"
+msgstr "Re-applied on {on}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-apply on v{now}"
-msgstr "Re-apply on v{now}"
+msgid "Re-apply on {on}"
+msgstr "Re-apply on {on}"
 
 #: src/features/drafts/stale-draft-band.tsx
 msgid "Re-apply on v{now}…"
@@ -2407,12 +2430,12 @@ msgid "Re-apply them on the newer version, or discard them."
 msgstr "Re-apply them on the newer version, or discard them."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-apply your changes on v{now}"
-msgstr "Re-apply your changes on v{now}"
+msgid "Re-apply your changes on {on}"
+msgstr "Re-apply your changes on {on}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-applying replays them on v{now}; where both changed the same field, yours wins."
-msgstr "Re-applying replays them on v{now}; where both changed the same field, yours wins."
+msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
+msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Reading the file"
@@ -2891,6 +2914,14 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 msgid "The import failed."
 msgstr "The import failed."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "the new version"
+msgstr "the new version"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "The new version was saved after your draft started."
+msgstr "The new version was saved after your draft started."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
@@ -3033,6 +3064,7 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -3126,12 +3158,8 @@ msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "v{now} already has {type} named {taken}"
-msgstr "v{now} already has {type} named {taken}"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "v{now} also changed {fields}"
-msgstr "v{now} also changed {fields}"
+msgid "v{now}"
+msgstr "v{now}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "v{now} was saved after your draft started."
