@@ -455,11 +455,11 @@ export function VersionBadge({
 			}
 			title={title}
 			container={container}
-			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
+			className="ms-1.5 h-7 min-w-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span className="max-w-60 truncate">
+					<span className="min-w-0 max-w-60 truncate">
 						{title === undefined ? t`V${shown}` : t`V${shown} · ${title}`}
 					</span>
 					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />

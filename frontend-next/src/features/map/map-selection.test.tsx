@@ -1109,14 +1109,24 @@ test("a selected marker is ringed, the ring centred on the marker", async () => 
 		layout: Record<string, unknown>;
 	};
 	expect(ring.filter).toEqual(["get", "selected"]);
-	expect(ring.layout["icon-offset"]).toEqual(["get", "ring"]);
+	expect(ring.layout["icon-offset"]).toEqual([
+		"semiliteral",
+		[
+			["number", ["get", "ringXInIconUnits"]],
+			["number", ["get", "ringYInIconUnits"]],
+		],
+	]);
 	const marker = features("markers").find((f) => f.properties.selected);
 	const properties = marker?.properties ?? {};
 	const size = Number(properties.size);
-	const [x, y] = properties.offset as [number, number];
-	const [rx, ry] = properties.ring as [number, number];
-	expect(rx).toBeCloseTo((x * size) / (size + 6));
-	expect(ry).toBeCloseTo((y * size) / (size + 6));
+	const x = Number(properties.offsetXInIconUnits);
+	const y = Number(properties.offsetYInIconUnits);
+	expect(Number(properties.ringXInIconUnits)).toBeCloseTo(
+		(x * size) / (size + 6),
+	);
+	expect(Number(properties.ringYInIconUnits)).toBeCloseTo(
+		(y * size) / (size + 6),
+	);
 });
 
 test("a new version that draws the same moves an open inspector to it, with no idle fired by hand", async () => {
