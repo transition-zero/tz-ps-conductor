@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from tests.acceptance.support.server import build_server_client
 from tests.support.waits import wait_until
 
 if TYPE_CHECKING:
@@ -21,7 +22,8 @@ class HttpDriver:
         self._import_formats: list[dict[str, Any]] = []
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.request(method, f"{self._api}{path}", **arguments)
+        with build_server_client(self._api) as client:
+            return client.request(method, path, **arguments)
 
     def _get_url_token(self, component_type: str) -> str:
         if self._framework not in self._url_tokens:

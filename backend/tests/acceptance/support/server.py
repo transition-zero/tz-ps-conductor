@@ -11,17 +11,20 @@ from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any, override
 
 import coverage
+import httpx
 from tz_ps_testing.paths import BACKEND
 
-from tests.support.waits import wait_until
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 
 _CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG"
 _CHECK_RELEASES_VARIABLE = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 _LISTENING = "listening"
 _OUTPUT_LINES_KEPT = 200
+
+_OUTPUT_BY_ORIGIN: dict[str, _Output] = {}
 
 
 class ServerStartError(Exception):
@@ -93,9 +96,39 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
             raise ServerStartError(
                 f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
+        _OUTPUT_BY_ORIGIN[_build_origin(httpx.URL(output.url))] = output
         yield ConductorServer(url=output.url, pid=process.pid, storage=storage)
     finally:
+        if output.url is not None:
+            _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx.URL(output.url)), None)
         _stop(process)
+
+
+def build_server_client(base_url: str) -> httpx.Client:
+    """Its timeout is the suite's hang guard, not httpx's five seconds, and a timeout of a
+    request that is not streamed carries the tail of the server's output."""
+    return _ServerClient(base_url=base_url, timeout=TIMEOUT_SECONDS)
+
+
+class _ServerClient(httpx.Client):
+    @override
+    def send(self, request: httpx.Request, **arguments: Any) -> httpx.Response:
+        try:
+            return super().send(request, **arguments)
+        except httpx.TimeoutException as error:
+            error.add_note(_build_output_note(error.request.url))
+            raise
+
+
+def _build_origin(url: httpx.URL) -> str:
+    return str(url.join("/"))
+
+
+def _build_output_note(url: httpx.URL) -> str:
+    output = _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+    if output is None:
+        return f"no server started by start_server answers {url}"
+    return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
 
 
 def _find_executable() -> str:

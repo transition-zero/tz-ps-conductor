@@ -125,6 +125,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A client of a server `start_server` started is built with `build_server_client`**
+  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx's own client
+  or its module calls (`httpx.get`, `httpx.request`), whose five-second default fails a
+  test on a stalled runner.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
