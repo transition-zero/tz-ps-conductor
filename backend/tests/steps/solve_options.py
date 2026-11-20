@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from typing import Any
 
-import linopy
 import pytest
 from httpx import Response
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import get, network_url, post
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.steps.api_client import get
+from tests.steps.api_lifecycle import LifecycleContext, _client
 
 
 @dataclass
@@ -23,158 +20,15 @@ def solve_options_context() -> SolveOptionsContext:
     return SolveOptionsContext()
 
 
-def _solve_options_url(framework: str) -> str:
-    return f"/api/frameworks/{framework}/solve-options"
-
-
-def _find_option(context: LifecycleContext, name: str) -> dict[str, Any]:
-    matching = [option for option in _body(context)["items"] if option["name"] == name]
-    assert len(matching) == 1, _body(context)
-    found: dict[str, Any] = matching[0]
-    return found
-
-
 @when(parsers.parse('the solve options of framework "{framework}" are read'))
 def _(
     lifecycle_context: LifecycleContext,
     solve_options_context: SolveOptionsContext,
     framework: str,
 ) -> None:
-    response = get(_client(lifecycle_context), _solve_options_url(framework))
+    response = get(_client(lifecycle_context), f"/api/frameworks/{framework}/solve-options")
     lifecycle_context.response = response
     solve_options_context.first = response
-
-
-@when(
-    parsers.parse(
-        'the solve options of framework "{framework}" are read again with the ETag they were served'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    solve_options_context: SolveOptionsContext,
-    framework: str,
-) -> None:
-    assert solve_options_context.first is not None, "nothing was read first"
-    etag = solve_options_context.first.headers["ETag"]
-    lifecycle_context.response = _client(lifecycle_context).get(
-        _solve_options_url(framework), headers={"If-None-Match": etag}
-    )
-
-
-@then(
-    parsers.parse(
-        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed here'
-    )
-)
-def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
-    option = _find_option(lifecycle_context, name)
-    assert (option["value_type"], option["default"]) == ("string", default), option
-    assert option["allowed_values"] == list(linopy.licensed_solvers), option
-
-
-@then(
-    parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, '
-        'and applies only when "{condition}" is "{value}"'
-    )
-)
-def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
-    option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "pdlp"], option
-    assert option["applies_when"] == [{"option": condition, "values": [value]}], option
-
-
-@then(
-    parsers.parse(
-        'option "{name}" accepts only these keys, and applies only when "{condition}" is "{value}"'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    datatable: list[list[str]],
-    name: str,
-    condition: str,
-    value: str,
-) -> None:
-    option = _find_option(lifecycle_context, name)
-    assert option["allowed_keys"] == [row[0] for row in datatable[1:]], option
-    assert option["applies_when"] == [{"option": condition, "values": [value]}], option
-
-
-@then(parsers.parse('option "{name}" is a boolean defaulting to {default}'))
-def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
-    option = _find_option(lifecycle_context, name)
-    assert (option["value_type"], option["default"]) == ("boolean", default == "true"), option
-
-
-@then("the options are listed in this order")
-def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
-    expected = [row[0] for row in datatable[1:]]
-    assert [option["name"] for option in _body(lifecycle_context)["items"]] == expected
-
-
-@then("the options carry these labels")
-def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
-    labels = {option["name"]: option["label"] for option in _body(lifecycle_context)["items"]}
-    assert {name: labels[name] for name, _ in datatable[1:]} == dict(datatable[1:]), labels
-
-
-@when(
-    parsers.parse('a run is submitted for "{project}"/"{network}" with solve params \'{params}\'')
-)
-def _(lifecycle_context: LifecycleContext, project: str, network: str, params: str) -> None:
-    response = post(
-        _client(lifecycle_context),
-        f"{network_url(project, network)}/runs",
-        {"solve_params": json.loads(params)},
-    )
-    lifecycle_context.response = response
-    if response.status_code == 202:
-        lifecycle_context.run_id = response.json()["id"]
-        lifecycle_context.run_ids.append(lifecycle_context.run_id)
-
-
-@then(parsers.parse("the run reads solve params '{params}'"))
-def _(lifecycle_context: LifecycleContext, params: str) -> None:
-    assert _body(lifecycle_context)["solve_params"] == json.loads(params), _body(lifecycle_context)
-
-
-@then("the run is listed with the solve params it reads")
-def _(lifecycle_context: LifecycleContext) -> None:
-    listed = get(_client(lifecycle_context), "/api/runs").json()["items"]
-    [run] = [run for run in listed if run["id"] == lifecycle_context.run_id]
-    assert run["solve_params"] == _body(lifecycle_context)["solve_params"], run
-
-
-def _read_run(context: LifecycleContext, run_id: str) -> dict[str, Any]:
-    response = get(_client(context), f"/api/runs/{run_id}")
-    assert response.status_code == 200, response.json()
-    run: dict[str, Any] = response.json()
-    return run
-
-
-@then("the second run solved the version the first run authored")
-def _(lifecycle_context: LifecycleContext) -> None:
-    first, second = (_read_run(lifecycle_context, run_id) for run_id in lifecycle_context.run_ids)
-    assert second["network"]["version_id"] == first["output_version_id"], (first, second)
-
-
-@then("each run's results are read at the version it authored, naming that run")
-def _(lifecycle_context: LifecycleContext) -> None:
-    authored = []
-    for run_id in lifecycle_context.run_ids:
-        run = _read_run(lifecycle_context, run_id)
-        network = run["network"]
-        results = get(
-            _client(lifecycle_context),
-            f"{network_url(network['project'], network['name'])}/results"
-            f"?version={run['output_version_id']}",
-        )
-        assert results.status_code == 200, results.json()
-        assert results.json()["authoring_run_id"] == run_id, results.json()
-        authored.append(run["output_version_id"])
-    assert len(set(authored)) == len(lifecycle_context.run_ids), authored
 
 
 @then("no run is listed")
