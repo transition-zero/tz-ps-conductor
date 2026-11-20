@@ -15,8 +15,7 @@ import {
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import Supercluster from "supercluster";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
@@ -791,32 +790,158 @@ test("an inspector read that finds no network shows the not-found page", async (
 	).toBeVisible();
 });
 
-test("selecting another component at the same buses keeps the cluster index", async () => {
+test("while the map still draws the last version, the inspector reads that version too", async () => {
 	// Arrange
-	mapDouble.camera.zoom = 2;
-	const load = vi.spyOn(Supercluster.prototype, "load");
-	onTestFinished(() => load.mockRestore());
-	const dense = networkMap({
-		buses: DENSE_BUSES,
-		generators: [
-			{ name: "g1", bus: "b055", p_nom: 10 },
-			{ name: "g2", bus: "b055", p_nom: 20 },
-		],
+	let current = "v2";
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
 	});
-	const { router } = await openMap(
-		`${NETWORK}/map?selected=generators/g1`,
-		dense,
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(async ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			if (version === "v3") await held;
+			return { ...SMALL, version_id: version };
+		}),
+		getListComponentsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			listed.push(url);
+			const version = url.searchParams.get("version") ?? "v2";
+			const items = (ROWS.buses ?? []).filter(
+				(row) => version === "v2" || row.name !== "North",
+			);
+			return { version_id: version, items, total: 0, limit: null, offset: 0 };
+		}),
 	);
-	const before = load.mock.calls.length;
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
 
 	// Act
-	act(() => router.history.push(`${NETWORK}/map?selected=generators/g2`));
-	await waitFor(() =>
-		expect(router.state.location.search).toEqual({
-			selected: "generators/g2",
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
 
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
 	// Assert
-	expect(load.mock.calls.length).toBe(before);
+	expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
+		"380",
+	);
+	expect(listed.map((url) => url.searchParams.get("version"))).toEqual(["v2"]);
+
+	// Act
+	await act(async () => release());
+
+	// Assert
+	expect(await panel.findByText("Component not found")).toBeVisible();
+});
+
+test("a selected line is drawn above the bubbles, and a click there reaches it first", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(
+		`${NETWORK}/map?selected=lines/l`,
+		networkMap({
+			buses: DENSE_BUSES,
+			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
+		}),
+	);
+	const layers = [...mapDouble.layers.keys()];
+	const line = named("branches", "l");
+	const [bubble] = features("bubbles");
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) => {
+		const asked = (options as { layers: string[] }).layers;
+		if (asked.includes("branch-selected"))
+			return [{ ...line, layer: { id: "branch-selected" } }];
+		if (asked.includes("bubbles"))
+			return [{ ...bubble, layer: { id: "bubbles" } }];
+		return [];
+	});
+
+	// Act
+	act(() => {
+		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
+	});
+
+	// Assert
+	expect(layers.indexOf("branch-selected")).toBeGreaterThan(
+		layers.indexOf("bubbles"),
+	);
+	expect(layers.indexOf("bus-selection")).toBeGreaterThan(
+		layers.indexOf("bubbles"),
+	);
+	expect(await inspector("l")).toBeVisible();
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
+});
+
+test("text reads verbatim, and only a number field decodes a non-finite value", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [
+				{
+					component_type: "Bus",
+					name: "North",
+					carrier: "Infinity",
+					v_nom: "Infinity",
+				},
+			],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(await panel.findByRole("textbox", { name: /Carrier/ })).toHaveValue(
+		"Infinity",
+	);
+	expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
+		"∞",
+	);
+});
+
+test("a click on a merged line does nothing", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	const { router } = await openMap(
+		`${NETWORK}/map?selected=buses/b055`,
+		networkMap({
+			buses: DENSE_BUSES,
+			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
+		}),
+	);
+	click("buses", named("buses", "b055"));
+	await inspector("b055");
+	const [merged] = features("merged");
+	expect(merged).toBeDefined();
+
+	// Act
+	click("merged-hits", merged);
+
+	// Assert
+	await act(() => Promise.resolve());
+	expect(router.state.location.search).toEqual({ selected: "buses/b055" });
+	expect(await inspector("b055")).toBeVisible();
 });

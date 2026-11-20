@@ -87,7 +87,17 @@ const HOVER_AS = new Map([
 	["link-arrows", "link-hits"],
 	["marker-counts", "markers"],
 	["bus-dot-labels", "bus-dots"],
+	["branch-selected", "branch-hits"],
+	["link-selected", "link-hits"],
+	["bus-selection", "buses"],
+	["markers-selected", "markers"],
 ]);
+const ON_TOP = [
+	"branch-selected",
+	"link-selected",
+	"bus-selection",
+	"markers-selected",
+];
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
@@ -167,11 +177,9 @@ export function MapView({
 	const pointer = useRef<Point | null>(null);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const keep = [...selectedBuses(network, selection)].sort().join("\u0000");
 	const index = useMemo(
-		() =>
-			clusterIndex(network, new Set(keep === "" ? [] : keep.split("\u0000"))),
-		[network, keep],
+		() => clusterIndex(network, selectedBuses(network, selection)),
+		[network, selection],
 	);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index, kindsOff, selection),
@@ -313,17 +321,18 @@ export function MapView({
 						// Not event.features, which can hold the last feature hovered.
 						const ref = map.current;
 						if (ref === null) return;
-						const [bubble] = ref.getLayer("bubbles")
-							? ref.queryRenderedFeatures(event.point, { layers: ["bubbles"] })
-							: [];
+						const query = (layers: string[]) => {
+							const present = layers.filter((id) => ref.getLayer(id));
+							return present.length === 0
+								? []
+								: ref.queryRenderedFeatures(event.point, { layers: present });
+						};
+						const top = readHits(network, drawn, query(ON_TOP));
+						const [bubble] = top ? [] : query(["bubbles"]);
 						if (bubble === undefined) {
-							const hit = readHits(
-								network,
-								drawn,
-								ref.queryRenderedFeatures(event.point, {
-									layers: SELECTABLE.filter((id) => ref.getLayer(id)),
-								}),
-							);
+							if (!top && readHits(network, drawn, query(["merged-hits"])))
+								return;
+							const hit = top ?? readHits(network, drawn, query(SELECTABLE));
 							const next = hit
 								? selectionOf(network, hit.layer, hit.properties)
 								: undefined;

@@ -979,13 +979,19 @@ const PACKED = networkMap({
 	})),
 });
 
+function bubblesOnly(found: unknown[]) {
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
+		(options as { layers: string[] }).layers.includes("bubbles") ? found : [],
+	);
+}
+
 async function clickBubble(map: NetworkMap) {
 	mapDouble.camera.zoom = 1.5;
 	serveMap(map);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const [bubble] = features("bubbles");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	bubblesOnly([bubble]);
 	act(() => {
 		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
 	});
@@ -1102,7 +1108,7 @@ test("a click on a bubble drawn before the map was redrawn zooms by what that bu
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+	bubblesOnly([
 		{
 			geometry: { type: "Point", coordinates: [9, 50] },
 			properties: { id: 987654321, expansion: 3 },
@@ -1128,7 +1134,7 @@ test("a click on a bubble still drawn after the camera reached its split zoom is
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	mapDouble.camera.zoom = 3.2;
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+	bubblesOnly([
 		{
 			geometry: { type: "Point", coordinates: [9, 50] },
 			properties: { id: 987654321, expansion: 3 },
@@ -1150,7 +1156,7 @@ test("a click on a rendered bubble that carries no split zoom is ignored", async
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+	bubblesOnly([
 		{ geometry: { type: "Point", coordinates: [9, 50] }, properties: {} },
 	]);
 
