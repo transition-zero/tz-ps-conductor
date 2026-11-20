@@ -19,6 +19,7 @@ import { useMapLayout } from "@/features/map/use-map-layout";
 import {
 	click,
 	type DrawnFeature,
+	fireMapEvent,
 	mapDouble,
 	named,
 	rightClick,
@@ -658,20 +659,28 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 });
 
-test("a shared link opens Split on its selection's tab", async () => {
+test("a shared link opens Split on its selection's tab, highlights and scrolls to the row, and opens its inspector", async () => {
 	// Arrange
 	localStorage.setItem(
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
 	);
 	await act(() => useMapLayout.persist.rehydrate());
+	const scrolled = watchScroll();
 
 	// Act
 	await openMap(`${NETWORK}/map?selected=lines%2Fn-c`);
+	act(() => fireMapEvent("onLoad", {}));
 
 	// Assert
 	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
-	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
+	const line = await row("Lines", "n-c");
+	expect(line).toHaveAttribute("aria-selected", "true");
+	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
+	expect(
+		await screen.findByRole("complementary", { name: "n-c" }),
+	).toBeVisible();
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
