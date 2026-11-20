@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _open_connection,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
+from tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension import load_postgres
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 if TYPE_CHECKING:
@@ -127,11 +128,8 @@ def _build_series_rows_query(row_ids: Sequence[int]) -> str:
 def _open_attached(
     attachment: PostgresqlAttachment, parquet: StoredObject
 ) -> Iterator[duckdb.DuckDBPyConnection]:
-    """``INSTALL`` downloads the extension only where it is not installed yet; the release
-    image installs it when it is built."""
     with _open_connection(attachment.limits, parquet) as connection:
-        connection.execute("INSTALL postgres")
-        connection.execute("LOAD postgres")
+        load_postgres(connection)
         _add_database(connection, attachment)
         yield connection
 

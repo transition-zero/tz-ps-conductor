@@ -43,7 +43,17 @@ const PYTHONS: Record<string, Pin> = {
 };
 
 // tz-ps-app owns `serve`. Calliope stays out, as it does from the wheel.
-const EXPORTED = ["--package", "tz-ps-app"];
+const EXPORTED = ["--package", "tz-ps-app", "--extra", "postgresql"];
+
+const BUNDLED_EXTENSION =
+	"tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension";
+
+// An unreachable repository, so the check fails if the backend would download anything.
+const LOADS_OFFLINE = `
+import asyncpg, duckdb
+from ${BUNDLED_EXTENSION} import load_postgres
+load_postgres(duckdb.connect(config={"custom_extension_repository": "http://127.0.0.1:9"}))
+`;
 
 /** Downloads into `cache` once; a file already there is checked like a fresh one. */
 export async function fetchPinned(pin: Pin, cache: string): Promise<string> {
@@ -205,7 +215,17 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run("uv", [...install, "--no-deps", ...built]);
 	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 
-	// 4. Bytecode for the standard library and site-packages, checked by hash rather
+	// 4. DuckDB's postgres extension, which the backend loads from the bundle, and never
+	// installs there: the bundle is read-only (an AppImage) or signed (macOS).
+	run(python, [
+		"-I",
+		"-c",
+		`import duckdb; from ${BUNDLED_EXTENSION} import BUNDLED_EXTENSIONS; ` +
+			`duckdb.connect(config={"extension_directory": BUNDLED_EXTENSIONS.as_posix()}).execute("INSTALL postgres")`,
+	]);
+	run(python, ["-I", "-c", LOADS_OFFLINE]);
+
+	// 5. Bytecode for the standard library and site-packages, checked by hash rather
 	// than by the source's mtime, which an installer need not keep. The Tcl data trees
 	// beside it hold sample .py files that are not valid Python.
 	run(python, [
@@ -221,7 +241,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		libraryIn(output),
 	]);
 
-	// 5. What it weighs
+	// 6. What it weighs
 	const sizes = {
 		target: key,
 		version,
