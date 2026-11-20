@@ -82,6 +82,8 @@ dev = [
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
     "tz-ps-http",
     "tz-ps-app",
+    # The scenarios build the demo networks to make a part-written demo project.
+    "tz-ps-demo-data",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
     "opentelemetry-proto>=1.45.1,<1.46",
@@ -150,6 +152,7 @@ explicit_package_bases = true
 namespace_packages = true
 mypy_path = [
     "src",
+    "libs/tz_ps_demo_data/src",
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_datawarehouse/src",
     "libs/tz_ps_models/src",
@@ -223,6 +226,7 @@ follow_imports = "skip"
 include_external_packages = true
 root_packages = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_datawarehouse",
     "tz_ps_models",
@@ -255,6 +259,7 @@ name = "only the warehouse library names a storage adapter"
 type = "forbidden"
 source_modules = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -279,6 +284,7 @@ allow_indirect_imports = true
 name = "only the composition root names an object store adapter"
 type = "forbidden"
 source_modules = [
+    "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_workflow",
@@ -307,16 +313,25 @@ layers = [
     "tz_ps_testing",
     "tz_ps_app",
     "tz_ps_http",
-    "tz_ps_workflow",
+    "tz_ps_workflow | tz_ps_demo_data",
     "tz_ps_conductor",
     "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_files_pypsa | tz_ps_files_calliope",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
-    "tz_ps_models",
     "tz_ps_expressions",
+    "tz_ps_models",
 ]
+
+# A framework package answers the shared check about one reference at a time, and never
+# parses an expression or walks a parsed one. Without this, a framework could reach the
+# grammar again: the layers contract allows it, since tz_ps_expressions sits below.
+[[tool.importlinter.contracts]]
+name = "a framework package does not know the expression grammar"
+type = "forbidden"
+source_modules = ["tz_ps_pypsa", "tz_ps_calliope"]
+forbidden_modules = ["tz_ps_expressions"]
 
 # The solver and the warehouse read and write the same object store after #208, so a
 # direct import of the warehouse's series codec becomes an easy mistake. The layers
@@ -435,6 +450,7 @@ forbidden_modules = ["pypsa", "calliope", "linopy"]
 [tool.coverage.run]
 source = [
     "tz_ps_conductor",
+    "tz_ps_demo_data",
     "tz_ps_pypsa",
     "tz_ps_models",
     "tz_ps_ports",
@@ -471,6 +487,7 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-demo-data = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-app = { workspace = true }

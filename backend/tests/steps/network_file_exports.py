@@ -220,6 +220,12 @@ def _(lifecycle_context: LifecycleContext, export_context: ExportContext, moment
     assert connection.status == 200, connection.status
 
 
+@when("the export is fetched")
+def _(lifecycle_context: LifecycleContext, export_context: ExportContext) -> None:
+    location = f"/api/exports/{export_context.export_id}"
+    lifecycle_context.response = get(_client(lifecycle_context), location)
+
+
 @when(parsers.parse('export "{export_id}" is fetched'))
 def _(lifecycle_context: LifecycleContext, export_id: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), f"/api/exports/{export_id}")
@@ -293,6 +299,16 @@ def _(
         f"{network}.nc",
     ), body
     assert body["version_id"] and body["submitted_at"], body
+
+
+@then("the export reads that its file is there")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["has_file"] is True
+
+
+@then("the export reads that its file is gone")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["has_file"] is False
 
 
 @then(parsers.parse('the response is an "{media_type}" attachment named "{file_name}"'))

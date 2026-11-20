@@ -95,7 +95,7 @@ export function ImportSheetDialog({
 				}
 				onOpenChange(next);
 			}}
-			className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl"
+			className="sm:max-w-4xl"
 			contentProps={drop.targetProps}
 		>
 			{(body) => (
