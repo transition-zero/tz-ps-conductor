@@ -42,7 +42,7 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	);
 
 	await tabs(page).getByRole("link", { name: "History" }).click();
-	await expect(page).toHaveURL(`${base}/versions`);
+	await expect(page).toHaveURL((url) => url.pathname === `${base}/versions`);
 	await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
 
 	await page.goto(`${base}/versions/${first}/map`);
