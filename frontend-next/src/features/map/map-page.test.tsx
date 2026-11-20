@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -479,31 +481,48 @@ test("the map's own text is set in Figtree, falling back to the style's glyphs",
 	});
 });
 
-test("a bus's image is named for its fill, so a change of theme draws it again", async () => {
+test("a change of theme draws the map in the stylesheet's dark type colours", async () => {
 	// Arrange
 	const root = document.documentElement;
+	const style = document.createElement("style");
+	style.textContent = readFileSync(
+		resolve(import.meta.dirname, "../../styles.css"),
+		"utf8",
+	);
+	document.head.append(style);
 	onTestFinished(() => {
-		root.style.removeProperty("--type-node");
+		style.remove();
 		root.classList.remove("dark");
 	});
-	root.style.setProperty("--type-node", "#475569");
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
-	const busImage = () =>
-		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
-			.layout["icon-image"];
-	const light = busImage();
+	const layout = (id: string) =>
+		(mapDouble.layers.get(id) as { layout: Record<string, unknown> }).layout;
+	const paint = (id: string) =>
+		(mapDouble.layers.get(id) as { paint: Record<string, unknown> }).paint;
+	const light = {
+		bus: layout("buses")["icon-image"],
+		transformer: layout("transformer-symbols")["icon-image"],
+		link: paint("link-lines")["line-color"],
+	};
 
 	// Act
 	await act(async () => {
-		root.style.setProperty("--type-node", "#94a3b8");
 		root.classList.add("dark");
 	});
 
 	// Assert
-	expect(light).toBe("node|#475569|fill");
-	expect(busImage()).toBe("node|#94a3b8|fill");
+	expect(light).toEqual({
+		bus: "node|#475569|fill",
+		transformer: "transformer|#b06a3e|fill",
+		link: "#1f8a80",
+	});
+	expect(layout("buses")["icon-image"]).toBe("node|#94a3b8|fill");
+	expect(layout("transformer-symbols")["icon-image"]).toBe(
+		"transformer|#d3895a|fill",
+	);
+	expect(paint("link-lines")["line-color"]).toBe("#3fb5a9");
 });
 
 test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
