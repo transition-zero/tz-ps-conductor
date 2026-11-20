@@ -12,6 +12,7 @@ import {
 	BASEMAP_LABELS,
 	BRANCH_PX,
 	BUS_PX,
+	GLYPH_HALO,
 	GLYPH_PX,
 	MAP_FONT,
 	MAP_FONT_FACES,
@@ -434,8 +435,17 @@ export function drawNetwork(
 	};
 }
 
+export function haloFor(pixel: Uint8ClampedArray) {
+	const [r = 0, g = 0, b = 0] = [...pixel.subarray(0, 3)].map((channel) => {
+		const c = channel / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	return luminance > GLYPH_HALO.switchAt ? GLYPH_HALO.dark : GLYPH_HALO.light;
+}
+
 export function drawGlyph(id: string) {
-	const [glyph = "", color = "", mode, halo = ""] = id.split("|");
+	const [glyph = "", color = "", mode] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
@@ -445,6 +455,10 @@ export function drawGlyph(id: string) {
 	canvas.height = box * ratio;
 	const context = canvas.getContext("2d");
 	if (context === null) return null;
+	context.fillStyle = color;
+	context.fillRect(0, 0, 1, 1);
+	const halo = haloFor(context.getImageData(0, 0, 1, 1).data);
+	context.clearRect(0, 0, 1, 1);
 	context.scale(ratio, ratio);
 	context.translate(3, 3);
 	context.scale(GLYPH_PX / 12, GLYPH_PX / 12);

@@ -61,23 +61,23 @@
 	--radius-4xl: calc(var(--radius) * 2.6);
 	--shadow-float: var(--float-shadow);
 	--shadow-menu: var(--menu-shadow);
+	--color-type-node: var(--type-node);
+	--color-type-line: var(--type-line);
+	--color-type-link: var(--type-link);
+	--color-type-transformer: var(--type-transformer);
+	--color-type-generator: var(--type-generator);
+	--color-type-load: var(--type-load);
+	--color-type-storage-unit: var(--type-storage-unit);
+	--color-type-store: var(--type-store);
 }
 
 /* The same in both modes: the easing curves and animations Tailwind has no utility for,
-   and the colour of each component type's glyph. */
+   and the colour of each component type's glyph that the map does not draw. */
 @theme {
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 	--animate-underline-in: underline-in 280ms var(--ease-out-quint);
-	--color-type-node: #475569;
-	--color-type-line: #a8a29e;
-	--color-type-link: #1f8a80;
-	--color-type-transformer: #b06a3e;
-	--color-type-generator: #d29a2e;
-	--color-type-load: #c9566f;
-	--color-type-storage-unit: #6f63d9;
-	--color-type-store: #3a88c4;
 	--color-type-carrier: #8a8f3c;
 	--color-type-constraint: #8d5a97;
 	--color-type-shape: #7a8a99;
@@ -148,6 +148,14 @@
 	--sidebar-accent-foreground: #1c1917;
 	--sidebar-border: #e7e5e4;
 	--sidebar-ring: #3568d6;
+	--type-node: #475569;
+	--type-line: #a8a29e;
+	--type-link: #1f8a80;
+	--type-transformer: #b06a3e;
+	--type-generator: #d29a2e;
+	--type-load: #c9566f;
+	--type-storage-unit: #6f63d9;
+	--type-store: #3a88c4;
 }
 
 .dark {
@@ -201,6 +209,14 @@
 	--sidebar-accent-foreground: #f7f7f7;
 	--sidebar-border: #2e2e2e;
 	--sidebar-ring: #ffb405;
+	--type-node: #94a3b8;
+	--type-line: #b5afab;
+	--type-link: #3fb5a9;
+	--type-transformer: #d3895a;
+	--type-generator: #dfab45;
+	--type-load: #e2798f;
+	--type-storage-unit: #9a90ec;
+	--type-store: #64a6db;
 }
 
 @layer base {

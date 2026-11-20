@@ -3,13 +3,19 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
+	GLYPH_HALO,
 	MAP_FONT,
 	MAP_FONT_FACES,
 } from "@/features/map/constants";
-import { drawNetwork, isPlausible, quietBasemap } from "@/features/map/utils";
+import {
+	drawGlyph,
+	drawNetwork,
+	isPlausible,
+	quietBasemap,
+} from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
 
 function draw(map: NetworkMap) {
@@ -621,6 +627,57 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
 }, 30_000);
+
+describe("drawGlyph", () => {
+	const PIXELS: Record<string, number[]> = {
+		"#000000": [0, 0, 0, 255],
+		"#ffffff": [255, 255, 255, 255],
+	};
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		document.documentElement.classList.remove("dark");
+	});
+
+	function haloOf(id: string) {
+		const halos: string[] = [];
+		const context = {
+			fillStyle: "",
+			strokeStyle: "",
+			lineJoin: "",
+			lineWidth: 0,
+			scale: vi.fn(),
+			translate: vi.fn(),
+			fillRect: vi.fn(),
+			clearRect: vi.fn(),
+			fill: vi.fn(),
+			stroke: vi.fn(() => halos.push(context.strokeStyle)),
+			getImageData: () => ({
+				data: new Uint8ClampedArray(PIXELS[context.fillStyle] ?? []),
+			}),
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+			context as unknown as CanvasRenderingContext2D,
+		);
+		vi.stubGlobal("Path2D", class {});
+		drawGlyph(id);
+		return halos[0];
+	}
+
+	test.each([
+		["light", "#000000", GLYPH_HALO.light],
+		["light", "#ffffff", GLYPH_HALO.dark],
+		["dark", "#000000", GLYPH_HALO.light],
+		["dark", "#ffffff", GLYPH_HALO.dark],
+	])("in %s mode a %s carrier takes a halo of %s", (theme, color, halo) => {
+		// Arrange
+		document.documentElement.classList.toggle("dark", theme === "dark");
+
+		// Act / Assert
+		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
+		expect(haloOf(`store|${color}|outline`)).toBe(halo);
+	});
+});
 
 describe("quietBasemap", () => {
 	const label = (id: string, minzoom?: number): LayerSpecification => ({

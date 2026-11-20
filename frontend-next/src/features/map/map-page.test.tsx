@@ -495,13 +495,14 @@ test("the map's own text is set in Figtree, falling back to the style's glyphs",
 	});
 });
 
-test("a bus's image is named for its halo, so a change of theme draws it again", async () => {
+test("a bus's image is named for its fill, so a change of theme draws it again", async () => {
 	// Arrange
 	const root = document.documentElement;
 	onTestFinished(() => {
-		root.style.removeProperty("--card");
+		root.style.removeProperty("--type-node");
+		root.classList.remove("dark");
 	});
-	root.style.setProperty("--card", "#ffffff");
+	root.style.setProperty("--type-node", "#475569");
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -512,23 +513,25 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 
 	// Act
 	await act(async () => {
-		root.style.setProperty("--card", "#1e1e1e");
+		root.style.setProperty("--type-node", "#94a3b8");
 		root.classList.add("dark");
 	});
 
 	// Assert
-	expect(light).toContain("#ffffff");
-	expect(busImage()).toContain("#1e1e1e");
+	expect(light).toBe("node|#475569|fill");
+	expect(busImage()).toBe("node|#94a3b8|fill");
 });
 
 test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
 	// Arrange
-	const image = { width: 1, height: 1 };
+	const image = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
 	const context = {
 		scale: vi.fn(),
 		translate: vi.fn(),
 		stroke: vi.fn(),
 		fill: vi.fn(),
+		fillRect: vi.fn(),
+		clearRect: vi.fn(),
 		getImageData: () => image,
 	};
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
@@ -550,7 +553,7 @@ test("the map draws a layer's image when it first asks for it, and nothing for a
 
 	// Act
 	resolve(busImage);
-	resolve("no-such-glyph|#000|fill|#fff");
+	resolve("no-such-glyph|#000|fill");
 
 	// Assert
 	expect(mapDouble.instance.addImage).toHaveBeenCalledTimes(1);

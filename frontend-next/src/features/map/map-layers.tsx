@@ -30,8 +30,7 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawNetwork>;
 	ink: MapInk;
 }) {
-	const fill = (glyph: string, color: string) =>
-		`${glyph}|${color}|fill|${ink.halo}`;
+	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
 	return (
 		<>
 			<Source id="branches" type="geojson" data={drawn.branches}>
@@ -149,7 +148,6 @@ export function MapLayers({
 							],
 							"|",
 							["case", ["get", "outline"], "outline", "fill"],
-							`|${ink.halo}`,
 						],
 						"icon-size": ["/", ["get", "size"], GLYPH_PX],
 						"icon-offset": [

@@ -95,6 +95,12 @@ export const BASEMAP_FALLBACK = {
 export const FIT_MAX_ZOOM = 8;
 export const MAX_ZOOM = 14;
 
+export const GLYPH_HALO = {
+	light: "#ffffff",
+	dark: "#1c1917",
+	switchAt: 0.2,
+};
+
 export const BUS_PX = 20;
 export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };
