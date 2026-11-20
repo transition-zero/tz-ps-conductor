@@ -11,6 +11,8 @@ from tests.acceptance.drivers.interfaces import (
     MeasureGroup,
     MethodFacts,
     NamedReference,
+    QuantityKind,
+    VocabularyQuantity,
 )
 
 if TYPE_CHECKING:
@@ -26,6 +28,7 @@ _GROUPS: dict[str, MeasureGroup] = {"measures": "measures", "built-ins": "built-
 _LISTED_COLUMNS = {"dimensions", "arguments"}
 _ANY_TYPE = "any"
 _SIGNS = {"one sign": True, "either sign": False}
+_QUANTITY_KINDS: dict[str, QuantityKind] = {"variable": "variable", "input": "input"}
 
 
 def parse_names(listed: str) -> list[str]:
@@ -262,6 +265,41 @@ class FrameworkDsl:
 
     def confirm_method_description(self, framework: str, method: str, description: str) -> None:
         self._driver.confirm_method_description(framework, method, description)
+
+    def confirm_takes_constraints(self, framework: str) -> None:
+        self._driver.confirm_takes_constraints(framework)
+
+    def confirm_vocabulary_includes(self, framework: str, table: Sequence[Sequence[str]]) -> None:
+        self._driver.confirm_vocabulary_includes(framework, _parse_quantities(table))
+
+    def confirm_vocabulary_lists(self, framework: str, table: Sequence[Sequence[str]]) -> None:
+        self._driver.confirm_vocabulary_lists(framework, _parse_quantities(table))
+
+    def confirm_vocabulary_names_none(self, framework: str, names: str) -> None:
+        self._driver.confirm_vocabulary_names_none(framework, parse_names(names))
+
+    def confirm_vocabulary_order(self, framework: str, component_types: str) -> None:
+        self._driver.confirm_vocabulary_order(framework, parse_names(component_types))
+
+    def confirm_vocabulary_filter_keys(self, framework: str, keys: str) -> None:
+        self._driver.confirm_vocabulary_filter_keys(framework, parse_names(keys))
+
+    def confirm_measure_keys(self, framework: str, keys: str) -> None:
+        self._driver.confirm_measure_keys(framework, parse_names(keys))
+
+    def confirm_vocabulary_not_installed(self, framework: str) -> None:
+        self._driver.confirm_vocabulary_not_installed(framework)
+
+
+def _parse_quantities(table: Sequence[Sequence[str]]) -> list[VocabularyQuantity]:
+    """``table`` names its columns ``name``, ``kind`` and ``filter keys``."""
+    header, *rows = table
+    if list(header) != ["name", "kind", "filter keys"]:
+        raise ValueError(f"a quantity table names name, kind and filter keys, not {header}")
+    return [
+        VocabularyQuantity(name, _QUANTITY_KINDS[kind], tuple(parse_names(keys)))
+        for name, kind, keys in rows
+    ]
 
 
 def _parse_measure_cell(column: str, cell: str) -> tuple[str, JsonValue]:
