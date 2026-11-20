@@ -7,7 +7,7 @@ import {
 	DOT_PX,
 	GLYPH_PX,
 	HIT_PX,
-	MAP_FONT,
+	MAP_FONT_BOLD,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/utils";
@@ -26,7 +26,7 @@ export type MapInk = {
 	store: string;
 };
 
-const FONT = [MAP_FONT, "Noto Sans Bold"];
+const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 
 export function MapLayers({
 	drawn,
