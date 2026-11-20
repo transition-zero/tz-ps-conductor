@@ -136,8 +136,10 @@ export function DataGrid<TRow>({
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const arrived = (api: GridApi<TRow>) => {
 		if (selectOnArrival !== undefined) choose(api, selectOnArrival);
-		if (scrollTo !== undefined && scrollTo !== null && show(api, scrollTo))
-			onScrolledTo?.();
+		if (scrollTo === undefined || scrollTo === null) return;
+		setTimeout(() => {
+			if (!api.isDestroyed() && show(api, scrollTo)) onScrolledTo?.();
+		});
 	};
 	useImperativeHandle(
 		ref,

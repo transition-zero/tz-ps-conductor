@@ -1226,3 +1226,35 @@ test("closing the table keeps the filter's chip in the strip", async () => {
 		chipOf().getByRole("button", { name: "Clear filter" }),
 	).toBeInTheDocument();
 });
+
+test("Back from one version to another in Split lands the scroll on the earlier version's table", async () => {
+	// Arrange
+	const { router } = await openSplit(
+		`${NETWORK}/versions/v1/map?selected=buses/South`,
+	);
+	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
+	await act(() =>
+		router.navigate({
+			href: `${NETWORK}/versions/v3/map?selected=buses/North`,
+		}),
+	);
+	await waitFor(() =>
+		expect(listed.map((url) => url.search)).toContain("?version=v3"),
+	);
+	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
+	const outgoing = screen.getByRole("region", { name: "Component table" });
+	watchScroll();
+
+	// Act
+	await act(() => router.history.back());
+
+	// Assert
+	const scrolled = (table: HTMLElement) =>
+		[...table.querySelectorAll("*")].some((each) => each.scrollTop > 0);
+	await waitFor(() => {
+		const table = screen.getByRole("region", { name: "Component table" });
+		expect(table).not.toBe(outgoing);
+		expect(scrolled(table)).toBe(true);
+	});
+	expect(scrolled(outgoing)).toBe(false);
+});

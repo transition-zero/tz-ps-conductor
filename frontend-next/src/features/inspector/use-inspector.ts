@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { enterSelection, revealSelection } from "@/features/map/use-map-table";
+import {
+	enterSelection,
+	revealSelection,
+	tableAt,
+} from "@/features/map/use-map-table";
 import { parseSelected, validateMapSearch } from "@/features/map/utils";
 
 export type InspectorTarget = {
@@ -54,8 +58,13 @@ export function followSelection(
 
 export const inspectorRoute = {
 	validateSearch: validateMapSearch,
-	onEnter: ({ search }: { search: { selected?: string } }) =>
-		enterSelection(search.selected),
+	onEnter: ({
+		params,
+		search,
+	}: {
+		params: { project: string; name: string; version?: string };
+		search: { selected?: string };
+	}) => enterSelection(search.selected, tableAt(params)),
 	onStay: ({
 		params,
 		search,
@@ -64,7 +73,7 @@ export const inspectorRoute = {
 		search: { selected?: string };
 	}) => {
 		followSelection(params, search.selected);
-		revealSelection(search.selected);
+		revealSelection(search.selected, tableAt(params));
 	},
 	onLeave: () => useInspector.getState().close(),
 };

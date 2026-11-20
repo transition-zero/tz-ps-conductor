@@ -38,7 +38,11 @@ import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
-import { revealSelection, useMapTable } from "@/features/map/use-map-table";
+import {
+	revealSelection,
+	tableAt,
+	useMapTable,
+} from "@/features/map/use-map-table";
 import {
 	atBuses,
 	clusterIndex,
@@ -469,7 +473,7 @@ export function MapView({
 		const encoded = `${next.type}/${next.name}`;
 		if (bus !== null && !filtered?.get(next.type)?.has(next.name))
 			setFilter(null);
-		revealSelection(encoded);
+		revealSelection(encoded, tableAt({ project, name, version: pinned }));
 		if (encoded !== selected) onSelect(encoded);
 	};
 	const fly = (next: Selection) => {

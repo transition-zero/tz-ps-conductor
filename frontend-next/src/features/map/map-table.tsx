@@ -8,6 +8,7 @@ import {
 	createContext,
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useContext,
 	useMemo,
 	useState,
@@ -26,7 +27,7 @@ import {
 	type MapType,
 } from "@/features/map/constants";
 import { MapColumns } from "@/features/map/map-columns";
-import { useMapTable } from "@/features/map/use-map-table";
+import { tableAt, useMapTable } from "@/features/map/use-map-table";
 import type { Selection } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -68,9 +69,6 @@ const NONE: ReadonlySet<string> = new Set();
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
-
-const registerGrid = (grid: DataGridHandle | null) =>
-	useMapTable.setState({ grid });
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
@@ -170,7 +168,22 @@ export function MapTable({
 }) {
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
-	const reveal = useMapTable((state) => state.reveal);
+	const at = tableAt({ project, name, version: pinned });
+	const reveal = useMapTable((state) =>
+		state.reveal?.at === at && state.reveal.type === type
+			? state.reveal.name
+			: null,
+	);
+	const registerGrid = useCallback(
+		(grid: DataGridHandle | null) => {
+			useMapTable.setState({ grid, shows: at });
+			return () =>
+				useMapTable.setState((state) =>
+					state.grid === grid ? { grid: null, shows: null } : {},
+				);
+		},
+		[at],
+	);
 	const [hiddenBy, setHiddenBy] = useState<
 		Partial<Record<MapType, ReadonlySet<string>>>
 	>({});
@@ -401,7 +414,7 @@ export function MapTable({
 							<DataGrid
 								ref={registerGrid}
 								selectOnArrival={picked}
-								scrollTo={reveal?.type === type ? reveal.name : null}
+								scrollTo={reveal}
 								onScrolledTo={clearReveal}
 								aria-label={typeLabel(type)}
 								className="rounded-none border-0"

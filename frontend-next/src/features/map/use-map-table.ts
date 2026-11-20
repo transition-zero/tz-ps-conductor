@@ -5,27 +5,43 @@ import { parseSelected, type Selection } from "@/features/map/utils";
 
 type MapTableState = {
 	type: MapType;
-	reveal: Selection | null;
+	reveal: (Selection & { at: string }) | null;
 	grid: DataGridHandle | null;
+	shows: string | null;
 };
 
 export const useMapTable = create<MapTableState>(() => ({
 	type: "buses",
 	reveal: null,
 	grid: null,
+	shows: null,
 }));
 
-export function enterSelection(selected: string | undefined) {
-	const reveal = parseSelected(selected);
-	useMapTable.setState({ type: reveal?.type ?? "buses", reveal });
+export const tableAt = ({
+	project,
+	name,
+	version,
+}: {
+	project: string;
+	name: string;
+	version?: string;
+}) => `${project}/${name}/${version ?? ""}`;
+
+export function enterSelection(selected: string | undefined, at: string) {
+	const next = parseSelected(selected);
+	useMapTable.setState({
+		type: next?.type ?? "buses",
+		reveal: next && { ...next, at },
+	});
 }
 
-export function revealSelection(selected: string | undefined) {
+export function revealSelection(selected: string | undefined, at: string) {
 	const next = parseSelected(selected);
-	const { type, grid } = useMapTable.getState();
+	const { type, grid, shows } = useMapTable.getState();
+	const live = shows === at ? grid : null;
 	const here = next !== null && type === next.type;
-	grid?.selectRow(here ? next.name : null);
-	if (next === null || (here && grid?.scrollToRow(next.name)))
+	live?.selectRow(here ? next.name : null);
+	if (next === null || (here && live?.scrollToRow(next.name)))
 		useMapTable.setState({ reveal: null });
-	else useMapTable.setState({ type: next.type, reveal: next });
+	else useMapTable.setState({ type: next.type, reveal: { ...next, at } });
 }
