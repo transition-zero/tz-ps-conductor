@@ -202,13 +202,9 @@ export function MapLegend({
 									{t`No carrier matches`}
 								</p>
 							)}
-							{all ? (
-								<ScrollArea className="flex max-h-50 flex-col">
-									<ul>{items}</ul>
-								</ScrollArea>
-							) : (
+							<ScrollArea className="flex max-h-50 flex-col">
 								<ul>{items}</ul>
-							)}
+							</ScrollArea>
 						</section>
 					)}
 				</ScrollArea>

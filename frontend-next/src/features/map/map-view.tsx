@@ -221,13 +221,14 @@ export function MapView({
 	const moved = useRef(false);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const index = useMemo(
-		() => clusterIndex(network, selectedBuses(network, selection)),
+	const keep = useMemo(
+		() => selectedBuses(network, selection),
 		[network, selection],
 	);
+	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff, selection),
-		[network, zoom, index, kindsOff, selection],
+		() => drawZoom(network, zoom, index, kindsOff, selection, keep),
+		[network, zoom, index, kindsOff, selection, keep],
 	);
 	const openInspector = useInspector((state) => state.open);
 	const [menu, setMenu] = useState<{
@@ -688,7 +689,7 @@ export function MapView({
 	);
 }
 
-export function MapViewBar({
+function MapViewBar({
 	project,
 	name,
 	container,

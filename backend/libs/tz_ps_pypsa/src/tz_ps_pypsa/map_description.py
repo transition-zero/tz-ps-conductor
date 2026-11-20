@@ -1,20 +1,20 @@
-from tz_ps_models import MapCoordinates, MapDescription, MapLayer
+from tz_ps_models import MapCoordinates, MapDescription, TypeColumns
 
 PYPSA_MAP_DESCRIPTION = MapDescription(
     layers=(
-        MapLayer(component_type="Bus", attributes=("x", "y", "carrier", "v_nom")),
-        MapLayer(component_type="Line", attributes=("bus0", "bus1", "s_nom", "length")),
-        MapLayer(component_type="Transformer", attributes=("bus0", "bus1", "s_nom")),
-        MapLayer(
-            component_type="Link",
-            attributes=("bus0", "bus1", "carrier", "p_nom"),
-            port_families=("bus",),
+        TypeColumns("Bus", frozenset({"x", "y", "carrier", "v_nom"})),
+        TypeColumns("Line", frozenset({"bus0", "bus1", "s_nom", "length"})),
+        TypeColumns("Transformer", frozenset({"bus0", "bus1", "s_nom"})),
+        TypeColumns(
+            "Link",
+            frozenset({"bus0", "bus1", "carrier", "p_nom"}),
+            port_families=frozenset({"bus"}),
         ),
-        MapLayer(component_type="Generator", attributes=("bus", "carrier", "p_nom")),
-        MapLayer(component_type="Load", attributes=("bus", "p_set")),
-        MapLayer(component_type="StorageUnit", attributes=("bus", "carrier", "p_nom")),
-        MapLayer(component_type="Store", attributes=("bus", "carrier", "e_nom")),
-        MapLayer(component_type="Carrier", attributes=("color", "nice_name")),
+        TypeColumns("Generator", frozenset({"bus", "carrier", "p_nom"})),
+        TypeColumns("Load", frozenset({"bus", "p_set"})),
+        TypeColumns("StorageUnit", frozenset({"bus", "carrier", "p_nom"})),
+        TypeColumns("Store", frozenset({"bus", "carrier", "e_nom"})),
+        TypeColumns("Carrier", frozenset({"color", "nice_name"})),
     ),
     coordinates=MapCoordinates(component_type="Bus", longitude="x", latitude="y"),
 )

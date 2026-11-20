@@ -1,19 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useInspector } from "@/features/inspector/use-inspector";
+import { inspectorRoute } from "@/features/inspector/use-inspector";
 import { MapPage } from "@/features/map/map-page";
-import {
-	followSelection,
-	networkMapQueryOptions,
-	validateMapSearch,
-} from "@/features/map/utils";
+import { networkMapQueryOptions } from "@/features/map/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/map",
 )({
-	validateSearch: validateMapSearch,
-	onStay: ({ params, search }) => followSelection(params, search.selected),
-	onLeave: () => useInspector.getState().close(),
+	...inspectorRoute,
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	loader: async ({ context: { queryClient }, params, cause }) => {
 		if (cause !== "enter") return;

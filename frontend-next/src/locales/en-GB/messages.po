@@ -702,7 +702,6 @@ msgid "Bus names"
 msgstr "Bus names"
 
 #: src/features/map/map-legend.tsx
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Buses"
@@ -970,11 +969,11 @@ msgstr "Could not create the project. Try again."
 msgid "Could not delete {name}"
 msgstr "Could not delete {name}"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Could not delete {name}: {detail}"
 msgstr "Could not delete {name}: {detail}"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Could not delete {name}. Try again."
 msgstr "Could not delete {name}. Try again."
 
@@ -1027,6 +1026,10 @@ msgstr "Could not load this."
 #: src/features/networks/use-network-destination.ts
 msgid "Could not load what this needs. Try again."
 msgstr "Could not load what this needs. Try again."
+
+#: src/features/networks/networks-page.tsx
+msgid "Could not load your networks"
+msgstr "Could not load your networks"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not make the copy. Try again."
@@ -1169,14 +1172,14 @@ msgstr "Delete {name}?"
 msgid "Delete project…"
 msgstr "Delete project…"
 
+#: src/features/networks/delete-networks-bar.tsx
 #: src/features/networks/network-menu.tsx
-#: src/features/projects/project-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Delete…"
 msgstr "Delete…"
 
-#: src/features/projects/project-page.tsx
+#: src/features/networks/delete-networks-bar.tsx
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
@@ -1469,7 +1472,6 @@ msgstr "Full view"
 msgid "Generator"
 msgstr "Generator"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Generators"
@@ -1699,7 +1701,6 @@ msgstr "Like"
 msgid "Line"
 msgstr "Line"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Lines"
@@ -1710,7 +1711,6 @@ msgstr "Lines"
 msgid "Link"
 msgstr "Link"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
@@ -1734,7 +1734,6 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
@@ -1874,15 +1873,21 @@ msgstr "Network renamed"
 
 #: src/features/home/recent-networks.tsx
 #: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/networks-page.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
+#: src/features/shell/workspace-tabs.tsx
 msgid "Networks"
 msgstr "Networks"
 
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
 msgstr "Networks in this project"
+
+#: src/features/networks/networks-page.tsx
+msgid "Networks you create or import appear here."
+msgstr "Networks you create or import appear here."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
@@ -1944,6 +1949,7 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/project-page.tsx
 msgid "No networks found"
 msgstr "No networks found"
@@ -1954,6 +1960,10 @@ msgstr "No networks found"
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
+
+#: src/features/networks/networks-page.tsx
+msgid "No networks yet"
+msgstr "No networks yet"
 
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"
@@ -2361,6 +2371,7 @@ msgid "Results"
 msgstr "Results"
 
 #: src/features/map/map-view.tsx
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -2603,7 +2614,6 @@ msgstr "Storage"
 msgid "Storage unit"
 msgstr "Storage unit"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
@@ -2619,7 +2629,6 @@ msgctxt "component type"
 msgid "Store"
 msgstr "Store"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Stores"
 msgstr "Stores"
@@ -2835,7 +2844,6 @@ msgstr "Toggle attribution"
 msgid "Transformer"
 msgstr "Transformer"
 
-#: src/features/map/show-on-map.tsx
 #: src/features/networks/utils.ts
 msgid "Transformers"
 msgstr "Transformers"
@@ -2852,6 +2860,7 @@ msgstr "true"
 msgid "Try a different name, or start a new project."
 msgstr "Try a different name, or start a new project."
 
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/project-page.tsx
 msgid "Try a different name."
 msgstr "Try a different name."
@@ -2860,6 +2869,7 @@ msgstr "Try a different name."
 msgid "Try again"
 msgstr "Try again"
 
+#: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."
@@ -2988,6 +2998,7 @@ msgstr "Versions"
 msgid "View"
 msgstr "View"
 
+#: src/features/home/recent-networks.tsx
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
