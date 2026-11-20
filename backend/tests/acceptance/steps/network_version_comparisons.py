@@ -30,7 +30,7 @@ def _note_version(dsl: Dsl) -> None:
 
 @when(
     parsers.re(
-        rf"the modeller changes {_COMPONENT} to an? (?P<attribute>\w+) of (?P<value>[\d.]+)"
+        rf"the modeller changes {_COMPONENT} to an? (?P<attribute>\w+) of (?P<value>-?[\d.]+)"
         r"(?: and no (?P<cleared>\w+))?"
     )
 )
@@ -43,11 +43,6 @@ def _change_component(
 @when(parsers.re(rf"the modeller removes {_COMPONENT}"))
 def _remove_component(dsl: Dsl, component_type: str, name: str) -> None:
     dsl.component.remove(component_type, name)
-
-
-@when(parsers.re(rf'the modeller adds {_COMPONENT} on bus "(?P<bus>[^"]+)"'))
-def _add_component(dsl: Dsl, component_type: str, name: str, bus: str) -> None:
-    dsl.component.add(component_type, name, bus)
 
 
 @when(

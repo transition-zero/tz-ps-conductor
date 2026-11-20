@@ -418,6 +418,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert "ETag" not in lifecycle_context.response.headers
 
 
+@then("the ETag names the version the body reports")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    body: Any = _body(lifecycle_context)
+    assert lifecycle_context.response.headers.get("ETag") == f'"{body["version_id"]}"', (
+        lifecycle_context.response.headers,
+        body,
+    )
+
+
 @when(parsers.parse('project "{name}" is changed with an empty body'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = patch(_client(lifecycle_context), f"/api/projects/{name}", {})

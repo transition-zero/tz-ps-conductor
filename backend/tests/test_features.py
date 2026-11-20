@@ -17,17 +17,13 @@ from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.capabilities import *  # noqa: F401, F403
 from tests.steps.commitment_cost_series import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
-from tests.steps.component_batches_with_series import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
-from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_outputs import *  # noqa: F401, F403
 from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
-from tests.steps.component_referrers import *  # noqa: F401, F403
-from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
@@ -39,7 +35,6 @@ from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.frameworks_methods import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
-from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
@@ -59,7 +54,6 @@ from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
 from tests.steps.output_series_reads import *  # noqa: F401, F403
-from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
@@ -83,12 +77,10 @@ from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
-from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
-from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")
