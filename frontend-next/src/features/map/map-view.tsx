@@ -521,21 +521,7 @@ export function MapView({
 								}
 								const spot = spotOf(picked.hit);
 								if (spot && spot.names.length > 1) {
-									const rect = map.current
-										?.getContainer()
-										.getBoundingClientRect();
-									setMenu({
-										open: true,
-										target: {
-											at: {
-												x: (rect?.left ?? 0) + event.point.x,
-												y: (rect?.top ?? 0) + event.point.y,
-											},
-											kind: "spot",
-											names: spot.names,
-											title: network.format.buses(spot.names.length),
-										},
-									});
+									setMenu({ open: true, target: menuAt(event.originalEvent) });
 									return;
 								}
 								const next = selectionOf(
