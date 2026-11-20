@@ -17,6 +17,7 @@ from tests.acceptance.drivers.interfaces import (
     SubmissionRefusal,
     VersionFinding,
 )
+from tests.acceptance.dsl.component import COMPONENT_TYPES
 from tests.acceptance.dsl.network import (
     CELL_DIMENSIONS,
     parse_cell_rows,
@@ -154,6 +155,13 @@ class RunDsl:
             *self._build_submission(), (_COMPONENT_TYPES[component_type], name, {"bus": bus})
         )
 
+    def solve_with_unsaved_tech_node(self, name: str) -> None:
+        """The tech node names the tech and the node its name joins."""
+        tech, node = name.split("@", 1)
+        self._driver.solve_with_unsaved_component(
+            *self._build_submission(), ("TechNode", name, {"tech": tech, "node": node})
+        )
+
     def confirm_no_new_version(self) -> None:
         self._driver.confirm_no_new_version()
 
@@ -162,7 +170,7 @@ class RunDsl:
     ) -> None:
         """The reference is the attribute named for the type it refers to, as ``bus``."""
         self._driver.confirm_solve_refused(
-            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+            f"{COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
         )
 
     def has_solver_reporting(self, component: str, dispatch: float) -> None:

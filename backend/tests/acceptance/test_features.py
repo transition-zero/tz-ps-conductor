@@ -2,6 +2,7 @@ from pytest_bdd import scenarios
 
 # Must be a star-import: it is what carries each step's generated fixture into this
 # module. A plain `import` runs the steps module but binds nothing.
+from tests.acceptance.steps.calliope_components import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_file_imports import *  # noqa: F401, F403
 from tests.acceptance.steps.capabilities import *  # noqa: F401, F403
 from tests.acceptance.steps.component_change_sets import *  # noqa: F401, F403

@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING
 from tz_ps_datawarehouse import WarehouseKind
 
 from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT, ListingOrder
-from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
+from tests.acceptance.dsl.templates import (
+    CALLIOPE_NOTEBOOK,
+    CALLIOPE_NOTEBOOK_DEMAND,
+    TEMPLATES,
+    BuiltTemplate,
+    build_snapshots,
+)
 from tests.acceptance.support.alias import optional
 from tests.acceptance.support.clock import wait_for_next_second
 from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
@@ -20,6 +26,9 @@ _SPACING_HOURS = {"hourly": 1, "three-hourly": 3, "six-hourly": 6}
 _PROJECT = "weightings"
 _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
+_CALLIOPE = "Calliope"
+_NOTEBOOK_SNAPSHOTS = 48
+_NOTEBOOK_DEMAND = 1000.0
 _BUS = "electricity"
 _LOAD = "demand"
 _BUILT_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
@@ -137,8 +146,21 @@ class ProjectDsl:
         self.has_project()
         self._save_network(framework, snapshots, _BUILT_COMPONENTS)
 
-    def has_empty_network(self, snapshots: int | None = None, spacing: str | None = None) -> None:
-        self._has_network(_FRAMEWORK, optional(snapshots, default=1), spacing, [])
+    def has_empty_network(
+        self,
+        snapshots: int | None = None,
+        spacing: str | None = None,
+        framework: str | None = None,
+    ) -> None:
+        self._has_network(
+            optional(framework, default=_FRAMEWORK), optional(snapshots, default=1), spacing, []
+        )
+
+    def has_calliope_notebook_network(self) -> None:
+        self._has_network(_CALLIOPE, _NOTEBOOK_SNAPSHOTS, None, CALLIOPE_NOTEBOOK)
+        self._root.drivers.network.has_series(
+            *CALLIOPE_NOTEBOOK_DEMAND, [_NOTEBOOK_DEMAND] * _NOTEBOOK_SNAPSHOTS
+        )
 
     def _has_network(
         self,

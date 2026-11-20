@@ -97,3 +97,103 @@ def test_a_rename_to_a_name_no_path_can_reach_answers_422_component_name_reserve
 
     # Assert
     _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "component-name-reserved")
+
+
+@pytest.fixture
+def calliope_network(client: httpx.Client, aliases: Aliases) -> _Network:
+    """A Calliope network with node "region1", supply tech "ccgt" and tech node
+    "ccgt@region1"."""
+    project = aliases.alias("calliope-components")
+    assert client.post("/projects", json={"name": project}).is_success
+    created = client.post(
+        f"/projects/{project}/networks", json={"name": "baseline", "framework": "calliope"}
+    )
+    assert created.is_success, created.text
+    path = f"/projects/{project}/networks/baseline"
+    operations = [
+        {"op": "create", "type": "nodes", "name": "region1"},
+        {"op": "create", "type": "techs", "name": "ccgt", "body": {"base_tech": "supply"}},
+        {
+            "op": "create",
+            "type": "tech_nodes",
+            "name": "ccgt@region1",
+            "body": {"tech": "ccgt", "node": "region1"},
+        },
+    ]
+    written = client.post(f"{path}/components:batch", json={"operations": operations})
+    assert written.status_code == httpx.codes.OK, written.text
+    return _Network(client, path)
+
+
+def _count_versions(network: _Network) -> int:
+    response = network.client.get(f"{network.path}/versions")
+    assert response.status_code == httpx.codes.OK, response.text
+    return len(response.json()["items"])
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("flow_cap_max", "lots"),
+        ("cost_flow_cap[costs=monetary]", True),
+        ("flow_cap_max[techs=ccgt]", 1.0),
+        ("made_up[carriers=power]", 1.0),
+    ],
+)
+def test_a_calliope_create_holding_a_value_the_attribute_refuses_is_422_located_in_the_body(
+    calliope_network: _Network, attribute: str, value: object
+) -> None:
+    # Arrange
+    body = {"component_type": "Tech", "name": "gas", "base_tech": "supply", attribute: value}
+
+    # Act
+    response = calliope_network.client.post(f"{calliope_network.path}/components/techs", json=body)
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-component-attributes")
+    problem = response.json()
+    assert [error["location"] for error in problem["errors"]] == [f"body.{attribute}"]
+    assert problem["errors"][0]["message"] in problem["detail"]
+
+
+def test_a_calliope_create_that_breaks_a_network_rule_is_422_located_at_the_component(
+    calliope_network: _Network,
+) -> None:
+    # Arrange
+    before = _count_versions(calliope_network)
+
+    # Act
+    response = calliope_network.client.post(
+        f"{calliope_network.path}/components/globals",
+        json={"component_type": "Global", "name": "settings"},
+    )
+
+    # Assert
+    _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-network-values")
+    assert [error["location"] for error in response.json()["errors"]] == ["Global.settings.name"]
+    assert _count_versions(calliope_network) == before
+
+
+def test_a_calliope_rename_of_a_tech_alone_is_422_at_its_tech_node_and_with_it_is_200(
+    calliope_network: _Network,
+) -> None:
+    # Arrange
+    rename_tech = {"op": "update", "type": "techs", "name": "ccgt", "body": {"name": "gas"}}
+    rename_tech_node = {
+        "op": "update",
+        "type": "tech_nodes",
+        "name": "ccgt@region1",
+        "body": {"name": "gas@region1"},
+    }
+    batch = f"{calliope_network.path}/components:batch"
+
+    # Act
+    alone = calliope_network.client.post(batch, json={"operations": [rename_tech]})
+    together = calliope_network.client.post(
+        batch, json={"operations": [rename_tech, rename_tech_node]}
+    )
+
+    # Assert
+    _assert_problem(alone, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-network-values")
+    assert [error["location"] for error in alone.json()["errors"]] == ["TechNode.ccgt@region1.name"]
+    assert together.status_code == httpx.codes.OK, together.text

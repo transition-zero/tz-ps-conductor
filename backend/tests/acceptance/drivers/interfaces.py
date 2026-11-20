@@ -121,6 +121,15 @@ class WriteWarning:
     value: float | None = None
 
 
+@dataclass(frozen=True)
+class RuleBroken:
+    """One problem a refused write names: ``location`` is as ``TechNode.ccgt@region1.name``,
+    and ``message`` is the start of what the system says."""
+
+    location: str
+    message: str
+
+
 ImportRefusal = Literal["not a network file", "snapshots not one list", "not representable"]
 
 
@@ -887,6 +896,11 @@ class ComponentDriver(Protocol):
 
     def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
         """The last write landed, warned of each of ``warnings`` and of nothing else."""
+        ...
+
+    def confirm_refused_for_rules(self, problems: Sequence[RuleBroken]) -> None:
+        """The last write was refused, by the check of a value or of the network as a whole,
+        for exactly ``problems``, in any order."""
         ...
 
     def confirm_referrers(
