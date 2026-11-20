@@ -958,7 +958,6 @@ msgstr "Export netCDF"
 msgid "Facts"
 msgstr "Facts"
 
-#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Failed"
@@ -1126,7 +1125,6 @@ msgstr "Importing {name}"
 msgid "In progress"
 msgstr "In progress"
 
-#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
@@ -1143,7 +1141,6 @@ msgstr "Installed capacity by carrier"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
-#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
@@ -1463,7 +1460,6 @@ msgstr "Not a snapshot on this axis."
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
 msgid "Not run"
@@ -1875,7 +1871,6 @@ msgctxt "snapshot weighting"
 msgid "Stores"
 msgstr "Stores"
 
-#: src/features/networks/use-last-solve-words.ts
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"

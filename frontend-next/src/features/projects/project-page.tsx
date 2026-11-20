@@ -94,12 +94,18 @@ export function ProjectPage() {
 	const { data, error } = useQuery(projectNetworksQueryOptions(name));
 	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
+	const [removing, setRemoving] = useState<{
+		project: string;
+		names: string[];
+	}>();
+	const gone = removing?.project === name ? removing.names : undefined;
 	const rows = useMemo(
 		() =>
 			data?.items
+				.filter((network) => !gone?.includes(network.name))
 				.map(networkRow)
 				.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
-		[data],
+		[data, gone],
 	);
 	const matches = useMemo(() => {
 		const wanted = search?.toLowerCase();
@@ -138,6 +144,10 @@ export function ProjectPage() {
 				grid={grid}
 				searchBox={searchBox}
 				networks={matches}
+				removing={gone !== undefined}
+				onRemovingChange={(names) =>
+					setRemoving(names && { project: name, names })
+				}
 				showProject={false}
 				sort={gridSort}
 				onSortChange={(next) =>
@@ -229,9 +239,13 @@ function ProjectNetworks({
 	grid,
 	searchBox,
 	networks,
+	removing,
+	onRemovingChange,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
+	removing: boolean;
+	onRemovingChange: (names: string[] | undefined) => void;
 	grid: RefObject<DataGridHandle | null>;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
@@ -239,7 +253,6 @@ function ProjectNetworks({
 	const queryClient = useQueryClient();
 	const refresh = useRefreshLists();
 	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
-	const [deleting, setDeleting] = useState(false);
 	const [confirming, setConfirming] = useState<{
 		open: boolean;
 		networks: NetworkSummary[];
@@ -277,58 +290,30 @@ function ProjectNetworks({
 
 	const remove = async (chosen: NetworkSummary[]) => {
 		setConfirming({ open: false, networks: chosen, deleted: true });
-		setDeleting(true);
 		grid.current?.deselectAll();
-		const path = getListNetworksQueryKey(project)[0];
-		await queryClient.cancelQueries({ queryKey: [path] });
-		const before = queryClient.getQueriesData<{
-			items: Network[];
-			total?: number;
-		}>({ queryKey: [path] });
-		removeListItems<Network>(queryClient, path, (item) =>
-			chosen.some((network) => network.name === item.name),
-		);
+		onRemovingChange(chosen.map((network) => network.name));
 		const settled = await Promise.allSettled(
 			chosen.map((network) =>
 				deleteNetwork.mutateAsync({ project, name: network.name }),
 			),
 		);
 		const refused = chosen.filter((_, i) => settled[i]?.status === "rejected");
-		removeListItems<Network>(queryClient, path, (item) =>
-			chosen.some(
-				(network, i) =>
-					network.name === item.name && settled[i]?.status === "fulfilled",
-			),
+		removeListItems<Network>(
+			queryClient,
+			getListNetworksQueryKey(project)[0],
+			(item) =>
+				chosen.some(
+					(network, i) =>
+						network.name === item.name && settled[i]?.status === "fulfilled",
+				),
 		);
-		for (const [key, page] of before) {
-			const back =
-				page?.items.filter((item) =>
-					refused.some((network) => network.name === item.name),
-				) ?? [];
-			queryClient.setQueryData<{ items: Network[]; total?: number }>(
-				key,
-				(now) => {
-					const missing = back.filter(
-						(item) => !now?.items.some((has) => has.name === item.name),
-					);
-					if (!now || missing.length === 0) return now;
-					return {
-						...now,
-						items: [...now.items, ...missing],
-						...(now.total !== undefined && {
-							total: now.total + missing.length,
-						}),
-					};
-				},
-			);
-		}
 		const deleted = chosen.length - refused.length;
 		if (deleted > 0)
 			toast.add({
 				title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
 				type: "success",
 			});
-		await refresh().finally(() => setDeleting(false));
+		await refresh().finally(() => onRemovingChange(undefined));
 	};
 
 	return (
@@ -351,7 +336,7 @@ function ProjectNetworks({
 			>
 				<SelectionBarAction
 					variant="destructive"
-					disabled={deleting}
+					disabled={removing}
 					onClick={() => setConfirming({ open: true, networks: ticked })}
 				>
 					<Trash2Icon />
@@ -393,14 +378,18 @@ function ProjectTitle({
 	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
 	const [shownName, setShownName] = useState(name);
+	const [renamingTo, setRenamingTo] = useState<string>();
+	const [editorKey, setEditorKey] = useState(name);
 	const refusalId = useId();
 	if (shownName !== name) {
 		setShownName(name);
 		setRefusal(undefined);
+		if (name !== renamingTo) setEditorKey(name);
 	}
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
+		setRenamingTo(to);
 		try {
 			await renameProject(name, to);
 		} catch (error) {
@@ -412,12 +401,15 @@ function ProjectTitle({
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
 			);
 			throw error;
+		} finally {
+			setRenamingTo(undefined);
 		}
 	};
 
 	return (
 		<div className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0">
 			<Editable
+				key={editorKey}
 				value={name}
 				onSubmit={rename}
 				editing={editing}

@@ -662,6 +662,28 @@ test("a refusal that answers after another project opened leaves that project's 
 	expect(saves).toBe(1);
 });
 
+test("a rename still saving when another project opens leaves that project's title its own", async () => {
+	// Arrange
+	server.use(getUpdateProjectMockHandler(() => new Promise(() => {})));
+	const { router } = await openPage();
+	await retitle("Aurelia v2");
+
+	// Act
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
+	);
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Assert
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Taken" }),
+	).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Taken" }));
+	expect(
+		await screen.findByRole("textbox", { name: "Project name" }),
+	).toHaveValue("Taken");
+});
+
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
 	// Arrange
 	let saves = 0;
@@ -1660,6 +1682,32 @@ test("deleting every network where one is refused shows the toast and brings tha
 	await waitFor(() => expect(rowNames()).toEqual(["B"]));
 });
 
+test("a read that lands while every network is being deleted does not bring them back", async () => {
+	// Arrange
+	server.use(getDeleteNetworkMockHandler(() => new Promise(() => {})));
+	const { queryClient } = await openPage();
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete 3 networks",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await screen.findByRole("button", { name: "Import a network" });
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await expect(
+		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
+	).rejects.toThrow();
+	expect(
+		screen.getByRole("button", { name: "Import a network" }),
+	).toBeVisible();
+});
+
 test("a refused network comes back even when the read after the delete fails", async () => {
 	// Arrange
 	let listFails = false;
@@ -1719,7 +1767,7 @@ test("a refused network comes back without dropping a network that arrived durin
 		).getByRole("button", { name: "Delete" }),
 	);
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
-	networks = [...networks.filter((n) => n.name !== "A"), network("New", 0)];
+	networks = [...networks, network("New", 0)];
 	await act(() =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
@@ -1737,7 +1785,7 @@ test("a refused network comes back without dropping a network that arrived durin
 	expect(rowNames().sort()).toEqual(["A", "B", "C", "New"]);
 });
 
-test("a deleted network a read brought back stays gone when the refresh after the delete fails", async () => {
+test("a network a read returns during its delete stays hidden, and gone when the refresh after fails", async () => {
 	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -1768,7 +1816,7 @@ test("a deleted network a read brought back stays gone when the refresh after th
 	await act(() =>
 		queryClient.refetchQueries(getListNetworksQueryOptions("Aurelia")),
 	);
-	await waitFor(() => expect(rowNames()).toContain("A"));
+	expect(rowNames()).toEqual(["C"]);
 
 	// Act
 	release();

@@ -1,18 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useMemo } from "react";
+import { useNetworkStatusLabels } from "@/features/networks/use-network-status-labels";
 
 export function useLastSolveWords() {
 	const { t } = useLingui();
+	const outcomes = useNetworkStatusLabels();
 	return useMemo(
-		() => ({
-			queued: t`Queued`,
-			running: t`Running`,
-			succeeded: t`Succeeded`,
-			failed: t`Failed`,
-			invalid: t`Invalid`,
-			infeasible: t`Infeasible`,
-			not_run: t`Not run`,
-		}),
-		[t],
+		() => ({ ...outcomes, queued: t`Queued`, running: t`Running` }),
+		[outcomes, t],
 	);
 }
