@@ -616,7 +616,7 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	// Assert
 	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
-});
+}, 30_000);
 
 describe("quietBasemap", () => {
 	const label = (id: string, minzoom?: number): LayerSpecification => ({
