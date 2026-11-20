@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
 import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
@@ -22,6 +23,8 @@ export function DraftHeaderControls({
 }) {
 	const { t } = useLingui();
 	const count = useDraftRecord(project, name)?.entries.length ?? 0;
+	// The Stale band carries Discard while the draft is stale.
+	const stale = useStaleDraft(project, name) !== undefined;
 	const canUndo = useCanUndo(project, name);
 	const undo = useCallback(
 		() => useDraftUndo.getState().undo(project, name),
@@ -30,7 +33,7 @@ export function DraftHeaderControls({
 	useUndoShortcut(undo, canUndo);
 	return (
 		<>
-			{count > 0 && (
+			{count > 0 && !stale && (
 				<Button
 					variant="ghost"
 					onClick={() => useDiscardDraft.getState().open({ project, name })}

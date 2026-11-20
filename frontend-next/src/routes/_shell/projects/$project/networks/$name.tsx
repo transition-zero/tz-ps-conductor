@@ -1,5 +1,6 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
 import { loadDraft } from "@/features/drafts/store";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
@@ -24,9 +25,11 @@ export const Route = createFileRoute(
 });
 
 function NetworkLayout() {
+	const { project, name } = Route.useParams();
 	return (
 		<>
 			<NetworkTabs />
+			<StaleDraftBand project={project} name={name} />
 			<Outlet />
 		</>
 	);

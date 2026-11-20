@@ -28,6 +28,7 @@ import {
 } from "@/features/drafts/record";
 import { clearSaved, draftKey, followVersion } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import {
 	type BatchRefusal,
@@ -36,7 +37,7 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
-import { typeLabel } from "@/features/networks/utils";
+import { refusalOf, typeLabel } from "@/features/networks/utils";
 import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { problemOf } from "@/lib/errors";
@@ -181,6 +182,13 @@ function SaveVersionDialogBody({
 		});
 	};
 
+	// The network is read again, so the header shows the draft stale.
+	const stale = async () => {
+		await invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+	};
+
 	const save = async (): Promise<string | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
@@ -198,10 +206,7 @@ function SaveVersionDialogBody({
 					draft,
 				);
 				if ("stale" in built) {
-					setOutcome({
-						kind: "failed",
-						message: t`The series changed since you drafted them, so nothing was saved. Your draft is kept.`,
-					});
+					await stale();
 					return undefined;
 				}
 				if ("problems" in built) {
@@ -251,6 +256,10 @@ function SaveVersionDialogBody({
 			});
 			return written.version_id;
 		} catch (error) {
+			if (refusalOf(error, "").stale) {
+				await stale();
+				return undefined;
+			}
 			refuse(error, sources, sent);
 			return undefined;
 		} finally {

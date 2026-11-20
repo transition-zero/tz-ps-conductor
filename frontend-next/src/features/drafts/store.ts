@@ -454,6 +454,26 @@ export function clearSaved(
 	);
 }
 
+// Writes `to` only over `from`, the record a Re-apply was planned on. Resolves to
+// whether it replaced it: another tab's edit since then is kept instead.
+export async function replaceDraft(
+	project: string,
+	network: string,
+	from: DraftRecord,
+	to: DraftRecord | undefined,
+): Promise<boolean> {
+	let replaced = false;
+	await change(
+		draftKey(project, network),
+		(current) => {
+			replaced = current === from;
+			return replaced ? to : current;
+		},
+		true,
+	);
+	return replaced;
+}
+
 function restsOnParent(record: DraftRecord | undefined, parent: string) {
 	return (
 		componentPart(record)?.baseVersion === parent ||

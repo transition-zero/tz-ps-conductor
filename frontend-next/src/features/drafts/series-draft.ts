@@ -27,6 +27,14 @@ export interface AxisFingerprint {
 	last: string;
 }
 
+export const axisFingerprint = (
+	labels: readonly string[],
+): AxisFingerprint => ({
+	count: labels.length,
+	first: labels[0] ?? "",
+	last: labels.at(-1) ?? "",
+});
+
 export interface SeriesDraft {
 	baseVersion: string;
 	baseAxis?: AxisFingerprint;

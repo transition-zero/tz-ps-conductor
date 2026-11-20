@@ -18,6 +18,10 @@ msgid ".nc file"
 msgstr ".nc file"
 
 #: src/features/shell/crumbs.tsx
+msgid "· now v{number}"
+msgstr "· now v{number}"
+
+#: src/features/shell/crumbs.tsx
 msgid "· on v{number}"
 msgstr "· on v{number}"
 
@@ -153,6 +157,10 @@ msgstr "{changes, plural, one {# change} other {# changes}}"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{clashes, plural, one {# field was also changed in v{now}. Yours replaces it.} other {# fields were also changed in v{now}. Yours replace them.}}"
+msgstr "{clashes, plural, one {# field was also changed in v{now}. Yours replaces it.} other {# fields were also changed in v{now}. Yours replace them.}}"
+
 #: src/features/shell/crumbs.tsx
 msgid "{compact} changes"
 msgstr "{compact} changes"
@@ -184,6 +192,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change drafted on {staleOn}} other {# changes drafted on {staleOn}}}"
+msgstr "{count, plural, one {# change drafted on {staleOn}} other {# changes drafted on {staleOn}}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
@@ -230,11 +242,23 @@ msgstr "{count, plural, one {week} other {weeks}}"
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{count, plural, one {Your # change sits on an earlier version.} other {Your # changes sit on an earlier version.}}"
+msgstr "{count, plural, one {Your # change sits on an earlier version.} other {Your # changes sit on an earlier version.}}"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{count, plural, one {Your # change sits on v{was}.} other {Your # changes sit on v{was}.}}"
+msgstr "{count, plural, one {Your # change sits on v{was}.} other {Your # changes sit on v{was}.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
+msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
+
+#: src/features/drafts/draft-change-list.tsx
 msgid "{count} fields: {listed}"
 msgstr "{count} fields: {listed}"
 
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/draft-change-list.tsx
 msgid "{count} fields: {listed}…"
 msgstr "{count} fields: {listed}…"
 
@@ -253,6 +277,10 @@ msgstr "{dropped, plural, one {# more warning was not kept; the server log holds
 #: src/features/components/type-list.tsx
 msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field}: {before} → {mine} · v{now} has {theirs}"
+msgstr "{field}: {before} → {mine} · v{now} has {theirs}"
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
@@ -360,6 +388,10 @@ msgstr "{name} changed since you opened this, and could not be read again."
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{name} changed to v{now} while you were editing."
+msgstr "{name} changed to v{now} while you were editing."
+
 #: src/features/projects/new-project-dialog.tsx
 msgid "{name} created"
 msgstr "{name} created"
@@ -377,7 +409,7 @@ msgstr "{number}, {0}"
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
 
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/draft-change-list.tsx
 msgid "{only}: {before} → {after}"
 msgstr "{only}: {before} → {after}"
 
@@ -544,7 +576,7 @@ msgstr "Add one in Components."
 msgid "Add option"
 msgstr "Add option"
 
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Added"
 msgstr "Added"
@@ -581,6 +613,19 @@ msgstr "All networks in this project"
 #: src/features/shell/crumbs.tsx
 msgid "All projects"
 msgstr "All projects"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "already deleted in v{now}"
+msgstr "already deleted in v{now}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "already so in v{now}"
+msgstr "already so in v{now}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/shell/crumbs.tsx
+msgid "an earlier version"
+msgstr "an earlier version"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -677,6 +722,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -740,6 +786,10 @@ msgstr "Changes in v{number}, {title}"
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Changes to discard"
 msgstr "Changes to discard"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Changes to re-apply"
+msgstr "Changes to re-apply"
 
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
@@ -1000,6 +1050,10 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Could not read the current version."
+msgstr "Could not read the current version."
+
 #: src/features/networks/use-guarded-edit.ts
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
@@ -1205,6 +1259,7 @@ msgid "Differ by kind"
 msgstr "Differ by kind"
 
 #: src/features/drafts/draft-header-controls.tsx
+#: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Discard"
 msgstr "Discard"
@@ -1252,6 +1307,15 @@ msgstr "Draft · saved value {text}"
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Draft discarded"
 msgstr "Draft discarded"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Drop"
+msgstr "Drop"
+
+#. placeholder {0}: item.entry.name
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Drop {0}"
+msgstr "Drop {0}"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop a .nc file here"
@@ -1303,7 +1367,7 @@ msgid "Emissions"
 msgstr "Emissions"
 
 #: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/use-shown-value.ts
 msgid "empty"
 msgstr "empty"
 
@@ -1981,6 +2045,10 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "no longer in v{now}"
+msgstr "no longer in v{now}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "No matching rows"
 msgstr "No matching rows"
@@ -2076,6 +2144,10 @@ msgstr "not ticked"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed."
 msgstr "Nothing changed."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Nothing is left to save."
+msgstr "Nothing is left to save."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
@@ -2314,6 +2386,34 @@ msgstr "Quick look"
 msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-applied on v{now}"
+msgstr "Re-applied on v{now}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-apply on v{now}"
+msgstr "Re-apply on v{now}"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Re-apply on v{now}…"
+msgstr "Re-apply on v{now}…"
+
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply on v{number}"
+msgstr "Re-apply on v{number}"
+
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply them on the newer version, or discard them."
+msgstr "Re-apply them on the newer version, or discard them."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-apply your changes on v{now}"
+msgstr "Re-apply your changes on v{now}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-applying replays them on v{now}; where both changed the same field, yours wins."
+msgstr "Re-applying replays them on v{now}; where both changed the same field, yours wins."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
@@ -2348,7 +2448,7 @@ msgstr "Reload"
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Removed"
 msgstr "Removed"
@@ -2662,6 +2762,14 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 msgid "SPORES"
 msgstr "SPORES"
 
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Stale draft"
+msgstr "Stale draft"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Stale draft."
+msgstr "Stale draft."
+
 #: src/features/history/compare-table.tsx
 msgid "Start"
 msgstr "Start"
@@ -2782,10 +2890,6 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
-
-#: src/features/drafts/save-version-dialog.tsx
-msgid "The series changed since you drafted them, so nothing was saved. Your draft is kept."
-msgstr "The series changed since you drafted them, so nothing was saved. Your draft is kept."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
@@ -2983,9 +3087,10 @@ msgstr "Upload CSV"
 msgid "Use a length"
 msgstr "Use a length"
 
+#. placeholder {0}: i18n.number(baseNumber)
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(shown.data.version_number)
-#. placeholder {0}: i18n.number(shown.version_number)
+#: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
 #: src/features/networks/network-facts.tsx
@@ -3009,11 +3114,28 @@ msgstr "v{0} · {1}"
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
 
+#. placeholder {0}: staleOn ?? shown
+#: src/features/shell/crumbs.tsx
+msgid "V{0} · Stale"
+msgstr "V{0} · Stale"
+
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "v{now} already has {type} named {taken}"
+msgstr "v{now} already has {type} named {taken}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "v{now} also changed {fields}"
+msgstr "v{now} also changed {fields}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "v{now} was saved after your draft started."
+msgstr "v{now} was saved after your draft started."
 
 #: src/features/shell/crumbs.tsx
 msgid "v{number}"
@@ -3031,6 +3153,10 @@ msgstr "V{shown} · {title}"
 msgid "V{shown} · Draft · {short}"
 msgstr "V{shown} · Draft · {short}"
 
+#: src/features/shell/crumbs.tsx
+msgid "v{staleOn}"
+msgstr "v{staleOn}"
+
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -3042,6 +3168,11 @@ msgstr "Values differ"
 #: src/features/networks/network-facts.tsx
 msgid "Version"
 msgstr "Version"
+
+#. placeholder {0}: staleOn ?? shown
+#: src/features/shell/crumbs.tsx
+msgid "Version {0}, stale draft, open versions"
+msgstr "Version {0}, stale draft, open versions"
 
 #: src/features/shell/crumbs.tsx
 msgid "Version {shown}, draft with {changes}, open versions"
@@ -3163,6 +3294,10 @@ msgstr "You can close this. The import carries on and you will be told when it i
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Your {changes} to {name} are lost. The saved version stays as it is."
 msgstr "Your {changes} to {name} are lost. The saved version stays as it is."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Your draft changed in another tab, so check it again."
+msgstr "Your draft changed in another tab, so check it again."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"

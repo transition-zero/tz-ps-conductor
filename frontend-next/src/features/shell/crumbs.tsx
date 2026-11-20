@@ -15,6 +15,9 @@ import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/proj
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
+import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -442,33 +445,63 @@ function DraftBlock({
 	name,
 	number,
 	count,
+	staleOn,
 }: {
 	project: string;
 	name: string;
 	number: string;
 	count: number;
+	// "v7", the version the draft was drafted on, while it is stale.
+	staleOn?: string;
 }) {
 	const { t } = useLingui();
-	const title = plural(count, {
-		one: "Draft · # unsaved change",
-		other: "Draft · # unsaved changes",
-	});
+	const title =
+		staleOn === undefined
+			? plural(count, {
+					one: "Draft · # unsaved change",
+					other: "Draft · # unsaved changes",
+				})
+			: plural(count, {
+					one: `# change drafted on ${staleOn}`,
+					other: `# changes drafted on ${staleOn}`,
+				});
 	return (
 		<>
 			<div className="mt-1.5 rounded-lg bg-background p-1">
 				<div className="flex min-h-9 items-center gap-2.5 px-2 text-sm font-medium text-foreground">
 					<span
 						aria-hidden
-						className="size-1.5 shrink-0 rounded-full bg-warning"
+						className={cn(
+							"size-1.5 shrink-0 rounded-full",
+							staleOn === undefined ? "bg-warning" : "bg-destructive",
+						)}
 					/>
 					<span className="min-w-0 flex-1 truncate">
 						{title}
-						<span className="ms-1 font-normal text-muted-foreground">
-							{t`· on v${number}`}
+						<span
+							className={cn(
+								"ms-1",
+								staleOn === undefined && "font-normal text-muted-foreground",
+							)}
+						>
+							{staleOn === undefined ? t`· on v${number}` : t`· now v${number}`}
 						</span>
 					</span>
 				</div>
+				{staleOn !== undefined && (
+					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
+						{t`Re-apply them on the newer version, or discard them.`}
+					</p>
+				)}
 				<div className="flex items-center gap-1 ps-4.5">
+					{staleOn !== undefined && (
+						<DropdownMenuItem
+							onClick={() => useReapplyDraft.getState().open({ project, name })}
+							className="h-8 w-auto border bg-card px-2.5"
+						>
+							{t`Re-apply on v${number}`}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem
 						onClick={() => useDiscardDraft.getState().open({ project, name })}
 						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
@@ -502,6 +535,13 @@ export function VersionBadge({
 		enabled: readOnly === null && currentId !== undefined,
 	});
 	const draft = useDraftRecord(project, name);
+	const staleDraft = useStaleDraft(project, name);
+	const stale = readOnly === null && staleDraft !== undefined;
+	const drafted = useVersionNumber(
+		project,
+		name,
+		stale ? draft?.baseVersion : undefined,
+	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
@@ -512,22 +552,28 @@ export function VersionBadge({
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2K changes"; its tooltip holds the count.
 	const short = count >= 1000 ? t`${compact} changes` : changes;
+	const staleOn =
+		stale && drafted !== undefined ? i18n.number(drafted) : undefined;
 
 	return (
 		<Switcher
 			label={
 				locked
 					? t`Version ${shown}, read-only, open versions`
-					: count > 0
-						? t`Version ${shown}, draft with ${changes}, open versions`
-						: t`Version ${shown}, open versions`
+					: stale
+						? t`Version ${staleOn ?? shown}, stale draft, open versions`
+						: count > 0
+							? t`Version ${shown}, draft with ${changes}, open versions`
+							: t`Version ${shown}, open versions`
 			}
 			title={title ?? (count >= 1000 ? changes : undefined)}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium text-foreground",
-				count > 0
-					? "border border-warning/30 bg-warning/10 hover:bg-warning/20 aria-expanded:bg-warning/20"
-					: "bg-foreground/5 hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+				stale
+					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 aria-expanded:bg-destructive/20"
+					: count > 0
+						? "border border-warning/30 bg-warning/10 hover:bg-warning/20 aria-expanded:bg-warning/20"
+						: "bg-foreground/5 hover:bg-foreground/10 aria-expanded:bg-foreground/10",
 			)}
 			trigger={
 				<>
@@ -535,9 +581,11 @@ export function VersionBadge({
 					<span className="max-w-60 truncate">
 						{title !== undefined
 							? t`V${shown} · ${title}`
-							: count > 0
-								? t`V${shown} · Draft · ${short}`
-								: t`V${shown}`}
+							: stale
+								? t`V${staleOn ?? shown} · Stale`
+								: count > 0
+									? t`V${shown} · Draft · ${short}`
+									: t`V${shown}`}
 					</span>
 					<ChevronDownIcon
 						className={cn(
@@ -558,12 +606,19 @@ export function VersionBadge({
 					: undefined
 			}
 			lead={
-				count > 0 && (
+				(count > 0 || stale) && (
 					<DraftBlock
 						project={project}
 						name={name}
 						number={shown}
 						count={count}
+						staleOn={
+							!stale
+								? undefined
+								: staleOn === undefined
+									? t`an earlier version`
+									: t`v${staleOn}`
+						}
 					/>
 				)
 			}
