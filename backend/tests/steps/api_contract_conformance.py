@@ -465,3 +465,33 @@ def _(conformance_context: ConformanceContext) -> None:
 def _build_display_property_shape(spec: dict[str, Any], name: str) -> dict[str, Any]:
     schema = _resolve(spec, _schema(spec, "ComponentTypeDisplay")["properties"][name]) or {}
     return {key: schema.get(key) for key in ("type", "enum", "format")}
+
+
+@then("the display's section is a slug and a rank, in the contract and in the app")
+def _(conformance_context: ConformanceContext) -> None:
+    contract, served = conformance_context.contract, conformance_context.served
+    assert _schema(contract, "TypeSection")["enum"] == _schema(served, "TypeSection")["enum"]
+    for spec in (contract, served):
+        assert _build_display_property_shape(spec, "section") == {
+            "type": "object",
+            "enum": None,
+            "format": None,
+        }
+        section = _schema(spec, "ComponentTypeSection")
+        assert set(section["required"]) == {"slug", "rank"}
+        assert section["properties"]["slug"] == {"$ref": "#/components/schemas/TypeSection"}
+        assert section["properties"]["rank"].get("type") == "integer"
+
+
+@then("the display's parent is a string or null, in the contract and in the app")
+def _(conformance_context: ConformanceContext) -> None:
+    for spec in (conformance_context.contract, conformance_context.served):
+        parent = _schema(spec, "ComponentTypeDisplay")["properties"]["parent"]
+        assert _build_admitted_types(parent) == {"string", "null"}
+
+
+def _build_admitted_types(schema: dict[str, Any]) -> set[str]:
+    if "anyOf" in schema:
+        return {option["type"] for option in schema["anyOf"]}
+    declared = schema["type"]
+    return set(declared) if isinstance(declared, list) else {declared}

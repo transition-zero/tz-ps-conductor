@@ -105,10 +105,33 @@ Feature: Describing the installed frameworks over HTTP
     And the type is drawn as "<glyph>" at rank <rank>, listed "<visibility>"
 
     Examples:
-      | url_token  | glyph         | rank | visibility   |
-      | buses      | node          | 10   | always       |
-      | stores     | store         | 80   | when_present |
-      | line_types | standard_type | 140  | on_expand    |
+      | url_token          | glyph         | rank | visibility   |
+      | buses              | node          | 10   | always       |
+      | stores             | store         | 80   | when_present |
+      | line_types         | standard_type | 140  | on_expand    |
+      | carriers           | carrier       | 90   | always       |
+      | global_constraints | constraint    | 100  | always       |
+
+  # A standard-type table follows the type that names it, whatever its rank.
+  Scenario: Every PyPSA component type is listed in a section, sections and types in a stable order
+    Given a running API against an empty warehouse
+    When the component type list of framework "pypsa" is read
+    Then the API answers 200
+    And the listed types fall in these sections, in this order
+      | section           | types                                                         |
+      | nodes             | buses, shunt_impedances                                       |
+      | branches          | lines, line_types, links, processes, transformers, transformer_types |
+      | supply_and_demand | generators, loads                                             |
+      | storage           | storage_units, stores                                         |
+      | network           | carriers, global_constraints, shapes                          |
+    And listed type "line_types" is listed under "lines"
+    And listed type "transformer_types" is listed under "transformers"
+
+  Scenario: A component type is described with its section and the type it is listed under
+    Given a running API against an empty warehouse
+    When component type "line_types" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is listed in section "branches" under "lines"
 
   Scenario: A component type is described with the facts its parameter types hold
     Given a running API against an empty warehouse

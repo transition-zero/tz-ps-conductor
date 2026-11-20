@@ -11,8 +11,10 @@ from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
+    ComponentTypeSection,
     PortFamily,
     TypeGlyph,
+    TypeSection,
     TypeVisibility,
 )
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
@@ -373,7 +375,10 @@ def test_the_revision_moves_with_a_types_display() -> None:
     drawn = _component_type("Bus", "stub").model_copy(
         update={
             "display": ComponentTypeDisplay(
-                glyph=TypeGlyph.NODE, rank=10, visibility=TypeVisibility.ALWAYS
+                glyph=TypeGlyph.NODE,
+                rank=10,
+                visibility=TypeVisibility.ALWAYS,
+                section=ComponentTypeSection(slug=TypeSection.NODES, rank=10),
             )
         }
     )
@@ -392,7 +397,10 @@ def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_gen
 
     # Assert
     assert display == ComponentTypeDisplay(
-        glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
+        glyph=TypeGlyph.GENERIC,
+        rank=0,
+        visibility=TypeVisibility.ALWAYS,
+        section=ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
     )
 
 

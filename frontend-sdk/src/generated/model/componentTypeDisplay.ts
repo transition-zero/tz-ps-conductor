@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ComponentTypeSection } from './componentTypeSection.ts';
 import type { TypeGlyph } from './typeGlyph.ts';
 import type { TypeVisibility } from './typeVisibility.ts';
 
@@ -63,4 +64,10 @@ export interface ComponentTypeDisplay {
   /** Where the type sits in a list, ascending. Types of equal rank keep `url_token` order. */
   rank: number;
   visibility: TypeVisibility;
+  section: ComponentTypeSection;
+  /**
+     * The `url_token` of the type this one is listed under, as a standard-type table is under the type that names it; null for a type listed at the top of its section. The parent is in the same section, and a client lists each child, by `rank`, straight after it.
+     * @nullable
+     */
+  parent: string | null;
 }

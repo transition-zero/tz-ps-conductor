@@ -105,7 +105,13 @@ function typeSummary({
 		component_type: singular ?? token,
 		url_token: token,
 		field_count: 1,
-		display: { glyph, rank, visibility: "always" },
+		display: {
+			glyph,
+			rank,
+			visibility: "always",
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
 	};
 }
 
@@ -114,7 +120,13 @@ function description(token: string): ComponentTypeDescription {
 	return {
 		component_type: token,
 		url_token: token,
-		display: { glyph: "generic", rank: 0, visibility: "always" },
+		display: {
+			glyph: "generic",
+			rank: 0,
+			visibility: "always",
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
 		fields: Object.entries(labels[token] ?? {}).map(([name, display]) => ({
 			...(template as NonNullable<typeof template>),
 			name,

@@ -3303,7 +3303,11 @@ def _build_component_type_summary(
 def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
     display = component_type.display
     return schemas.ComponentTypeDisplay(
-        glyph=display.glyph, rank=display.rank, visibility=display.visibility
+        glyph=display.glyph,
+        rank=display.rank,
+        visibility=display.visibility,
+        section=schemas.ComponentTypeSection(slug=display.section.slug, rank=display.section.rank),
+        parent=display.parent,
     )
 
 

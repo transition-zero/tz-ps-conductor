@@ -25,6 +25,14 @@ Feature: Building a Calliope network over HTTP
     And listed type "tech_nodes" is drawn as "technology" at rank 30, listed "always"
     And listed type "globals" is drawn as "constraint" at rank 40, listed "on_expand"
 
+  Scenario: Every Calliope component type is listed in a section, sections and types in a stable order
+    When a client gets /frameworks/calliope/component-types
+    Then the listed types fall in these sections, in this order
+      | section      | types             |
+      | nodes        | nodes             |
+      | technologies | techs, tech_nodes |
+      | network      | globals           |
+
   Scenario: An empty Calliope network is created and passes the check
     Given a project
     When a client creates a network with framework "calliope" and no components

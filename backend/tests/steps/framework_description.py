@@ -522,13 +522,62 @@ def _(
 ) -> None:
     items = _response(lifecycle_context).json()["items"]
     listed = next(item for item in items if item["url_token"] == url_token)
-    assert listed["display"] == {"glyph": glyph, "rank": rank, "visibility": visibility}
+    assert _build_drawing(listed["display"]) == (glyph, rank, visibility)
 
 
 @then(parsers.parse('the type is drawn as "{glyph}" at rank {rank:d}, listed "{visibility}"'))
 def _(lifecycle_context: LifecycleContext, glyph: str, rank: int, visibility: str) -> None:
     body = _response(lifecycle_context).json()
-    assert body["display"] == {"glyph": glyph, "rank": rank, "visibility": visibility}
+    assert _build_drawing(body["display"]) == (glyph, rank, visibility)
+
+
+def _build_drawing(display: dict[str, Any]) -> tuple[str, int, str]:
+    return display["glyph"], display["rank"], display["visibility"]
+
+
+@then("the listed types fall in these sections, in this order")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    items = _response(lifecycle_context).json()["items"]
+    expected = [(section, types.split(", ")) for section, types in datatable[1:]]
+    assert _build_sections(items) == expected
+
+
+def _build_sections(items: list[dict[str, Any]]) -> list[tuple[str, list[str]]]:
+    ranks_by_slug: dict[str, set[int]] = {}
+    for item in items:
+        section = item["display"]["section"]
+        ranks_by_slug.setdefault(section["slug"], set()).add(section["rank"])
+    assert all(len(ranks) == 1 for ranks in ranks_by_slug.values()), ranks_by_slug
+    slugs = sorted(ranks_by_slug, key=lambda slug: min(ranks_by_slug[slug]))
+    by_rank = sorted(items, key=lambda item: item["display"]["rank"])
+    sections = []
+    for slug in slugs:
+        in_section = [item for item in by_rank if item["display"]["section"]["slug"] == slug]
+        tokens = []
+        for item in in_section:
+            if item["display"]["parent"] is not None:
+                continue
+            tokens.append(item["url_token"])
+            tokens += [
+                child["url_token"]
+                for child in in_section
+                if child["display"]["parent"] == item["url_token"]
+            ]
+        sections.append((slug, tokens))
+    return sections
+
+
+@then(parsers.parse('listed type "{url_token}" is listed under "{parent}"'))
+def _(lifecycle_context: LifecycleContext, url_token: str, parent: str) -> None:
+    items = _response(lifecycle_context).json()["items"]
+    listed = next(item for item in items if item["url_token"] == url_token)
+    assert listed["display"]["parent"] == parent
+
+
+@then(parsers.parse('the type is listed in section "{slug}" under "{parent}"'))
+def _(lifecycle_context: LifecycleContext, slug: str, parent: str) -> None:
+    display = _response(lifecycle_context).json()["display"]
+    assert (display["section"]["slug"], display["parent"]) == (slug, parent)
 
 
 @then(parsers.parse('the body describes "{component_type}" at url token "{url_token}"'))

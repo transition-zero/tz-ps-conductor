@@ -65,25 +65,38 @@ function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
 }
 
+const NODES = { slug: "nodes", rank: 10 } as const;
+const BRANCHES = { slug: "branches", rank: 20 } as const;
+const SUPPLY = { slug: "supply_and_demand", rank: 30 } as const;
+const STORAGE = { slug: "storage", rank: 40 } as const;
+const NETWORK_SECTION = { slug: "network", rank: 50 } as const;
+const TECHNOLOGIES = { slug: "technologies", rank: 20 } as const;
+const CALLIOPE_NETWORK = { slug: "network", rank: 30 } as const;
+
+function display(
+	glyph: ComponentTypeDisplay["glyph"],
+	rank: number,
+	visibility: ComponentTypeDisplay["visibility"],
+	section: ComponentTypeDisplay["section"],
+): ComponentTypeDisplay {
+	return { glyph, rank, visibility, section, parent: null };
+}
+
 const DISPLAYS: Record<string, ComponentTypeDisplay> = {
-	buses: { glyph: "node", rank: 10, visibility: "always" },
-	lines: { glyph: "line", rank: 20, visibility: "always" },
-	links: { glyph: "link", rank: 30, visibility: "when_present" },
-	transformers: { glyph: "transformer", rank: 40, visibility: "when_present" },
-	generators: { glyph: "generator", rank: 50, visibility: "always" },
-	loads: { glyph: "load", rank: 60, visibility: "always" },
-	storage_units: { glyph: "storage_unit", rank: 70, visibility: "always" },
-	stores: { glyph: "store", rank: 80, visibility: "when_present" },
-	carriers: { glyph: "carrier", rank: 90, visibility: "on_expand" },
-	global_constraints: {
-		glyph: "constraint",
-		rank: 100,
-		visibility: "on_expand",
-	},
-	nodes: { glyph: "node", rank: 10, visibility: "always" },
-	techs: { glyph: "technology", rank: 20, visibility: "always" },
-	tech_nodes: { glyph: "technology", rank: 30, visibility: "always" },
-	globals: { glyph: "constraint", rank: 40, visibility: "on_expand" },
+	buses: display("node", 10, "always", NODES),
+	lines: display("line", 20, "always", BRANCHES),
+	links: display("link", 30, "when_present", BRANCHES),
+	transformers: display("transformer", 40, "when_present", BRANCHES),
+	generators: display("generator", 50, "always", SUPPLY),
+	loads: display("load", 60, "always", SUPPLY),
+	storage_units: display("storage_unit", 70, "always", STORAGE),
+	stores: display("store", 80, "when_present", STORAGE),
+	carriers: display("carrier", 90, "always", NETWORK_SECTION),
+	global_constraints: display("constraint", 100, "always", NETWORK_SECTION),
+	nodes: display("node", 10, "always", NODES),
+	techs: display("technology", 20, "always", TECHNOLOGIES),
+	tech_nodes: display("technology", 30, "always", TECHNOLOGIES),
+	globals: display("constraint", 40, "on_expand", CALLIOPE_NETWORK),
 };
 
 function typeSummary(token: string): ComponentTypeSummary {
@@ -91,11 +104,9 @@ function typeSummary(token: string): ComponentTypeSummary {
 		url_token: token,
 		component_type: token,
 		field_count: 1,
-		display: DISPLAYS[token] ?? {
-			glyph: "generic",
-			rank: 0,
-			visibility: "always",
-		},
+		display:
+			DISPLAYS[token] ??
+			display("generic", 0, "always", { slug: "other", rank: 0 }),
 	};
 }
 
@@ -190,7 +201,13 @@ beforeEach(() => {
 			component_type: String(params.type),
 			url_token: String(params.type),
 			fields: [],
-			display: { glyph: "generic", rank: 0, visibility: "always" },
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families: [],
 			referenced_by: [],
 		})),
@@ -256,6 +273,8 @@ test("a PyPSA network lists the design's types in its order, Links, Transformers
 		"Generators 6",
 		"Loads 5",
 		"Storage units 2",
+		"Carriers 3",
+		"Global constraints 0",
 		"All components 22",
 	]);
 	const box = await panel();

@@ -1,0 +1,119 @@
+# Components tab: browse and edit a network's components in a draft (frontend-next)
+
+Epic: #2396. Its `## Decisions` section holds the settled decisions this design cites.
+
+## Goal and scope
+
+In `frontend-next/`, a network's **Components** tab (`/projects/$project/networks/$name/components[/$type]`) stops being a placeholder. A modeller browses every component type of a network in a grid, edits it into a draft, and saves the draft as a new version:
+
+- a **type list** on the left, in sections (Nodes, Branches, Supply and demand, Storage, Network for PyPSA), each type with its count and its draft edits;
+- a **grid** per type: columns from the field descriptions under their group bands, filter, sort, a column chooser, CSV export, output columns once there are results, and statistic columns;
+- **editing** as `frontend/` does it: inline edit, revert, a cell range (copy, paste, clear, fill down, set cells, tick), Add, Duplicate, Edit, Delete with what refers to it, and Import CSV;
+- the **draft**, ported from `frontend/`: edits collect in a draft held in the browser, shown in the header, saved with Save version or Save and solve, discarded, undone, and re-applied when the network moved on;
+- an **earlier version** read-only, and `?only=` from History read back.
+
+What the grid does is `frontend/`'s. How it looks is the design's. The prototype's grid goes further than `frontend/` (group rows, formula bar, fill handle, saved views, the inspector…); that is a **later full-grid epic**. **Series** loading and editing is another later epic.
+
+The design is the design prototype (tag `handover-2026-11-05`, settings `design-settings/latest.json`), its Components page (`/n/:network/components/:type`, `src/App.tsx:34-35`):
+
+- `src/pages/net/ComponentsPage.tsx`: the page, the table card's toolbar (the type and its count, Filter rows, Columns, Export, the Add split button; Group and Full view are the full grid's), the list's hide button, the `?only=` chip (`:413-417`, `:1070-1077`) and the empty table;
+- `src/pages/net/ComponentNav.tsx`: the type list, its search, sections (`:17-24`), counts and draft counts (`:61-63`), and the Advanced fields link (`:186-191`);
+- `src/pages/net/GridTable.tsx`: the grid's look (`sb:table-look` = `grid`, `src/lib/style-lab.ts:537`), column-group bands (`:604`, `:615`), header tools on hover (`:637`), output columns (D1021);
+- `src/pages/net/ExtraTable.tsx:31-35`: a type with no rows;
+- `src/shell/DraftUi.tsx`: the draft in the header (`sb:draft-placement` = `header`, `style-lab.ts:1556`; `DraftHeaderControls`, `:486-506`), the Stale band (`:418-438`), the Save sheet as a summary modal (D473, `style-lab.ts:1400`), Discard and Re-apply;
+- `src/shell/VersionControl.tsx`: "v7 · Draft · 3 changes" in the version chip;
+- `src/shell/NetworkLayout.tsx:431-481`: Save and solve in the Solve slot while a draft is open, with Save version and Save and solve in its menu;
+- `src/pages/net/ImportWizard.tsx`, `ImportPreview.tsx`: the Import dialog.
+
+**Not the design here** (prototype-only, for the full-grid epic): group rows with totals and the mix bar, folding and dragging column groups, column drag, the formula bar and quick ±10%, the fill handle, saved views and the Essentials / Advanced / All presets, filter chips and the histogram filter, the sticky inspector, creating a bus or carrier from a picker, the edited-only banner, attribute search in the type list, Full view, and the toolbar's squeeze levels. **Removed from the design:** JSON export and series sparklines.
+
+Read it for behaviour; nothing is ported from it. `frontend/src/features/components/` is the reference implementation:
+
+- `component-type-grid-page.tsx`, `components-layout.tsx`, `grid/` (columns, editors, chooser, bulk edit, set cells, output values, results switch, statistic columns): the grid;
+- `draft/` (store, record, rebase, batch problems), `draft-bar.tsx`, `undo-history.tsx`, `save/`, `rebase/`, `discard-draft-dialog.tsx`: the draft;
+- `add/`, `delete/`, `import/`, `results-banner.tsx`, `reference-command.tsx`, `bool-toggle.tsx`;
+- `frontend/src/lib/data-grid/` (`use-cell-range.ts`, `clipboard.ts`, `paste.ts`, `editor.tsx`, `header.tsx`): the grid wrapper.
+
+`frontend-next/` already has: placeholders at `routes/_shell/projects/$project/networks/$name/components/{index,$type}.tsx` and the `versions/$version/components/` pair; `componentTypeLink` and `readComponentTypeSearch` (`features/shell/tab-links.ts:57-82`), used by Overview, the constraints card and History's compare; `DataGrid` (`components/data-grid/`); `SelectionBar` (`components/selection-bar.tsx`); `use-read-only-version.ts`; and `RunControls` (`features/runs/run-controls.tsx`).
+
+**Out of scope:**
+- **Series:** loading, editing, the series sheet, Add series, the cost calculator (it reads series and weightings), and series rows in Re-apply. A cell that holds a series reads "Series · N steps" and does nothing (decision 12).
+- **The full grid:** everything listed above as prototype-only.
+- **Review changes** (the draft against Current in History) and History's draft row: a follow-on (decision 8).
+- **Paging** the component list.
+
+## Screenshots
+
+From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).
+
+| Design | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/components-light.png?raw=true" alt="Design: Components, Generators, light" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/components-dark.png?raw=true" alt="Design: the same, dark" width="420"> |
+| Generators: the type list in sections, the table card's toolbar (type, Filter rows, Group, Columns, Export, Full view, Add generator), group bands over attribute-name headers with units. Group and Full view are the full grid's. | The same, dark. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/components-draft.png?raw=true" alt="Design: a draft" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/save-dialog.png?raw=true" alt="Design: Save a new version" width="420"> |
+| One edit: "V6 · Draft · 1 change" in the chip, Discard and Save and solve in the tab row, an amber 1 on Generators. | ⌘S: Save a new version: Title, the change count, + Add description, Keep editing, Save v7. Review changes is a follow-on (decision 8). |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/add-menu.png?raw=true" alt="Design: the Add menu" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/import.png?raw=true" alt="Design: Import generators" width="420"> |
+| The Add split's menu: Add a row, Add in the inspector…, Import CSV… (decision 15 renames the second). | Import generators: the file, what it adds and changes, warnings, a preview, Import 2 generators. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/type-list-all.png?raw=true" alt="Design: all types" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/empty-type.png?raw=true" alt="Design: an empty type" width="420"> |
+| Advanced fields: every type, standard-type tables under their parent. | Stores, empty: the header row and Add a row. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/design/earlier-version.png?raw=true" alt="Design: an earlier version" width="420"> | |
+| V5 · Read-only, with Restore this version…. | |
+
+Composer's mockups, with this epic's decisions drawn. They show what each state holds; where their look differs from the design (column labels, the toolbar, the dialogs' buttons), the design wins.
+
+| Mockups | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/main.png?raw=true" alt="Mockup: a draft" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/results.png?raw=true" alt="Mockup: results" width="420"> |
+| A draft of 3 changes; series cells read "Series · 24 steps". | Results on: outputs beside their inputs, the "Results are for v7" banner. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/older.png?raw=true" alt="Mockup: an earlier version" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/stale.png?raw=true" alt="Mockup: a stale draft" width="420"> |
+| An earlier version: no writes; Export stays. | A stale draft: the band, and Re-apply on v8 listing each change. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/add.png?raw=true" alt="Mockup: Add" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/range.png?raw=true" alt="Mockup: a cell range" width="420"> |
+| Add in a panel: many names, required fields. | A cell range, its menu and the selection bar. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/delete.png?raw=true" alt="Mockup: Delete" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/only.png?raw=true" alt="Mockup: ?only= and an empty type" width="420"> |
+| Delete a bus and the four components that refer to it. | `?only=` from History, and an empty type. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/states.png?raw=true" alt="Mockup: loading and failed" width="420"> | <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/calliope.png?raw=true" alt="Mockup: Calliope" width="420"> |
+| Loading, and a read that failed. | A Calliope network's sections. |
+| <img src="https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/epic-components-tab/mockups/stats.png?raw=true" alt="Mockup: statistics" width="420"> | |
+| Statistic columns, picked in Columns. | |
+
+## Why this is not trivial
+
+- **`frontend-next/` has no drafts.** Its one write is a guarded `updateNetwork` with If-Match (`features/networks/use-guarded-edit.ts:16-30`). `frontend/`'s draft is about 2,000 lines: an IndexedDB store (`draft/store.ts:24`, database `conductor`), a record with a component part and a series part (`draft/record.ts`), rebase (`draft/rebase.ts`, `rebase/`), and refusal mapping (`draft/batch-problem.ts`). The series part must survive the port untouched, so the series epic adds screens, not a new record format.
+- **The draft is network-wide, not a Components feature.** Its controls sit in the header on every network tab (`DraftUi.tsx:486-506`), and Solve changes while a draft is open (`NetworkLayout.tsx:431`). `RunControls` (`run-controls.tsx:42-58`) and the version chip in `crumbs.tsx` both change.
+- **The API has no section for a type.** `ComponentTypeDisplay` carries `glyph`, `rank` and `visibility` only (`backend/libs/tz_ps_models/src/tz_ps_models/component.py:966-971`); the prototype's sections are hard-coded for PyPSA (`ComponentNav.tsx:17-24`). Both frameworks' registries keep the display by hand (`tz_ps_pypsa/registry/type_display.py`, `tz_ps_calliope/registry/type_display.py`).
+- **`?only=` is lost today.** `readComponentTypeSearch` keeps only a string (`tab-links.ts:78-82`), so a hand-typed `?only=1e3` or `?only=true`, which the router parses to a number or a boolean, is dropped. History's spec hands this to this epic (`docs/specs/2026-11-19-network-history-design.md`, Out of scope).
+- **`DataGrid` is a thin port.** It lacks the quick filter, CSV export, editors, the cell API, paste and the cell range (`components/data-grid/edition.ts:23-46` against `frontend/src/lib/data-grid/edition.ts:37-53`; `frontend/src/lib/data-grid/data-grid.tsx` is 761 lines, `use-cell-range.ts` 503).
+- **No shadcn sheet, checkbox, command or context menu** in `src/ui` yet; the first rung to need each adds it.
+
+## Changes by package
+
+- `backend/libs/tz_ps_models`: `ComponentTypeDisplay.section` (a slug and its order), carried through `tz_ps_http` schemas; both registries fill it (decision 3), and carriers and global constraints become `always` (decision 4).
+- `contracts/openapi`: the new field. `frontend-sdk`: regenerated.
+- `frontend-next/src/routes/_shell/projects/$project/networks/$name/components/` and `versions/$version/components/`: the index redirect, the `$type` routes, loaders.
+- `frontend-next/src/features/components/` (new): the page, type list, toolbar, columns, editors, results, statistics, add, delete, import, export.
+- `frontend-next/src/features/drafts/` (new): the draft store, record, rebase, undo, the header controls, the Save, Discard and Re-apply dialogs, the Stale band.
+- `frontend-next/src/features/shell/`: the version chip's draft state (`crumbs.tsx`), `tab-links.ts` (`only` as a list, kept as typed).
+- `frontend-next/src/features/runs/run-controls.tsx`: Save and solve while a draft is open.
+- `frontend-next/src/components/data-grid/`: the props, modules and locale text the grid needs (quick filter, export, editors, cell API, paste, the cell range).
+- `frontend-next/src/ui/`: shadcn `sheet`, `checkbox`, `context-menu`, `command` as each rung first needs them.
+
+## Test plan
+
+| Acceptance criterion | Test (public boundary) |
+| --- | --- |
+| Each type declares a section and the list groups by it | backend: `GET /frameworks/{f}/component-types` returns `display.section` for every type of both frameworks |
+| `/components` lands on the first type the network holds | `renderWithRouter` at `/components`, assert the URL and heading |
+| Columns follow `default_rank`, the chooser adds and removes them | render the `$type` page with MSW field descriptions; toggle a column |
+| `?only=a&only=b` filters to two rows; `?only=1e3` keeps `1e3` | render with those URLs; assert rows and the chip; ✕ clears the URL |
+| A series cell reads "Series · N steps" and cannot be edited | render a row holding a series; double-click; no editor |
+| An edit lands in the draft, survives a reload, and shows in the chip and the list | edit a cell, remount, assert the draft count and the cell mark |
+| Save version sends one batch and clears the draft | MSW asserts the `components:batch` body; the chip returns to vN+1 |
+| Solve with a draft opens Save and solve | click Solve with a draft; the dialog offers the solve options |
+| A refused save lists the refusal with Go to cell | MSW returns a problem for one change; Go to cell focuses it |
+| A draft goes stale when the network moves on; Re-apply replays it | bump the network's version; the band shows; Re-apply sends the rebased batch |
+| Copy, paste, clear and fill down write the draft; Undo takes back a bulk edit | drive the range with the keyboard; assert the cells and one Undo |
+| Add remembers the last way used | add by panel, remount, the main click opens the panel |
+| Delete lists referrers and deletes them | MSW `components:referrers`; confirm; the draft holds every delete |
+| Import plans adds, changes and refusals and skips series | upload a CSV; assert the Review step and the draft |
+| An earlier version offers no write | render `versions/$version/components/$type`; no Add, no editor, Export works |
+| Outputs and statistics show only with Results on | toggle Results; assert the columns |

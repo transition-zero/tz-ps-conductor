@@ -83,7 +83,13 @@ function typeSummary(url_token: string): ComponentTypeSummary {
 		component_type: url_token,
 		url_token,
 		field_count: 1,
-		display: { glyph: "generic", rank: 0, visibility: "always" },
+		display: {
+			glyph: "generic",
+			rank: 0,
+			visibility: "always",
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
 	};
 }
 
@@ -115,7 +121,13 @@ beforeEach(() => {
 			fields: Object.entries(defaults).map(([name, value]) =>
 				field(name, value),
 			),
-			display: { glyph: "generic", rank: 0, visibility: "always" },
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families: [],
 			referenced_by: [],
 		})),
