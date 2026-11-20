@@ -18,9 +18,13 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/collapsible";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { ChevronUpIcon, XIcon } from "@/ui/icons";
@@ -159,7 +163,6 @@ export function ComponentInspectorPanel({
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
 	const [all, setAll] = useState(false);
-	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 	const typeNames: Record<string, string> = {
 		buses: t`Bus`,
 		lines: t`Line`,
@@ -252,50 +255,36 @@ export function ComponentInspectorPanel({
 						(row) => row.group === group && (all || row.usual),
 					);
 					if (fields.length === 0) return null;
-					const key = group ?? "";
-					const open = !folded.has(key);
 					return (
-						<section key={key} className="border-b px-4">
-							<button
-								type="button"
-								aria-expanded={open}
-								onClick={() => {
-									const next = new Set(folded);
-									if (open) next.add(key);
-									else next.delete(key);
-									setFolded(next);
-								}}
-								className="flex h-11 w-full items-center text-start text-sm font-medium"
-							>
+						<Collapsible
+							key={group ?? ""}
+							defaultOpen
+							render={<section className="border-b px-4" />}
+						>
+							<CollapsibleTrigger className="group/fold flex h-11 w-full items-center text-start text-sm font-medium">
 								<span className="flex-1">
 									{group === null ? t`Other` : groupName[group]}
 								</span>
-								<ChevronUpIcon
-									className={cn(
-										"size-3.5 text-muted-foreground transition-transform",
-										!open && "rotate-180",
-									)}
-								/>
-							</button>
-							{open && (
-								<div className="pb-2">
-									{fields.map((row) => (
-										<ComponentInspectorField
-											key={row.name}
-											row={row}
-											shown={shown}
-										/>
-									))}
-								</div>
-							)}
-						</section>
+								<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
+							</CollapsibleTrigger>
+							<CollapsibleContent className="pb-2">
+								{fields.map((row) => (
+									<ComponentInspectorField
+										key={row.name}
+										row={row}
+										shown={shown}
+									/>
+								))}
+							</CollapsibleContent>
+						</Collapsible>
 					);
 				})}
 				{rest > 0 && (
-					<button
-						type="button"
+					<Button
+						variant="link"
+						size="xs"
+						className="ms-2 mt-2"
 						onClick={() => setAll(!all)}
-						className="px-4 pt-3 pb-1 text-start text-sm font-medium text-muted-foreground hover:text-foreground"
 					>
 						{all
 							? t`Show fewer fields`
@@ -303,7 +292,7 @@ export function ComponentInspectorPanel({
 									one: "Show all # field",
 									other: "Show all # fields",
 								})}`}
-					</button>
+					</Button>
 				)}
 			</div>
 		);
