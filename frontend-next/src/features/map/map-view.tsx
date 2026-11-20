@@ -442,7 +442,14 @@ export function MapView({
 					<AttributionControl position="bottom-left" compact />
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
-				{live && <MapTooltip hover={live} network={network} index={index} />}
+				{live && (
+					<MapTooltip
+						hover={live}
+						network={network}
+						index={index}
+						container={pane}
+					/>
+				)}
 				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
 					<ShowOnMap
 						hidden={kindsOff}

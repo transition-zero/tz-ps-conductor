@@ -1186,8 +1186,8 @@ test("a new version that draws the same moves an open inspector to it, with no i
 	);
 });
 
-function hoverStack(stack: [string, DrawnFeature | undefined][]) {
-	act(() => {
+async function hoverStack(stack: [string, DrawnFeature | undefined][]) {
+	await act(async () => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 200, y: 200 },
 			features: stack
@@ -1216,7 +1216,7 @@ test("hover and click agree that a bubble covers a marker beneath it", async () 
 	];
 
 	// Act
-	hoverStack(stack);
+	await hoverStack(stack);
 	underAll(stack);
 	clickAt();
 
@@ -1244,7 +1244,7 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	];
 
 	// Act
-	hoverStack(stack);
+	await hoverStack(stack);
 	underAll(stack);
 	clickAt();
 
@@ -1270,7 +1270,7 @@ test("hover and click agree that a selected line's halo above a bubble wins", as
 	];
 
 	// Act
-	hoverStack(stack);
+	await hoverStack(stack);
 
 	// Assert
 	expect(within(screen.getByRole("tooltip")).getByText("l")).toBeVisible();
@@ -1291,7 +1291,7 @@ test("a merged line is hovered but not clicked", async () => {
 	];
 
 	// Act
-	hoverStack(stack);
+	await hoverStack(stack);
 	underAll(stack);
 	clickAt();
 
