@@ -25,7 +25,9 @@ dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra <database>`,
 # with `--extra calliope` for Calliope.
 [project.optional-dependencies]
-pypsa = ["tz-ps-conductor-backend[pypsa]"]
+# tz-ps-demo-data, so every install that serves a PyPSA network holds the demo project
+# the start-up writes. Nothing here imports it: tz_ps_conductor.seed reads its entry point.
+pypsa = ["tz-ps-conductor-backend[pypsa]", "tz-ps-demo-data"]
 calliope = ["tz-ps-conductor-backend[calliope]"]
 git = ["tz-ps-conductor-backend[git]"]
 postgresql = ["tz-ps-conductor-backend[postgresql]"]
@@ -42,6 +44,7 @@ packages = ["src/tz_ps_http"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-demo-data = { workspace = true }
 tz-ps-conductor-backend = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }

@@ -441,7 +441,6 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
         "pydantic",
-        "tz-ps-expressions",
     ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):

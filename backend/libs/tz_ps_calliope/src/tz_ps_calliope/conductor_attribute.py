@@ -13,13 +13,7 @@ from typing import Any, Final
 
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_models import (
-    ConstraintProblem,
-    CustomConstraint,
-    NetworkFileWarning,
-    NetworkModel,
-    ProblemSeverity,
-)
+from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
 from tz_ps_models.values import normalise_timestep
 
 CONDUCTOR_ATTRIBUTE: Final = "conductor"
@@ -68,14 +62,14 @@ def _is_the_same_date(label: str, date: str) -> bool:
 
 
 def import_constraints(model: NetworkModel, held: Any) -> None:
-    """``held`` is the attribute as the file holds it, or None. Checks the constraints as a
-    save would. A constraint with an error, or whose name an earlier one holds in any case,
-    is reported and left out; one with only warnings is kept and reported."""
+    """``held`` is the attribute as the file holds it, or None. A constraint of the wrong
+    shape, or whose name an earlier one holds in any case, is reported and left out. The
+    expression itself is checked once, by the caller of the import."""
     if held is None:
         return
     listed = _read_listed_constraints(held)
     if listed is not None:
-        model.constraints = _build_accepted(model, _read_candidates(listed))
+        model.constraints = tuple(_read_candidates(listed))
 
 
 def _read_listed_constraints(held: Any) -> list[Any] | None:
@@ -101,16 +95,6 @@ def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
         _log_warning(f"`{CONDUCTOR_ATTRIBUTE}` must be an object holding `{_CONSTRAINTS}`.")
         return None
     return conductor
-
-
-def _build_accepted(
-    model: NetworkModel, candidates: list[CustomConstraint]
-) -> tuple[CustomConstraint, ...]:
-    problems = model.check_constraints(candidates).problems if candidates else ()
-    refused = {problem.index for problem in problems if problem.severity is ProblemSeverity.ERROR}
-    for problem in problems:
-        _log_problem(problem)
-    return tuple(constraint for index, constraint in enumerate(candidates) if index not in refused)
 
 
 def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
@@ -150,9 +134,3 @@ def _log_warning(message: str, name: str | None = None, attribute: str | None = 
     logger.warning(
         "%s", message, extra=NetworkFileWarning.build_log_extra(_CONSTRAINTS, name, attribute)
     )
-
-
-def _log_problem(problem: ConstraintProblem) -> None:
-    where = "" if problem.position is None else f" (at position {problem.position})"
-    prefix = "Left out: " if problem.severity is ProblemSeverity.ERROR else ""
-    _log_warning(f"{prefix}{problem.message}{where}", problem.name, "expression")
