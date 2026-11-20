@@ -52,6 +52,7 @@ from tests.acceptance.drivers import constraint_results
 from tests.acceptance.drivers.derived_value_results import (
     CalculatedValue,
     confirm_cells,
+    confirm_only_row_total,
     confirm_problem,
     confirm_row_total,
     confirm_total,
@@ -666,7 +667,7 @@ class PythonRunDriver:
 
     def confirm_calculated_is_objective(self, name: str) -> None:
         objective = self._get_run().get_result().attribute(OBJECTIVE)
-        confirm_row_total(find_calculated(self._list_calculated(), name), None, objective)
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
 
     def confirm_measure_group_names(
         self,

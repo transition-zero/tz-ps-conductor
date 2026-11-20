@@ -78,6 +78,15 @@ def confirm_row_total(found: CalculatedValue, component: str | None, total: floa
         )
 
 
+def confirm_only_row_total(found: CalculatedValue, component: str | None, total: float) -> None:
+    rows = found.rows or ()
+    if len(rows) != 1 or rows[0].component != component or not _match([rows[0].total], [total]):
+        raise AssertionError(
+            f"expected {found.name!r} to work out to one row for {component!r} totalling "
+            f"{total!r}, found rows {found.rows} and the problem {found.problem}"
+        )
+
+
 def confirm_total(found: CalculatedValue, total: float) -> None:
     rows = found.rows or ()
     if len(rows) != 1 or not _match([rows[0].total], [total]):

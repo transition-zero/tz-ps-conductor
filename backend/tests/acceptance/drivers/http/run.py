@@ -20,6 +20,7 @@ from tests.acceptance.drivers import constraint_results
 from tests.acceptance.drivers.derived_value_results import (
     CalculatedValue,
     confirm_cells,
+    confirm_only_row_total,
     confirm_problem,
     confirm_row_total,
     confirm_total,
@@ -500,7 +501,12 @@ class HttpRunDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
         (answered,) = response.json()["measures"]
-        return {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        rows = {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        if len(rows) != len(answered["rows"]):
+            raise AssertionError(
+                f"expected {measure} to answer one row for each group, found {answered['rows']}"
+            )
+        return rows
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
@@ -573,7 +579,7 @@ class HttpRunDriver(HttpDriver):
 
     def confirm_calculated_is_objective(self, name: str) -> None:
         objective = self._get_results()["objective"]
-        confirm_row_total(find_calculated(self._list_calculated(), name), None, objective)
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
 
     def confirm_measure_group_names(
         self,
