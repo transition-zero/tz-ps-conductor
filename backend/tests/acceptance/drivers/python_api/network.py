@@ -62,7 +62,11 @@ if TYPE_CHECKING:
 
 _TITLE = "acceptance"
 _MISSING_VERSION = "no-such-version"
-_ORDERS = {"name": NetworkOrder.NAME, "last updated first": NetworkOrder.LAST_UPDATED_FIRST}
+_ORDERS = {
+    "name": NetworkOrder.NAME,
+    "last updated first": NetworkOrder.LAST_UPDATED_FIRST,
+    "last updated last": NetworkOrder.LAST_UPDATED_LAST,
+}
 
 # The words of a series whose length is not the network's count of timesteps.
 _MISFIT_LENGTH = "but the network has"
