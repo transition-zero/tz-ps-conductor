@@ -1,15 +1,25 @@
 import type { CustomInnerHeaderProps } from "ag-grid-react";
+import type { ReactNode } from "react";
 
-export function UnitHeader({
+export function ColumnHeader({
 	displayName,
 	unit,
-}: CustomInnerHeaderProps & { unit: string }) {
+	hint,
+	end,
+}: CustomInnerHeaderProps & {
+	unit?: string;
+	hint?: string;
+	end?: ReactNode;
+}) {
 	return (
-		<span className="flex min-w-0 items-baseline gap-1.5">
+		<span className="flex min-w-0 items-center gap-1.5" title={hint}>
 			<span className="truncate">{displayName}</span>
-			<span className="shrink-0 text-xs font-normal text-foreground-faint">
-				{unit}
-			</span>
+			{unit !== undefined && (
+				<span className="shrink-0 text-xs font-normal text-foreground-faint">
+					{unit}
+				</span>
+			)}
+			{end}
 		</span>
 	);
 }

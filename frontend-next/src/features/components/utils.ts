@@ -18,7 +18,8 @@ export interface ListedType {
 	token: string;
 	glyph: string;
 	count: number;
-	child: boolean;
+	advanced: boolean;
+	children: ListedType[];
 }
 
 export interface TypeListSection {
@@ -26,7 +27,6 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
-// Sections by rank, types by rank, each type with a parent straight after it.
 function inListOrder(
 	declared: readonly ComponentTypeSummary[],
 ): ComponentTypeSummary[] {
@@ -55,31 +55,58 @@ function isListed(
 	);
 }
 
-// `shown` is listed whatever its visibility, so the open type is always in the list.
+function listedTokens(
+	ordered: readonly ComponentTypeSummary[],
+	counts: Readonly<Record<string, number>>,
+	{ all, shown }: { all: boolean; shown?: string },
+): Set<string> {
+	const listed = new Set(
+		ordered
+			.filter(
+				(type) => all || type.url_token === shown || isListed(type, counts),
+			)
+			.map(({ url_token }) => url_token),
+	);
+	for (const { url_token, display } of ordered) {
+		if (listed.has(url_token) && display.parent !== null) {
+			listed.add(display.parent);
+		}
+	}
+	return listed;
+}
+
+// `shown` is listed whatever its visibility, so the open type is always in the list,
+// and a listed standard-type table brings its parent.
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
 	{ all, shown }: { all: boolean; shown?: string },
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
-	const listed = ordered.filter(
-		(type) => all || type.url_token === shown || isListed(type, counts),
-	);
+	const listed = listedTokens(ordered, counts, { all, shown });
+	const unfolded = listedTokens(ordered, counts, { all: false, shown });
+	const entries = new Map<string, ListedType>();
 	const sections: TypeListSection[] = [];
-	for (const { url_token, display } of listed) {
-		const entry = {
+	for (const { url_token, display } of ordered) {
+		if (!listed.has(url_token)) continue;
+		const entry: ListedType = {
 			token: url_token,
 			glyph: display.glyph,
 			count: counts[url_token] ?? 0,
-			child: display.parent !== null,
+			advanced: !unfolded.has(url_token),
+			children: [],
 		};
+		entries.set(url_token, entry);
+		const parent =
+			display.parent === null ? undefined : entries.get(display.parent);
 		const last = sections.at(-1);
-		if (last?.slug === display.section.slug) last.types.push(entry);
+		if (parent) parent.children.push(entry);
+		else if (last?.slug === display.section.slug) last.types.push(entry);
 		else sections.push({ slug: display.section.slug, types: [entry] });
 	}
 	return {
 		sections,
-		hides: ordered.some((type) => !isListed(type, counts)),
+		hides: ordered.some(({ url_token }) => !unfolded.has(url_token)),
 	};
 }
 
@@ -96,8 +123,6 @@ export function firstType(
 	)?.url_token;
 }
 
-// What a Components route cannot draw without: the network, at `version` when given,
-// and its framework's types.
 export async function loadComponentTypes(
 	queryClient: QueryClient,
 	project: string,
@@ -166,9 +191,8 @@ const GROUP_ORDER: readonly (ParameterGroup | null)[] = [
 ];
 
 // The type's input fields, each port-family member a row or `series` holds after its
-// family's base. A group's fields stay together so its band is one: the groups in the
-// order of their best-ranked field, then as the contract lists them; within a group,
-// ranked fields by rank, then the rest as declared.
+// family's base: the groups in the design's order, and within a group ranked fields by
+// rank, then the rest as declared.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
@@ -198,15 +222,7 @@ export function gridFields(
 	}
 	const rank = (each: FieldDescription) =>
 		each.default_rank ?? Number.POSITIVE_INFINITY;
-	const best = (group: ParameterGroup | null) =>
-		Math.min(...inputs.filter((each) => each.group === group).map(rank));
-	const groups = GROUP_ORDER.filter((group) =>
-		inputs.some((each) => each.group === group),
-	).sort(
-		(a, b) =>
-			best(a) - best(b) || GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b),
-	);
-	return groups.flatMap((group) =>
+	return GROUP_ORDER.flatMap((group) =>
 		inputs
 			.filter((each) => each.group === group)
 			.sort((a, b) => rank(a) - rank(b))
@@ -229,7 +245,7 @@ export function defaultColumns(
 				(each) =>
 					each.default_rank !== null ||
 					each.required === true ||
-					series[each.name] !== undefined ||
+					Object.hasOwn(series, each.name) ||
 					rows.some((row) => isSet(row, each.name)),
 			)
 			.map((each) => each.name),
@@ -238,21 +254,35 @@ export function defaultColumns(
 
 // The `only` values of a search as typed: a link writes a value the router would read
 // as a number or a boolean in quotes, and a hand-typed one has none, so `1e3` stays
-// `1e3` rather than becoming 1000.
+// `1e3` rather than becoming 1000. Under a base path the router rewrites the URL as it
+// mounts, writing several values as one JSON array.
 export function readOnlyNames(searchStr: string): string[] {
-	return new URLSearchParams(searchStr).getAll("only").map((raw) => {
+	return new URLSearchParams(searchStr).getAll("only").flatMap((raw) => {
 		try {
 			const parsed: unknown = JSON.parse(raw);
-			return typeof parsed === "string" ? parsed : raw;
+			if (typeof parsed === "string") return [parsed];
+			if (Array.isArray(parsed)) {
+				return parsed.map((each) =>
+					typeof each === "string" ? each : JSON.stringify(each),
+				);
+			}
+			return [raw];
 		} catch {
-			return raw;
+			return [raw];
 		}
 	});
 }
 
-// `Generator` -> `generator`, `StorageUnit` -> `storage unit`.
-export function singular(componentType: string): string {
-	return componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();
+// Own properties only, so a component named `constructor` holds no series.
+export function stepsOf(
+	series: TypeSeries,
+	field: string,
+	name: string,
+): number | undefined {
+	const held = Object.hasOwn(series, field) ? series[field] : undefined;
+	return held !== undefined && Object.hasOwn(held, name)
+		? held[name]
+		: undefined;
 }
 
 // `fields` as the contract lists the type's attributes, a family member after its base.

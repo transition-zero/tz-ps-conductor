@@ -1,7 +1,8 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
+import type { ReactNode } from "react";
 import type { GridEditionName } from "@/components/data-grid/edition";
-import { UnitHeader } from "@/components/data-grid/header";
+import { ColumnHeader } from "@/components/data-grid/header";
 import { cn } from "@/lib/utils";
 
 // An allow-list, not an Omit: most ColDef keys need an enterprise module, and a new
@@ -23,6 +24,7 @@ type EditionNeutralKeys =
 	| "hide"
 	| "flex"
 	| "width"
+	| "initialWidth"
 	| "minWidth"
 	| "wrapText"
 	| "autoHeight"
@@ -46,6 +48,10 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	// Shown after the name in the header, in smaller, fainter type.
 	headerUnit?: string;
+	// The header's tooltip.
+	headerHint?: string;
+	// Shown beside the name in the header.
+	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
 };
@@ -116,6 +122,8 @@ export function toColDef<TRow>(
 		numeric,
 		cellClass,
 		headerUnit,
+		headerHint,
+		headerEnd,
 		exportValue: _exportValue,
 		...column
 	}: DataGridColumn<TRow>,
@@ -131,12 +139,18 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerUnit === undefined
+		...(headerUnit === undefined &&
+		headerHint === undefined &&
+		headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
-						innerHeaderComponent: UnitHeader,
-						innerHeaderComponentParams: { unit: headerUnit },
+						innerHeaderComponent: ColumnHeader,
+						innerHeaderComponentParams: {
+							unit: headerUnit,
+							hint: headerHint,
+							end: headerEnd,
+						},
 					},
 				}),
 		...(numeric

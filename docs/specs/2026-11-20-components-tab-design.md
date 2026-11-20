@@ -87,7 +87,7 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 
 ## Changes by package
 
-- `backend/libs/tz_ps_models`: `ComponentTypeDisplay.section` (a slug and its order), carried through `tz_ps_http` schemas; both registries fill it (decision 3), and carriers and global constraints become `always` (decision 4).
+- `backend/libs/tz_ps_models`: `ComponentTypeDisplay.section` (a slug and its order) and `ComponentTypeDisplay.parent` (the `url_token` of the type it is listed under, or null), carried through `tz_ps_http` schemas; both registries fill them (decision 3), and carriers and global constraints become `always` (decision 4). A framework that gives no display, or no section, lists the type under section `other` at rank 0. PyPSA's SubNetwork has no type to list under Network: it has only output fields, and the model generator skips a type with no inputs, so decision 3's "sub-networks" is absent.
 - `contracts/openapi`: the new field. `frontend-sdk`: regenerated.
 - `frontend-next/src/routes/_shell/projects/$project/networks/$name/components/` and `versions/$version/components/`: the index redirect, the `$type` routes, loaders.
 - `frontend-next/src/features/components/` (new): the page, type list, toolbar, columns, editors, results, statistics, add, delete, import, export.
@@ -101,7 +101,7 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| Each type declares a section and the list groups by it | backend: `GET /frameworks/{f}/component-types` returns `display.section` for every type of both frameworks |
+| Each type declares a section and the list groups by it | backend: `GET /frameworks/{f}/component-types` returns `display.section` and `display.parent` (the `url_token` it is listed under, or null) for every type of both frameworks; a framework with no display gives section `other` at rank 0 |
 | `/components` lands on the first type the network holds | `renderWithRouter` at `/components`, assert the URL and heading |
 | Columns follow `default_rank`, the chooser adds and removes them | render the `$type` page with MSW field descriptions; toggle a column |
 | `?only=a&only=b` filters to two rows; `?only=1e3` keeps `1e3` | render with those URLs; assert rows and the chip; ✕ clears the URL |

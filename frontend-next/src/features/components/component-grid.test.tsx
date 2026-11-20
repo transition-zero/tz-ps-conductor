@@ -1,9 +1,11 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, http } from "msw";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -135,7 +137,7 @@ test("columns follow the type's ranks under a band for each group, each headed b
 	).toHaveTextContent("marginal_costcurrency/MWh");
 });
 
-test("a cell shows its value, an unset field its default, and a field with no default a dash", async () => {
+test("a cell shows its value and an unset field its default", async () => {
 	// Act
 	await open();
 
@@ -145,6 +147,161 @@ test("a cell shows its value, an unset field its default, and a field with no de
 	expect(cell("Z2 gas", "efficiency")).toHaveTextContent("1");
 	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
 	expect(cell("Z1 gas", "carrier")).toHaveTextContent("gas");
+});
+
+test("a field with no default reads as a dash, and sorts as no value", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: "NaN", rank: 1 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("A", { p_nom_max: 3 }),
+				generator("B"),
+				generator("C", { p_nom_max: 1 }),
+			],
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("B", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(cell("B", "p_nom_max")).toHaveTextContent("—");
+
+	// Act
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_nom_max/,
+	});
+	await userEvent.click(within(header).getByText("p_nom_max"));
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
+});
+
+test("a small number keeps its digits, and minus zero reads as zero", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [field("efficiency", { group: "operation", rank: 1 })],
+		},
+		rows: {
+			generators: [
+				generator("A", { efficiency: 0.00001 }),
+				generator("B", { efficiency: 1.2345678 }),
+				generator("C", { efficiency: -0 }),
+			],
+		},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("A", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(cell("A", "efficiency")).toHaveTextContent(/^0\.00001$/);
+	expect(cell("B", "efficiency")).toHaveTextContent(/^1\.234568$/);
+	expect(cell("C", "efficiency")).toHaveTextContent(/^0$/);
+});
+
+test("a component named for an Object property reads its own value, not a series", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: GENERATOR_FIELDS },
+		rows: { generators: [...GENERATORS, generator("constructor")] },
+		series: SERIES,
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("constructor", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(cell("constructor", "p_max_pu")).toHaveTextContent(/^1$/);
+	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+});
+
+test("the series shown are those of the version the rows were read at", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return {
+				version_id: version ?? "v7",
+				series: version === "v8" ? SERIES : {},
+			};
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps"),
+	);
+});
+
+test("a header names its field in a tooltip, and name's header says it cannot be hidden", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	expect(within(header).getByTitle("Marginal cost")).toBeVisible();
+	const name = screen.getByRole("columnheader", { name: /^name/ });
+	expect(
+		await within(name).findByRole("img", {
+			name: "Every component needs a name",
+		}),
+	).toBeVisible();
+});
+
+test("groups follow the design's order whatever their fields' ranks", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("efficiency", { group: "operation", rank: 1 }),
+				field("bus", { value_type: "string", rank: 2 }),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(bands()).toEqual(["Identity", "Basics", "Operation"]);
+	expect(leafColumns()).toEqual(["name", "bus", "efficiency"]);
 });
 
 test("a cell that holds a series reads its steps and does nothing when opened", async () => {
@@ -174,6 +331,34 @@ test("Filter rows keeps the rows whose text holds it", async () => {
 
 	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+});
+
+test("Filter rows matches a default as it reads, and not a series' hidden value", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: GENERATOR_FIELDS },
+		rows: {
+			generators: GENERATORS.map((row) =>
+				row.name === "Z3 wind" ? { ...row, p_max_pu: 0.123 } : row,
+			),
+		},
+		series: SERIES,
+	});
+	await open();
+	const box = screen.getByRole("searchbox", { name: "Filter rows" });
+
+	// Act
+	await userEvent.type(box, "False");
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toHaveLength(5));
+
+	// Act
+	await userEvent.clear(box);
+	await userEvent.type(box, "0.123");
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual([]));
 });
 
 test("a click on a column's header sorts the rows by it", async () => {
@@ -304,7 +489,28 @@ describe("?only=", () => {
 
 		// Assert
 		await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z3 wind"]));
-		expect(screen.getByText("Only 2 generators")).toBeVisible();
+		expect(screen.getByText("Only 2 of Generators")).toBeVisible();
+	});
+
+	test("a name given twice counts once", async () => {
+		// Act
+		await open(`${NETWORK}/components/generators?only=Z1%20gas&only=Z1%20gas`);
+
+		// Assert
+		expect(screen.getByText("Only 1 of Generators")).toBeVisible();
+	});
+
+	test("names that match no row show the grid's no-match note, not an empty type", async () => {
+		// Act
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators?only=Z9`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
+		).toBeVisible();
+		expect(screen.queryByText("No generators in this network")).toBeNull();
 	});
 
 	test.each([
@@ -324,7 +530,7 @@ describe("?only=", () => {
 			{ timeout: 5000 },
 		);
 		expect(shownNames()).toEqual([name]);
-		expect(screen.getByText("Only 1 generator")).toBeVisible();
+		expect(screen.getByText("Only 1 of Generators")).toBeVisible();
 	});
 
 	test("✕ drops the names from the URL and shows every row", async () => {
@@ -342,6 +548,154 @@ describe("?only=", () => {
 		await waitFor(() => expect(shownNames()).toHaveLength(5));
 		expect(router.state.location.search).toEqual({ x: 1 });
 		expect(screen.queryByText(/^Only/)).toBeNull();
+	});
+});
+
+describe("under a base path", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("two names still show those two rows", async () => {
+		// Arrange
+		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+
+		// Act
+		await renderWithRouter({
+			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
+		});
+
+		// Assert
+		await screen.findByTestId(
+			gridTestId.cell("Z3 wind", "name"),
+			{},
+			{ timeout: 5000 },
+		);
+		expect(shownNames()).toEqual(["Z1 gas", "Z3 wind"]);
+		expect(screen.getByText("Only 2 of Generators")).toBeVisible();
+	});
+
+	test("a typed 1e3 is read back as the router rewrote it, 1000", async () => {
+		// Arrange
+		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=1e3`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
+		).toBeVisible();
+		expect(router.history.location.search).toBe("?only=1000");
+	});
+});
+
+test("a new type opens with an empty filter and every row", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: GENERATOR_FIELDS,
+			loads: [field("p_set", { rank: 1 })],
+		},
+		rows: {
+			generators: GENERATORS,
+			loads: [
+				{ component_type: "Load", name: "L1", p_set: 1 },
+				{ component_type: "Load", name: "L2", p_set: 2 },
+			],
+		},
+	});
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+
+	// Act
+	await userEvent.click(
+		within(
+			screen.getByRole("navigation", { name: "Component types" }),
+		).getByRole("link", { name: /^Loads/ }),
+	);
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("L1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+	expect(shownNames()).toEqual(["L1", "L2"]);
+});
+
+describe("the type switcher", () => {
+	test("lists the types with their counts and opens the one picked", async () => {
+		// Arrange
+		const { router } = await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+		const menu = within(await screen.findByRole("menu"));
+		expect(menu.getByRole("menuitem", { name: /^Generators/ })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		await userEvent.click(menu.getByRole("menuitem", { name: /^Loads\s*20/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`${NETWORK}/components/loads`,
+			),
+		);
+	});
+
+	test("Show advanced types reveals the types behind Advanced fields", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+		const menu = within(await screen.findByRole("menu"));
+		expect(menu.queryByRole("menuitem", { name: /^Line types/ })).toBeNull();
+
+		// Act
+		await userEvent.click(
+			menu.getByRole("menuitem", { name: "Show advanced types" }),
+		);
+
+		// Assert
+		expect(
+			await menu.findByRole("menuitem", { name: /^Line types/ }),
+		).toBeVisible();
+		expect(
+			menu.getByRole("menuitem", { name: "Hide advanced types" }),
+		).toBeVisible();
+	});
+
+	test("on an earlier version, its items open that version's types", async () => {
+		// Arrange
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/versions/v3/components/generators`,
+		});
+		await screen.findByTestId(
+			gridTestId.cell("Z1 gas", "name"),
+			{},
+			{ timeout: 5000 },
+		);
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+
+		// Assert
+		const menu = within(await screen.findByRole("menu"));
+		expect(menu.getByRole("menuitem", { name: /^Loads/ })).toHaveAttribute(
+			"href",
+			`${NETWORK}/versions/v3/components/loads`,
+		);
 	});
 });
 
@@ -371,6 +725,8 @@ describe("Export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await screen.findByText("Exported 3 rows as CSV")).toBeVisible();
+		expect(screen.getByText("Filtered view: 3 of 5 generators")).toBeVisible();
 		expect(downloads[0]?.fileName).toBe("generators-filtered.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 			'"name","bus","carrier","p_nom","p_nom_extendable","marginal_cost","efficiency","p_max_pu"',
@@ -378,6 +734,28 @@ describe("Export", () => {
 			'"Z2 gas","Z2","gas","1600","","60","",""',
 			'"Z3 wind","Z3","wind","900","","","","series · 24"',
 		]);
+	});
+
+	test("a curve exports as the label the import skips", async () => {
+		// Arrange
+		arrange({
+			fields: { generators: GENERATOR_FIELDS },
+			rows: {
+				generators: [
+					generator("Z1 gas", { marginal_cost: { "0": 10, "50": 20 } }),
+				],
+			},
+		});
+		await open();
+
+		// Act
+		await exportAs(/^CSV \(shown columns\)/);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)[1]).toContain(
+			'"curve · 2 points"',
+		);
 	});
 
 	test("CSV of all columns adds the hidden ones", async () => {
