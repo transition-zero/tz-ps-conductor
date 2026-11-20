@@ -32,12 +32,7 @@ export type ProjectsSearch = {
 };
 
 export const searchText = (text: unknown) =>
-	typeof text === "string" ||
-	typeof text === "number" ||
-	typeof text === "boolean" ||
-	text === null
-		? String(text).trim() || undefined
-		: undefined;
+	typeof text === "string" ? text.trim() || undefined : undefined;
 
 export const pageNumber = (page: unknown, pageSize: number) =>
 	typeof page === "number" &&

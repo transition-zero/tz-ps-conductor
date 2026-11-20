@@ -377,6 +377,8 @@ test("a search with spaces round it, or a number, is read as typed and keeps its
 	expect(requests.at(-1)?.get("search")).toBe("2030");
 	await router.navigate({ href: "/projects?search=true" });
 	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("true"));
+	await router.navigate({ href: "/projects?search=1e2" });
+	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("1e2"));
 });
 
 test("while the next page loads, the old cards stay and one page is current", async () => {

@@ -46,10 +46,11 @@ import { Card } from "@/ui/card";
 import { CircleAlertIcon, CustomNetwork, SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/networks");
+const DEFAULT_SORT: ListAllNetworksSort = "-updated_at";
 
 export const networksQueryOptions = ({
 	search,
-	sort = "-updated_at",
+	sort = DEFAULT_SORT,
 	page = 1,
 }: NetworksSearch) =>
 	getListAllNetworksQueryOptions(
@@ -76,7 +77,7 @@ export function NetworksPage() {
 	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
 		networksQueryOptions(params),
 	);
-	const [removing, setRemoving] = useState(false);
+	const [removing, setRemoving] = useState<NetworkSummary[]>();
 	const deleting =
 		useIsMutating({ mutationKey: getDeleteNetworkMutationKey() }) > 0;
 	const searchBox = useRef<HTMLInputElement>(null);
@@ -88,6 +89,9 @@ export function NetworksPage() {
 		!isPlaceholderData &&
 		!removing &&
 		!deleting;
+	const shown = removing
+		? data?.items.filter((network) => !removing.some(sameNetwork(network)))
+		: data?.items;
 	const live =
 		isPlaceholderData || !data
 			? []
@@ -104,17 +108,18 @@ export function NetworksPage() {
 					grid.current?.focus();
 			}}
 			networks={networks}
-			sort={toGridSort(sort)}
+			sort={toGridSort(sort ?? DEFAULT_SORT)}
 			serverSort
-			onSortChange={(next) =>
+			onSortChange={(next) => {
+				const chosen = fromGridSort(next, Object.values(ListAllNetworksSort));
 				void navigate({
 					search: (prev) => ({
 						...prev,
-						sort: fromGridSort(next, Object.values(ListAllNetworksSort)),
+						sort: chosen === DEFAULT_SORT ? undefined : chosen,
 						page: undefined,
 					}),
-				})
-			}
+				});
+			}}
 			noRows={noRows}
 		/>
 	);
@@ -142,7 +147,8 @@ export function NetworksPage() {
 		);
 	} else if (
 		!data ||
-		(data.items.length === 0 &&
+		!shown ||
+		(shown.length === 0 &&
 			((isPlaceholderData && (data.total > 0 || !search)) ||
 				(isFetching && data.total > 0) ||
 				removing ||
@@ -186,7 +192,7 @@ export function NetworksPage() {
 		body = (
 			<div className="flex flex-col gap-4">
 				{table(
-					data.items,
+					shown,
 					<EmptyState
 						icon={<SearchIcon />}
 						title={t`No networks found`}
@@ -251,7 +257,7 @@ export function NetworksPage() {
 				listPath={getListAllNetworksQueryKey()[0]}
 				grid={grid}
 				searchBox={searchBox}
-				onRemovingChange={(chosen) => setRemoving(chosen !== undefined)}
+				onRemovingChange={setRemoving}
 			/>
 		</div>
 	);

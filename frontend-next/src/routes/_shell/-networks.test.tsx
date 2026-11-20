@@ -195,20 +195,19 @@ test("clicking Project asks the server to sort by project, and the rows keep the
 	expect(requests.at(-1)?.get("sort")).toBe("project");
 });
 
-test("Updated sorts newest first, then oldest, then back to the default", async () => {
+test("Updated shows newest first with no sort, then oldest, then the default again", async () => {
 	// Arrange
 	networks = [network("new", 1), network("old", 9), network("mid", 5)];
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByRole("grid", { name: "Networks" });
+	expect(
+		screen.getByRole("columnheader", { name: /^Updated/ }),
+	).toHaveAttribute("aria-sort", "descending");
 
 	// Act
 	await clickHeader("Updated");
 
 	// Assert
-	await waitFor(() =>
-		expect(router.state.location.search).toEqual({ sort: "-updated_at" }),
-	);
-	await clickHeader("Updated");
 	await waitFor(() =>
 		expect(rowNames()).toEqual(["gb/old", "gb/mid", "gb/new"]),
 	);
@@ -315,6 +314,22 @@ test("a search that matches nothing says so under the table's header, and keeps 
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toHaveValue("offshore");
 	expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull();
+});
+
+test("a link whose search reads as a number searches for it as written, and so does a typed one", async () => {
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: "/networks?search=1e2",
+	});
+
+	// Assert
+	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("1e2"));
+	expect(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toHaveValue("1e2");
+	await router.navigate({ to: "/networks", search: { search: "1.50" } });
+	await router.navigate({ href: router.state.location.href });
+	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("1.50"));
 });
 
 test("with no networks, the page says so with no search box and keeps New network", async () => {
@@ -453,6 +468,37 @@ test("ticking three and deleting them removes all three at once, and the pager's
 	release();
 	await waitFor(() => expect(rowNames()).toHaveLength(50));
 	expect(screen.getByText("1–50 of 117")).toBeVisible();
+});
+
+test("a new sort while a delete is in flight does not bring the deleted row back", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getDeleteNetworkMockHandler(async ({ params }) => {
+			await held;
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	onTestFinished(release);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+	await confirmDelete(1);
+	await waitFor(() => expect(rowNames()).not.toContain("gb/n001"));
+
+	// Act
+	await clickHeader("Name");
+
+	// Assert
+	await waitFor(() => expect(requests.at(-1)?.get("sort")).toBe("name"));
+	await waitFor(() => expect(rowNames()).toContain("gb/n002"));
+	expect(rowNames()).not.toContain("gb/n001");
+	release();
+	await waitFor(() => expect(screen.getByText("1–50 of 119")).toBeVisible());
+	expect(rowNames()).not.toContain("gb/n001");
 });
 
 test("when one of three answers 409, it comes back with a toast naming it and the problem's detail, and the two deleted are counted", async () => {

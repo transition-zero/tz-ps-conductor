@@ -100,7 +100,7 @@ def test_the_unassigned_project_sorts_as_its_token(tmp_path: Path) -> None:
     index.save_networks([build_indexed("", "n")])
     index.save_networks([build_indexed("Beta", "n")])
     index.save_networks([build_indexed("acme", "n")])
-    assert list_keys(index, NetworkOrder.NAME) == [("Beta", "n"), ("", "n"), ("acme", "n")]
+    assert list_keys(index, NetworkOrder.NAME) == [("", "n"), ("acme", "n"), ("Beta", "n")]
 
 
 @pytest.mark.parametrize("order", list(NetworkOrder))

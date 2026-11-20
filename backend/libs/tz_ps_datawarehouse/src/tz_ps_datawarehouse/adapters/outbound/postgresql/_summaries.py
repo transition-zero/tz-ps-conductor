@@ -82,16 +82,17 @@ def _build_sort_keys(
     current_created_at: ColumnElement[Any],
 ) -> tuple[ColumnElement[Any], ...]:
     project = project_sort_name.collate(BYTE_ORDER)
+    project_in_any_case = func.lower(project_sort_name).collate(BYTE_ORDER)
     name_in_any_case = func.lower(network_name).collate(BYTE_ORDER)
     first: ColumnElement[Any] = {
         NetworkOrder.NAME: name_in_any_case,
         NetworkOrder.NAME_DESCENDING: name_in_any_case.desc(),
-        NetworkOrder.PROJECT: project,
-        NetworkOrder.PROJECT_DESCENDING: project.desc(),
+        NetworkOrder.PROJECT: project_in_any_case,
+        NetworkOrder.PROJECT_DESCENDING: project_in_any_case.desc(),
         NetworkOrder.LAST_UPDATED_LAST: current_created_at,
         NetworkOrder.LAST_UPDATED_FIRST: current_created_at.desc(),
     }[order]
-    return (first, project, network_name.collate(BYTE_ORDER))
+    return (first, project_in_any_case, project, network_name.collate(BYTE_ORDER))
 
 
 def build_summary_total_query(search: str) -> Select[Any]:

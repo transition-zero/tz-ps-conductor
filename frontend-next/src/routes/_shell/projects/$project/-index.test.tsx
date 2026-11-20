@@ -318,6 +318,15 @@ test("a page opened with a search shows only its matches, with the search in the
 	).toHaveValue("WIND");
 });
 
+test("a link whose search reads as a number searches for it as written", async () => {
+	// Act
+	networks = [network("Part 1e2", 1), network("Part 100", 0)];
+	await openPage("/projects/Aurelia?search=1e2");
+
+	// Assert
+	await waitFor(() => expect(rowNames()).toEqual(["Part 1e2"]));
+});
+
 test("a search that matches nothing says so under the table's header", async () => {
 	// Act
 	await openPage("/projects/Aurelia?search=offshore");

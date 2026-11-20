@@ -26,11 +26,8 @@ def normalise_name_case(name: str) -> str:
 _SORT_KEYS: dict[NetworkOrder, tuple[Callable[[NetworkSummary], Any], bool]] = {
     NetworkOrder.NAME: (lambda summary: normalise_name_case(summary.key.name), False),
     NetworkOrder.NAME_DESCENDING: (lambda summary: normalise_name_case(summary.key.name), True),
-    NetworkOrder.PROJECT: (lambda summary: serialize_project_name(summary.key.project), False),
-    NetworkOrder.PROJECT_DESCENDING: (
-        lambda summary: serialize_project_name(summary.key.project),
-        True,
-    ),
+    NetworkOrder.PROJECT: (lambda summary: _build_project_sort(summary), False),
+    NetworkOrder.PROJECT_DESCENDING: (lambda summary: _build_project_sort(summary), True),
     NetworkOrder.LAST_UPDATED_LAST: (lambda summary: summary.updated_at, False),
     NetworkOrder.LAST_UPDATED_FIRST: (lambda summary: summary.updated_at, True),
 }
@@ -39,8 +36,9 @@ _SORT_KEYS: dict[NetworkOrder, tuple[Callable[[NetworkSummary], Any], bool]] = {
 def list_summaries_in_order(
     summaries: Iterable[NetworkSummary], order: NetworkOrder
 ) -> list[NetworkSummary]:
-    """Names compare by code point, with the reserved project as its token, as every
-    backend orders them. A reversed sort keeps its ties in the order of the first sort."""
+    """Projects compare in any case, then by code point, and names by code point, with the
+    reserved project as its token, as every backend orders them. A reversed sort keeps its
+    ties in the order of the first sort."""
     by_project_then_name = sorted(summaries, key=_build_name_sort_key)
     key, descending = _SORT_KEYS[order]
     return sorted(by_project_then_name, key=key, reverse=descending)
@@ -60,5 +58,10 @@ def build_summary_page(
     return NetworkSummaryPage(items=tuple(ordered[offset : offset + limit]), total=len(ordered))
 
 
-def _build_name_sort_key(summary: NetworkSummary) -> tuple[str, str]:
-    return (serialize_project_name(summary.key.project), summary.key.name)
+def _build_project_sort(summary: NetworkSummary) -> str:
+    return normalise_name_case(serialize_project_name(summary.key.project))
+
+
+def _build_name_sort_key(summary: NetworkSummary) -> tuple[str, str, str]:
+    project = serialize_project_name(summary.key.project)
+    return (normalise_name_case(project), project, summary.key.name)

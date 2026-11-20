@@ -20,7 +20,7 @@ from tz_ps_datawarehouse.errors import DamagedIndexFileError, StorageUnwritableE
 logger = logging.getLogger(__name__)
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 """Raise it when what a row holds changes, not only its columns, so each file is built again."""
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
@@ -52,15 +52,16 @@ _CREATE_STATEMENTS = (
     )
     """,
     "CREATE INDEX network_summary_by_update "
-    "ON network_summary (updated_at DESC, project_sort, name)",
-    "CREATE INDEX network_summary_by_name ON network_summary (project_sort, name)",
+    "ON network_summary (updated_at DESC, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_name ON network_summary (project_sort, project, name)",
     "CREATE INDEX network_summary_by_update_ascending "
-    "ON network_summary (updated_at, project_sort, name)",
-    "CREATE INDEX network_summary_by_name_sort ON network_summary (name_sort, project_sort, name)",
+    "ON network_summary (updated_at, project_sort, project, name)",
+    "CREATE INDEX network_summary_by_name_sort "
+    "ON network_summary (name_sort, project_sort, project, name)",
     "CREATE INDEX network_summary_by_name_sort_descending "
-    "ON network_summary (name_sort DESC, project_sort, name)",
+    "ON network_summary (name_sort DESC, project_sort, project, name)",
     "CREATE INDEX network_summary_by_project_descending "
-    "ON network_summary (project_sort DESC, name)",
+    "ON network_summary (project_sort DESC, project, name)",
     "CREATE INDEX network_summary_by_project ON network_summary (project, updated_at)",
 )
 
@@ -101,12 +102,12 @@ _SELECT_SUMMARY = """
 """
 
 _ORDER_CLAUSES = {
-    NetworkOrder.NAME: "ORDER BY name_sort, project_sort, name",
-    NetworkOrder.NAME_DESCENDING: "ORDER BY name_sort DESC, project_sort, name",
-    NetworkOrder.PROJECT: "ORDER BY project_sort, name",
-    NetworkOrder.PROJECT_DESCENDING: "ORDER BY project_sort DESC, name",
-    NetworkOrder.LAST_UPDATED_LAST: "ORDER BY updated_at, project_sort, name",
-    NetworkOrder.LAST_UPDATED_FIRST: "ORDER BY updated_at DESC, project_sort, name",
+    NetworkOrder.NAME: "ORDER BY name_sort, project_sort, project, name",
+    NetworkOrder.NAME_DESCENDING: "ORDER BY name_sort DESC, project_sort, project, name",
+    NetworkOrder.PROJECT: "ORDER BY project_sort, project, name",
+    NetworkOrder.PROJECT_DESCENDING: "ORDER BY project_sort DESC, project, name",
+    NetworkOrder.LAST_UPDATED_LAST: "ORDER BY updated_at, project_sort, project, name",
+    NetworkOrder.LAST_UPDATED_FIRST: "ORDER BY updated_at DESC, project_sort, project, name",
 }
 
 
@@ -306,7 +307,7 @@ def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:
         network.project_segment,
         network.name_segment,
         summary.key.project,
-        serialize_project_name(summary.key.project),
+        normalise_name_case(serialize_project_name(summary.key.project)),
         summary.key.name,
         normalise_name_case(summary.key.name),
         network.version_sha,

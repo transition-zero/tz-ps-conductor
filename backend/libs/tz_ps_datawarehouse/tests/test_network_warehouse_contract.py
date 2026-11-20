@@ -2562,14 +2562,19 @@ def _read_every_summary(networks: NetworkWarehouse) -> list[NetworkSummary]:
     return list(page.items)
 
 
+def _build_project_sort(key: NetworkKey) -> tuple[str, str]:
+    project = key.project or "_unassigned"
+    return (project.lower(), project)
+
+
 def _list_keys_in_project_order(networks: NetworkWarehouse) -> list[NetworkKey]:
-    return sorted(networks.list(), key=lambda key: (key.project or "_unassigned", key.name))
+    return sorted(networks.list(), key=lambda key: (*_build_project_sort(key), key.name))
 
 
 def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
     return sorted(
         networks.list(),
-        key=lambda key: (key.name.lower(), key.project or "_unassigned", key.name),
+        key=lambda key: (key.name.lower(), *_build_project_sort(key), key.name),
     )
 
 
@@ -2631,9 +2636,27 @@ def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
 
     # Assert
     assert [summary.key for summary in page.items] == [
-        NetworkKey("Beta", "solo"),
         NetworkKey("", "loose"),
         NetworkKey("acme", "early"),
+        NetworkKey("Beta", "solo"),
+    ]
+
+
+@pytest.mark.parametrize("order", [NetworkOrder.PROJECT, NetworkOrder.PROJECT_DESCENDING])
+def test_list_summaries_breaks_a_tie_in_any_case_by_the_exact_project(
+    tools: _Tools, order: NetworkOrder
+) -> None:
+    # Arrange
+    for project in ["acme", "Acme"]:
+        _add_network(tools, project, "same")
+
+    # Act
+    page = tools.networks.list_summaries(order, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("Acme", "same"),
+        NetworkKey("acme", "same"),
     ]
 
 

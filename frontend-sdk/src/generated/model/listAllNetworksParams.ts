@@ -70,7 +70,8 @@ export type ListAllNetworksParams = {
   offset?: PageOffsetParameter;
   /**
    * `name` is the network's name in any case, then the project; `project` is the
-   * project, then the name; `updated_at` is when the current version was recorded.
+   * project's name in any case, then the name; `updated_at` is when the current
+   * version was recorded.
    * A leading `-` reverses the first key only.
    */
   sort?: ListAllNetworksSort;
