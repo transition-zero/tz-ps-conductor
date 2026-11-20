@@ -34,7 +34,7 @@ from tests.acceptance.drivers.interfaces import (
     ResultsRefusal,
     SubmissionRefusal,
 )
-from tests.acceptance.drivers.run_logs import confirm_log_line_count
+from tests.acceptance.drivers.run_logs import confirm_log_line_count, confirm_log_read_whole
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -827,6 +827,7 @@ class HttpRunDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
         lines: list[dict[str, Any]] = response.json()["lines"]
+        confirm_log_read_whole(len(lines), _WHOLE_LOG)
         from_source = [line["text"] for line in lines if line["source"] == source]
         confirm_log_line_count(source, text, count, from_source)
 

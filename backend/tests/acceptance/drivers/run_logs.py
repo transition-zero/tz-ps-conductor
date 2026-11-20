@@ -12,3 +12,13 @@ def confirm_log_line_count(source: str, text: str, count: int | None, lines: Seq
         f"expected {expected} lines from {source} holding {text!r}, found {len(holding)} in "
         f"{list(lines)}"
     )
+
+
+def confirm_log_read_whole(line_count: int, limit: int) -> None:
+    """An exact count is only sound on the whole log, and a page that reaches ``limit`` may
+    have more lines after it."""
+    if line_count >= limit:
+        raise AssertionError(
+            f"expected the run log within one page of {limit} lines, found a full page: "
+            "the log may run to more than one page"
+        )

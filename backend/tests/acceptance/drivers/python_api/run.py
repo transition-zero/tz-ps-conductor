@@ -66,7 +66,7 @@ from tests.acceptance.drivers.interfaces import (
 )
 from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.python_api.network import describe_calculated
-from tests.acceptance.drivers.run_logs import confirm_log_line_count
+from tests.acceptance.drivers.run_logs import confirm_log_line_count, confirm_log_read_whole
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -874,6 +874,7 @@ class PythonRunDriver:
     def confirm_log_lines(self, source: str, text: str, count: int | None) -> None:
         run = self._get_run()
         lines = run.runner.runs.read_log(run.run_id, limit=_WHOLE_LOG).lines
+        confirm_log_read_whole(len(lines), _WHOLE_LOG)
         from_source = [line.text for line in lines if line.source is LogSource(source)]
         confirm_log_line_count(source, text, count, from_source)
 
