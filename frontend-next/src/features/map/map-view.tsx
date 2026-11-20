@@ -577,7 +577,7 @@ export function MapView({
 						container={section}
 						project={project}
 						name={name}
-						version={pinned}
+						pinned={pinned}
 						onInspect={inspect}
 						onSelect={(next) => {
 							useInspector.getState().close();
