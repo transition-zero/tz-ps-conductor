@@ -138,6 +138,8 @@ def _derived(
 
 def compute_reference(template: BuiltTemplate) -> Reference:
     recorded = template.reference
+    if recorded == Reference():
+        return recorded
     solved: dict[Constraints, pypsa.Network] = {}
 
     def solution(constraints: Constraints) -> pypsa.Network:

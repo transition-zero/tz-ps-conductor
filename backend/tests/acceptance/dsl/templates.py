@@ -154,6 +154,34 @@ SINGLE_SNAPSHOT_DISPATCH = BuiltTemplate(
     reference=Reference(objective=1500.0),
 )
 
+_TWO_SNAPSHOT_DISPATCH = replace(SINGLE_SNAPSHOT_DISPATCH, snapshots=2, reference=Reference())
+
+# One bus whose load demands 0, 100 and 0 MW, and a committable 100 MW generator with a
+# p_min_pu of 1, so "gas" is off, on, then off whatever its costs: it starts up in the
+# second snapshot and shuts down in the third. An up_time_before of 0 means it was off
+# before the first snapshot, so no shut-down is charged there.
+_COMMITMENT = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=3,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent(
+            "Generator",
+            "gas",
+            {
+                "bus": "zone_1",
+                "p_nom": 100.0,
+                "p_min_pu": 1.0,
+                "marginal_cost": 0.0,
+                "committable": True,
+                "up_time_before": 0,
+            },
+        ),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": [0.0, 100.0, 0.0]}),
+    ),
+)
+
 # The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
 # MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
 SINGLE_SNAPSHOT_EXPANSION = BuiltTemplate(
@@ -207,6 +235,42 @@ SINGLE_SNAPSHOT_COUPLED = BuiltTemplate(
         ),
     ),
     reference=Reference(objective=1000.0),
+)
+
+# Wind at north supplies its 20 MW and the cheaper gas at north the other 20 MW, 10 MW of
+# which the link carries to south, where the dearer gas stays off. The objective is
+# 20 * 50 over each of the two snapshots.
+_TWO_BUS = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=2,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "north", {}),
+        TemplateComponent("Bus", "south", {}),
+        TemplateComponent(
+            "Generator",
+            "gas_north",
+            {"bus": "north", "carrier": "gas", "p_nom": 100.0, "marginal_cost": 50.0},
+        ),
+        TemplateComponent(
+            "Generator",
+            "gas_south",
+            {"bus": "south", "carrier": "gas", "p_nom": 100.0, "marginal_cost": 60.0},
+        ),
+        TemplateComponent(
+            "Generator",
+            "wind_north",
+            {"bus": "north", "carrier": "wind", "p_nom": 20.0, "marginal_cost": 0.0},
+        ),
+        TemplateComponent("Load", "north_load", {"bus": "north", "p_set": 30.0}),
+        TemplateComponent("Load", "south_load", {"bus": "south", "p_set": 10.0}),
+        TemplateComponent(
+            "Link",
+            "north_south",
+            {"bus0": "north", "bus1": "south", "p_nom": 100.0, "p_min_pu": -1.0},
+        ),
+    ),
+    reference=Reference(objective=2000.0),
 )
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
@@ -438,8 +502,11 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
         reference=Reference(objective=8078135675.451242),
     ),
     "single-snapshot dispatch": SINGLE_SNAPSHOT_DISPATCH,
+    "two-snapshot dispatch": _TWO_SNAPSHOT_DISPATCH,
+    "commitment": _COMMITMENT,
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
+    "two-bus": _TWO_BUS,
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,
