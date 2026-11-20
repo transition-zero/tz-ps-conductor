@@ -30,6 +30,7 @@ import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	outputKeysOf,
@@ -245,15 +246,16 @@ export function ComponentsPageCard({
 				: inDeclaredOrder(description.data, shownFields),
 		[description.data, shownFields],
 	);
-	const defaults = useMemo(
+	const defaults = useMemo(() => {
+		const inputs = defaultColumns(fields, items, series);
+		return new Set([...inputs, ...defaultOutputs(withResults, inputs)]);
+	}, [fields, withResults, items, series]);
+	const outputNames = useMemo(
 		() =>
-			new Set([
-				...defaultColumns(fields, items, series),
-				...withResults
-					.filter((each) => each.is_output && each.default_rank !== null)
-					.map((each) => each.name),
-			]),
-		[fields, withResults, items, series],
+			new Set(
+				withResults.filter((each) => each.is_output).map((each) => each.name),
+			),
+		[withResults],
 	);
 	const pinned = useMemo(
 		() =>
@@ -264,7 +266,13 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	const [visible, choose] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+		outputNames,
+	);
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
@@ -389,7 +397,7 @@ export function ComponentsPageCard({
 					project={project}
 					name={name}
 					type={type}
-					current={network.data?.version_id}
+					current={rows.data?.version_id}
 					solved={solved}
 				/>
 			)}

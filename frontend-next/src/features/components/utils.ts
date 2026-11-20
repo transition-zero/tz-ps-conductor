@@ -324,7 +324,12 @@ export function outputsBeside(
 	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
 		if (skip.has(name)) continue;
 		for (const [attribute, length] of Object.entries(held)) {
-			series[attribute] = { ...series[attribute], [name]: length };
+			let lengths = series[attribute];
+			if (lengths === undefined) {
+				lengths = Object.create(null) as Record<string, number>;
+				series[attribute] = lengths;
+			}
+			lengths[name] = length;
 		}
 	}
 	return { values, series };
@@ -398,4 +403,20 @@ export function withOutputs(
 		placed.splice(last < 0 ? placed.length : last + 1, 0, ...run);
 	}
 	return placed;
+}
+
+// The ranked outputs; where the type ranks none, each one whose paired input shows.
+export function defaultOutputs(
+	fields: readonly FieldDescription[],
+	inputs: ReadonlySet<string>,
+): string[] {
+	const outputs = fields.filter((each) => each.is_output);
+	const ranked = outputs.filter((each) => each.default_rank !== null);
+	return (
+		ranked.length > 0
+			? ranked
+			: outputs.filter(
+					(each) => each.paired_input !== null && inputs.has(each.paired_input),
+				)
+	).map((each) => each.name);
 }

@@ -1,3 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -6,7 +9,8 @@ import type {
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK } from "@/test/components";
-import { renderWithRouter, screen } from "@/test/render";
+import { renderWithRouter, screen, waitFor, within } from "@/test/render";
+import { server } from "@/test/server";
 
 const FIELDS = [
 	field("p_nom", { group: "capacity", unit: "MW", rank: 1 }),
@@ -37,7 +41,13 @@ function version(
 	};
 }
 
-async function open({
+const SOLVED: ComponentOutputs = {
+	status: "succeeded",
+	values: { "Z1 wind": { p_nom_opt: 1300 } },
+	series: {},
+};
+
+function arrangeBanner({
 	outputs,
 	versions,
 }: {
@@ -47,17 +57,30 @@ async function open({
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: ROWS },
+		versionRows: { generators: ROWS },
 		versions,
 		...(outputs && { outputs: { generators: outputs } }),
 	});
-	await renderWithRouter({
-		initialLocation: `${NETWORK}/components/generators`,
-	});
+}
+
+async function show(path = `${NETWORK}/components/generators`) {
+	const rendered = await renderWithRouter({ initialLocation: path });
 	await screen.findByTestId(
 		gridTestId.cell("Z1 wind", "name"),
 		{},
 		{ timeout: 5000 },
 	);
+	return rendered;
+}
+
+async function open(arranged: Parameters<typeof arrangeBanner>[0]) {
+	arrangeBanner(arranged);
+	return show();
+}
+
+// Every read has answered, so a banner that would show has shown.
+async function settled(queryClient: QueryClient) {
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
 beforeEach(() => {
@@ -76,11 +99,11 @@ test("a version no solve wrote names the last version solved and links to it", a
 	});
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"Results are for v5, the last version solved. v7 has not been solved.",
-		),
-	).toBeVisible();
+	const banner = await screen.findByRole("status");
+	expect(banner).toHaveTextContent(
+		"Results are for v5, the last version solved. v7 has not been solved.",
+	);
+	expect(within(banner).getByText("v5", { selector: "strong" })).toBeVisible();
 	expect(screen.getByRole("link", { name: "Open v5" })).toHaveAttribute(
 		"href",
 		`${NETWORK}/versions/v5/components/generators`,
@@ -89,14 +112,12 @@ test("a version no solve wrote names the last version solved and links to it", a
 
 test("a version that holds a solve shows no banner, whatever the list of versions says", async () => {
 	// Act
-	await open({
-		outputs: {
-			status: "succeeded",
-			values: { "Z1 wind": { p_nom_opt: 1300 } },
-			series: {},
-		},
+	const { queryClient } = await open({
+		outputs: SOLVED,
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
 	});
+
+	await settled(queryClient);
 
 	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
@@ -105,11 +126,92 @@ test("a version that holds a solve shows no banner, whatever the list of version
 
 test("a network never solved shows no banner", async () => {
 	// Act
-	await open({
+	const { queryClient } = await open({
 		versions: [version("v6", 6, "failed"), version("v7", 7, "not_run")],
 	});
+	await settled(queryClient);
 
 	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeVisible();
+	expect(screen.queryByText(/^Results are for/)).toBeNull();
+});
+
+test("the banner names the version the rows were read at", async () => {
+	// Arrange
+	arrangeBanner({
+		versions: [
+			version("v5", 5, "succeeded"),
+			version("v6", 6, "not_run"),
+			version("v7", 7, "not_run"),
+		],
+	});
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v6",
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		}),
+	);
+
+	// Act
+	await show();
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"v6 has not been solved.",
+	);
+});
+
+test("a server that keeps no history shows no banner", async () => {
+	// Arrange
+	arrangeBanner({
+		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+	});
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: {
+				is_available: false,
+				reason: "git-not-installed",
+				detail: "",
+			},
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+
+	// Act
+	const { queryClient } = await show();
+	await settled(queryClient);
+
+	// Assert
+	expect(screen.queryByText(/^Results are for/)).toBeNull();
+});
+
+test("an earlier version that holds a solve shows its outputs under Results on, and no banner", async () => {
+	// Arrange
+	arrangeBanner({
+		outputs: SOLVED,
+		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+	});
+
+	// Act
+	const { queryClient } = await show(
+		`${NETWORK}/versions/v5/components/generators`,
+	);
+	await settled(queryClient);
+
+	// Assert
+	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 wind", "p_nom_opt")),
+	).toHaveTextContent("1,300");
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });

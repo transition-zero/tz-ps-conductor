@@ -26,13 +26,17 @@ function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
 	}
 }
 
+const NO_OUTPUTS: ReadonlySet<string> = new Set();
+
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. Choosing undefined goes back to the defaults.
+// always shows. A choice that names none of `outputs` was made before the type had
+// them, so they take their defaults. Choosing undefined goes back to the defaults.
 export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
+	outputs: ReadonlySet<string> = NO_OUTPUTS,
 ) {
 	const key = storageKey(framework, type);
 	const [chosen, setChosen] = useState(() => ({
@@ -49,9 +53,14 @@ export function useColumnChoice(
 		setChosen({ key, visible: visible && new Set(visible) });
 	};
 	const shown = current ?? defaults;
-	const withPinned = useMemo(
-		() => new Set([...shown, ...pinned]),
-		[shown, pinned],
-	);
+	const withPinned = useMemo(() => {
+		const unaware =
+			current !== undefined && ![...current].some((name) => outputs.has(name));
+		return new Set([
+			...shown,
+			...pinned,
+			...(unaware ? [...defaults].filter((name) => outputs.has(name)) : []),
+		]);
+	}, [current, shown, pinned, defaults, outputs]);
 	return [withPinned, choose] as const;
 }

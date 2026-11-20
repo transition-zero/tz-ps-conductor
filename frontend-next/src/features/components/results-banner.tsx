@@ -1,10 +1,9 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
-import { buttonVariants } from "@/ui/button";
 import { InfoIcon } from "@/ui/icons";
 
 export interface ResultsBannerProps {
@@ -53,12 +52,17 @@ export function ResultsBanner({
 		>
 			<InfoIcon className="size-4 shrink-0 text-brand" />
 			<span className="min-w-0 flex-1 truncate">
-				{t`Results are for v${solvedNumber}, the last version solved. v${currentNumber} has not been solved.`}
+				{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+				<Trans>
+					Results are for <strong>v{solvedNumber}</strong>, the last version
+					solved. v{currentNumber} has not been solved.
+				</Trans>
+				{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 			</span>
 			<Link
 				to="/projects/$project/networks/$name/versions/$version/components/$type"
 				params={{ project, name, version: solvedVersion.version_id, type }}
-				className={buttonVariants({ variant: "secondary", size: "sm" })}
+				className="shrink-0 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 			>
 				{t`Open v${solvedNumber}`}
 			</Link>

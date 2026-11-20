@@ -173,3 +173,44 @@ test("Columns lists the outputs only while Results is on, and a choice made with
 	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
 	expect(leafColumns()).not.toContain("p_nom_max");
 });
+
+test("a type that ranks none of its outputs shows each one whose input shows", async () => {
+	// Arrange
+	const unranked = FIELDS.map((each) =>
+		each.is_output ? { ...each, default_rank: null } : each,
+	);
+	arrange({
+		framework: "calliope",
+		fields: { generators: unranked },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 wind", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(leafColumns()).toContain("p_nom_opt");
+	expect(leafColumns()).not.toContain("p");
+});
+
+test("a column choice kept from before the type had outputs still shows its ranked outputs", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom"]),
+	);
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt", "p"]);
+});

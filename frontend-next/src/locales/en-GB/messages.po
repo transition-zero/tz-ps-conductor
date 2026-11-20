@@ -2209,8 +2209,8 @@ msgid "Results"
 msgstr "Results"
 
 #: src/features/components/results-banner.tsx
-msgid "Results are for v{solvedNumber}, the last version solved. v{currentNumber} has not been solved."
-msgstr "Results are for v{solvedNumber}, the last version solved. v{currentNumber} has not been solved."
+msgid "Results are for <0>v{solvedNumber}</0>, the last version solved. v{currentNumber} has not been solved."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version solved. v{currentNumber} has not been solved."
 
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
