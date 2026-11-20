@@ -110,8 +110,16 @@ function exportValue(
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
-	const header = (field.name.length + (field.unit?.length ?? 0)) * 7 + 64;
-	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
+	return Math.max(
+		headerWidth(field),
+		Object.hasOwn(series, field.name) ? 190 : 136,
+	);
+}
+
+// The header's name, unit, padding and filter button: fitting a column to its content
+// measures the cells, as the header renders after it.
+function headerWidth(field: FieldDescription): number {
+	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
 export function ComponentGrid({
@@ -191,6 +199,7 @@ export function ComponentGrid({
 			numeric: isNumeric(field),
 			hide: !visible.has(field.name),
 			initialWidth: columnWidth(field, series),
+			minWidth: headerWidth(field),
 		});
 		const groups: DataGridColumnGroup<ComponentBody>[] = [];
 		for (const field of fields) {
@@ -227,6 +236,7 @@ export function ComponentGrid({
 						pinned: "left",
 						filter: "text",
 						initialWidth: 170,
+						minWidth: 160,
 						cellClass: "font-medium",
 					} satisfies DataGridColumn<ComponentBody>,
 				],

@@ -138,6 +138,19 @@ test("columns follow the type's ranks under a band for each group, each headed b
 	).toHaveTextContent("marginal_costcurrency/MWh");
 });
 
+test("a column fitted to its content is never narrower than its header", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_nom_extendable/,
+	});
+	await waitFor(() =>
+		expect(Number.parseFloat(header.style.width)).toBeGreaterThanOrEqual(150),
+	);
+});
+
 test("a cell shows its value and an unset field its default", async () => {
 	// Act
 	await open();
