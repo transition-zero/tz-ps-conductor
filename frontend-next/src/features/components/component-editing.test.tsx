@@ -87,6 +87,24 @@ const LINES = [
 	{ component_type: "Line", name: "L2", type: STANDARD },
 ] as ComponentBody[];
 
+const SHAPE_FIELDS: FieldDescription[] = [
+	{
+		...field("idx", { value_type: "string", rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: [],
+			type_from_field: "component",
+			component_type: null,
+			strength: null,
+			also_catalogue: false,
+		},
+	},
+];
+
+const SHAPES = [
+	{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1" },
+] as ComponentBody[];
+
 const LINE_TYPES = [
 	{ component_type: "LineType", name: "Own type" },
 ] as ComponentBody[];
@@ -116,12 +134,13 @@ const SOLVED: ComponentOutputs = {
 
 function setUp(outputs?: ComponentOutputs) {
 	arrange({
-		fields: { generators: FIELDS, lines: LINE_FIELDS },
+		fields: { generators: FIELDS, lines: LINE_FIELDS, shapes: SHAPE_FIELDS },
 		rows: {
 			generators: GENERATORS,
 			buses: BUSES,
 			lines: LINES,
 			line_types: LINE_TYPES,
+			shapes: SHAPES,
 		},
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
 		...(outputs && { outputs: { generators: outputs } }),
@@ -218,6 +237,9 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
 	expect(list.getByTitle("1 edited in your draft")).toHaveTextContent("1");
+	expect(
+		list.getByRole("link", { name: /1 edited in your draft/ }),
+	).toBeVisible();
 });
 
 test("a value that does not parse stays in the editor with the reason", async () => {
@@ -780,4 +802,61 @@ test("a reference whose names cannot be read says so, and tries again", async ()
 	// Assert
 	expect(failed).toHaveTextContent("Names are unavailable.");
 	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+});
+
+test("an edit to the value a cell already holds records no step for Undo", async () => {
+	// Arrange
+	await open();
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("a true/false editor on a solved row stays open as it flips", async () => {
+	// Arrange
+	setUp({ ...SOLVED, series: { "Z1 gas": { p: 24 } } });
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await stored();
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: SWITCH }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
+		],
+	});
+	expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked();
+});
+
+test("a reference whose type another field names is typed in", async () => {
+	// Arrange
+	await open(`${NETWORK}/components/shapes`, "S1");
+
+	// Act
+	await editCell("S1", "idx", "Idx", "Z3");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z3" },
+				before: { idx: "Z1" },
+			},
+		],
+	});
 });

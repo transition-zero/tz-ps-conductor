@@ -53,10 +53,11 @@ export function ValueEditor({
 	if (field === undefined) return null;
 	const numeric = field.value_type === "float" || field.value_type === "int";
 	const fallback = field.default;
+	const shownDefault = String(fallback);
 	const placeholder =
 		fallback === null || fallback === "" || fallback === "NaN"
 			? undefined
-			: t`default ${String(fallback)}`;
+			: t`default ${shownDefault}`;
 
 	return (
 		<div style={{ width: cell.width }}>

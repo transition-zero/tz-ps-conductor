@@ -76,6 +76,11 @@ function replaceEntry(
 	next: DraftEntry | undefined,
 ): Draft {
 	const index = draft.entries.findIndex((entry) => sameKey(entry, key));
+	const held = draft.entries[index];
+	// The same draft back, so a change that changes nothing records no Undo step.
+	if (held === undefined ? next === undefined : sameValue(held, next)) {
+		return draft;
+	}
 	const entries = [...draft.entries];
 	if (index === -1) {
 		if (next !== undefined) {

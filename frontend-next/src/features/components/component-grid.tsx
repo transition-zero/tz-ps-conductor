@@ -4,7 +4,14 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, use, useMemo, useRef } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	use,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -14,7 +21,7 @@ import {
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
-import { ReferenceEditor } from "@/features/components/reference-editor";
+import { FieldEditor } from "@/features/components/field-editor";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -26,7 +33,6 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
@@ -52,6 +58,8 @@ const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
 const rowId = (row: DraftRow) => row.key;
+
+const NO_SERIES: TypeSeries = {};
 
 type Words = {
 	yes: string;
@@ -242,7 +250,9 @@ export function ComponentGrid({
 	// Space from `scope`.
 	const editable = editing !== undefined;
 	const scope = useRef(editing);
-	scope.current = editing;
+	useLayoutEffect(() => {
+		scope.current = editing;
+	}, [editing]);
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
@@ -256,10 +266,13 @@ export function ComponentGrid({
 				return t`Curve · ${count} points`;
 			},
 		};
+		// A row the draft changes has no results of its own.
+		const seriesOf = (field: FieldDescription, row: DraftRow) =>
+			field.is_output && row.status !== undefined ? NO_SERIES : series;
 		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
 			row === undefined
 				? ({ kind: "none" } as const)
-				: shownOf(field, row.body, row.key, series, i18n, words);
+				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
 			const saved = row.saved?.[field.name];
 			const text =
@@ -277,7 +290,6 @@ export function ComponentGrid({
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = field.value_type === "bool" && field.references === null;
-			const picks = field.references?.kind === "component";
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -328,7 +340,8 @@ export function ComponentGrid({
 						value
 					);
 				},
-				exportValue: (row) => exportValue(field, row.body, row.key, series),
+				exportValue: (row) =>
+					exportValue(field, row.body, row.key, seriesOf(field, row)),
 				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
@@ -338,7 +351,7 @@ export function ComponentGrid({
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: canEdit,
-					editor: isBool ? BoolEditor : picks ? ReferenceEditor : ValueEditor,
+					editor: isBool ? BoolEditor : FieldEditor,
 				}),
 				...(editable &&
 					isBool && {

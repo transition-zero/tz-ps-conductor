@@ -1093,10 +1093,9 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
-#. placeholder {0}: String(fallback)
 #: src/features/components/value-editor.tsx
-msgid "default {0}"
-msgstr "default {0}"
+msgid "default {shownDefault}"
+msgstr "default {shownDefault}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Define"
