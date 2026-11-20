@@ -29,7 +29,9 @@ export function ValueEditor({
 	// Read on unmount, which a click elsewhere causes without a blur.
 	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ field, edit, row });
-	latest.current = { field, edit, row };
+	useLayoutEffect(() => {
+		latest.current = { field, edit, row };
+	}, [field, edit, row]);
 
 	useLayoutEffect(() => {
 		const element = input.current;

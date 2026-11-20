@@ -283,6 +283,7 @@ export function ComponentsPageCard({
 			project,
 			name,
 			framework,
+			type,
 			tokens: new Map(
 				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 			),
@@ -297,15 +298,15 @@ export function ComponentsPageCard({
 				),
 		};
 	}, [version, base, project, name, framework, typeItems, shownFields, type]);
-	const shownRows = shown ?? items.length;
+	const shownRows = shown ?? draftRows.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
-		const narrowed = shownRows < items.length;
+		const narrowed = shownRows < draftRows.length;
 		grid.current?.exportCsv({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
-		const of = i18n.number(items.length);
+		const of = i18n.number(draftRows.length);
 		const count = i18n.number(shownRows);
 		toast.add({
 			title: plural(shownRows, {
@@ -406,7 +407,7 @@ export function ComponentsPageCard({
 					<span aria-hidden className="h-5 w-px bg-border" />
 					<ExportMenu
 						shown={shownRows}
-						total={items.length}
+						total={draftRows.length}
 						shownColumns={
 							shownFields.filter((each) => visible.has(each.name)).length
 						}

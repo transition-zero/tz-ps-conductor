@@ -247,7 +247,7 @@ export function ComponentGrid({
 	);
 	// The columns read only whether the grid edits, so a new scope rebuilds none of
 	// them and an open editor stays open; a cell reads the scope from context, and
-	// Space from `scope`.
+	// Space, Delete and Backspace from `scope`.
 	const editable = editing !== undefined;
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
@@ -352,6 +352,14 @@ export function ComponentGrid({
 				...(editable && {
 					editable: canEdit,
 					editor: isBool ? BoolEditor : FieldEditor,
+					onClear: (row: DraftRow) => {
+						const revert = scope.current?.revert;
+						if (revert === undefined || !row.changed.includes(field.name)) {
+							return false;
+						}
+						revert(row, field.name);
+						return true;
+					},
 				}),
 				...(editable &&
 					isBool && {
