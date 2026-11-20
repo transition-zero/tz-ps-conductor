@@ -6,7 +6,7 @@ from tests.acceptance.dsl.root import Dsl
 
 _LISTED_NETWORK = re.compile(r'network "(?P<network>[^"]+)"(?: of project "(?P<project>[^"]+)")?')
 _LISTED_PROJECT = re.compile(r'the project|project "(?P<project>[^"]+)"')
-_ORDER = r"(?P<order>by name|with the last updated first)"
+_ORDER = r"(?P<order>by name|with the last updated (?:first|last))"
 
 
 @when("a second later the modeller solves the network")

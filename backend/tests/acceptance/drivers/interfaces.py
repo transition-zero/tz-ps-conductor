@@ -96,7 +96,7 @@ kept ahead of it, is kept twice, or nothing is kept."""
 UNASSIGNED_PROJECT = "_unassigned"
 """The name the API gives the unassigned project. The library names it ``""``."""
 
-ListingOrder = Literal["name", "last updated first"]
+ListingOrder = Literal["name", "last updated first", "last updated last"]
 
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
