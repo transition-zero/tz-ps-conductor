@@ -472,6 +472,38 @@ test("Map | Split carries across networks and versions", async () => {
 	expect(listed.map((url) => url.search)).toContain("?version=v1");
 });
 
+test("a selection carried between the current map and a version's scrolls the new table to its row", async () => {
+	// Arrange
+	const { router } = await openSplit();
+	click("buses", named("buses", "South"));
+	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
+	let scrolled = watchScroll();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			href: `${NETWORK}/versions/v1/map?selected=buses/South`,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(listed.map((url) => url.search)).toContain("?version=v1"),
+	);
+	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+
+	// Act
+	scrolled = watchScroll();
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/map?selected=buses/South` }),
+	);
+
+	// Assert
+	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+});
+
 test("Split chosen in an earlier visit opens as Split", async () => {
 	// Arrange
 	localStorage.setItem(

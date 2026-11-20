@@ -881,6 +881,46 @@ test("scrollToRow scrolls to a row the grid holds, and to no other", async () =>
 	expect(scrolled.at(-1)).toBe(far);
 });
 
+test("scrollToRow finds no row a filter has hidden", async () => {
+	// Arrange
+	const grid = createRef<DataGridHandle>();
+	render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[{ field: "name", headerName: "Name", filter: "text" }]}
+			rows={PLANTS}
+		/>,
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("name")),
+	);
+	await userEvent.type(
+		await screen.findByTestId(
+			gridTestId.textFilterInstanceInput({ source: "column-filter" }),
+			{},
+			{ timeout: 5000 },
+		),
+		"Tarifa",
+	);
+	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull(), {
+		timeout: 5000,
+	});
+
+	// Act
+	let hidden: boolean | undefined;
+	let shown: boolean | undefined;
+	act(() => {
+		hidden = grid.current?.scrollToRow("p1");
+		shown = grid.current?.scrollToRow("p3");
+	});
+
+	// Assert
+	expect(hidden).toBe(false);
+	expect(shown).toBe(true);
+});
+
 test("scrollTo scrolls once its row arrives, and says so", async () => {
 	// Arrange
 	const scrolled = watchScroll();

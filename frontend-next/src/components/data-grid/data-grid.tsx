@@ -75,7 +75,7 @@ const COMPACT = { row: 34, header: 36 };
 function show<TRow>(api: GridApi<TRow>, id: string) {
 	const node = api.getRowNode(id);
 	if (node) api.ensureNodeVisible(node);
-	return node !== undefined;
+	return node?.displayed === true;
 }
 
 function choose<TRow>(api: GridApi<TRow>, id: string | null) {
