@@ -139,7 +139,7 @@ test("Download CSV saves the file the server writes for every matched generator,
 	).toBeInTheDocument();
 });
 
-test("Download CSV of an input where no generator holds a series still downloads, as the template to fill in", async () => {
+test("Download CSV of an input where no generator holds a series is enabled and asks for every matched generator", async () => {
 	// Arrange
 	arrangeSet([]);
 	const requests = serveSeriesCsv(() => "timestep");
@@ -369,6 +369,42 @@ test("the download after the save asks for the matched components under the name
 	expect(requests.map(({ body }) => body.components)).toEqual([
 		["renamed", "=SUM(A1)", "with,comma", 'say "hi"', "+plus"],
 	]);
+});
+
+test("a generator the draft adds without a series is matched, saved first and given its template column", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	storeDraft(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "new-pv",
+				body: { carrier: "wind" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderSet();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: `Download CSV of the ${WIDE_SERIES.components.length + 1} matched`,
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(requests[0]?.body.components).toContain("new-pv");
 });
 
 test("Go to cell on a refusal in the save before a download opens the refused component's type", async () => {

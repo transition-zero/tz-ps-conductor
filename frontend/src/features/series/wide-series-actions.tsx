@@ -25,9 +25,8 @@ export function saveCsv(fileName: string, text: string) {
 
 // The server writes the file from the version the board shows, so it holds only saved
 // values: with unsaved edits to the input in the draft, or a matched `drafted` component
-// that the draft creates with a series, the whole draft is saved first and the file is
-// written from the version that save leaves current, under the names it gave the
-// matched components.
+// that the draft creates, the whole draft is saved first and the file is written from
+// the version that save leaves current, under the names it gave the matched components.
 const NONE: readonly string[] = [];
 
 export function DownloadMatchedButton({
@@ -94,10 +93,8 @@ export function DownloadMatchedButton({
 				size="sm"
 				disabled={
 					busy ||
-					((field.is_output
-						? holders.length === 0
-						: matched.length + drafted.length === 0) &&
-						!unsaved)
+					(!unsaved &&
+						(field.is_output ? holders.length : matched.length) === 0)
 				}
 				onClick={() =>
 					unsaved ? setSaving(true) : void download(version, matched)

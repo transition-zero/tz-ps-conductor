@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 from httpx import Response
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import get, network_url, post
+from tests.steps.api_client import components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 _READ_PATTERN = r'the output (?P<read>series|index|series item "[^"]+"|CSV of \w+ "[^"]+" \w+)'
@@ -96,6 +96,16 @@ def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesCo
     response = get(_client(lifecycle_context), _results_url())
     assert response.status_code == 200, response.text
     output_series_context.results = response.json()
+
+
+@given(parsers.parse('the network also holds generator "{name}" on bus "{bus}"'))
+def _(lifecycle_context: LifecycleContext, name: str, bus: str) -> None:
+    response = post(
+        _client(lifecycle_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus},
+    )
+    assert response.status_code == 201, response.text
 
 
 @when("the output series are read one timestep at a time")

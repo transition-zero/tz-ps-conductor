@@ -121,17 +121,13 @@ function daysIn(year: number, month: number): number {
 	return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+type DateParts = [number, number, number, number, number, number];
+
 function buildInstant(
-	[year, month, day, hour, minute, second]: number[],
+	[year, month, day, hour, minute, second]: DateParts,
 	fraction: string,
 ): number | undefined {
 	if (
-		year === undefined ||
-		month === undefined ||
-		day === undefined ||
-		hour === undefined ||
-		minute === undefined ||
-		second === undefined ||
 		month < 1 ||
 		month > 12 ||
 		day < 1 ||
@@ -192,7 +188,10 @@ export function readInstant(
 	}
 	const [, y, mo, d, h = "00", mi = "00", s = "00", fraction = "", zone] =
 		match;
-	const local = buildInstant([y, mo, d, h, mi, s].map(Number), fraction);
+	const local = buildInstant(
+		[y, mo, d, h, mi, s].map(Number) as DateParts,
+		fraction,
+	);
 	if (local === undefined) {
 		return undefined;
 	}
@@ -243,10 +242,11 @@ function readDateOrder(
 			continue;
 		}
 		local = true;
-		if (Number(match[1]) > 12) {
+		const [first, second] = [Number(match[1]), Number(match[3])];
+		if (first > 12 && second <= 12) {
 			dayFirst ??= { row, text };
 		}
-		if (Number(match[3]) > 12) {
+		if (second > 12 && first <= 12) {
 			monthFirst ??= { row, text };
 		}
 	}
@@ -323,7 +323,7 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 		cells.every(
 			(text) =>
 				readValue(text, delimiter) === undefined &&
-				!readsAsTime(unguardFormula(text.trim())),
+				readInstant(unguardFormula(text.trim())) === undefined,
 		)
 	);
 }
@@ -387,7 +387,6 @@ export function readSeriesTable(text: string): CsvRead {
 	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
 }
 
-// A downloaded template leaves a column empty for each component with no series.
 export function blankColumns(table: CsvTable): Set<number> {
 	const body =
 		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
@@ -824,13 +823,21 @@ export function fitTable(
 		};
 	}
 	const dateOrder = readDateOrder(body, time);
-	if ("problem" in dateOrder) {
-		return dateOrder;
+	let layout: Layout | { problem: string };
+	if (axis.kind === "dated") {
+		layout =
+			"problem" in dateOrder
+				? dateOrder
+				: datedLayout(body, time, axis, choices, dateOrder.order, source);
+	} else {
+		// A network's labels may themselves look like dates, which match exactly.
+		layout = labelLayout(
+			body,
+			time,
+			axis,
+			"problem" in dateOrder ? undefined : dateOrder.order,
+		);
 	}
-	const layout =
-		axis.kind === "dated"
-			? datedLayout(body, time, axis, choices, dateOrder.order, source)
-			: labelLayout(body, time, axis, dateOrder.order);
 	if ("problem" in layout) {
 		return layout;
 	}

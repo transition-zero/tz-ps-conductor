@@ -1,6 +1,6 @@
 import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { drawnLine, stubChartBox } from "#/test/canvas";
 import { drop } from "#/test/drop";
 import { problemResponse } from "#/test/problem";
@@ -66,6 +66,7 @@ let restoreBox = () => {};
 afterEach(() => {
 	restoreBox();
 	server.events.removeAllListeners("request:start");
+	vi.restoreAllMocks();
 });
 
 async function openLoad(sheetButton: string) {
@@ -381,8 +382,9 @@ test("a time that is not a date and time is refused on the time column", async (
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
-test("a file a spreadsheet saved with US dates loads, and the description says how its dates were read", async () => {
+test("a file a spreadsheet saved with US dates loads in a US browser, and the description says how its dates were read", async () => {
 	// Arrange
+	vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
 	arrangeSeries({ version: "v-9", timesteps: HOURS });
 	const writes = captureWrites();
 	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");

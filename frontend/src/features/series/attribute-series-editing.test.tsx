@@ -1,7 +1,7 @@
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	forgetLoadedDrafts,
 	readSeriesDraft,
@@ -771,6 +771,65 @@ test("Paste in the range tools writes the clipboard's cells from the selected on
 	);
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4");
 	expect(screen.getByText("4 cells edited")).toBeInTheDocument();
+});
+
+test("Paste writes where the selection was when it was clicked, though the clipboard answers after the selection moves", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	let answer = (_text: string) => {};
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(
+		new Promise((resolve) => {
+			answer = resolve;
+		}),
+	);
+	await user.click(await cell(0, "ES1-solar"));
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+			"button",
+			{ name: "Paste" },
+		),
+	);
+
+	// Act
+	await user.click(await cell(2, "ES1-solar"));
+	answer("0.9");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.9"),
+	);
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
+});
+
+test("Paste the browser refuses to read the clipboard for says to use the keyboard instead", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	vi.spyOn(navigator.clipboard, "readText").mockRejectedValue(
+		new DOMException("Read permission denied.", "NotAllowedError"),
+	);
+	await user.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+			"button",
+			{ name: "Paste" },
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^Could not read the clipboard\. Press .*V in the grid\.$/,
+		),
+	).toBeInTheDocument();
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 });
 
 test("a paste from Excel fills the cells from the focused one down and right", async () => {

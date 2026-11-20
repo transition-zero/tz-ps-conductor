@@ -207,6 +207,7 @@ test("an output opens in the set view with its holders' page read from the serve
 	);
 	expect(screen.getByRole("button", { name: /^Download CSV/ })).toBeEnabled();
 	for (const name of [
+		"Paste",
 		"Fill down",
 		"Set selected cells",
 		"Undo",
@@ -215,6 +216,7 @@ test("an output opens in the set view with its holders' page read from the serve
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
+	expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
 	expect(reads.results).toEqual([]);
 	expect(reads.pages).toEqual([
 		{ version: "v-10", components: ["ES1-solar", "ES1-ccgt"] },

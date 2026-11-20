@@ -155,7 +155,7 @@ def _create_columns(
     component_names: Sequence[str],
     keeps_empty_columns: bool,
 ) -> tuple[str, ...]:
-    """Answers the columns, in order, each name once."""
+    """Without ``keeps_empty_columns``, a name that holds no series is left out."""
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)

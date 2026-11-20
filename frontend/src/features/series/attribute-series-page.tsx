@@ -553,8 +553,8 @@ function SeriesSetRows({
 	);
 	const matchedDrafted = useMemo(
 		() =>
-			matched.map((row) => row.name).filter((name) => draftHeld.includes(name)),
-		[matched, draftHeld],
+			matched.map((row) => row.name).filter((name) => createdNames.has(name)),
+		[matched, createdNames],
 	);
 	const noun = typeLabel(type);
 	return (

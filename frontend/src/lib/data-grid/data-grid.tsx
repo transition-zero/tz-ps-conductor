@@ -53,7 +53,12 @@ import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
 import { useDoubleClickCaret } from "./double-click-caret";
 import type { EditorContext } from "./editor";
-import { type GridCell, type PastedCell, pastedCells } from "./paste";
+import {
+	type GridCell,
+	type PastedCell,
+	type PasteTarget,
+	pastedCells,
+} from "./paste";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 import { type CellRange, useCellRange } from "./use-cell-range";
@@ -74,7 +79,6 @@ export const COMMAND =
 		? "⌘"
 		: "Ctrl+";
 
-// For a page's own toolbar; the range stays the wrapper's.
 export interface DataGridHandle {
 	copy: (headers: boolean) => void;
 	paste: () => Promise<void>;
@@ -349,21 +353,20 @@ export function DataGrid<TRow>({
 		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
-	// Answers whether the grid had a cell to paste into.
-	const pasteText = (text: string): boolean => {
-		const target = range.pasteTarget();
-		if (onPaste === undefined || target === undefined) {
-			return false;
-		}
+	const pasteInto = (target: PasteTarget, text: string) => {
 		const { cells, dropped } = pastedCells(text, target);
-		onPaste(cells);
+		onPaste?.(cells);
 		if (dropped > 0) {
 			toast(`${plural(dropped, "pasted cell")} past the grid's edge left out.`);
 		}
-		return true;
 	};
 	// Reading the clipboard needs the browser's permission, which a key press does not.
+	// The target is taken before the read, so a selection made while it waits is not it.
 	const pasteClipboard = async () => {
+		const target = range.pasteTarget();
+		if (onPaste === undefined || target === undefined) {
+			return;
+		}
 		let text: string;
 		try {
 			text = await navigator.clipboard.readText();
@@ -373,7 +376,7 @@ export function DataGrid<TRow>({
 			);
 			return;
 		}
-		pasteText(text);
+		pasteInto(target, text);
 	};
 	useImperativeHandle(handle, () => ({
 		copy: range.copy,
@@ -549,11 +552,13 @@ export function DataGrid<TRow>({
 			onPaste={
 				onPaste &&
 				((event) => {
+					const target = range.pasteTarget();
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (!typing && pasteText(event.clipboardData.getData("text/plain"))) {
+					if (target !== undefined && !typing) {
 						event.preventDefault();
+						pasteInto(target, event.clipboardData.getData("text/plain"));
 					}
 				})
 			}

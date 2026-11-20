@@ -145,6 +145,7 @@ Feature: Reading the output series a solve wrote
   Scenario: The output CSV gives no column to a component that holds no output series
     Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
+    And the network also holds generator "idle" on bus "zone_1"
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the output CSV of generators "gas, idle" p is downloaded at the current version

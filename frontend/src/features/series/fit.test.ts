@@ -1,7 +1,14 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseCsv } from "./csv";
-import { type FitChoices, fitSummary, fitTable, readAxis } from "./fit";
+import {
+	type FitChoices,
+	fitSummary,
+	fitTable,
+	readAxis,
+	readSeriesTable,
+	tableHeaders,
+} from "./fit";
 
 function hours(start: string, count: number, stepHours = 1): string[] {
 	const from = Date.parse(`${start}Z`);
@@ -420,7 +427,7 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 			note: "Dates are read as day/month/year.",
 		},
 		{
-			name: "a 12-hour time with AM or PM reads",
+			name: "a 12-hour time reads 12 AM as midnight",
 			times: ["1/12/2030 12:00 AM", "1/13/2030 12:00 AM", "1/14/2030 12:00 AM"],
 			language: "en-US",
 			note: "Dates are read as month/day/year.",
@@ -473,6 +480,84 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 			expect(fitSummary(fit, column)).toContain(`Dates are read as ${note}.`);
 		},
 	);
+
+	test("a PM time reads in the afternoon", () => {
+		// Arrange
+		vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+		const table = parseCsv(
+			csv([
+				["1/12/2030 1:00 PM", "1"],
+				["1/12/2030 2:00 PM", "2"],
+			]),
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-12T13:00", 2)),
+			HOLD,
+		);
+
+		// Assert
+		expect(valuesOf(fit).values).toEqual([1, 2]);
+	});
+
+	test("a row whose day and month are both above 12 is not a date", () => {
+		// Act
+		const fit = fitDates([
+			"12/01/2030 00:00",
+			"13/13/2030 00:00",
+			"14/01/2030 00:00",
+		]);
+
+		// Assert
+		expect(fit).toEqual({
+			problem: expect.stringContaining(
+				"Row 3's time 13/13/2030 00:00 is not a date and time.",
+			),
+		});
+	});
+
+	test("a network whose labels look like dates in both orders matches them exactly", () => {
+		// Arrange
+		const table = parseCsv(
+			csv([
+				["13/01/2030", "1"],
+				["01/14/2030", "2"],
+			]),
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(["13/01/2030", "01/14/2030"]),
+			HOLD,
+		);
+
+		// Assert
+		expect(valuesOf(fit).values).toEqual([1, 2]);
+	});
+
+	test("a header naming a column with a date-shaped name is still the header", () => {
+		// Act
+		const table = readSeriesTable(
+			"timestep,01/02/2030,gas\n2030-01-01T00:00,1,2",
+		);
+
+		// Assert
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+		expect(tableHeaders(table)).toEqual(["timestep", "01/02/2030", "gas"]);
+	});
 
 	test("a file with a day first in one row and a month first in another is refused", () => {
 		// Act
