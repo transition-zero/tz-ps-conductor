@@ -1375,7 +1375,7 @@ test("a version route named other than by its id keeps the inspector open, and a
 	);
 });
 
-test("an inspector's rows at a fixed version never go stale", async () => {
+test("an inspector's rows at a fixed version never go stale and are never dropped from the cache", async () => {
 	// Arrange
 	const { queryClient } = await openMap();
 
@@ -1390,4 +1390,5 @@ test("an inspector's rows at a fixed version never go stale", async () => {
 		predicate: (query) => String(query.queryKey[0]).includes("/components/"),
 	});
 	expect(rows?.options).toHaveProperty("staleTime", "static");
+	expect(rows?.options).toHaveProperty("gcTime", Number.POSITIVE_INFINITY);
 });

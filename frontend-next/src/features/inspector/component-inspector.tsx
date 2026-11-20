@@ -130,6 +130,7 @@ export function ComponentInspectorPanel({
 			version: target.version,
 		}),
 		staleTime: "static",
+		gcTime: Number.POSITIVE_INFINITY,
 	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
