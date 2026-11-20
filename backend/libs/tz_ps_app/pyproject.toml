@@ -14,6 +14,14 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
+[project.optional-dependencies]
+# scripts/serve.sh syncs this package alone and names each extra it installs, so these
+# pass tz-ps-http's through; pypsa and git repeat what the dependencies above install.
+calliope = ["tz-ps-http[calliope]"]
+git = ["tz-ps-http[git]"]
+postgresql = ["tz-ps-http[postgresql]"]
+pypsa = ["tz-ps-http[pypsa]"]
+
 [project.scripts]
 tz-ps-conductor = "tz_ps_app.__main__:main"
 

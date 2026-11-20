@@ -3669,6 +3669,20 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+calliope = [
+    { name = "tz-ps-http", extra = ["calliope"] },
+]
+git = [
+    { name = "tz-ps-http", extra = ["git"] },
+]
+postgresql = [
+    { name = "tz-ps-http", extra = ["postgresql"] },
+]
+pypsa = [
+    { name = "tz-ps-http", extra = ["pypsa"] },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "tz-ps-ports" },
@@ -3682,11 +3696,16 @@ requires-dist = [
     { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
     { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
+    { name = "tz-ps-http", extras = ["calliope"], marker = "extra == 'calliope'", editable = "libs/tz_ps_http" },
+    { name = "tz-ps-http", extras = ["git"], marker = "extra == 'git'", editable = "libs/tz_ps_http" },
+    { name = "tz-ps-http", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "libs/tz_ps_http" },
+    { name = "tz-ps-http", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-mcp", editable = "libs/tz_ps_mcp" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
+provides-extras = ["calliope", "git", "postgresql", "pypsa"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -4181,7 +4200,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]

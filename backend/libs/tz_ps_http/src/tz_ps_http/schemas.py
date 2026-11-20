@@ -760,6 +760,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    mcp_server: Capability
 
 
 class NewerRelease(BaseModel):

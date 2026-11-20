@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,8 +43,26 @@ def test_mcp_answers_on_its_path_and_leaves_the_api_in_place() -> None:
 def test_mcp_is_absent_from_an_app_that_does_not_serve_it() -> None:
     with TestClient(build_app(), base_url=_LOOPBACK) as client:
         response = client.post("/api/mcp", json=_INITIALIZE, headers={"accept": _ACCEPT})
+        capabilities = client.get("/api/capabilities")
 
     assert response.status_code == 404
+    mcp_server = capabilities.json()["mcp_server"]
+    assert mcp_server["is_available"] is False
+    assert mcp_server["reason"] == "configured"
+
+
+def test_mcp_is_available_when_the_app_serves_it() -> None:
+    with TestClient(build_app(serves_mcp=True), base_url=_LOOPBACK) as client:
+        capabilities = client.get("/api/capabilities")
+
+    assert capabilities.json()["mcp_server"]["is_available"] is True
+
+
+def test_a_loopback_request_without_a_port_is_accepted() -> None:
+    with TestClient(build_app(serves_mcp=True), base_url="http://localhost") as client:
+        response = client.post("/api/mcp", json=_INITIALIZE, headers={"accept": _ACCEPT})
+
+    assert response.status_code == 200, response.text
 
 
 def test_a_request_from_a_foreign_origin_is_refused() -> None:
@@ -67,6 +87,36 @@ def test_the_proxy_says_where_it_looked_when_no_conductor_answers(
     # Act
     with pytest.raises(SystemExit) as exited:
         main(["mcp", "--url", f"http://127.0.0.1:{port}"])
+
+    # Assert
+    assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE
+    error = capsys.readouterr().err
+    assert f"http://127.0.0.1:{port}/api/mcp" in error
+    assert "--url" in error
+
+
+def test_the_proxy_refuses_a_port_that_does_not_serve_mcp(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    class _MissingMcp(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MissingMcp)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    # Act
+    try:
+        with pytest.raises(SystemExit) as exited:
+            main(["mcp", "--url", f"http://127.0.0.1:{port}"])
+    finally:
+        server.shutdown()
 
     # Assert
     assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE

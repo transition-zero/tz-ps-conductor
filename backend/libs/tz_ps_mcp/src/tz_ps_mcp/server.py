@@ -14,7 +14,7 @@ from tz_ps_conductor import Project
 SERVER_NAME = "TZ Power System Conductor"
 _INSTRUCTIONS = (
     "Read the projects and networks a modeller keeps in Conductor on this machine. "
-    "Start with list_networks."
+    "Start with list_projects, then list_networks."
 )
 _READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -39,6 +39,17 @@ class NetworkListing(TypedDict):
     projects: list[ListedProject]
 
 
+class ProjectSummary(TypedDict):
+    name: str
+    description: str
+    created_at: str
+    network_count: int
+
+
+class ProjectList(TypedDict):
+    projects: list[ProjectSummary]
+
+
 def build_mcp_server() -> MCPServer:
     server = MCPServer(SERVER_NAME, instructions=_INSTRUCTIONS)
 
@@ -51,7 +62,28 @@ def build_mcp_server() -> MCPServer:
         """
         return {"projects": _list_projects(project, network)}
 
+    @server.tool(annotations=_READ_ONLY)
+    def list_projects() -> ProjectList:
+        """List the projects, with how many networks each holds and none of those networks.
+
+        list_networks lists the networks.
+        """
+        projects = [
+            _build_project_summary(project)
+            for project in sorted(Project.list_projects(), key=lambda project: project.name)
+        ]
+        return {"projects": projects}
+
     return server
+
+
+def _build_project_summary(project: Project) -> ProjectSummary:
+    return {
+        "name": project.name,
+        "description": project.description,
+        "created_at": project.created_at.isoformat(),
+        "network_count": project.record.network_count,
+    }
 
 
 def _list_projects(project_text: str | None, network_text: str | None) -> list[ListedProject]:

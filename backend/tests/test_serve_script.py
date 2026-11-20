@@ -78,21 +78,33 @@ def test_serve_installs_the_git_database_by_default(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra git"
+    assert run.calls[0] == "sync --package tz-ps-app --no-dev --extra pypsa --extra git"
     assert run.config is not None
     assert "warehouse_kind" not in run.config["storage"]
 
 
-def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path: Path) -> None:
+def test_serve_installs_postgresql_and_serves_the_named_database(tmp_path: Path) -> None:
     # Act
     run = _run_serve(tmp_path, {"DATABASE": "postgresql", "WAREHOUSE_URL": _WAREHOUSE_URL})
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+    assert run.calls[0] == "sync --package tz-ps-app --no-dev --extra pypsa --extra postgresql"
     assert run.config is not None
     assert run.config["storage"]["warehouse_kind"] == "POSTGRESQL"
     assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
+
+
+def test_serve_installs_calliope_when_asked(tmp_path: Path) -> None:
+    # Act
+    run = _run_serve(tmp_path, {"CALLIOPE": "1"})
+
+    # Assert
+    assert run.returncode == 0
+    assert (
+        run.calls[0]
+        == "sync --package tz-ps-app --no-dev --extra pypsa --extra git --extra calliope"
+    )
 
 
 def test_serve_refuses_postgresql_with_no_database_to_serve(tmp_path: Path) -> None:
@@ -121,7 +133,7 @@ def test_serve_keeps_a_config_the_caller_set(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 0
-    assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
+    assert run.calls[0] == "sync --package tz-ps-app --no-dev --extra pypsa --extra postgresql"
     assert run.config == config
 
 
@@ -132,7 +144,7 @@ def test_serve_keeps_the_locked_solver_unless_asked(tmp_path: Path) -> None:
     # Assert
     assert run.returncode == 0
     assert not any("tz-highspy" in call for call in run.calls)
-    assert run.calls[-1] == "run --no-sync tz-ps-http"
+    assert run.calls[-1] == "run --no-sync tz-ps-conductor serve --no-open"
 
 
 @pytest.mark.parametrize("calliope", ["", "1"])
@@ -181,7 +193,7 @@ def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> Non
     assert "tz-highspy" in install.split()
     assert "tz-highspy-extras" in install.split()
     assert not any("==" in part for part in install.split())
-    assert run.calls[-1] == "run --no-sync tz-ps-http"
+    assert run.calls[-1] == "run --no-sync tz-ps-conductor serve --no-open"
 
 
 def test_serve_refuses_a_database_it_does_not_know(tmp_path: Path) -> None:
@@ -198,11 +210,11 @@ def _normalise_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _read_extra_requirements(distribution: str, extra: str) -> set[str]:
+def _read_base_requirements(distribution: str) -> set[str]:
     found = set()
     for requirement in importlib.metadata.requires(distribution) or ():
         name, _, marker = requirement.partition(";")
-        if extra in _EXTRA_MARKER.findall(marker):
+        if not _EXTRA_MARKER.findall(marker):
             found.add(_normalise_name(name.split("[")[0].strip()))
     return found
 
@@ -217,13 +229,12 @@ def _read_demo_data_distributions() -> set[str]:
 
 def test_the_serve_install_carries_a_demo_data_package(tmp_path: Path) -> None:
     """The start-up writes the demo project only when an installed package announces it, and
-    `make serve` installs tz-ps-http with its pypsa extra and nothing else."""
+    `make serve` installs tz-ps-app with its pypsa extra."""
     # Act
     run = _run_serve(tmp_path, {})
 
     # Assert
-    assert "--package tz-ps-http" in run.calls[0]
-    assert "--extra pypsa" in run.calls[0]
+    assert run.calls[0] == "sync --package tz-ps-app --no-dev --extra pypsa --extra git"
     announced = _read_demo_data_distributions()
     assert announced, f"no installed package announces {DEMO_DATA_ENTRY_POINT_GROUP}"
-    assert announced & _read_extra_requirements("tz-ps-http", "pypsa")
+    assert announced & _read_base_requirements("tz-ps-app")

@@ -6,9 +6,8 @@ requires-python = ">=3.13,<3.15"
 dependencies = [
     "tz-ps-conductor-backend",
     "tz-ps-models",
-    # v2 is the line whose server class is MCPServer. The final range is pinned when
-    # the MCP work is complete.
-    "mcp>=2.3,<3",
+    # v2 is the line whose server class is MCPServer. 2.3.0 is the version the tests ran on.
+    "mcp==2.3.0",
 ]
 
 [dependency-groups]

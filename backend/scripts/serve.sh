@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install the workspace and start the HTTP API outside Docker.
+# Install the workspace and start `tz-ps-conductor serve` outside Docker. It serves the API,
+# and /api/mcp too when the config's mcp.enabled is true.
 set -euo pipefail
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -11,7 +12,7 @@ fi
 # Run from the backend workspace root regardless of where the script is invoked.
 cd "$(dirname "$0")/.."
 
-# The warehouse's database, and the only one installed: git (the default) or postgresql.
+# The warehouse's database: git (the default) or postgresql. tz-ps-app always installs git.
 database="${DATABASE:-git}"
 case "$database" in
   git | postgresql) ;;
@@ -36,11 +37,11 @@ if [[ -z "${TZ_PS_CONDUCTOR_CONFIG:-}" ]]; then
   export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {$storage}}"
 fi
 
-# --package selects the API member; its pypsa extra adds the solver, and the database's
-# extra its driver. Calliope is opt-in (`CALLIOPE=1`): its extra adds the Calliope framework.
-# uv's sync is exact, so a run without the extra uninstalls tz-ps-calliope and its framework
-# entry point is not found. The DBOS runtime is a core dependency. --no-dev, because the
-# member's test packages install both databases.
+# --package selects the app member; its pypsa extra adds the solver and the demo data, and
+# the database's extra its driver. Calliope is opt-in (`CALLIOPE=1`): its
+# extra adds the Calliope framework. uv's sync is exact, so a run without the extra
+# uninstalls tz-ps-calliope and its framework entry point is not found. The DBOS runtime is a
+# core dependency. --no-dev, because the member's test packages install both databases.
 # tz-highspy and tz-highspy-extras write the same files as highspy and highspy-extras, so
 # the sync that removes them deletes those files and keeps the locked wheels' metadata.
 # Without the reinstall, uv takes the locked wheels as installed and HiGHS is gone.
@@ -51,12 +52,14 @@ if [[ "${TZ_HIGHSPY:-}" != "1" ]] &&
   compgen -G "$venv/lib/python*/site-packages/tz_highspy*.dist-info" >/dev/null; then
   locked_highs=(--reinstall-package highspy --reinstall-package highspy-extras)
 fi
+# Each extra is spelled out on the line, because tests/test_import_contracts.py reads these
+# lines to check that every framework is installed.
 # bash 3.2, macOS's, refuses an empty array under `set -u` without the `+` form.
 if [[ "${CALLIOPE:-}" == "1" ]]; then
-  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra calliope \
+  uv sync --package tz-ps-app --no-dev --extra pypsa --extra "$database" --extra calliope \
     ${locked_highs[@]+"${locked_highs[@]}"}
 else
-  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" \
+  uv sync --package tz-ps-app --no-dev --extra pypsa --extra "$database" \
     ${locked_highs[@]+"${locked_highs[@]}"}
 fi
 # After the sync. The sync is exact, so it removes these wheels. The username has to be
@@ -73,5 +76,6 @@ if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
     tz-highspy tz-highspy-extras
 fi
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
-# without the extras.
-exec uv run --no-sync tz-ps-http
+# without the extras. --no-open, because the dev frontends serve the app. No --root or
+# --port: serve refuses them while TZ_PS_CONDUCTOR_CONFIG is set, and it always is here.
+exec uv run --no-sync tz-ps-conductor serve --no-open

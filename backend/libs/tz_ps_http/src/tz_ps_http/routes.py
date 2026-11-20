@@ -257,8 +257,8 @@ def get_object_store_dependency() -> ObjectStore:
     return get_object_store()
 
 
-def build_capabilities_dependency() -> Capabilities:
-    return build_capabilities()
+def build_capabilities_dependency(request: Request) -> Capabilities:
+    return build_capabilities(serves_mcp=bool(getattr(request.app.state, "serves_mcp", False)))
 
 
 def read_max_import_bytes() -> int:

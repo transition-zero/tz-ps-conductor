@@ -18,19 +18,23 @@ def _save_network(project: Project, name: str, timesteps: list[str]) -> None:
 
 
 def _call_list_networks(**arguments: str) -> Any:
+    return _call_tool("list_networks", **arguments)
+
+
+def _call_tool(name: str, **arguments: str) -> Any:
     async def call() -> Any:
         async with Client(build_mcp_server()) as client:
-            result = await client.call_tool("list_networks", arguments)
+            result = await client.call_tool(name, arguments)
             assert not result.is_error, result.content
             return result.structured_content
 
     return anyio.run(call)
 
 
-def _list_tools() -> list[Any]:
-    async def read() -> list[Any]:
+def _list_tools() -> dict[str, Any]:
+    async def read() -> dict[str, Any]:
         async with Client(build_mcp_server()) as client:
-            return list((await client.list_tools()).tools)
+            return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     return anyio.run(read)
 
@@ -71,9 +75,32 @@ def test_list_networks_keeps_the_names_that_hold_the_text_in_any_case() -> None:
     assert [network["name"] for network in listing["projects"][0]["networks"]] == ["Zonal-2030"]
 
 
-def test_list_networks_is_read_only_and_publishes_its_output_shape() -> None:
-    [tool] = _list_tools()
+def test_list_projects_answers_every_project_without_its_networks() -> None:
+    # Arrange
+    britain = Project.create("gb", "Great Britain")
+    Project.create("fr")
+    _save_network(britain, "zonal", ["t1"])
 
-    assert tool.name == "list_networks"
+    # Act
+    listing = _call_tool("list_projects")
+
+    # Assert
+    assert [project["name"] for project in listing["projects"]] == ["fr", "gb"]
+    assert listing["projects"][1]["description"] == "Great Britain"
+    assert listing["projects"][1]["network_count"] == 1
+    assert listing["projects"][0]["network_count"] == 0
+    assert "networks" not in listing["projects"][1]
+
+
+def test_list_projects_is_read_only_and_publishes_its_output_shape() -> None:
+    tool = _list_tools()["list_projects"]
+
+    assert tool.annotations.read_only_hint is True
+    assert tool.output_schema["properties"]["projects"]["type"] == "array"
+
+
+def test_list_networks_is_read_only_and_publishes_its_output_shape() -> None:
+    tool = _list_tools()["list_networks"]
+
     assert tool.annotations.read_only_hint is True
     assert tool.output_schema["properties"]["projects"]["type"] == "array"

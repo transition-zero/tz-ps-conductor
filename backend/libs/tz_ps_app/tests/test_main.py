@@ -30,6 +30,8 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
+from tz_ps_http.config import HttpServerConfig
+from tz_ps_mcp import McpConfig
 from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
@@ -49,6 +51,54 @@ def _unset_config_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     # Set before it is deleted, so the teardown also removes what configure_run writes.
     monkeypatch.setenv(ENV_VAR, "")
     monkeypatch.delenv(ENV_VAR)
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    http = HttpServerConfig()
+    mcp_config = McpConfig(enabled=False)
+    seen: list[object] = []
+
+    def get_config(config_type: type[object]) -> object:
+        if config_type is HttpServerConfig:
+            return http
+        if config_type is McpConfig:
+            return mcp_config
+        raise AssertionError(config_type)
+
+    def capture(*, allowed_origins: object, serves_mcp: object) -> None:
+        seen.append(serves_mcp)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(app_main, "get_config", get_config)
+    monkeypatch.setattr(app_main, "start_root_lock", lambda: None)
+    monkeypatch.setattr(app_main, "build_app", capture)
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        main(["serve", "--no-open"])
+
+    # Assert
+    assert seen[-1] is False
+
+    # Act
+    mcp_config.enabled = True
+    with pytest.raises(RuntimeError, match="stop"):
+        main(["serve", "--no-open"])
+
+    # Assert
+    assert seen[-1] is True
+
+    # Act
+    http.host = "0.0.0.0"
+    with pytest.raises(RuntimeError, match="stop"):
+        main(["serve", "--no-open"])
+
+    # Assert
+    assert seen[-1] is False
 
 
 def test_serve_accepts_its_options(tmp_path: Path) -> None:

@@ -51,6 +51,7 @@ function capabilities(networkHistory: boolean) {
 		network_history: capability,
 		run_measures: capability,
 		network_files: { ...capability, formats: [] },
+		mcp_server: capability,
 	});
 }
 

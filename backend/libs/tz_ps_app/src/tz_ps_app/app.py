@@ -45,6 +45,7 @@ def build_app(
     *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
 ) -> FastAPI:
     app = build_api_app(allowed_origins=allowed_origins)
+    app.state.serves_mcp = serves_mcp
     if serves_mcp:
         _add_mcp(app)
     static = static_dir or _build_packaged_static_dir()

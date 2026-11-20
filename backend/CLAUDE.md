@@ -77,7 +77,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install `tz-ps-app` (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and run `tz-ps-conductor serve --no-open` outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -199,9 +199,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tz_ps_datawarehouse.warehouses`.
 - **The demo project a start-up writes lives in a package the `pypsa` extra of
   `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
-  entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
-  tz-ps-http --no-dev`, which uninstalls `tz-ps-app`, so `make serve` would then write no
-  demo project (owner, 2026-11-19).
+  entry point. It does not live in `tz-ps-app`, so an install of `tz-ps-http` with that extra
+  writes the demo project too (owner, 2026-11-19).
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the

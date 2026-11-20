@@ -46,6 +46,7 @@ class Capabilities:
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    mcp_server: Capability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -80,6 +81,20 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
         CapabilityReason.STORAGE_KEEPS_NO_MEASURES,
         "This storage does not keep the measures a run computes. Set "
         "storage.warehouse_kind to GIT or NON_VERSIONED to keep them.",
+    )
+
+
+def build_mcp_server(serves_mcp: bool) -> Capability:
+    if serves_mcp:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server serves MCP at /api/mcp.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.CONFIGURED,
+        "This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
     )
 
 

@@ -65,4 +65,6 @@ export interface Capabilities {
   run_measures: Capability;
   /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
   network_files: NetworkFilesCapability;
+  /** Whether this server mounts an MCP endpoint at `/api/mcp`. It does so only when `mcp.enabled` is true and the server listens on a loopback host. When it does not, `is_available` is false and `reason` is `configured`. */
+  mcp_server: Capability;
 }

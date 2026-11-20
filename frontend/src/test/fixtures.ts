@@ -948,6 +948,12 @@ export function capabilities(
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),
+		mcp_server: {
+			is_available: false,
+			reason: "configured",
+			detail:
+				"This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
+		},
 	};
 }
 
