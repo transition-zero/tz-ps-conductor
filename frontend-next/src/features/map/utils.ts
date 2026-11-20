@@ -15,6 +15,8 @@ import {
 	GLYPH_HALO,
 	GLYPH_PX,
 	MAP_FONT,
+	MAP_FONT_BOLD,
+	MAP_FONT_BOLD_FACES,
 	MAP_FONT_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
@@ -492,7 +494,11 @@ export function quietBasemap(
 ): StyleSpecification {
 	return {
 		...style,
-		"font-faces": { ...style["font-faces"], [MAP_FONT]: MAP_FONT_FACES },
+		"font-faces": {
+			...style["font-faces"],
+			[MAP_FONT]: MAP_FONT_FACES,
+			[MAP_FONT_BOLD]: MAP_FONT_BOLD_FACES,
+		},
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {
 			const from = "source-layer" in layer ? layer["source-layer"] : undefined;
 			if (layer.type === "background")
