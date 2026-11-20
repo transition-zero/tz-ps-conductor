@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
 import { CopyNetworkPicker } from "@/features/networks/copy-network-picker";
 import { ImportNetworkDialog } from "@/features/networks/import-network-dialog";
 import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/_shell")({
 		<ShellFrame>
 			<Outlet />
 			<MakeCopyDialog />
+			<DiscardDraftDialog />
 			<NewBlankNetworkDialog />
 			<CopyNetworkPicker />
 			<ImportNetworkDialog />

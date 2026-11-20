@@ -1,0 +1,62 @@
+import { useLingui } from "@lingui/react/macro";
+import { useCallback } from "react";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
+import { Button } from "@/ui/button";
+import { Undo2Icon } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+const ON_MAC =
+	typeof navigator !== "undefined" &&
+	/Mac|iPhone|iPad/.test(navigator.userAgent);
+
+export function DraftHeaderControls({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const count = useDraftRecord(project, name)?.entries.length ?? 0;
+	const canUndo = useCanUndo(project, name);
+	const undo = useCallback(
+		() => useDraftUndo.getState().undo(project, name),
+		[project, name],
+	);
+	useUndoShortcut(undo, canUndo);
+	return (
+		<>
+			{count > 0 && (
+				<Button
+					variant="ghost"
+					onClick={() => useDiscardDraft.getState().open({ project, name })}
+				>
+					{t`Discard`}
+				</Button>
+			)}
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={t`Undo last edit`}
+							disabled={!canUndo}
+							onClick={undo}
+						/>
+					}
+				>
+					<Undo2Icon strokeWidth={1.75} />
+				</TooltipTrigger>
+				<TooltipContent side="bottom">
+					{t`Undo last edit`}
+					<Kbd>{ON_MAC ? "⌘Z" : "Ctrl+Z"}</Kbd>
+				</TooltipContent>
+			</Tooltip>
+		</>
+	);
+}

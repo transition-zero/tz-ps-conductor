@@ -14,6 +14,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -84,6 +86,7 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
+	const drafted = (useDraftRecord(project, name)?.entries.length ?? 0) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),
@@ -189,6 +192,17 @@ export function NetworkMenu() {
 					{!readOnly && (
 						<>
 							<DropdownMenuSeparator />
+							{drafted && (
+								<DropdownMenuItem
+									variant="destructive"
+									onClick={() =>
+										useDiscardDraft.getState().open({ project, name })
+									}
+								>
+									<Trash2Icon />
+									{t`Discard draft`}
+								</DropdownMenuItem>
+							)}
 							{/* The delete names the network as it is now: a rename landing first
 							    would make it a 404, which reads as already deleted. */}
 							<DropdownMenuItem

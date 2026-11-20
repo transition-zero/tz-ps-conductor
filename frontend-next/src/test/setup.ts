@@ -3,6 +3,8 @@ import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
+import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
+import { clearIndexedDb, installIndexedDb } from "@/test/indexed-db";
 import { server } from "@/test/server";
 import "@/test/zustand";
 
@@ -50,14 +52,18 @@ Element.prototype.getAnimations ??= () => [];
 window.scrollTo = () => {};
 
 configureGridForTests();
+installIndexedDb();
 
 beforeAll(async () => {
 	await registerGridModules();
 });
 
-afterEach(() => {
+afterEach(async () => {
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();
+	await draftsSettled();
+	clearIndexedDb();
+	forgetLoadedDrafts();
 	document.documentElement.className = "";
 });

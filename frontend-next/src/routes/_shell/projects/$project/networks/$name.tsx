@@ -1,5 +1,6 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { loadDraft } from "@/features/drafts/store";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -18,6 +19,7 @@ export const Route = createFileRoute(
 			throw error;
 		}
 	},
+	loader: ({ params }) => loadDraft(params.project, params.name),
 	component: NetworkLayout,
 });
 

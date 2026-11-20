@@ -1,0 +1,33 @@
+import { useEffect } from "react";
+
+// Cmd+Z on a Mac, Ctrl+Z elsewhere. It stands aside in a text field, where the
+// browser's own undo wins, for Shift (redo, which drafts lack), and for a key another
+// handler took: the check runs in a microtask, after every listener for the key.
+export function useUndoShortcut(onUndo: () => void, enabled: boolean): void {
+	useEffect(() => {
+		if (!enabled) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (
+				!(event.metaKey || event.ctrlKey) ||
+				event.shiftKey ||
+				event.altKey ||
+				event.key.toLowerCase() !== "z"
+			)
+				return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target &&
+				(target.tagName === "INPUT" ||
+					target.tagName === "TEXTAREA" ||
+					target.tagName === "SELECT" ||
+					target.isContentEditable)
+			)
+				return;
+			queueMicrotask(() => {
+				if (!event.defaultPrevented) onUndo();
+			});
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onUndo, enabled]);
+}
