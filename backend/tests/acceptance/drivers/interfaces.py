@@ -1536,6 +1536,29 @@ class RunDriver(Protocol):
 
     def confirm_constraint_binding(self, name: str) -> None: ...
 
+    def confirm_constraint_not_binding(self, name: str) -> None: ...
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        """The constraint has one row, and its dual is a finite number."""
+        ...
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None: ...
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        """The value is above 0, and the slack is ``bound`` less the value."""
+        ...
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None: ...
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        """The constraint has a row per snapshot, binds in ``binding`` of them, and has a
+        finite dual in each."""
+        ...
+
+    def confirm_constraint_without_cells(self, name: str) -> None: ...
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
@@ -1627,6 +1650,29 @@ class RunDriver(Protocol):
         ...
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None: ...
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        """The row of ``component`` totals the value the solve reported for ``output``, a
+        component type, a component and an attribute that holds one value."""
+        ...
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        """The one row totals the run's objective."""
+        ...
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        """The query has one group for each of ``groups``, in any order, and no other."""
+        ...
 
     def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
         """``name`` works out to no value, and ``problem`` is its problem."""
