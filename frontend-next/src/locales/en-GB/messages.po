@@ -177,7 +177,7 @@ msgstr "{0} MVA"
 
 #. placeholder {0}: i18n.number(Math.round(mw))
 #. placeholder {0}: number(branch.capacity)
-#. placeholder {0}: number(detail?.load ?? 0)
+#. placeholder {0}: number(mw)
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} MW"

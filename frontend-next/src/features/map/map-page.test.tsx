@@ -1983,6 +1983,7 @@ const UNSET = networkMap({
 		})),
 	],
 	loads: [
+		{ name: "plant", bus: "North", p_set: 1500 },
 		{ name: "export", bus: "South", p_set: -20 },
 		{ name: "power", bus: "Twin", p_set: 30 },
 		{ name: "heat", bus: "Twin heat", p_set: 12 },
@@ -2060,10 +2061,15 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 
 	// Act
 	await hover("markers", marker("South", "generator"));
+	const big = tooltip().getByText("big").nextSibling?.textContent;
+	const small = tooltip().getByText("small").nextSibling?.textContent;
+	await hover("buses", named("buses", "North"));
 
 	// Assert
-	expect(tooltip().getByText("big").nextSibling).toHaveTextContent("1 GW");
-	expect(tooltip().getByText("small").nextSibling).toHaveTextContent("1 MW");
+	expect([big, small]).toEqual(["1 GW", "1 MW"]);
+	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
+		"1.5 GW",
+	);
 });
 
 test("the tooltip is no wider than the room its placement keeps", async () => {

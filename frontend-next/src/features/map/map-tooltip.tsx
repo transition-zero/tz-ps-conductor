@@ -101,7 +101,7 @@ export function MapTooltip({
 				[t`Voltage`, t`${number(detail?.vNom ?? 0, 2)} kV`],
 			);
 			if (Math.abs(detail?.load ?? 0) >= LOAD_SHOWN_MW)
-				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
+				rows.push([t`Avg load`, power(detail?.load ?? 0)]);
 			parts = ranked(detail?.mix);
 		}
 	} else if (hover.layer === "branch-hits" || hover.layer === "link-hits") {
