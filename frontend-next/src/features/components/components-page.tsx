@@ -230,10 +230,7 @@ export function ComponentsPageCard({
 					),
 		[description.data, fields, rows.data?.outputs],
 	);
-	const [resultsShown, showResults] = useResultsShown(
-		`${project}/${name}/${version ?? ""}/${type}`,
-		solved,
-	);
+	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputs.series, ...series }),
@@ -248,8 +245,13 @@ export function ComponentsPageCard({
 	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, items, series);
-		return new Set([...inputs, ...defaultOutputs(withResults, inputs)]);
-	}, [fields, withResults, items, series]);
+		return description.data === undefined
+			? inputs
+			: new Set([
+					...inputs,
+					...defaultOutputs(description.data, withResults, inputs),
+				]);
+	}, [description.data, fields, withResults, items, series]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -272,6 +274,7 @@ export function ComponentsPageCard({
 		defaults,
 		pinned,
 		outputNames,
+		resultsShown,
 	);
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
@@ -370,7 +373,11 @@ export function ComponentsPageCard({
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
 					{withResults.length > fields.length && (
-						<ResultsSwitch shown={resultsShown} onChange={showResults} />
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={!loaded}
+							onChange={showResults}
+						/>
 					)}
 					<ColumnChooser
 						fields={listed}

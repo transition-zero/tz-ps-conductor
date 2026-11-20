@@ -215,3 +215,22 @@ test("an earlier version that holds a solve shows its outputs under Results on, 
 	).toHaveTextContent("1,300");
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
+
+test("a history read after newer versions landed still names the last solve before the rows' version", async () => {
+	// Arrange
+	arrangeBanner({
+		versions: [
+			version("v5", 5, "succeeded"),
+			version("v7", 7, "not_run"),
+			version("v8", 8, "succeeded"),
+		],
+	});
+
+	// Act
+	await show();
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Results are for v5, the last version solved. v7 has not been solved.",
+	);
+});

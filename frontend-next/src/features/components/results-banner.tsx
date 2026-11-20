@@ -31,16 +31,13 @@ export function ResultsBanner({
 		enabled: looking,
 	});
 	const items = versions.data?.items ?? [];
+	const at = items.findIndex((each) => each.version_id === current);
+	const currentVersion = items[at];
 	const solvedVersion = items
+		.slice(0, Math.max(at, 0))
 		.filter((each) => each.status === "succeeded")
 		.at(-1);
-	const currentVersion = items.find((each) => each.version_id === current);
-	if (
-		!looking ||
-		solvedVersion === undefined ||
-		currentVersion === undefined ||
-		solvedVersion.version_id === current
-	) {
+	if (!looking || currentVersion === undefined || solvedVersion === undefined) {
 		return null;
 	}
 	const solvedNumber = i18n.number(solvedVersion.version_number);
