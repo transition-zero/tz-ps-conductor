@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	renderWithQuery,
@@ -96,6 +97,25 @@ async function highlighted(): Promise<CellRange | undefined> {
 }
 
 describe("selecting", () => {
+	test("a drag held below the grid's last visible row goes on down the rows", async () => {
+		// Arrange
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 10 });
+
+		// Act
+		fireEvent.mouseMove(window, { clientY: 500 });
+
+		// Assert
+		await waitFor(async () =>
+			expect(await highlighted()).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["name"],
+			}),
+		);
+		fireEvent.mouseUp(window);
+	});
+
 	test("Shift+click selects the rectangle between two cells, in the order the grid shows them", async () => {
 		// Arrange
 		const user = userEvent.setup();

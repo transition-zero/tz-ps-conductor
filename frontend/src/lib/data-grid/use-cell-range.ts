@@ -45,6 +45,9 @@ function takesRange(column: Column): boolean {
 	);
 }
 
+// Pixels inside the viewport's edge where a held drag starts to scroll.
+const SCROLL_EDGE = 16;
+
 function rangeColumnIds(api: GridApi | undefined): string[] {
 	return (
 		api
@@ -201,6 +204,10 @@ export function useCellRange<TRow>({
 	const dragging = useRef(false);
 
 	return useMemo(() => {
+		let attached: HTMLElement | undefined;
+		let pointerY: number | undefined;
+		let frame: number | undefined;
+
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
@@ -304,6 +311,47 @@ export function useCellRange<TRow>({
 
 		function onMouseUp() {
 			dragging.current = false;
+			pointerY = undefined;
+		}
+
+		// A drag held at or past the viewport's top or bottom edge goes on along the rows,
+		// faster the further past it the pointer is, so it reaches rows not yet shown.
+		function onWindowMouseMove(event: MouseEvent) {
+			if (!dragging.current) {
+				return;
+			}
+			pointerY = event.clientY;
+			if (frame === undefined) {
+				frame = requestAnimationFrame(scrollWhileHeld);
+			}
+		}
+
+		function scrollWhileHeld() {
+			frame = undefined;
+			const grid = api();
+			const viewport = attached?.querySelector(".ag-grid-viewport");
+			if (
+				!dragging.current ||
+				pointerY === undefined ||
+				grid === undefined ||
+				!(viewport instanceof HTMLElement)
+			) {
+				return;
+			}
+			const { top, bottom } = viewport.getBoundingClientRect();
+			const past =
+				pointerY > bottom - SCROLL_EDGE
+					? pointerY - (bottom - SCROLL_EDGE)
+					: pointerY < top + SCROLL_EDGE
+						? pointerY - (top + SCROLL_EDGE)
+						: 0;
+			if (past === 0) {
+				return;
+			}
+			const rows =
+				Math.sign(past) * (1 + Math.floor(Math.abs(past) / SCROLL_EDGE));
+			extendBy(grid, { rows, cols: 0 });
+			frame = requestAnimationFrame(scrollWhileHeld);
 		}
 
 		// Off the range's columns the event stops here, so the menu around the grid
@@ -511,12 +559,20 @@ export function useCellRange<TRow>({
 				element.addEventListener("keydown", onKeyDown, true);
 				element.addEventListener("contextmenu", onContextMenu);
 				window.addEventListener("mouseup", onMouseUp);
+				window.addEventListener("mousemove", onWindowMouseMove);
+				attached = element;
 				return () => {
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
 					element.removeEventListener("contextmenu", onContextMenu);
 					window.removeEventListener("mouseup", onMouseUp);
+					window.removeEventListener("mousemove", onWindowMouseMove);
+					if (frame !== undefined) {
+						cancelAnimationFrame(frame);
+						frame = undefined;
+					}
+					attached = undefined;
 				};
 			},
 		};
