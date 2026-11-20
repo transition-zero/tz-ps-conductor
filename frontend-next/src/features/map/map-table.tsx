@@ -19,6 +19,7 @@ import {
 	type DataGridColumn,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { TooltipButton } from "@/components/tooltip-button";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useShownValue } from "@/features/inspector/use-shown-value";
 import {
@@ -52,6 +53,7 @@ import {
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
@@ -96,10 +98,13 @@ function MapTableActions({ data }: DataGridCellProps<ComponentBody>) {
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
-					<Button
+					<TooltipButton
 						variant="ghost"
 						size="icon-xs"
+						label={t`Row actions`}
 						aria-label={t`${data.name} row actions`}
+						side="left"
+						container={actions.container}
 						className="text-muted-foreground opacity-40 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
 					/>
 				}
@@ -368,37 +373,50 @@ export function MapTable({
 				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
-							<Link
-								{...placeLink(project, name, pinned ?? null, {
-									tab: "components",
-									type,
-								})}
-								aria-label={t`Open in Components`}
-								title={t`Open in Components`}
-								className={buttonVariants({ variant: "ghost", size: "icon" })}
-							>
-								<ExternalLinkIcon />
-							</Link>
-							<Button
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Link
+											{...placeLink(project, name, pinned ?? null, {
+												tab: "components",
+												type,
+											})}
+											aria-label={t`Open in Components`}
+											className={buttonVariants({
+												variant: "ghost",
+												size: "icon",
+											})}
+										/>
+									}
+								>
+									<ExternalLinkIcon />
+								</TooltipTrigger>
+								<TooltipContent side="top" container={container}>
+									{t`Open in Components`}
+								</TooltipContent>
+							</Tooltip>
+							<TooltipButton
 								variant="ghost"
 								size="icon"
-								aria-label={t`Close table`}
-								title={t`Close table`}
+								label={t`Close table`}
+								side="top"
+								container={container}
 								onClick={onClose}
 							>
 								<PanelBottomCloseIcon />
-							</Button>
+							</TooltipButton>
 						</>
 					) : (
-						<Button
+						<TooltipButton
 							variant="ghost"
 							size="icon"
-							aria-label={t`Show table`}
-							title={t`Show table`}
+							label={t`Show table`}
+							side="top"
+							container={container}
 							onClick={onOpen}
 						>
 							<PanelBottomOpenIcon />
-						</Button>
+						</TooltipButton>
 					)}
 				</div>
 			</div>

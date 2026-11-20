@@ -192,6 +192,27 @@ test("the closed table is a strip of type tabs, each with its count", async () =
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });
 
+test("the table's icon buttons name themselves in a tooltip instead of a title", async () => {
+	// Arrange
+	await openSplit();
+	const close = await screen.findByRole("button", { name: "Close table" });
+
+	// Act
+	await userEvent.hover(close);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot='tooltip-content']"),
+		).toHaveTextContent("Close table"),
+	);
+	for (const name of ["Close table", "Columns"])
+		expect(screen.getByRole("button", { name })).not.toHaveAttribute("title");
+	expect(
+		screen.getByRole("link", { name: "Open in Components" }),
+	).not.toHaveAttribute("title");
+});
+
 test("Split docks the table under the map, reading the drawn version's rows", async () => {
 	// Act
 	await openSplit();

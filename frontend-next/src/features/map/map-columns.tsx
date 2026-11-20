@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { type RefObject, useId, useState } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
 import { GROUPS } from "@/features/inspector/constants";
 import { useGroupNames } from "@/features/inspector/use-group-names";
-import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Columns3Icon, SearchIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -53,7 +53,16 @@ export function MapColumns({
 	return (
 		<Popover>
 			<PopoverTrigger
-				render={<Button variant="ghost" size="sm" title={t`Columns`} />}
+				render={
+					<TooltipButton
+						variant="ghost"
+						size="sm"
+						label={t`Columns`}
+						aria-label={undefined}
+						side="top"
+						container={container}
+					/>
+				}
 			>
 				<Columns3Icon />
 				{t`Columns`}
