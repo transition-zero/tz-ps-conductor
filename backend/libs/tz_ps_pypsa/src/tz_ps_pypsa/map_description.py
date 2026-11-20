@@ -1,4 +1,4 @@
-from tz_ps_models import MapCoordinates, MapDescription, TypeColumns
+from tz_ps_models import MapDescription, TypeColumns
 
 PYPSA_MAP_DESCRIPTION = MapDescription(
     layers=(
@@ -16,5 +16,4 @@ PYPSA_MAP_DESCRIPTION = MapDescription(
         TypeColumns("Store", frozenset({"bus", "carrier", "e_nom"})),
         TypeColumns("Carrier", frozenset({"color", "nice_name"})),
     ),
-    coordinates=MapCoordinates(component_type="Bus", longitude="x", latitude="y"),
 )
