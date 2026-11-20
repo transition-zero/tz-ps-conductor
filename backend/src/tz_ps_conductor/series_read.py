@@ -229,7 +229,9 @@ def _build_series_query() -> str:
            ) || ']'
     FROM read_parquet('{SERIES_URL}') AS series
     JOIN {_TYPE_LOOKUP_TABLE} AS lookup
-        ON lookup.component_type = lower(trim(series.component_type))
+        ON lookup.component_type = lower(
+            trim(series.component_type, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13))
+        )
     GROUP BY lookup.url_token, series.attribute, series.component_name
     ORDER BY lookup.url_token, series.attribute, series.component_name
     """

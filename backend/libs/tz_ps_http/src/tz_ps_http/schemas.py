@@ -652,15 +652,22 @@ class ComponentPage(BaseModel):
 
 
 def _as_finite_or_none(value: object) -> float | None:
+    held = normalise_metadata_value(value)
+    if isinstance(held, bool | str):
+        return None
     try:
-        number = float(normalise_metadata_value(value))
+        number = float(held)
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
 
+def _as_text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
-MapTexts = list[str | None]
+MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
 
 
 class MapBuses(BaseModel):

@@ -6,7 +6,7 @@ from contextlib import ExitStack
 from typing import Any
 
 import pytest
-import tz_ps_pypsa  # noqa: F401  Registers the framework the networks are built on.
+import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, Parameter, ValueKind
 from tz_ps_testing.paths import BACKEND
@@ -289,7 +289,7 @@ def test_a_component_with_a_blank_type_leaves_the_rest_of_the_map(
     assert response.json()["buses"]["name"] == ["north"]
 
 
-def test_a_load_whose_stored_type_has_spaces_answers_its_mean(
+def test_a_load_whose_stored_type_has_surrounding_whitespace_answers_its_mean(
     monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> None:
     # Arrange
@@ -299,7 +299,7 @@ def test_a_load_whose_stored_type_has_spaces_answers_its_mean(
         create_network(client, timesteps=("t0", "t1"))
         network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
         network.timesteps = ("t0", "t1")
-        load = ComponentModel(name="demand", component_type=" Load ")
+        load = ComponentModel(name="demand", component_type="\tLoad ")
         network.add_or_replace(load)
         load.set_parameter(Parameter(attribute="p_set", values=(2.0, 4.0)), check_capability=False)
         get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
@@ -352,6 +352,8 @@ def test_a_coordinate_that_is_not_a_number_answers_null_and_keeps_the_rest(
         client,
         {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1},
         {"name": "south", "component_type": "Bus", "x": "bad", "y": 48.1},
+        {"name": "east", "component_type": "Bus", "x": True, "y": 50.0},
+        {"name": "west", "component_type": "Bus", "x": "12", "y": 51.0},
     )
 
     # Act
@@ -359,7 +361,25 @@ def test_a_coordinate_that_is_not_a_number_answers_null_and_keeps_the_rest(
 
     # Assert
     assert response.status_code == 200, response.text
-    assert response.json()["buses"]["x"] == [9.5, None]
+    assert response.json()["buses"]["x"] == [None, 9.5, None, None]
+
+
+def test_a_text_that_is_not_a_string_answers_null_and_keeps_the_rest(client: TestClient) -> None:
+    # Arrange
+    _store_components(
+        client,
+        {"name": "north", "component_type": "Bus", "carrier": "AC"},
+        {"name": "south", "component_type": "Bus", "carrier": 7},
+        {"name": "dual", "component_type": "Link", "bus0": "north", "bus1": "south", "bus2": 3},
+    )
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["buses"]["carrier"] == ["AC", None]
+    assert response.json()["links"]["bus2"] == [None]
 
 
 def test_a_port_number_with_a_leading_zero_is_not_a_link_port(client: TestClient) -> None:
