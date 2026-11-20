@@ -47,6 +47,7 @@ export function MapPane({
 }) {
 	const { t } = useLingui();
 	const height = useMapLayout((state) => state.height);
+	const mapPanel = useRef<PanelImperativeHandle | null>(null);
 	const tablePanel = useRef<PanelImperativeHandle | null>(null);
 	return (
 		<section
@@ -79,11 +80,13 @@ export function MapPane({
 				orientation="vertical"
 				className={cn("min-h-0 flex-1", full && "border-t")}
 				onLayoutChanged={(layout, meta) => {
-					const size = tablePanel.current?.getSize();
+					const map = mapPanel.current?.getSize();
+					const table = tablePanel.current?.getSize();
 					const share = layout["table-pane"];
-					if (!meta.isUserInteraction || !size || share === undefined) return;
+					if (!meta.isUserInteraction || !map || !table || share === undefined)
+						return;
 					const settled = settleTable(
-						(share / size.asPercentage) * size.inPixels,
+						(share / 100) * (map.inPixels + table.inPixels),
 					);
 					if (settled.split === false) {
 						tablePanel.current?.resize(TABLE_PX.default);
@@ -92,7 +95,12 @@ export function MapPane({
 					useMapLayout.setState(settled);
 				}}
 			>
-				<ResizablePanel id="map-pane" minSize={MAP_MIN_PX} className="flex">
+				<ResizablePanel
+					id="map-pane"
+					panelRef={mapPanel}
+					minSize={MAP_MIN_PX}
+					className="flex"
+				>
 					<div ref={attachPane} className="@container relative flex-1">
 						{children}
 					</div>

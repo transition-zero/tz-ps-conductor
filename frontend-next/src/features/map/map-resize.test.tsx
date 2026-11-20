@@ -20,6 +20,7 @@ const panels = vi.hoisted(() => ({
 	mapMin: undefined as PanelProps["minSize"],
 	resize: vi.fn(),
 	size: { asPercentage: 0, inPixels: 0 },
+	mapPx: 0,
 }));
 
 vi.mock("react-resizable-panels", () => ({
@@ -29,6 +30,14 @@ vi.mock("react-resizable-panels", () => ({
 	},
 	Panel: ({ children, id, panelRef, defaultSize, minSize }: PanelProps) => {
 		if (id === "map-pane") panels.mapMin = minSize;
+		if (id === "map-pane" && panelRef && "current" in panelRef)
+			panelRef.current = {
+				collapse: () => {},
+				expand: () => {},
+				getSize: () => ({ asPercentage: 0, inPixels: panels.mapPx }),
+				isCollapsed: () => false,
+				resize: () => {},
+			};
 		if (id === "table-pane" && panelRef && "current" in panelRef) {
 			panels.defaultSize = defaultSize;
 			panelRef.current = {
@@ -53,6 +62,7 @@ beforeEach(() => {
 	serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
 	panels.resize.mockClear();
 	panels.size = { asPercentage: 260 / 6, inPixels: 260 };
+	panels.mapPx = 340;
 });
 
 async function openSplit() {
@@ -77,6 +87,18 @@ test("a resize keeps the new height from the layout, not the pane's last measure
 
 	// Assert
 	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 240 });
+});
+
+test("a keyboard step saves the new height, though the pane has not yet been measured at it", async () => {
+	// Arrange
+	await openSplit();
+	panels.size = { asPercentage: 230 / 6, inPixels: 260 };
+
+	// Act
+	settle(230 / 6);
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 230 });
 });
 
 test("releasing below 180 px closes to Map, resets the height and keeps focus on the map", async () => {
