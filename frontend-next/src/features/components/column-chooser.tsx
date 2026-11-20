@@ -11,6 +11,7 @@ import {
 	ChevronDown,
 	Columns3,
 	MoveHorizontalIcon,
+	RotateCcwIcon,
 	SearchIcon,
 } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -21,7 +22,8 @@ export interface ColumnChooserProps {
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	disabled: boolean;
-	onChange: (visible: ReadonlySet<string>) => void;
+	// Undefined goes back to the type's default columns.
+	onChange: (visible: ReadonlySet<string> | undefined) => void;
 	onResetWidths: () => void;
 }
 
@@ -51,9 +53,11 @@ export function ColumnChooser({
 					field.name.toLowerCase().includes(needle) ||
 					field.display_name.toLowerCase().includes(needle)),
 		);
-		return members.length === 0
-			? []
-			: [{ label: labels[group ?? "other"], fields: members }];
+		// Basics always holds Name while the list is unfiltered.
+		const keep = members.length > 0 || (group === "basics" && needle === "");
+		return keep
+			? [{ group, label: labels[group ?? "other"], fields: members }]
+			: [];
 	});
 	const show = (changed: readonly FieldDescription[], shown: boolean) => {
 		const next = new Set(visible);
@@ -107,78 +111,107 @@ export function ColumnChooser({
 						aria-label={t`Search columns`}
 					/>
 				</InputGroup>
-				<ScrollArea className="max-h-105">
-					{groups.length === 0 && (
-						<p className="px-3 py-4 text-muted-foreground">
-							{t`No column matches “${needle}”.`}
-						</p>
-					)}
-					{groups.map(({ label, fields: members }, index) => {
-						const count = members.filter((field) =>
-							visible.has(field.name),
-						).length;
-						const all = count === members.length;
-						const counted = i18n.number(count);
-						const of = i18n.number(members.length);
-						return (
-							<fieldset
-								key={label}
-								aria-label={label}
-								className={index > 0 ? "border-t py-1" : "py-1"}
-							>
-								<label
-									htmlFor={`${title}-${label}`}
-									className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
+				<ScrollArea viewportClassName="max-h-105">
+					{/* The popover's width, so a long label truncates rather than widening the list. */}
+					<div className="w-76">
+						{groups.length === 0 && (
+							<p className="px-3 py-4 text-muted-foreground">
+								{t`No column matches “${needle}”.`}
+							</p>
+						)}
+						{groups.map(({ group, label, fields: members }, index) => {
+							const count = members.filter((field) =>
+								visible.has(field.name),
+							).length;
+							const all = count === members.length;
+							const counted = i18n.number(count);
+							const of = i18n.number(members.length);
+							return (
+								<fieldset
+									key={label}
+									aria-label={label}
+									className={index > 0 ? "border-t py-1" : "py-1"}
 								>
-									<Checkbox
-										id={`${title}-${label}`}
-										aria-label={t`Show all ${label} columns`}
-										checked={all}
-										indeterminate={!all && count > 0}
-										onCheckedChange={(checked) => show(members, checked)}
-									/>
-									<span className="flex-1 font-medium">{label}</span>
-									<span className="text-xs text-muted-foreground tabular-nums">
-										{t`${counted} of ${of}`}
-									</span>
-								</label>
-								{members.map((field) => {
-									const pinned = field.required === true;
-									const name = field.display_name;
-									return (
+									{members.length === 0 ? (
+										<p className="flex h-9 items-center px-2.5 font-medium">
+											{label}
+										</p>
+									) : (
 										<label
-											key={field.name}
-											htmlFor={`${title}-${field.name}`}
-											className={
-												pinned
-													? "flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
-													: "flex h-9 cursor-pointer items-center gap-3 rounded-md ps-8 pe-2.5 hover:bg-accent"
-											}
+											htmlFor={`${title}-${label}`}
+											className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
 										>
 											<Checkbox
-												id={`${title}-${field.name}`}
-												aria-label={
-													pinned ? t`Show ${name} (required)` : t`Show ${name}`
-												}
-												checked={visible.has(field.name)}
-												disabled={pinned}
-												onCheckedChange={(checked) => show([field], checked)}
+												id={`${title}-${label}`}
+												aria-label={t`Show all ${label} columns`}
+												checked={all}
+												indeterminate={!all && count > 0}
+												onCheckedChange={(checked) => show(members, checked)}
 											/>
-											<span className="min-w-0 flex-1 truncate">{name}</span>
-											<span className="shrink-0 text-xs text-foreground-faint">
-												{field.name}
+											<span className="flex-1 font-medium">{label}</span>
+											<span className="text-xs text-muted-foreground tabular-nums">
+												{t`${counted} of ${of}`}
 											</span>
-											{pinned && (
-												<span className="shrink-0 text-xs text-muted-foreground">
-													{t`Required`}
-												</span>
-											)}
 										</label>
-									);
-								})}
-							</fieldset>
-						);
-					})}
+									)}
+									{group === "basics" && needle === "" && (
+										<label
+											htmlFor={`${title}-name`}
+											title={t`Every component needs a name, so it can't be hidden`}
+											className="flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
+										>
+											<Checkbox
+												id={`${title}-name`}
+												aria-label={t`Show Name (required)`}
+												checked
+												disabled
+											/>
+											<span className="min-w-0 flex-1 truncate">{t`Name`}</span>
+											<span className="shrink-0 text-xs text-muted-foreground">
+												{t`Required`}
+											</span>
+										</label>
+									)}
+									{members.map((field) => {
+										const pinned = field.required === true;
+										const name = field.display_name;
+										return (
+											<label
+												key={field.name}
+												htmlFor={`${title}-${field.name}`}
+												className={
+													pinned
+														? "flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
+														: "flex h-9 cursor-pointer items-center gap-3 rounded-md ps-8 pe-2.5 hover:bg-accent"
+												}
+											>
+												<Checkbox
+													id={`${title}-${field.name}`}
+													aria-label={
+														pinned
+															? t`Show ${name} (required)`
+															: t`Show ${name}`
+													}
+													checked={visible.has(field.name)}
+													disabled={pinned}
+													onCheckedChange={(checked) => show([field], checked)}
+												/>
+												<span className="min-w-0 flex-1 truncate">{name}</span>
+												<span className="max-w-28 shrink-0 truncate text-xs text-foreground-faint">
+													{field.name}
+												</span>
+												{pinned && (
+													<span className="shrink-0 text-xs text-muted-foreground">
+														{t`Required`}
+													</span>
+												)}
+											</label>
+										);
+									})}
+								</fieldset>
+							);
+						})}
+					</div>
 				</ScrollArea>
 				<div className="-mx-2 border-t px-2 pt-2">
 					<Button
@@ -189,6 +222,15 @@ export function ColumnChooser({
 					>
 						<MoveHorizontalIcon className="text-muted-foreground" />
 						{t`Reset column widths`}
+					</Button>
+					<Button
+						variant="ghost"
+						size="lg"
+						onClick={() => onChange(undefined)}
+						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+					>
+						<RotateCcwIcon className="text-muted-foreground" />
+						{t`Default columns`}
 					</Button>
 				</div>
 			</PopoverContent>

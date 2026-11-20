@@ -117,6 +117,23 @@ function serveSolving(
 	return served;
 }
 
+function declared(...tokens: string[]) {
+	return getListFrameworkComponentTypesMockHandler({
+		items: tokens.map((token) => ({
+			url_token: token,
+			component_type: token,
+			field_count: 1,
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
+		})),
+	});
+}
+
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
 }
@@ -456,11 +473,35 @@ test("networks list as the server orders them, even after a header click, each w
 	).toBeNull();
 });
 
+test("a count of a type the network's framework does not declare, and the network holds none of, is plain text", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([network("bare", { framework: "Calliope", component_counts: {} })]),
+		),
+		declared("nodes", "techs"),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect((await networkRows()).map((row) => row.slice(2, 5))).toEqual([
+		["0", "0", "0"],
+	]);
+	expect(
+		(await section("Networks"))
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["bare"]);
+});
+
 test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {
 	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(page([network("base")])),
 		getGetNetworkMockHandler(),
+		declared("buses", "lines", "generators"),
 	);
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
@@ -761,20 +802,7 @@ function serveQuickLook(
 		getListAllNetworksMockHandler(page([network("base")])),
 		getGetNetworkMockHandler(read),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getListFrameworkComponentTypesMockHandler({
-			items: ["buses", "lines", "generators"].map((token) => ({
-				url_token: token,
-				component_type: token,
-				field_count: 1,
-				display: {
-					glyph: "generic",
-					rank: 0,
-					visibility: "always",
-					section: { slug: "other", rank: 0 },
-					parent: null,
-				},
-			})),
-		}),
+		declared("buses", "lines", "generators"),
 		getGetNetworkSnapshotWeightingsMockHandler({
 			version_id: "v1",
 			weightings: { objective: [1, 1] },

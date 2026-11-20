@@ -56,11 +56,13 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	exportValue?: (row: TRow) => string | number | boolean | null;
 };
 
-// A band of the CSS colour `band` along the foot of the group's header.
+// A band of the CSS colour `band` along the foot of the group's header; `muted` draws
+// its label in the muted colour.
 export interface DataGridColumnGroup<TRow> {
 	groupId: string;
 	headerName: string;
 	band?: string;
+	muted?: boolean;
 	children: DataGridColumn<TRow>[];
 }
 
@@ -94,6 +96,7 @@ export function toColDefs<TRow>(
 					// A group shares its ids with the columns, so a column may take the same name.
 					groupId: `group:${column.groupId}`,
 					headerName: column.headerName,
+					...(column.muted ? { headerClass: "ag-header-group-muted" } : {}),
 					...(column.band === undefined
 						? {}
 						: { headerStyle: { boxShadow: `inset 0 -3px 0 ${column.band}` } }),

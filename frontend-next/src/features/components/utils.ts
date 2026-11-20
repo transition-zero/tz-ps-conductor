@@ -34,15 +34,21 @@ function inListOrder(
 		a.display.section.rank - b.display.section.rank ||
 		a.display.rank - b.display.rank;
 	const tokens = new Set(declared.map((type) => type.url_token));
-	const childOf = (type: ComponentTypeSummary, parent: string) =>
-		type.display.parent === parent;
-	return [...declared]
-		.filter(({ display: { parent } }) => parent === null || !tokens.has(parent))
-		.sort(byRank)
-		.flatMap((type) => [
-			type,
-			...declared.filter((each) => childOf(each, type.url_token)).sort(byRank),
-		]);
+	const under = (parent: string | null) =>
+		declared
+			.filter((type) =>
+				parent === null
+					? type.display.parent === null || !tokens.has(type.display.parent)
+					: type.display.parent === parent,
+			)
+			.sort(byRank);
+	const withDescendants = (
+		type: ComponentTypeSummary,
+	): ComponentTypeSummary[] => [
+		type,
+		...under(type.url_token).flatMap(withDescendants),
+	];
+	return under(null).flatMap(withDescendants);
 }
 
 function isListed(
@@ -67,9 +73,14 @@ function listedTokens(
 			)
 			.map(({ url_token }) => url_token),
 	);
-	for (const { url_token, display } of ordered) {
-		if (listed.has(url_token) && display.parent !== null) {
-			listed.add(display.parent);
+	const parentOf = new Map(
+		ordered.map(({ url_token, display }) => [url_token, display.parent]),
+	);
+	for (const token of [...listed]) {
+		let parent = parentOf.get(token);
+		while (parent && !listed.has(parent)) {
+			listed.add(parent);
+			parent = parentOf.get(parent);
 		}
 	}
 	return listed;
@@ -255,13 +266,15 @@ export function defaultColumns(
 // The `only` values of a search as typed: a link writes a value the router would read
 // as a number or a boolean in quotes, and a hand-typed one has none, so `1e3` stays
 // `1e3` rather than becoming 1000. Under a base path the router rewrites the URL as it
-// mounts, writing several values as one JSON array.
+// mounts, writing several values as one JSON array, so a lone array is expanded; one
+// among several is a literal name.
 export function readOnlyNames(searchStr: string): string[] {
-	return new URLSearchParams(searchStr).getAll("only").flatMap((raw) => {
+	const given = new URLSearchParams(searchStr).getAll("only");
+	return given.flatMap((raw) => {
 		try {
 			const parsed: unknown = JSON.parse(raw);
 			if (typeof parsed === "string") return [parsed];
-			if (Array.isArray(parsed)) {
+			if (Array.isArray(parsed) && given.length === 1) {
 				return parsed.map((each) =>
 					typeof each === "string" ? each : JSON.stringify(each),
 				);

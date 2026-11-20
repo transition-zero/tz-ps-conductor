@@ -33,7 +33,7 @@ export interface ComponentGridProps {
 	quickFilter: string;
 	rowFilter?: (row: ComponentBody) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number) => void;
+	onShownChange: (count: number, filtered: boolean) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -55,12 +55,13 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-function hasNoValue(value: unknown) {
+// A number field's "NaN" is the framework's word for no value; a text field's is text.
+function hasNoValue(field: FieldDescription, value: unknown) {
 	return (
 		value === null ||
 		value === undefined ||
-		value === "NaN" ||
-		(typeof value === "number" && Number.isNaN(value))
+		(isNumeric(field) &&
+			(value === "NaN" || (typeof value === "number" && Number.isNaN(value))))
 	);
 }
 
@@ -75,7 +76,7 @@ function shownOf(
 	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(value)) return { kind: "none" };
+	if (hasNoValue(field, value)) return { kind: "none" };
 	const text =
 		typeof value === "number"
 			? shownNumber(i18n, value)
@@ -115,8 +116,16 @@ function exportValue(
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
-	const header = (field.name.length + (field.unit?.length ?? 0)) * 7 + 64;
-	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
+	return Math.max(
+		headerWidth(field),
+		Object.hasOwn(series, field.name) ? 190 : 136,
+	);
+}
+
+// The header's name, unit, padding and filter button: fitting a column to its content
+// measures the cells, as the header renders after it.
+function headerWidth(field: FieldDescription): number {
+	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
 export function ComponentGrid({
@@ -191,7 +200,7 @@ export function ComponentGrid({
 			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) => {
 				const cell = shown(field, data);
 				if (cell.kind === "none") {
-					return <span className="text-muted-foreground">—</span>;
+					return <span className="text-foreground-faint">—</span>;
 				}
 				return (
 					<span
@@ -199,7 +208,7 @@ export function ComponentGrid({
 							cell.kind === "series"
 								? "text-foreground-secondary"
 								: cell.kind === "default"
-									? "text-muted-foreground italic"
+									? "text-foreground-faint italic"
 									: undefined
 						}
 					>
@@ -214,6 +223,7 @@ export function ComponentGrid({
 			numeric: isNumeric(field),
 			hide: !visible.has(field.name),
 			initialWidth: columnWidth(field, series),
+			minWidth: headerWidth(field),
 			...(field.is_output && { cellClass: "text-foreground-secondary" }),
 		});
 		const groups: DataGridColumnGroup<ComponentBody>[] = [];
@@ -235,6 +245,7 @@ export function ComponentGrid({
 				groupId: "identity",
 				headerName: t`Identity`,
 				band: GREY_BAND,
+				muted: true,
 				children: [
 					{
 						colId: "name",
@@ -250,6 +261,7 @@ export function ComponentGrid({
 						pinned: "left",
 						filter: "text",
 						initialWidth: 170,
+						minWidth: 160,
 						cellClass: "font-medium",
 					} satisfies DataGridColumn<ComponentBody>,
 				],
@@ -263,6 +275,7 @@ export function ComponentGrid({
 			ref={ref}
 			aria-label={label}
 			look="sheet"
+			fitContent
 			framed={false}
 			columns={columns}
 			rows={shownRows}

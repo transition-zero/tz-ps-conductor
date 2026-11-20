@@ -14,6 +14,7 @@ import { ChevronDown, Download } from "@/ui/icons";
 export interface ExportMenuProps {
 	shown: number;
 	total: number;
+	filtered: boolean;
 	shownColumns: number;
 	allColumns: number;
 	disabled: boolean;
@@ -23,6 +24,7 @@ export interface ExportMenuProps {
 export function ExportMenu({
 	shown,
 	total,
+	filtered,
 	shownColumns,
 	allColumns,
 	disabled,
@@ -44,9 +46,7 @@ export function ExportMenu({
 			<DropdownMenuContent align="end" className="w-60">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>
-						{shown < total
-							? t`Filtered: ${rows} of ${of} rows`
-							: t`All ${of} rows`}
+						{filtered ? t`Filtered: ${rows} of ${of} rows` : t`All ${of} rows`}
 					</DropdownMenuLabel>
 					<DropdownMenuItem onClick={() => onExport(false)}>
 						{t`CSV (shown columns)`}
