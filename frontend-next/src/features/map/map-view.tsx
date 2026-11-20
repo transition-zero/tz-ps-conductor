@@ -590,7 +590,7 @@ export function MapView({
 							}}
 						>
 							<AttributionControl position="bottom-left" compact />
-							<MapLayers drawn={drawn} ink={readInk()} />
+							<MapLayers drawn={drawn} ink={readInk()} hovered={live} />
 						</MapLibre>
 					</ContextMenuTrigger>
 					<MapMenu

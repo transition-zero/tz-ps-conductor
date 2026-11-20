@@ -101,6 +101,8 @@ export const GLYPH_HALO = {
 	switchAt: 0.2,
 };
 
+export const HOVER_OPACITY = 0.5;
+
 export const BUS_PX = 20;
 export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };

@@ -12,6 +12,7 @@ import {
 	DOT_PX,
 	GLYPH_PX,
 	HIT_PX,
+	HOVER_OPACITY,
 	MAP_FONT,
 	RING_PX,
 	TRANSFORMER_PX,
@@ -44,11 +45,34 @@ const FONT = [MAP_FONT, "Noto Sans Bold"];
 export function MapLayers({
 	drawn,
 	ink,
+	hovered,
 }: {
 	drawn: ReturnType<typeof drawZoom>;
+	hovered: { layer: string; properties: Record<string, unknown> } | null;
 	ink: MapInk;
 }) {
 	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
+	const hoverOn = (
+		layers: string[],
+		keys: string[],
+	): ExpressionSpecification | boolean =>
+		hovered !== null && layers.includes(hovered.layer)
+			? [
+					"all",
+					...keys.map(
+						(key): ExpressionSpecification => [
+							"==",
+							["get", key],
+							hovered.properties[key] as string | number,
+						],
+					),
+				]
+			: false;
+	const hoveredBranch = hoverOn(["branch-hits"], ["name", "type"]);
+	const hoveredLink = hoverOn(["link-hits"], ["name"]);
+	const hoveredBus = hoverOn(["buses", "bus-dots"], ["name"]);
+	const hoveredBubble = hoverOn(["bubbles"], ["id"]);
+	const lit: ExpressionSpecification = ["case", SELECTED, 1, HOVER_OPACITY];
 	const markerLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": [
 			"concat",
@@ -296,8 +320,13 @@ export function MapLayers({
 					paint={{
 						"circle-radius": ["/", ["get", "size"], 2],
 						"circle-color": ink.halo,
-						"circle-stroke-color": ink.border,
-						"circle-stroke-width": 1,
+						"circle-stroke-color": [
+							"case",
+							hoveredBubble,
+							ink.selected,
+							ink.border,
+						],
+						"circle-stroke-width": ["case", hoveredBubble, 2, 1],
 					}}
 				/>
 				<Layer
@@ -329,10 +358,11 @@ export function MapLayers({
 				id="branch-selected"
 				source="branches"
 				type="line"
-				filter={SELECTED}
+				filter={["any", SELECTED, hoveredBranch]}
 				layout={{ "line-cap": "round", "line-join": "round" }}
 				paint={{
 					"line-color": ink.selected,
+					"line-opacity": lit,
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -353,9 +383,10 @@ export function MapLayers({
 				id="link-selected"
 				source="links"
 				type="line"
-				filter={SELECTED}
+				filter={["any", SELECTED, hoveredLink]}
 				paint={{
 					"line-color": ink.selected,
+					"line-opacity": lit,
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 					"line-dasharray": [3, 2.5],
@@ -407,7 +438,7 @@ export function MapLayers({
 				source="buses"
 				id="bus-selection"
 				type="circle"
-				filter={["all", ["get", "shown"], SELECTED]}
+				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
 				paint={{
 					"circle-radius": [
 						"case",
@@ -417,6 +448,7 @@ export function MapLayers({
 					],
 					"circle-opacity": 0,
 					"circle-stroke-color": ink.selected,
+					"circle-stroke-opacity": lit,
 					"circle-stroke-width": 2,
 				}}
 			/>

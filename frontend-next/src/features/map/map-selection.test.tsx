@@ -17,6 +17,7 @@ import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/ge
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useInspector } from "@/features/inspector/use-inspector";
+import { HOVER_OPACITY } from "@/features/map/constants";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
@@ -1675,6 +1676,78 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	expect(screen.getByRole("tooltip")).toHaveTextContent("g");
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 	expect(await inspector("g")).toBeVisible();
+});
+
+test("hovering a line, a link or a bus draws it in the selection layers, lighter than a selection", async () => {
+	// Arrange
+	await openMap();
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			filter: unknown;
+			paint: Record<string, unknown>;
+		};
+
+	// Act
+	await hoverStack([["branch-hits", named("branches", "n-c")]]);
+	const line = layer("branch-selected").filter;
+	await hoverStack([["link-hits", features("links")[0]]]);
+	const link = layer("link-selected").filter;
+	await hoverStack([["buses", named("buses", "North")]]);
+	const bus = layer("bus-selection").filter;
+	await hoverStack([]);
+
+	// Assert
+	expect(line).toEqual([
+		"any",
+		["get", "selected"],
+		["all", ["==", ["get", "name"], "n-c"], ["==", ["get", "type"], "line"]],
+	]);
+	expect(link).toEqual([
+		"any",
+		["get", "selected"],
+		["all", ["==", ["get", "name"], features("links")[0]?.properties.name]],
+	]);
+	expect(bus).toEqual([
+		"all",
+		["get", "shown"],
+		["any", ["get", "selected"], ["all", ["==", ["get", "name"], "North"]]],
+	]);
+	expect(layer("branch-selected").filter).toEqual([
+		"any",
+		["get", "selected"],
+		false,
+	]);
+	expect(layer("branch-selected").paint["line-opacity"]).toEqual([
+		"case",
+		["get", "selected"],
+		1,
+		HOVER_OPACITY,
+	]);
+});
+
+test("hovering a bubble rings it in the selection colour", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(`${NETWORK}/map`, networkMap({ buses: DENSE_BUSES }));
+	const [bubble] = features("bubbles");
+	const stroke = () =>
+		(mapDouble.layers.get("bubbles") as { paint: Record<string, unknown> })
+			.paint["circle-stroke-color"] as unknown[];
+
+	// Act
+	await hoverStack([["bubbles", bubble]]);
+
+	// Assert
+	expect(stroke()[1]).toEqual([
+		"all",
+		["==", ["get", "id"], bubble?.properties.id],
+	]);
+
+	// Act
+	await hoverStack([]);
+
+	// Assert
+	expect(stroke()[1]).toBe(false);
 });
 
 test("the selection and its kept buses are drawn above the bubbles and their counts", async () => {
