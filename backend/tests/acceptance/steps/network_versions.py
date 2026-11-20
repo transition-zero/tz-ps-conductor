@@ -29,7 +29,7 @@ def _confirm_version_read_holds(
 
 @then("the read is refused because the network holds no such version")
 def _confirm_read_refused(dsl: Dsl) -> None:
-    dsl.network.confirm_version_read_refused()
+    dsl.network.confirm_refused_as_missing_version()
 
 
 @then(

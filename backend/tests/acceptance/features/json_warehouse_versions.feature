@@ -34,3 +34,20 @@ Feature: Versions on a JSON warehouse
     Then the run succeeds
     And the network's succeeded versions are only the one the run saved
     And the network has no solved version
+
+  Scenario: A comparison with a version the warehouse no longer holds is refused
+    Given an empty JSON warehouse
+    And a project with an empty network
+    When the modeller notes the network's current version
+    And a second later the modeller describes the network as "For the 2030 run"
+    And the modeller compares the version noted with the current version
+    Then the comparison is refused because the network holds no such version
+
+  Scenario: A restore of a version the warehouse no longer holds is refused
+    Given an empty JSON warehouse
+    And a project with an empty network
+    When the modeller notes the network's current version
+    And a second later the modeller describes the network as "For the 2030 run"
+    And the modeller restores the version noted
+    Then the restore is refused because the network holds no such version
+    And network "baseline" is described as "For the 2030 run"

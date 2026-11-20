@@ -16,7 +16,7 @@ from tz_ps_models import (
     RunValuesQuery,
     StoredVersionInput,
 )
-from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_models.errors import InvalidNetworkValuesError, InvalidSnapshotWeightingsError
 from tz_ps_testing.solver_harness import (
     Instruction,
     SolveUntilCancelled,
@@ -58,8 +58,9 @@ class PythonRunDriver:
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
-        self._refusal: InvalidSnapshotWeightingsError | None = None
+        self._refusal: InvalidSnapshotWeightingsError | InvalidNetworkValuesError | None = None
         self._runs: list[SolveRun] = []
+        self._versions_before = 0
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -70,30 +71,56 @@ class PythonRunDriver:
     def solve(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
-        self._send_run(project, network, params)
+        self._send_run(project, network, params, None)
         if self._run is not None:
             self._get_run()
 
     def submit(
         self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
     ) -> None:
-        self._send_run(project, network, params)
+        self._send_run(project, network, params, None)
         if self._refusal is not None:
             raise AssertionError(
                 f"expected the run submitted, found it refused: {self._refusal}"
             ) from self._refusal
 
-    def _send_run(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+    def solve_with_unsaved_component(
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]],
+    ) -> None:
+        self._send_run(project, network, params, component)
+
+    def confirm_no_new_version(self) -> None:
+        found = len(self._get_project().list_versions(self._network))
+        if found != self._versions_before:
+            raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
+
+    def _send_run(
+        self,
+        project: str,
+        network: str,
+        params: Mapping[str, JsonValue],
+        component: tuple[str, str, Mapping[str, object]] | None,
+    ) -> None:
         self._run = None
         self._run_instruction = None
         self._refusal = None
         self._project = self._find_project(project)
         self._network = network
+        self._versions_before = len(self._project.list_versions(network))
+        held = self._project.get_network(network)
+        if component is not None:
+            component_type, name, attributes = component
+            held.add_component(component_type, name, **attributes)
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
-            self._run = self._project.get_network(network).solve(params=dict(params))
+            self._run = held.solve(params=dict(params))
             self._runs.append(self._run)
-        except InvalidSnapshotWeightingsError as refusal:
+        except (InvalidSnapshotWeightingsError, InvalidNetworkValuesError) as refusal:
             self._refusal = refusal
         finally:
             if self._run is None:

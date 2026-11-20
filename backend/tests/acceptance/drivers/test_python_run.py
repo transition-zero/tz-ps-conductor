@@ -38,6 +38,9 @@ class _Project:
     def get_network(self, network: str) -> Any:
         return SimpleNamespace(solve=self._solve)
 
+    def list_versions(self, network: str) -> list[Any]:
+        return []
+
     def _solve(self, params: dict[str, Any]) -> _Run:
         answer = self._answers.pop(0)
         if isinstance(answer, InvalidSnapshotWeightingsError):

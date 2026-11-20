@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -8,13 +9,16 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from tests.acceptance.drivers.compared_versions import ComparedVersions
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
+        ComparedChange,
         ListingOrder,
         SeriesKey,
+        SliceRefusal,
         VersionChoice,
         Weighting,
     )
@@ -28,6 +32,22 @@ _RENAME_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.PRECONDITION_FAILED}
 _COPY_REFUSALS = {httpx.codes.CONFLICT, httpx.codes.NOT_FOUND}
 _MISSING_VERSION = "no-such-version"
 _SORTS = {"name": "name", "last updated first": "-updated_at"}
+_TIMESTEP_REFUSALS = {
+    httpx.codes.CONFLICT,
+    httpx.codes.PRECONDITION_FAILED,
+    httpx.codes.UNPROCESSABLE_ENTITY,
+}
+_RESTORE_REFUSALS = {httpx.codes.NOT_FOUND, httpx.codes.PRECONDITION_FAILED}
+_NOT_SOLVED = "/problems/network-not-solved"
+
+# The body's schema refuses a repeated or an empty keep before the library sees it, in
+# pydantic's words, which list every repeated label in one message.
+_SLICE_REASONS: Mapping[SliceRefusal, str] = {
+    "not on the axis": r"'{label}' is not a timestep of this network",
+    "out of order": r"'{label}' comes before the label kept ahead of it on the network's axis",
+    "repeated": r"timesteps are not unique: \[[^\]]*'{label}'",
+    "empty": r"at least 1 item",
+}
 
 
 class HttpNetworkDriver(HttpDriver):
@@ -44,6 +64,7 @@ class HttpNetworkDriver(HttpDriver):
         self._slice_warnings: list[str] = []
         self._copied_from: dict[str, str] | None = None
         self._read: dict[str, Any] | None = None
+        self._noted: str | None = None
 
     def has_network(
         self,
@@ -139,14 +160,18 @@ class HttpNetworkDriver(HttpDriver):
         self._start_action()
         self._try_write_weightings(self._expand_all(value))
 
-    def slice(self, keep: Sequence[int]) -> None:
+    def slice(self, keep: Sequence[str]) -> None:
         self._start_action()
-        timesteps = self._read_network(self._name)["timesteps"]
+        self._slice_warnings = []
         response = self._send(
             "POST",
             f"{self._network_path()}/timesteps:slice",
-            json={"keep": [timesteps[position - 1] for position in keep]},
+            json={"keep": list(keep)},
+            headers=self._expect_version_read(),
         )
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
         expect(response, httpx.codes.OK)
         self._slice_warnings = [warning["message"] for warning in response.json()["warnings"]]
 
@@ -157,25 +182,58 @@ class HttpNetworkDriver(HttpDriver):
             body["snapshot_weightings"] = {
                 name: [weightings] * len(snapshots) for name in self._read_weightings(self._name)
             }
-        expect(self._send("PUT", f"{self._network_path()}/timesteps", json=body), httpx.codes.OK)
+        response = self._send(
+            "PUT",
+            f"{self._network_path()}/timesteps",
+            json=body,
+            headers=self._expect_version_read(),
+        )
+        if response.status_code in _TIMESTEP_REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
 
-    def compare_last_two_versions(self) -> None:
+    def remove_series(self, component_type: str, component: str, attribute: str) -> None:
+        token = self._get_url_token(component_type)
+        response = self._send(
+            "DELETE", f"{self._network_path()}/series/{token}/{attribute}/{component}"
+        )
+        expect(response, httpx.codes.OK)
+
+    def note_version(self) -> None:
+        self._noted = self._choose_version("current")
+
+    def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
-        versions = self._list_versions()
+        self._comparison = None
         response = self._send(
             "GET",
             f"{self._network_path()}/versions:compare",
-            params={"from": versions[-2], "to": versions[-1]},
+            params={
+                "from": self._choose_version(from_version),
+                "to": self._choose_version(to_version),
+            },
         )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            self._refusal = response
+            return
         expect(response, httpx.codes.OK)
         self._comparison = response.json()
 
-    def restore_previous_version(self) -> None:
+    def save_previous_version_again(self) -> None:
+        raise NotImplementedError(_PYTHON_ONLY)
+
+    def restore(self, version: VersionChoice) -> None:
         self._start_action()
-        previous = self._list_versions()[-2]
         response = self._send(
-            "POST", f"{self._network_path()}/versions/{previous}:restore", json={}
+            "POST",
+            f"{self._network_path()}/versions/{self._choose_version(version)}:restore",
+            json={},
+            headers=self._expect_version_read(),
         )
+        if response.status_code in _RESTORE_REFUSALS:
+            self._refusal = response
+            return
         expect(response, httpx.codes.OK)
 
     def save(self) -> None:
@@ -183,6 +241,10 @@ class HttpNetworkDriver(HttpDriver):
 
     def count_snapshots(self) -> int:
         return len(self._read_network(self._name)["timesteps"])
+
+    def read_timesteps(self) -> list[str]:
+        timesteps: list[str] = self._read_network(self._name)["timesteps"]
+        return timesteps
 
     def read_weighting(self, name: str) -> list[float]:
         held = self._read_weightings(self._name).get(name)
@@ -254,6 +316,118 @@ class HttpNetworkDriver(HttpDriver):
                     f"{weighting['name']!r}, found {weighting['from']}"
                 )
 
+    def confirm_slice_refused(self, refusal: SliceRefusal, label: str) -> None:
+        problem = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY, ("validation-failed",), "the slice was refused"
+        )
+        reason = _SLICE_REASONS[refusal].format(label=re.escape(label))
+        messages = [error["message"] for error in problem.get("errors", [])]
+        if not any(re.search(reason, message) for message in messages):
+            raise AssertionError(f"expected the slice refused because {reason}, found {messages}")
+
+    def confirm_refused_as_misfit_series(self) -> None:
+        self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("invalid-uploaded-series",),
+            "the series does not fit the snapshots",
+        )
+
+    def confirm_refused_as_holding_series(self, key: SeriesKey) -> None:
+        refusal = self._get_refusal(
+            httpx.codes.CONFLICT, ("timesteps-have-series",), "the network holds input series"
+        )
+        named = [error["location"] for error in refusal.get("errors", [])]
+        if ".".join(key) not in named:
+            raise AssertionError(f"expected the refusal to name the series {key}, found {named}")
+
+    def confirm_timesteps(self, snapshots: Sequence[str]) -> None:
+        found = self._read_network(self._name)["timesteps"]
+        if found != list(snapshots):
+            raise AssertionError(f"expected the snapshots {list(snapshots)}, found {found}")
+
+    def confirm_series_cut(self, kept: Sequence[int]) -> None:
+        response = self._send("GET", f"{self._network_path()}/series")
+        expect(response, httpx.codes.OK)
+        held = response.json()["series"]
+        for key, written in self._series.items():
+            component_type, component, attribute = key
+            found = (
+                held.get(self._get_url_token(component_type), {}).get(attribute, {}).get(component)
+            )
+            expected = [written[index] for index in kept]
+            if found is None or not _match([float(value) for value in found], expected):
+                raise AssertionError(f"expected {key} cut to {expected}, found {found}")
+
+    def confirm_not_run(self) -> None:
+        found = self._read_network(self._name)["status"]
+        if found != "not_run":
+            raise AssertionError(f"expected the network not run, found {found!r}")
+
+    def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
+        response = self._read_results(version)
+        problem = response.json()
+        if response.status_code != httpx.codes.CONFLICT or problem.get("type") != _NOT_SOLVED:
+            raise AssertionError(
+                f"expected a {httpx.codes.CONFLICT} {_NOT_SOLVED}, found "
+                f"{response.status_code}: {response.text}"
+            )
+
+    def confirm_results_cover(
+        self, version: VersionChoice | None, snapshots: Sequence[str] | None
+    ) -> None:
+        response = self._read_results(version)
+        expect(response, httpx.codes.OK)
+        found = response.json()["snapshots"]
+        if snapshots is not None and found != list(snapshots):
+            raise AssertionError(f"expected results over {list(snapshots)}, found {found}")
+
+    def confirm_results_from(self, version: VersionChoice) -> None:
+        response = self._read_results(None)
+        expect(response, httpx.codes.OK)
+        expected, found = self._choose_version(version), response.json()["version_id"]
+        if found != expected:
+            raise AssertionError(f"expected the results of version {expected}, found {found}")
+
+    def confirm_restored_from(self, version: VersionChoice) -> None:
+        current = self._choose_version("current")
+        response = self._send("GET", f"{self._network_path()}/versions/{current}")
+        expect(response, httpx.codes.OK)
+        expected, found = self._choose_version(version), response.json()["restored_from"]
+        if found != expected:
+            raise AssertionError(
+                f"expected the current version restored from {expected}, found {found}"
+            )
+
+    def confirm_component_compared(
+        self, component_type: str, name: str, change: ComparedChange
+    ) -> None:
+        self._get_compared().confirm_component(component_type, name, change)
+
+    def confirm_component_changed(
+        self, component_type: str, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        self._get_compared().confirm_changed(component_type, name, fields)
+
+    def confirm_comparison_counts(self, added: int, removed: int, changed: int) -> None:
+        self._get_compared().confirm_counts(added, removed, changed)
+
+    def confirm_series_compared(self, key: SeriesKey, change: ComparedChange, length: int) -> None:
+        self._get_compared().confirm_series(key, change, length)
+
+    def confirm_series_changed(self, key: SeriesKey, before: int, after: int) -> None:
+        self._get_compared().confirm_series_changed(key, before, after)
+
+    def confirm_timesteps_compared(
+        self, before: tuple[int, str, str], after: tuple[int, str, str]
+    ) -> None:
+        self._get_compared().confirm_timesteps(before, after)
+
+    def confirm_description_compared(self, before: str, after: str) -> None:
+        self._get_compared().confirm_description(before, after)
+
+    def confirm_no_difference(self) -> None:
+        self._get_compared().confirm_no_difference()
+
     def confirm_slice_warned(self, text: str) -> None:
         if text not in self._slice_warnings:
             raise AssertionError(
@@ -307,6 +481,56 @@ class HttpNetworkDriver(HttpDriver):
                 f"expected no refusal, found {self._refusal.status_code}: {self._refusal.text}"
             )
 
+    def _expect_version_read(self) -> dict[str, str]:
+        return {} if self._version_read is None else {"If-Match": self._version_read}
+
+    def _read_results(self, version: VersionChoice | None) -> httpx.Response:
+        params = {} if version is None else {"version": self._choose_version(version)}
+        return self._send("GET", f"{self._network_path()}/results", params=params)
+
+    def _get_compared(self) -> ComparedVersions:
+        if self._comparison is None:
+            raise AssertionError("expected a comparison of two versions, found none")
+        compared = self._comparison
+        # Reads the framework's component types, so the url tokens below can be named.
+        self._get_url_token("Bus")
+        type_by_token = {token: name for name, token in self._url_tokens[self._framework].items()}
+
+        def keyed(items: list[dict[str, Any]], token: str) -> set[tuple[str, str]]:
+            return {(type_by_token[token], item["name"]) for item in items}
+
+        def series_key(item: dict[str, Any]) -> SeriesKey:
+            return (type_by_token[item["type"]], item["component"], item["attribute"])
+
+        components: dict[str, dict[str, Any]] = compared["components"]
+        series = compared["series"]
+        timesteps = compared["timesteps"]
+        summary = compared["summary"]
+        return ComparedVersions(
+            added=frozenset().union(*(keyed(c["added"], t) for t, c in components.items())),
+            removed=frozenset().union(*(keyed(c["removed"], t) for t, c in components.items())),
+            changed={
+                (type_by_token[token], item["name"]): tuple(
+                    (field["field"], field["from"], field["to"]) for field in item["fields"]
+                )
+                for token, by_type in components.items()
+                for item in by_type["changed"]
+            },
+            series_added={series_key(item): item["length"] for item in series["added"]},
+            series_removed={series_key(item): item["length"] for item in series["removed"]},
+            series_changed={
+                series_key(item): (item["from_length"], item["to_length"])
+                for item in series["changed"]
+            },
+            timesteps_changed=timesteps["changed"],
+            timesteps=(_summarise(timesteps["from"]), _summarise(timesteps["to"])),
+            description_changed=compared["description"]["changed"],
+            description=(compared["description"]["from"], compared["description"]["to"]),
+            constraints_changed=any(compared["constraints"].values()),
+            derived_values_changed=any(compared["derived_values"].values()),
+            counts=(summary["added"], summary["removed"], summary["changed"]),
+        )
+
     def _network_path(self, name: str | None = None) -> str:
         return f"/projects/{self._project}/networks/{self._name if name is None else name}"
 
@@ -344,7 +568,7 @@ class HttpNetworkDriver(HttpDriver):
     def _send_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> httpx.Response:
-        body = {self._get_url_token(component_type): {attribute: {component: list(values)}}}
+        body = {self._get_url_token(component_type): {attribute: {component: _spell(values)}}}
         return self._send("PATCH", f"{self._network_path()}/series", json=body)
 
     def _write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> httpx.Response:
@@ -562,9 +786,6 @@ class HttpNetworkDriver(HttpDriver):
                 f"expected {network!r} not run and holding no solved version, found {found}"
             )
 
-    def confirm_results_readable(self) -> None:
-        expect(self._send("GET", f"{self._network_path()}/results"), httpx.codes.OK)
-
     def confirm_first_version(
         self,
         project: str,
@@ -692,6 +913,21 @@ class HttpNetworkDriver(HttpDriver):
             if self._version_read is None:
                 raise AssertionError("expected the network read, found no read")
             return self._version_read.strip('"')
+        if version == "noted":
+            if self._noted is None:
+                raise AssertionError("expected a version noted, found none")
+            return self._noted
+        if version == "current":
+            return str(self._read_network(self._name)["version_id"])
+        if version == "run":
+            response = self._send(
+                "GET", f"{self._network_path()}/versions", params={"solved": True}
+            )
+            expect(response, httpx.codes.OK)
+            solved = response.json()["items"]
+            if not solved:
+                raise AssertionError("expected a version a run saved, found none")
+            return str(solved[-1]["version_id"])
         held = self._list_versions()
         if version == "first":
             return held[0]
@@ -738,8 +974,13 @@ def _spell(values: Sequence[float]) -> list[float | str]:
 
 def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
     return len(found) == len(expected) and all(
-        math.isclose(left, right) for left, right in zip(found, expected, strict=True)
+        (math.isnan(left) and math.isnan(right)) or math.isclose(left, right)
+        for left, right in zip(found, expected, strict=True)
     )
+
+
+def _summarise(summary: Mapping[str, Any]) -> tuple[int, str, str]:
+    return (summary["count"], summary["first"] or "", summary["last"] or "")
 
 
 def _describe(summary: Mapping[str, Any]) -> str:

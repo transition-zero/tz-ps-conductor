@@ -13,27 +13,39 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import CopiedFrom, CustomConstraint, NetworkOrder, NetworkStatus, VersionId
 from tz_ps_models.errors import (
+    Inconsistency,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     PartYearInvestmentWarning,
 )
 
+from tests.acceptance.drivers.compared_versions import ComparedVersions, summarise_timesteps
 from tests.acceptance.drivers.python_api.listing import (
     find_network_summary,
     list_network_summaries,
 )
 from tests.acceptance.drivers.python_api.project import find_library_name, get_project
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
-from tz_ps_composer import Network, Project
+from tz_ps_composer import (
+    Network,
+    NetworkNotSolvedError,
+    Project,
+    TimestepsHaveSeriesError,
+    TimestepsSliceRefusedError,
+)
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import discover_frameworks
 from tz_ps_composer.project import run_in_project
+from tz_ps_composer.series_patch import SeriesItem
 
 if TYPE_CHECKING:
     from tz_ps_models import NetworkRecord, VersionInfo
 
     from tests.acceptance.drivers.interfaces import (
+        ComparedChange,
         ListingOrder,
         SeriesKey,
+        SliceRefusal,
         VersionChoice,
         Weighting,
     )
@@ -43,6 +55,16 @@ if TYPE_CHECKING:
 _TITLE = "acceptance"
 _MISSING_VERSION = "no-such-version"
 _ORDERS = {"name": NetworkOrder.NAME, "last updated first": NetworkOrder.LAST_UPDATED_FIRST}
+
+# The words of a series whose length is not the network's count of timesteps.
+_MISFIT_LENGTH = "but the network has"
+
+_SLICE_REASONS: Mapping[SliceRefusal, str] = {
+    "not on the axis": "'{label}' is not a timestep of this network",
+    "out of order": "'{label}' comes before the label kept ahead of it on the network's axis",
+    "repeated": "'{label}' is kept twice",
+    "empty": "a slice keeps at least one timestep",
+}
 
 
 class PythonNetworkDriver:
@@ -62,6 +84,7 @@ class PythonNetworkDriver:
         self._slice_warnings: list[str] = []
         self._copied_from: CopiedFrom | None = None
         self._read: NetworkRecord | None = None
+        self._noted: VersionId | None = None
 
     def has_network(
         self,
@@ -156,15 +179,16 @@ class PythonNetworkDriver:
         self._unsaved = self._get_project().get_network(self._name)
         self._unsaved.snapshot_weightings = self._expand_all(value)
 
-    def slice(self, keep: Sequence[int]) -> None:
+    def slice(self, keep: Sequence[str]) -> None:
         self._start_action()
-        project = self._get_project()
-        timesteps = project.get_network_record(self._name).timesteps
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            project.slice_timesteps(
-                self._name, [timesteps[position - 1] for position in keep], title=_TITLE
-            )
+            try:
+                self._get_project().slice_timesteps(
+                    self._name, keep, title=_TITLE, expected_version_id=self._version_read
+                )
+            except (TimestepsSliceRefusedError, VersionConflictError) as refusal:
+                self._refusal = refusal
         self._slice_warnings = [
             str(warning.message)
             for warning in caught
@@ -173,25 +197,68 @@ class PythonNetworkDriver:
 
     def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None:
         self._start_action()
-        network = self._get_project().get_network(self._name)
-        network.timesteps = snapshots
-        if weightings is not None:
-            network.snapshot_weightings = {
-                name: [weightings] * len(snapshots) for name in network.snapshot_weightings
-            }
-        network.save(title=_TITLE)
+        project = self._get_project()
+        held = project.get_network_without_series_values(self._name).snapshot_weightings
+        try:
+            project.update_timesteps(
+                self._name,
+                snapshots,
+                title=_TITLE,
+                expected_version_id=self._version_read,
+                snapshot_weightings=None
+                if weightings is None
+                else {name: [weightings] * len(snapshots) for name in held},
+            )
+        except (
+            TimestepsHaveSeriesError,
+            VersionConflictError,
+            InvalidSnapshotWeightingsError,
+        ) as refusal:
+            self._refusal = refusal
 
-    def compare_last_two_versions(self) -> None:
-        self._start_action()
-        versions = self._get_project().list_versions(self._name)
-        self._comparison = self._get_project().compare_versions(
-            self._name, versions[-2].version_id, versions[-1].version_id
+    def remove_series(self, component_type: str, component: str, attribute: str) -> None:
+        project = self._get_project()
+        url_token = (
+            ComponentTypeSpellings.build_for_framework(
+                project.get_network_record(self._name).framework_name
+            )
+            .get_declared_type(component_type)
+            .url_token
+        )
+        project.delete_series_item(
+            self._name, SeriesItem(url_token, attribute, component), title=_TITLE
         )
 
-    def restore_previous_version(self) -> None:
+    def note_version(self) -> None:
+        self._noted = self._choose_version("current")
+
+    def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
-        versions = self._get_project().list_versions(self._name)
-        self._get_project().restore_version(self._name, versions[-2].version_id)
+        self._comparison = None
+        try:
+            self._comparison = self._get_project().compare_versions(
+                self._name, self._choose_version(from_version), self._choose_version(to_version)
+            )
+        except VersionNotFoundError as refusal:
+            self._refusal = refusal
+
+    def save_previous_version_again(self) -> None:
+        project = self._get_project()
+        parent = project.get_network_record(self._name).version.parent_version_id
+        if parent is None:
+            raise AssertionError("expected the current version to have a parent, found none")
+        project.get_network(self._name, version_id=parent).save(title=_TITLE)
+
+    def restore(self, version: VersionChoice) -> None:
+        self._start_action()
+        try:
+            self._get_project().restore_version(
+                self._name,
+                self._choose_version(version),
+                expected_version_id=self._version_read,
+            )
+        except (VersionNotFoundError, VersionConflictError) as refusal:
+            self._refusal = refusal
 
     def save(self) -> None:
         if self._unsaved is None:
@@ -200,6 +267,9 @@ class PythonNetworkDriver:
 
     def count_snapshots(self) -> int:
         return len(self._get_project().get_network_record(self._name).timesteps)
+
+    def read_timesteps(self) -> list[str]:
+        return list(self._get_project().get_network_record(self._name).timesteps)
 
     def read_weighting(self, name: str) -> list[float]:
         network = self._get_project().get_network_without_series_values(self._name)
@@ -251,6 +321,111 @@ class PythonNetworkDriver:
         versions = self._list_versions()
         network = self._get_project().get_network(self._name, version_id=versions[-2].version_id)
         self._compare_weightings(network, self._expand_all(value))
+
+    def confirm_slice_refused(self, refusal: SliceRefusal, label: str) -> None:
+        if not isinstance(self._refusal, TimestepsSliceRefusedError):
+            raise AssertionError(f"expected the slice refused, found {self._refusal!r}")
+        reason = _SLICE_REASONS[refusal].format(label=label)
+        reasons = [refused.reason for refused in self._refusal.refused]
+        if reason not in reasons:
+            raise AssertionError(f"expected the slice refused because {reason}, found {reasons}")
+
+    def confirm_refused_as_misfit_series(self) -> None:
+        problems = (
+            self._refusal.problems if isinstance(self._refusal, InvalidNetworkValuesError) else ()
+        )
+        if not any(
+            isinstance(problem, Inconsistency) and _MISFIT_LENGTH in problem.message
+            for problem in problems
+        ):
+            raise AssertionError(
+                f"expected the series refused as not fitting the snapshots, found {self._refusal!r}"
+            )
+
+    def confirm_refused_as_holding_series(self, key: SeriesKey) -> None:
+        if not isinstance(self._refusal, TimestepsHaveSeriesError):
+            raise AssertionError(f"expected a refusal for held series, found {self._refusal!r}")
+        named = [identity.identifier for identity in self._refusal.series]
+        if ".".join(key) not in named:
+            raise AssertionError(f"expected the refusal to name the series {key}, found {named}")
+
+    def confirm_timesteps(self, snapshots: Sequence[str]) -> None:
+        found = list(self._get_project().get_network_record(self._name).timesteps)
+        if found != list(snapshots):
+            raise AssertionError(f"expected the snapshots {list(snapshots)}, found {found}")
+
+    def confirm_series_cut(self, kept: Sequence[int]) -> None:
+        network = self._get_project().get_network(self._name)
+        for key, written in self._series.items():
+            component_type, component, attribute = key
+            found = network.find_component(component_type, component)
+            held = None if found is None else getattr(found, attribute)
+            expected = [written[index] for index in kept]
+            if held is None or not _match(np.asarray(held, dtype=float).tolist(), expected):
+                raise AssertionError(f"expected {key} cut to {expected}, found {held}")
+
+    def confirm_not_run(self) -> None:
+        found = self._get_project().get_network_record(self._name).version.status
+        if found is not NetworkStatus.NOT_RUN:
+            raise AssertionError(f"expected the network not run, found {found}")
+
+    def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
+        try:
+            results = self._read_results(version)
+        except NetworkNotSolvedError:
+            return
+        raise AssertionError(f"expected no results, found those of {results.version_info}")
+
+    def confirm_results_cover(
+        self, version: VersionChoice | None, snapshots: Sequence[str] | None
+    ) -> None:
+        found = list(self._read_results(version).timesteps)
+        if snapshots is not None and found != list(snapshots):
+            raise AssertionError(f"expected results over {list(snapshots)}, found {found}")
+
+    def confirm_results_from(self, version: VersionChoice) -> None:
+        info = self._read_results(None).version_info
+        expected = self._choose_version(version)
+        if info is None or info.version_id != expected:
+            raise AssertionError(f"expected the results of version {expected}, found {info}")
+
+    def confirm_restored_from(self, version: VersionChoice) -> None:
+        current = self._get_project().get_network_record(self._name).version
+        expected = self._choose_version(version)
+        if current.restored_from != expected:
+            raise AssertionError(
+                f"expected the current version restored from {expected}, found {current}"
+            )
+
+    def confirm_component_compared(
+        self, component_type: str, name: str, change: ComparedChange
+    ) -> None:
+        self._get_compared().confirm_component(component_type, name, change)
+
+    def confirm_component_changed(
+        self, component_type: str, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        self._get_compared().confirm_changed(component_type, name, fields)
+
+    def confirm_comparison_counts(self, added: int, removed: int, changed: int) -> None:
+        self._get_compared().confirm_counts(added, removed, changed)
+
+    def confirm_series_compared(self, key: SeriesKey, change: ComparedChange, length: int) -> None:
+        self._get_compared().confirm_series(key, change, length)
+
+    def confirm_series_changed(self, key: SeriesKey, before: int, after: int) -> None:
+        self._get_compared().confirm_series_changed(key, before, after)
+
+    def confirm_timesteps_compared(
+        self, before: tuple[int, str, str], after: tuple[int, str, str]
+    ) -> None:
+        self._get_compared().confirm_timesteps(before, after)
+
+    def confirm_description_compared(self, before: str, after: str) -> None:
+        self._get_compared().confirm_description(before, after)
+
+    def confirm_no_difference(self) -> None:
+        self._get_compared().confirm_no_difference()
 
     def confirm_slice_warned(self, text: str) -> None:
         if text not in self._slice_warnings:
@@ -319,6 +494,73 @@ class PythonNetworkDriver:
         if self._comparison is None:
             raise AssertionError("expected a comparison of two versions, found none")
         return self._comparison
+
+    def _get_compared(self) -> ComparedVersions:
+        comparison = self._get_comparison()
+        spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
+
+        def type_of(token: str) -> str:
+            return spellings.get_component_type_by_url_token(token).name
+
+        def series_key(item: SeriesItem) -> SeriesKey:
+            return (type_of(item.url_token), item.component_name, item.attribute)
+
+        components = comparison.components
+        series = comparison.series
+        constraints = comparison.constraints
+        derived_values = comparison.derived_values
+        return ComparedVersions(
+            added=frozenset(
+                (type_of(token), component.name)
+                for token, compared in components.items()
+                for component in compared.added
+            ),
+            removed=frozenset(
+                (type_of(token), component.name)
+                for token, compared in components.items()
+                for component in compared.removed
+            ),
+            changed={
+                (type_of(token), component.name): tuple(
+                    (field.field, field.from_value, field.to_value) for field in component.fields
+                )
+                for token, compared in components.items()
+                for component in compared.changed
+            },
+            series_added={series_key(added.item): added.length for added in series.added},
+            series_removed={series_key(gone.item): gone.length for gone in series.removed},
+            series_changed={
+                series_key(changed.item): (changed.from_length, changed.to_length)
+                for changed in series.changed
+            },
+            timesteps_changed=comparison.has_changed_timesteps,
+            timesteps=(
+                summarise_timesteps(comparison.from_record.timesteps),
+                summarise_timesteps(comparison.to_record.timesteps),
+            ),
+            description_changed=comparison.has_changed_description,
+            description=(comparison.from_record.description, comparison.to_record.description),
+            constraints_changed=any((constraints.added, constraints.removed, constraints.changed)),
+            derived_values_changed=any(
+                (derived_values.added, derived_values.removed, derived_values.changed)
+            ),
+            counts=(
+                sum(len(compared.added) for compared in components.values()),
+                sum(len(compared.removed) for compared in components.values()),
+                sum(len(compared.changed) for compared in components.values()),
+            ),
+        )
+
+    def _read_results(self, version: VersionChoice | None) -> Network:
+        """As the API reads them: a version holds results only once a solve succeeded."""
+        project = self._get_project()
+        if version is None:
+            return project.get_results(self._name)
+        network = project.get_network(self._name, version_id=self._choose_version(version))
+        info = network.version_info
+        if info is None or info.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(project.name, self._name, str(info))
+        return network
 
     def _list_versions(self) -> list[VersionInfo]:
         return self._get_project().list_versions(self._name)
@@ -497,9 +739,6 @@ class PythonNetworkDriver:
                 f"expected {network!r} not run and holding no solved version, found {found}"
             )
 
-    def confirm_results_readable(self) -> None:
-        self._get_project().get_results(self._name)
-
     def confirm_first_version(
         self,
         project: str,
@@ -620,6 +859,17 @@ class PythonNetworkDriver:
             if self._version_read is None:
                 raise AssertionError("expected the network read, found no read")
             return self._version_read
+        if version == "noted":
+            if self._noted is None:
+                raise AssertionError("expected a version noted, found none")
+            return self._noted
+        if version == "current":
+            return self._get_project().get_network_record(self._name).version.version_id
+        if version == "run":
+            solved = self._get_project().list_versions(self._name, solved=True)
+            if not solved:
+                raise AssertionError("expected a version a run saved, found none")
+            return solved[-1].version_id
         held = [held.version_id for held in self._list_versions()]
         if version == "first":
             return held[0]
@@ -649,7 +899,8 @@ def _compare_counts(network: str, found: Mapping[str, int], counts: Mapping[str,
 
 def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
     return len(found) == len(expected) and all(
-        math.isclose(left, right) for left, right in zip(found, expected, strict=True)
+        (math.isnan(left) and math.isnan(right)) or math.isclose(left, right)
+        for left, right in zip(found, expected, strict=True)
     )
 
 
