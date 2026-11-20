@@ -10,7 +10,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
-import { createPortal } from "react-dom";
 import {
 	type InspectorTarget,
 	useInspector,
@@ -111,8 +110,7 @@ export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
 	const shown = useInspector((state) => state.shown);
 	const closed = useInspector((state) => state.closed);
-	if (shown === null) return null;
-	return createPortal(
+	return (
 		<Drawer
 			open={target !== null}
 			modal={false}
@@ -125,20 +123,21 @@ export function ComponentInspector() {
 				if (!open) closed();
 			}}
 		>
-			<DrawerContent
-				container={shown.container}
-				role="presentation"
-				initialFocus={false}
-				finalFocus={false}
-				className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
-			>
-				<ComponentInspectorPanel
-					key={`${shown.type}/${shown.component}`}
-					target={shown}
-				/>
-			</DrawerContent>
-		</Drawer>,
-		shown.container,
+			{shown && (
+				<DrawerContent
+					container={shown.container}
+					role="presentation"
+					initialFocus={false}
+					finalFocus={false}
+					className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
+				>
+					<ComponentInspectorPanel
+						key={`${shown.type}/${shown.component}`}
+						target={shown}
+					/>
+				</DrawerContent>
+			)}
+		</Drawer>
 	);
 }
 
