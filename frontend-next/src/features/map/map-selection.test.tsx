@@ -846,7 +846,7 @@ test("right-clicking the empty map opens no menu", async () => {
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
-test("clicking buses at one spot lists them, and choosing one opens its inspector", async () => {
+test("clicking buses at one spot lists them, and each opens a submenu of that bus's actions", async () => {
 	// Arrange
 	const { router } = await openMap();
 
@@ -856,10 +856,67 @@ test("clicking buses at one spot lists them, and choosing one opens its inspecto
 	expect(within(menu).getByText("2 buses")).toBeVisible();
 	expect(items(menu)).toEqual(["Twin A", "Twin B"]);
 	await userEvent.click(within(menu).getByRole("menuitem", { name: "Twin B" }));
+	const actions = await waitFor(() => {
+		const [, sub] = screen.getAllByRole("menu");
+		if (sub === undefined) throw new Error("no submenu");
+		return sub;
+	});
+	expect(items(actions)).toEqual([
+		"Open in inspector",
+		"Select bus",
+		"Open row in Components",
+	]);
+	await userEvent.click(
+		within(actions).getByRole("menuitem", { name: "Open in inspector" }),
+	);
 
 	// Assert
 	expect(await inspector("Twin B")).toBeVisible();
 	expect(router.state.location.search).toEqual({ selected: "buses/Twin B" });
+});
+
+test("a tap on a bus at a shared spot opens its submenu", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "Twin A"));
+	const menu = await screen.findByRole("menu");
+
+	// Act
+	await userEvent.pointer({
+		keys: "[TouchA]",
+		target: within(menu).getByRole("menuitem", { name: "Twin A" }),
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Open in inspector" }),
+	).toBeVisible();
+});
+
+test("a bus's submenu at a shared spot opens from the keyboard, and Select bus selects only", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "Twin A"));
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menu).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
+	const select = await screen.findByRole("menuitem", { name: "Select bus" });
+	await waitFor(() =>
+		expect(
+			screen.getByRole("menuitem", { name: "Open in inspector" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	expect(select).toHaveFocus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Twin B" }),
+	);
+	expect(screen.queryByRole("complementary", { name: "Twin B" })).toBeNull();
 });
 
 test("right-clicking buses at one spot lists them too", async () => {
