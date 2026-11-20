@@ -26,7 +26,7 @@ const CHANNEL = "conductor.drafts";
 const BLOCKED = "conductor.drafts.blocked";
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
-const DRAFT_VALUE_CAP = 2_000_000;
+export const DRAFT_VALUE_CAP = 2_000_000;
 
 export const draftKey = (project: string, network: string) =>
 	`${project}/${network}`;
@@ -41,6 +41,7 @@ const writes = new Map<string, number>();
 const stamps = new Map<string, string>();
 // Drafts whose stored record holds another tab's write that this tab has not shown.
 const behind = new Set<string>();
+const revisions = new Map<string, number>();
 let stamped = 0;
 const listeners = new Set<() => void>();
 // Open from the first read until a page load, so a draft this tab holds stays current
@@ -125,6 +126,8 @@ function notify() {
 	}
 }
 
+const bump = (key: string) => revisions.set(key, (revisions.get(key) ?? 0) + 1);
+
 function warnUnstored() {
 	if (warnedUnstored) {
 		return;
@@ -150,7 +153,6 @@ function warnIfLarge(record: DraftRecord | undefined) {
 	});
 }
 
-// A record that does not parse is dropped rather than half-read.
 async function readStored(key: string): Promise<DraftRecord | undefined> {
 	const value = await run<unknown>(DRAFT_STORE, "readonly", (store) =>
 		store.get(key),
@@ -184,6 +186,7 @@ function load(key: string): Promise<void> {
 		if (!loaded.has(key)) {
 			setStamp(key, stampOf(record));
 			loaded.set(key, { record });
+			bump(key);
 			notify();
 		}
 	});
@@ -222,11 +225,13 @@ function setStamp(key: string, stamp: string | undefined) {
 }
 
 // A write `shownWhenStored` leaves the draft as it was on screen until it settles, so
-// nothing shows a change a reload would undo.
+// nothing shows a change a reload would undo. With `next` null the write lands only
+// over this tab's own last write; over any other it writes nothing and shows the
+// stored record.
 function store(
 	key: string,
 	record: DraftRecord | undefined,
-	next: Change,
+	next: Change | null,
 	shownWhenStored: boolean,
 ): Promise<boolean> {
 	const held = loaded.get(key)?.record;
@@ -240,6 +245,7 @@ function store(
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
 	let written = record;
+	let found: { record: unknown } | undefined;
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
 		const put = () => {
 			if (written === undefined) {
@@ -262,6 +268,10 @@ function store(
 							held === undefined))
 				) {
 					behind.add(key);
+					if (next === null) {
+						found = { record: read.result };
+						return;
+					}
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
 				}
 				put();
@@ -274,35 +284,47 @@ function store(
 		}
 		// The index finds the record holding this tab's stamp without reading a record
 		// that can hold millions of values.
-		const found = store.index(STAMPS).getKey(resting);
-		found.onsuccess = () => {
-			if (found.result === key) {
+		const holding = store.index(STAMPS).getKey(resting);
+		holding.onsuccess = () => {
+			if (holding.result === key) {
 				put();
 			} else {
 				merge();
 			}
 		};
-		return found;
+		return holding;
 	});
 	return saved.then(
 		() => {
+			if (found !== undefined) {
+				if (writes.get(key) === count) {
+					behind.delete(key);
+					setStamp(key, stampOf(found.record));
+					loaded.set(key, {
+						record: isDraftRecord(found.record) ? found.record : undefined,
+					});
+					bump(key);
+					notify();
+				}
+				return false;
+			}
 			unstored.delete(key);
 			setStamp(key, written === undefined ? undefined : stamp);
 			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
 				loaded.set(key, { record: written });
+				bump(key);
 				notify();
 			}
 			listen().postMessage(key);
 			return true;
 		},
 		() => {
+			// The stored record is as it was, so the draft on screen stays; the caller
+			// reports the failure, and the generic warning would say the opposite.
+			if (shownWhenStored) return false;
 			unstored.add(key);
 			warnUnstored();
-			if (shownWhenStored && writes.get(key) === count) {
-				loaded.set(key, { record });
-				notify();
-			}
 			return false;
 		},
 	);
@@ -313,10 +335,17 @@ function store(
 function change(
 	key: string,
 	next: Change,
-	shownWhenStored = false,
+	{ shownWhenStored = false, onlyOverOwn = false } = {},
 ): Promise<boolean> {
-	const apply = () =>
-		store(key, next(loaded.get(key)?.record), next, shownWhenStored);
+	const apply = () => {
+		bump(key);
+		return store(
+			key,
+			next(loaded.get(key)?.record),
+			onlyOverOwn ? null : next,
+			shownWhenStored,
+		);
+	};
 	if (loaded.has(key)) {
 		return holdUnload(apply());
 	}
@@ -362,6 +391,7 @@ function onMessage(event: MessageEvent) {
 			behind.delete(key);
 			setStamp(key, stampOf(value));
 			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
+			bump(key);
 			notify();
 		});
 }
@@ -379,7 +409,6 @@ export function loadDraft(project: string, network: string): Promise<void> {
 	return load(draftKey(project, network));
 }
 
-// Undefined until the draft has been read.
 export function readDraft(project: string, network: string): Draft | undefined {
 	return componentPart(readLoaded(draftKey(project, network))?.record);
 }
@@ -436,7 +465,28 @@ export function discardDraft(
 	project: string,
 	network: string,
 ): Promise<boolean> {
-	return change(draftKey(project, network), () => undefined, true);
+	return change(draftKey(project, network), () => undefined, {
+		shownWhenStored: true,
+	});
+}
+
+// Changes on every write, and on a draft another tab wrote, even one that leaves the
+// draft as it was, so a caller can tell its own write from a later one.
+export const draftRevision = (project: string, network: string): number =>
+	revisions.get(draftKey(project, network)) ?? 0;
+
+// Writes `draft` only while the stored record is this tab's last write. Over another
+// tab's write it writes nothing and shows that write, moving the revision on.
+export function restoreDraft(
+	project: string,
+	network: string,
+	draft: Draft | undefined,
+): void {
+	change(
+		draftKey(project, network),
+		(current) => withComponents(current, draft),
+		{ onlyOverOwn: true },
+	);
 }
 
 // Resolves once every write begun so far has been stored or refused.

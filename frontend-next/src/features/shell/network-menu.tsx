@@ -16,6 +16,7 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -86,7 +87,7 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	const drafted = (useDraftRecord(project, name)?.entries.length ?? 0) > 0;
+	const drafted = changeCount(useDraftRecord(project, name)) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),

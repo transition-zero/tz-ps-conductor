@@ -34,11 +34,6 @@ msgstr "(empty)"
 msgid "(unchanged)"
 msgstr "(unchanged)"
 
-#. placeholder {0}: entries.length
-#: src/features/drafts/discard-draft-dialog.tsx
-msgid "{0, plural, one {# change} other {# changes}}"
-msgstr "{0, plural, one {# change} other {# changes}}"
-
 #. placeholder {0}: group.added.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component added} other {# components added}}"
@@ -64,6 +59,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
+#. placeholder {0}: changeCount(record)
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "{0, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
+msgstr "{0, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
 
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
@@ -142,6 +142,10 @@ msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {
 #: src/features/history/compare-versions.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{changes} on v{shown}"
+msgstr "{changes} on v{shown}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -2406,6 +2410,10 @@ msgstr "Series in the way"
 msgid "Series removed"
 msgstr "Series removed"
 
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Series to discard"
+msgstr "Series to discard"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"
@@ -2586,6 +2594,10 @@ msgstr "The comparison could not be read."
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
 
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The draft could not be discarded. It is still in this browser."
+msgstr "The draft could not be discarded. It is still in this browser."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
@@ -2618,6 +2630,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The saved version stays as it is."
+msgstr "The saved version stays as it is."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
@@ -2757,6 +2773,7 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
+#: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -2983,10 +3000,6 @@ msgstr "Yearly"
 #: src/features/networks/import-network-dialog.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
 msgstr "You can close this. The import carries on and you will be told when it is done."
-
-#: src/features/drafts/discard-draft-dialog.tsx
-msgid "Your {changes} to {name} are lost. The saved version stays as it is."
-msgstr "Your {changes} to {name} are lost. The saved version stays as it is."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"

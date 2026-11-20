@@ -9,7 +9,11 @@ import {
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { arrange, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -21,6 +25,7 @@ import {
 } from "@/test/render";
 
 const KEY = draftKey("gb", "zonal");
+const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
 
 beforeEach(() => {
 	arrange();
@@ -105,6 +110,10 @@ test("an edit survives a reload", async () => {
 
 	// Assert
 	await expectChip("V3 · Draft · 1 change");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		baseVersion: "v7",
+		entries: [update("g1", "p_nom", null, 30)],
+	});
 });
 
 test("Discard empties the draft once confirmed", async () => {
@@ -180,9 +189,95 @@ test("Discard empties the series part too", async () => {
 	);
 });
 
+test("a draft of series alone shows in the chip and can be discarded", async () => {
+	// Arrange
+	storeDraft([], { series: SERIES });
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 1 change");
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	expect(
+		await screen.findByRole("menuitem", { name: "Discard draft" }),
+	).toBeVisible();
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	expect(dialog).toHaveTextContent("Your 1 change to zonal is lost.");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await expectChip(/^V3$/);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
+test("Discard lists a draft's changes and its series", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)], { series: SERIES });
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	expect(dialog).toHaveTextContent("Your 2 changes to zonal are lost.");
+	expect(
+		within(dialog).getByRole("list", { name: "Changes to discard" }),
+	).toHaveTextContent("p_nom: 10 → 20");
+	expect(
+		within(dialog).getByRole("list", { name: "Series to discard" }),
+	).toHaveTextContent("Generatorsg1p_max_pu");
+});
+
+test("a Discard the browser refuses keeps the draft and offers it again", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const stop = abortIndexedDbCommits();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The draft could not be discarded.",
+	);
+	expect(
+		screen.queryByText("This browser would not store your draft."),
+	).toBeNull();
+	expect(
+		await screen.findByRole("button", { name: /^Version 3/, hidden: true }),
+	).toHaveTextContent("V3 · Draft · 1 change");
+	stop();
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Try again" }),
+	);
+	await expectChip(/^V3$/);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
 test("an edit keeps the series part it found", async () => {
 	// Arrange
-	const series = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
+	const series = SERIES;
 	storeDraft([update("g1", "p_nom", 10, 20)], { series });
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
@@ -216,6 +311,10 @@ test("Undo takes back the last edit, then the one before", async () => {
 
 	// Assert
 	await expectChip("V3 · Draft · 1 change");
+	await act(() => draftsSettled());
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", null, 30)],
+	});
 	await userEvent.click(undo);
 	await expectChip(/^V3$/);
 	expect(undo).toBeDisabled();
@@ -266,6 +365,73 @@ test("Undo has nothing to take back once the draft is discarded", async () => {
 	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
 });
 
+function tellThisTab() {
+	const other = new BroadcastChannel("conductor.drafts");
+	other.postMessage(KEY);
+	other.close();
+}
+
+test("Undo after another tab's write it has not heard of leaves that write stored", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const theirs = [update("g1", "p_nom", null, 30), update("g2", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await expectChip("V3 · Draft · 2 changes");
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+});
+
+test("another tab's change leaves nothing to undo", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
+	expect(undo).toBeEnabled();
+
+	// Act
+	storeDraft([update("g1", "p_nom", null, 30), update("g2", "p_nom", 5, 6)], {
+		stamp: "another tab",
+	});
+	tellThisTab();
+
+	// Assert
+	await expectChip("V3 · Draft · 2 changes");
+	expect(undo).toBeDisabled();
+});
+
+test("an edit that empties the draft leaves nothing to undo", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+
+	// Act
+	edit("g1", "p_nom", null);
+
+	// Assert
+	await expectChip(/^V3$/);
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+});
+
 test("the version chip's menu holds the draft and its Discard", async () => {
 	// Arrange
 	storeDraft([update("g1", "p_nom", 10, 20)]);
@@ -284,6 +450,56 @@ test("the version chip's menu holds the draft and its Discard", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Discard the draft?" }),
 	).toBeVisible();
+});
+
+test("while a draft is open the ✓ marks the draft, not the current version", async () => {
+	// Arrange
+	arrange({
+		versions: [
+			{
+				version_id: "v7",
+				version_number: 3,
+				title: "Edit 3",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			},
+		],
+	});
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(await chip());
+
+	// Assert
+	const line = (await screen.findByText("Draft · 1 unsaved change")).closest(
+		"div",
+	);
+	expect(line?.querySelector(".lucide-check")).not.toBeNull();
+	const current = await screen.findByRole("menuitem", { name: /^v3/ });
+	expect(current.querySelector(".lucide-check")).toBeNull();
+});
+
+test("from 1,000 changes the chip's tooltip holds the exact count", async () => {
+	// Arrange
+	storeDraft(
+		Array.from({ length: 1234 }, (_, index) =>
+			update(`g${index}`, "p_nom", 1, 2),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await expectChip("V3 · Draft · 1.2k changes");
+	expect(await chip()).toHaveAttribute("title", "1,234 changes on v3");
 });
 
 test("an earlier version shows no draft and no draft controls", async () => {
