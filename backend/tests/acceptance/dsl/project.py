@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from tz_ps_datawarehouse import WarehouseKind
+
+from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT, ListingOrder
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
 from tests.acceptance.support.alias import optional
+from tests.acceptance.support.clock import wait_for_next_second
 from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
 
 if TYPE_CHECKING:
@@ -17,6 +22,17 @@ _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
 _BUS = "electricity"
 _LOAD = "demand"
+_BUILT_COMPONENTS: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Bus", _BUS, {}),
+    ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
+)
+_RENAMED_PROJECT = "renamed"
+_UNASSIGNED = "the unassigned project"
+_WAREHOUSE_KINDS = {"JSON": WarehouseKind.NON_VERSIONED}
+LISTING_ORDERS: Mapping[str, ListingOrder] = {
+    "by name": "name",
+    "with the last updated first": "last updated first",
+}
 
 
 def parse_spacing_hours(spacing: str) -> int:
@@ -26,28 +42,54 @@ def parse_spacing_hours(spacing: str) -> int:
 class ProjectDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
+        self._project = _PROJECT
+        self._names_before: list[str] = []
+        self._network = _NETWORK
 
     @property
     def name(self) -> str:
-        return self._root.alias(_PROJECT)
+        return self._root.alias(self._project)
+
+    @property
+    def name_before_rename(self) -> str:
+        if not self._names_before:
+            raise ValueError("the scenario renamed no project")
+        return self._names_before[-1]
 
     @property
     def network_name(self) -> str:
-        return _NETWORK
+        """The network the scenario made or last renamed."""
+        return self._network
+
+    def hold_network_name(self, network: str) -> None:
+        self._network = network
+
+    def find_name(self, project: str | None) -> str:
+        """None is the scenario's own project. The unassigned project is one for every
+        scenario, so it has no alias."""
+        if project is None:
+            return self.name
+        if project == _UNASSIGNED:
+            return UNASSIGNED_PROJECT
+        return self._root.alias(project)
+
+    def find_network_name(self, network: str, project: str | None) -> str:
+        """Every scenario shares the unassigned project, so a network there has an alias."""
+        return self._root.alias(network) if project == _UNASSIGNED else network
+
+    def has_empty_warehouse(self, kind: str) -> None:
+        self._root.start_own_server(self._root.write_empty_warehouse(_WAREHOUSE_KINDS[kind]))
 
     def has_project(self) -> None:
         self._root.drivers.project.has_project(self.name)
 
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
-        self._has_network(
-            framework,
-            snapshots,
-            spacing,
-            [
-                ("Bus", _BUS, {}),
-                ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
-            ],
-        )
+        self._has_network(framework, snapshots, spacing, _BUILT_COMPONENTS)
+
+    def has_network_over(self, framework: str, snapshots: Sequence[str]) -> None:
+        """The network of ``has_network``, over snapshots of these labels."""
+        self.has_project()
+        self._save_network(framework, snapshots, _BUILT_COMPONENTS)
 
     def has_empty_network(self, snapshots: int | None = None, spacing: str | None = None) -> None:
         self._has_network(_FRAMEWORK, optional(snapshots, default=1), spacing, [])
@@ -59,25 +101,85 @@ class ProjectDsl:
         spacing: str | None,
         components: Sequence[tuple[str, str, dict[str, object]]],
     ) -> None:
-        hours = parse_spacing_hours(optional(spacing, default="hourly"))
         self.has_project()
-        labels = build_snapshots(snapshots, hours)
+        self._make_network(framework, snapshots, spacing, components)
+
+    def _make_network(
+        self,
+        framework: str,
+        snapshots: int,
+        spacing: str | None,
+        components: Sequence[tuple[str, str, dict[str, object]]],
+    ) -> None:
+        hours = parse_spacing_hours(optional(spacing, default="hourly"))
+        self._save_network(framework, build_snapshots(snapshots, hours), components)
+
+    def _save_network(
+        self,
+        framework: str,
+        labels: Sequence[str],
+        components: Sequence[tuple[str, str, dict[str, object]]],
+    ) -> None:
         self._root.drivers.network.has_network(
-            self._root.alias(_PROJECT), _NETWORK, framework, labels, components
+            self.name, self._network, framework, labels, components
         )
-        self._root.network.hold_snapshots(snapshots)
+        self._root.network.hold_snapshots(labels)
         self._root.run.hold_framework(framework)
         self._root.run.hold_snapshots(labels)
 
     def has_network_from_template(self, template: str) -> None:
-        chosen = TEMPLATES[template]
         self.has_project()
-        self._root.drivers.network.has_network_from_template(
-            self._root.alias(_PROJECT), _NETWORK, chosen
-        )
+        self._make_network_from_template(template)
+
+    def _make_network_from_template(self, template: str) -> None:
+        chosen = TEMPLATES[template]
+        self._root.drivers.network.has_network_from_template(self.name, self._network, chosen)
         self._root.run.hold_template(chosen)
         if isinstance(chosen, BuiltTemplate):
-            self._root.network.hold_snapshots(chosen.snapshots)
+            self._root.network.hold_snapshots(
+                build_snapshots(chosen.snapshots, chosen.spacing_hours)
+            )
+
+    def has_named_project(self, project: str, *, later: bool) -> None:
+        if later:
+            wait_for_next_second()
+        self._root.drivers.project.has_project(self._root.alias(project))
+
+    def has_other_network(
+        self, project: str | None, network: str, description: str | None, *, later: bool
+    ) -> None:
+        """None for ``project`` is the scenario's project."""
+        if later:
+            wait_for_next_second()
+        self._root.drivers.network.has_other_network(
+            self.find_name(project),
+            self.find_network_name(network, project),
+            _FRAMEWORK,
+            optional(description, default=""),
+        )
+
+    def remake_network(self, network: str, template: str | None, *, later: bool) -> None:
+        if later:
+            wait_for_next_second()
+        self._network = network
+        if template is None:
+            self._make_network(_FRAMEWORK, 1, None, [])
+            return
+        self._make_network_from_template(template)
+
+    def rename(self) -> None:
+        before = self.name
+        self._names_before.append(before)
+        self._project = _RENAMED_PROJECT
+        self._root.drivers.project.rename(before, self.name)
+
+    def confirm_listed_order(self, order: str, projects: Sequence[str | None]) -> None:
+        self._root.drivers.project.confirm_listed_order(
+            LISTING_ORDERS[order], [self.find_name(project) for project in projects]
+        )
+
+    def confirm_counts(self, project: str | None, networks: int) -> None:
+        self._root.drivers.project.confirm_counts(self.find_name(project), networks)
 
     def has_warehouse_from_before(self, kind: str) -> None:
         self._root.start_own_server(self._root.restore_warehouse(WarehouseFromBefore(kind)))

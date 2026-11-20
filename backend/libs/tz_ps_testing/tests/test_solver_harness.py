@@ -26,6 +26,7 @@ from tz_ps_testing.solver_harness import (
     SolverHarness,
     SolveUntilCancelled,
     build_harnessed_solver,
+    is_next_run_instructed,
     is_run_instruction_claimed,
     write_next_run_instruction,
 )
@@ -206,6 +207,20 @@ def test_an_attempt_of_the_same_run_finds_its_instruction_again(tmp_path: Path) 
 
     # Assert
     assert wrapped.solved == ["run-2"]
+
+
+def test_an_instruction_waits_until_a_run_takes_it(tmp_path: Path) -> None:
+    # Arrange
+    harness = SolverHarness(_WrappedSolver(), tmp_path)
+    write_next_run_instruction(tmp_path, _REPORT)
+    waiting = is_next_run_instructed(tmp_path)
+
+    # Act
+    harness.solve(_build_request(InMemoryObjectStore(), "run-1"))
+
+    # Assert
+    assert waiting
+    assert not is_next_run_instructed(tmp_path)
 
 
 def test_an_instruction_taken_back_leaves_the_next_run_to_the_wrapped_solver(

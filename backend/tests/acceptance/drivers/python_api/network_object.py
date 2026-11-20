@@ -1,0 +1,371 @@
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from tz_ps_models import ComponentModel, NetworkStatus, ValueCountError, ValueShapeError
+from tz_ps_pypsa import models
+
+from tests.acceptance.drivers.python_api.project import get_project
+from tz_ps_composer import ComponentNotFoundError, DuplicateComponentError
+from tz_ps_composer.dependencies import discover_frameworks
+
+if TYPE_CHECKING:
+    from tests.acceptance.drivers.interfaces import Curve, HandleEdit
+    from tz_ps_composer import Network
+    from tz_ps_composer.component_handle import ComponentHandle
+
+_EDITS_ANSWERING_THE_HANDLE = ("set", "set curve", "clear")
+_REFUSALS = (ComponentNotFoundError, DuplicateComponentError, ValueCountError, ValueShapeError)
+
+
+_FOREIGN_TYPE = "Technology"
+
+
+class _ForeignComponent(ComponentModel):
+    component_type: str = _FOREIGN_TYPE
+
+
+class PythonNetworkObjectDriver:
+    def __init__(self) -> None:
+        # A notebook discovers the frameworks on its first registry read, which the test
+        # process turns off, so a scenario run alone would find no framework.
+        discover_frameworks()
+        self._held: Network | None = None
+        self._handle: ComponentHandle[ComponentModel] | None = None
+        self._answers: list[object] = []
+        self._refusals: list[Exception] = []
+        self._held_before: ComponentModel | None = None
+
+    def get_handle(self, project: str, network: str, component_type: str, name: str) -> None:
+        self._start_call()
+        try:
+            self._handle = self._get_network(project, network).get_component_handle(
+                component_type, name
+            )
+        except ComponentNotFoundError as refusal:
+            self._refusals.append(refusal)
+
+    def update_through_handle(self, edits: Sequence[HandleEdit]) -> None:
+        self._start_call()
+        target = self._get_handle()
+        try:
+            for edit in edits:
+                answer = _call(target, edit)
+                self._answers.append(answer)
+                if edit.kind in _EDITS_ANSWERING_THE_HANDLE:
+                    target = answer
+        except _REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def add(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        *,
+        replace: bool = False,
+    ) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        try:
+            if replace:
+                self._answers.append(
+                    held.add_or_replace_component(component_type, name, **attributes)
+                )
+            else:
+                self._answers.append(held.add_component(component_type, name, **attributes))
+        except _REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def remove(self, project: str, network: str, component_type: str, name: str) -> None:
+        self._get_network(project, network).remove_component(component_type, name)
+
+    def find_by_class(self, project: str, network: str, component_type: str, name: str) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        self._answers.append(held.find_component(_get_class(component_type), name))
+
+    def find_by_foreign_class(self, project: str, network: str) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        # The framework refuses a type it does not declare with a plain ValueError.
+        try:
+            self._answers.append(held.find_component(_ForeignComponent, "t1"))
+        except ValueError as refusal:
+            self._refusals.append(refusal)
+        try:
+            self._answers.append(held.list_components(_ForeignComponent))
+        except ValueError as refusal:
+            self._refusals.append(refusal)
+
+    def add_by_class(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Mapping[str, object],
+        *,
+        replace: bool = False,
+    ) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        component = _build_component(component_type, name, attributes)
+        try:
+            if replace:
+                self._answers.append(held.add_or_replace_component(component))
+            else:
+                self._answers.append(held.add_component(component))
+        except _REFUSALS as refusal:
+            self._refusals.append(refusal)
+
+    def remove_by_class(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None:
+        self._start_call()
+        held = self._get_network(project, network)
+        self._held_before = held.find_component(component_type, name)
+        component = _build_component(component_type, name, {})
+        if if_present:
+            self._answers.append(held.remove_component_if_present(component))
+        else:
+            self._answers.append(held.remove_component(component))
+
+    def confirm_handle_reaches(self, component_type: str, name: str) -> None:
+        self._confirm_landed()
+        held = self._get_held().find_component(component_type, name)
+        found = self._get_handle().component
+        if held is None or found is not held:
+            raise AssertionError(
+                f"expected the handle to reach {component_type} {name!r} of the network "
+                f"object, {held!r}, found {found!r}"
+            )
+
+    def confirm_handle_answered(self) -> None:
+        self._confirm_landed()
+        handle = self._get_handle()
+        found = [answer for answer in self._answers if answer is not handle]
+        if not self._answers or found:
+            raise AssertionError(f"expected each edit to answer {handle!r}, found {self._answers}")
+
+    def confirm_handle_reads(self, attribute: str, value: object) -> None:
+        handle = self._get_handle()
+        found = _normalise(handle.find_value(attribute))
+        field = getattr(handle.component, attribute, None)
+        if value is None:
+            matches = found is None and field is None
+        elif isinstance(value, str | bool):
+            matches = field == value
+        elif isinstance(value, list):
+            matches = found == value
+        else:
+            matches = found == value and field == value
+        if not matches:
+            raise AssertionError(
+                f"expected the handle to read {value!r} for {attribute}, found {found!r} and "
+                f"{field!r} in the field"
+            )
+
+    def confirm_handle_reads_curve(self, attribute: str, curve: Curve | None) -> None:
+        found = _list_breakpoints(self._get_handle().find_curve(attribute))
+        if found != (None if curve is None else list(curve)):
+            raise AssertionError(f"expected the {attribute} curve {curve}, found {found}")
+
+    def confirm_handle_lacks(self, attribute: str) -> None:
+        component = self._get_handle().component
+        found = component.model_dump().get(attribute, getattr(component, attribute, None))
+        if attribute in component.model_dump() or found is not None:
+            raise AssertionError(f"expected no attribute {attribute}, found {found!r}")
+
+    def confirm_handle_answered_curve(self, curve: Curve | None) -> None:
+        self._confirm_landed()
+        found = _list_breakpoints(self._get_last_answer())
+        if found != (None if curve is None else list(curve)):
+            raise AssertionError(f"expected the read to answer the curve {curve}, found {found}")
+
+    def confirm_refused_at(self, attributes: Sequence[str], *, names_set_curve: bool) -> None:
+        refusal = self._get_refusal()
+        if not isinstance(refusal, ValueShapeError):
+            raise AssertionError(f"expected ValueShapeError, found {refusal!r}")
+        found = sorted(failure.attribute for failure in refusal.failures)
+        if found != sorted(attributes):
+            raise AssertionError(f"expected refusals at {sorted(attributes)}, found {found}")
+        if names_set_curve and "set_curve" not in str(refusal):
+            raise AssertionError(f"expected the refusal to name set_curve, found {refusal}")
+
+    def confirm_refused_as_not_held(self, component_type: str, name: str) -> None:
+        refusal = self._get_refusal()
+        if not isinstance(refusal, ComponentNotFoundError) or repr(name) not in str(refusal):
+            raise AssertionError(
+                f"expected ComponentNotFoundError naming {component_type} {name!r}, "
+                f"found {refusal!r}"
+            )
+
+    def confirm_refused_as_taken(self, component_type: str, name: str) -> None:
+        refusal = self._get_refusal()
+        if not isinstance(refusal, DuplicateComponentError) or name not in str(refusal):
+            raise AssertionError(
+                f"expected DuplicateComponentError naming {component_type} {name!r}, "
+                f"found {refusal!r}"
+            )
+
+    def confirm_refused_as_undeclared_type(self) -> None:
+        refused = [
+            refusal
+            for refusal in self._refusals
+            if f"Invalid component type {_FOREIGN_TYPE}" in str(refusal)
+        ]
+        if len(refused) != 2 or self._answers:
+            raise AssertionError(
+                f"expected the find and the list each refused, found {self._refusals} and "
+                f"the answers {self._answers}"
+            )
+
+    def confirm_holds(self, component_type: str, name: str, attribute: str, value: object) -> None:
+        found = getattr(self._get_component(component_type, name), attribute)
+        if found != value:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold {value!r} in {attribute}, "
+                f"found {found!r}"
+            )
+
+    def confirm_absent(self, component_type: str, name: str) -> None:
+        found = self._get_held().find_component(component_type, name)
+        if found is not None:
+            raise AssertionError(f"expected no {component_type} {name!r}, found {found!r}")
+
+    def confirm_results_dropped(self, component_type: str, name: str, attribute: str) -> None:
+        self._confirm_landed()
+        status = self._get_held().model.status
+        found = self._get_component(component_type, name).find_value(attribute)
+        if status is not NetworkStatus.NOT_RUN or found is not None:
+            raise AssertionError(
+                f"expected the network object not run and no {attribute}, found {status} and "
+                f"{found!r}"
+            )
+
+    def confirm_found(self, component_type: str, name: str, attribute: str, value: object) -> None:
+        _confirm_of_class(self._get_last_answer(), component_type, name, attribute, value)
+
+    def confirm_found_by_class(
+        self, component_type: str, name: str, attribute: str | None, value: object
+    ) -> None:
+        found = self._get_held().find_component(_get_class(component_type), name)
+        _confirm_of_class(found, component_type, name, attribute, value)
+
+    def confirm_answered_network_object(self) -> None:
+        self._confirm_landed()
+        found = self._get_last_answer()
+        if found is not self._get_held():
+            raise AssertionError(f"expected the network object, found {found!r}")
+
+    def confirm_removed(self, component_type: str, name: str) -> None:
+        found = self._get_last_answer()
+        if self._held_before is None or found is not self._held_before:
+            raise AssertionError(
+                f"expected {component_type} {name!r} as the network object held it, "
+                f"{self._held_before!r}, found {found!r}"
+            )
+
+    def confirm_answered_nothing(self) -> None:
+        self._confirm_landed()
+        found = self._get_last_answer()
+        if found is not None:
+            raise AssertionError(f"expected nothing, found {found!r}")
+
+    def _get_network(self, project: str, network: str) -> Network:
+        if self._held is None:
+            self._held = get_project(project).get_network(network)
+        return self._held
+
+    def _get_held(self) -> Network:
+        if self._held is None:
+            raise AssertionError("expected a network object, found none")
+        return self._held
+
+    def _get_handle(self) -> ComponentHandle[ComponentModel]:
+        if self._handle is None:
+            raise AssertionError(f"expected a handle, found none: {self._refusals}")
+        return self._handle
+
+    def _get_component(self, component_type: str, name: str) -> ComponentModel:
+        found = self._get_held().find_component(component_type, name)
+        if found is None:
+            raise AssertionError(f"expected the network object to hold {component_type} {name!r}")
+        return found
+
+    def _get_refusal(self) -> Exception:
+        if len(self._refusals) != 1:
+            raise AssertionError(f"expected one refusal, found {self._refusals}")
+        return self._refusals[0]
+
+    def _get_last_answer(self) -> object:
+        if not self._answers:
+            raise AssertionError(f"expected an answer, found none: {self._refusals}")
+        return self._answers[-1]
+
+    def _confirm_landed(self) -> None:
+        if self._refusals:
+            raise AssertionError(f"expected the call to land, found {self._refusals}")
+
+    def _start_call(self) -> None:
+        self._answers = []
+        self._refusals = []
+
+
+def _call(handle: ComponentHandle[ComponentModel], edit: HandleEdit) -> Any:
+    values: dict[str, Any] = dict(edit.values)
+    if edit.kind == "set":
+        return handle.set(**values)
+    if edit.kind == "set curve":
+        return handle.set_curve(**values)
+    if edit.kind == "clear":
+        return handle.clear(*edit.attributes)
+    if edit.kind == "read value":
+        return handle.find_value(*edit.attributes)
+    if edit.kind == "read curve":
+        return handle.find_curve(*edit.attributes)
+    return handle.component
+
+
+def _get_class(component_type: str) -> type[ComponentModel]:
+    found: type[ComponentModel] = getattr(models, component_type)
+    return found
+
+
+def _build_component(
+    component_type: str, name: str, attributes: Mapping[str, object]
+) -> ComponentModel:
+    built: ComponentModel = getattr(models, component_type)(name=name, **attributes)
+    return built
+
+
+def _normalise(value: object) -> object:
+    if isinstance(value, np.ndarray):
+        return [float(item) for item in value]
+    return value
+
+
+def _list_breakpoints(curve: object) -> list[tuple[float, float]] | None:
+    if curve is None:
+        return None
+    if not isinstance(curve, Mapping):
+        raise AssertionError(f"expected a curve, found {curve!r}")
+    return [(float(output), float(value)) for output, value in curve.items()]
+
+
+def _confirm_of_class(
+    found: object, component_type: str, name: str, attribute: str | None, value: object
+) -> None:
+    expected = _get_class(component_type)
+    if not isinstance(found, expected) or found.name != name:
+        raise AssertionError(f"expected {component_type} {name!r} as a {expected}, found {found!r}")
+    if attribute is not None and getattr(found, attribute) != value:
+        raise AssertionError(
+            f"expected {component_type} {name!r} to hold {value!r} in {attribute}, "
+            f"found {getattr(found, attribute)!r}"
+        )

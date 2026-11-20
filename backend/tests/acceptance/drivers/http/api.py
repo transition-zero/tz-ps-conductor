@@ -10,6 +10,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _IMPORT_ENDED = {"succeeded", "failed"}
+_PAGE_LIMIT = 200
+# httpx's default of 5 s is too short with the acceptance and contract suites running side
+# by side: a first write into the unassigned project, which creates the project first,
+# then takes up to 6 s.
+_REQUEST_TIMEOUT_SECONDS = 30.0
 
 
 class HttpDriver:
@@ -21,7 +26,9 @@ class HttpDriver:
         self._import_formats: list[dict[str, Any]] = []
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.request(method, f"{self._api}{path}", **arguments)
+        return httpx.request(
+            method, f"{self._api}{path}", timeout=_REQUEST_TIMEOUT_SECONDS, **arguments
+        )
 
     def _get_url_token(self, component_type: str) -> str:
         if self._framework not in self._url_tokens:
@@ -32,6 +39,26 @@ class HttpDriver:
                 for summary in response.json()["items"]
             }
         return self._url_tokens[self._framework][component_type]
+
+    def _list_every_item(self, path: str, sort: str) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        while True:
+            response = self._send(
+                "GET", path, params={"sort": sort, "limit": _PAGE_LIMIT, "offset": len(items)}
+            )
+            expect(response, httpx.codes.OK)
+            page = response.json()
+            items.extend(page["items"])
+            if not page["items"] or len(items) >= page["total"]:
+                return items
+
+    def _find_listed_network(self, project: str, network: str) -> dict[str, Any]:
+        for summary in self._list_every_item("/networks", "name"):
+            if (summary["project"], summary["name"]) == (project, network):
+                return summary
+        raise AssertionError(
+            f"expected every project's networks to list {network!r} of {project!r}"
+        )
 
     def _import_file(
         self, project: str, network: str, framework: str, path: Path
