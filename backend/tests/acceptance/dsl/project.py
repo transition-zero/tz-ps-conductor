@@ -27,6 +27,7 @@ _PROJECT = "weightings"
 _NETWORK = "baseline"
 _FRAMEWORK = "PyPSA"
 _CALLIOPE = "Calliope"
+_CALLIOPE_GLOBAL = "Global"
 _NOTEBOOK_SNAPSHOTS = 48
 _NOTEBOOK_DEMAND = 1000.0
 _BUS = "electricity"
@@ -182,8 +183,13 @@ class ProjectDsl:
     def has_grid_carrying_nowhere(self) -> None:
         self.has_grid(_GRID_SNAPSHOTS)
 
-    def has_calliope_notebook_network(self) -> None:
-        self._has_network(_CALLIOPE, _NOTEBOOK_SNAPSHOTS, None, CALLIOPE_NOTEBOOK)
+    def has_calliope_notebook_network(self, *, with_global: bool = True) -> None:
+        components = [
+            component
+            for component in CALLIOPE_NOTEBOOK
+            if with_global or component[0] != _CALLIOPE_GLOBAL
+        ]
+        self._has_network(_CALLIOPE, _NOTEBOOK_SNAPSHOTS, None, components)
         self._root.drivers.network.has_series(
             *CALLIOPE_NOTEBOOK_DEMAND, [_NOTEBOOK_DEMAND] * _NOTEBOOK_SNAPSHOTS
         )

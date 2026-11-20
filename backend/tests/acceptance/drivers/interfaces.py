@@ -1614,6 +1614,35 @@ class RunDriver(Protocol):
         metadata."""
         ...
 
+    def confirm_network_output(self, attribute: str) -> None:
+        """Waits until the run ends. The version the run saved holds ``attribute`` as a
+        finite number, an output of the whole network rather than of a component."""
+        ...
+
+    def confirm_no_component_added(self) -> None:
+        """Waits until the run ends. The version the run saved holds as many components of
+        each type as the version it read."""
+        ...
+
+    def confirm_outputs_differ(
+        self, component_type: str, name: str, first: str, second: str
+    ) -> None:
+        """Waits until the run ends. The run reports both outputs of the component, with
+        different values."""
+        ...
+
+    def confirm_output_nodes(self, component_type: str, name: str, nodes: frozenset[str]) -> None:
+        """Waits until the run ends. The ``nodes=`` labels of the component's outputs are
+        exactly ``nodes``."""
+        ...
+
+    def confirm_output_exceeds(
+        self, component_type: str, name: str, attribute: str, floor: float
+    ) -> None:
+        """Waits until the run ends. The output holds a value above ``floor`` in at least
+        one snapshot."""
+        ...
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...

@@ -506,6 +506,25 @@ class RunDsl:
     def confirm_built(self, component: str, capacity: float) -> None:
         self._driver.confirm_output(*_parse_component(component), "p_nom_opt", [capacity])
 
+    def confirm_network_output(self, attribute: str) -> None:
+        self._driver.confirm_network_output(attribute)
+
+    def confirm_no_component_added(self) -> None:
+        self._driver.confirm_no_component_added()
+
+    def confirm_outputs_differ(
+        self, component_type: str, name: str, first: str, second: str
+    ) -> None:
+        self._driver.confirm_outputs_differ(COMPONENT_TYPES[component_type], name, first, second)
+
+    def confirm_output_nodes(self, component_type: str, name: str, nodes: Sequence[str]) -> None:
+        self._driver.confirm_output_nodes(COMPONENT_TYPES[component_type], name, frozenset(nodes))
+
+    def confirm_output_exceeds(
+        self, component_type: str, name: str, attribute: str, floor: float
+    ) -> None:
+        self._driver.confirm_output_exceeds(COMPONENT_TYPES[component_type], name, attribute, floor)
+
     def confirm_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
         self._driver.confirm_share(
             _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share

@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest, WorkflowRunStatus
 
-from tests.steps.api_client import build_client, get
 from tests.support import notebook_run_child
+from tests.support.api_client import build_client, get
 from tests.support.waits import TIMEOUT_SECONDS
 from tests.support.workflow_run_records import EXECUTOR, create_workflow_run
 from tz_ps_composer.dependencies import get_workflow_run_store

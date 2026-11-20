@@ -21,12 +21,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
-from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import ObjectKey
 from tz_ps_runner import Runner
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import (
+from tests.support.api_client import (
     DISPATCH_PER_SNAPSHOT,
     add_components,
     build_client,
@@ -39,10 +38,11 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
     put,
+    set_runner,
     store_dispatch_network,
     use_storage,
 )
-from tests.steps.api_lifecycle import _stub_runner, _with_series
+from tests.support.stub_runner import build_series_result, build_stub_runner
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_object_store, get_persistence
 from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
@@ -58,7 +58,8 @@ _JSON_READS = {
 
 
 def _build_solved_client(stack: ExitStack, runner: Runner) -> TestClient:
-    client = build_client(stack, {get_runner_dependency: lambda: runner})
+    set_runner(stack.enter_context(pytest.MonkeyPatch.context()), runner)
+    client = build_client(stack)
     store_dispatch_network(client)
     run_id: str = post(client, f"{network_url()}/runs").json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
@@ -68,7 +69,9 @@ def _build_solved_client(stack: ExitStack, runner: Runner) -> TestClient:
 @pytest.fixture
 def gapped_client(run_store: DurableRunStore) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _build_solved_client(stack, _stub_runner(run_store, _with_series("gas", _GAPPED)))
+        yield _build_solved_client(
+            stack, build_stub_runner(run_store, build_series_result("gas", _GAPPED))
+        )
 
 
 @pytest.fixture
@@ -76,7 +79,7 @@ def unversioned_gapped_client(
     monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
 ) -> Iterator[TestClient]:
     use_storage(monkeypatch, storage_by_backend["unversioned"])
-    runner = _stub_runner(get_persistence().run_store, _with_series("gas", _GAPPED))
+    runner = build_stub_runner(get_persistence().run_store, build_series_result("gas", _GAPPED))
     with ExitStack() as stack:
         yield _build_solved_client(stack, runner)
 

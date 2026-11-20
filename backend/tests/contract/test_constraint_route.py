@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_models import ComponentType, NetworkKey
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     NETWORK,
     PROJECT,
     add_components,

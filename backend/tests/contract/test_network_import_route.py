@@ -10,9 +10,16 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_http.routes import get_import_executor_dependency
+from tz_ps_durable_runner import DbosImportExecutor
+from tz_ps_ports import ImportExecutor
 
-from tests.steps.api_client import build_client, build_config, create_network, create_project
+from tests.support.api_client import (
+    build_client,
+    build_config,
+    create_network,
+    create_project,
+    set_import_executor,
+)
 from tests.support.file_format_packages import (
     READ,
     FileFormatPackageContext,
@@ -26,7 +33,6 @@ from tz_ps_composer import NetworkImports, Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_import_executor,
     get_import_staging_space,
     get_import_store,
     get_series_staging_space,
@@ -106,7 +112,7 @@ class _Api:
     def run_held_imports(self) -> None:
         assert self.held.import_ids, "no import is waiting"
         for import_id in self.held.import_ids:
-            get_import_executor().submit_import(import_id)
+            DbosImportExecutor(get_import_store()).submit_import(import_id)
 
     def list_network_names(self, project: str = _PROJECT) -> list[str]:
         response = self.client.get(f"/api/projects/{project}/networks")
@@ -129,8 +135,9 @@ def _assert_problem(response: Response, status: int, slug: str) -> None:
     assert response.json()["type"] == f"/problems/{slug}", response.text
 
 
-def _start(stack: ExitStack, executor: object, held: _HeldImports | None = None) -> _Api:
-    client = build_client(stack, {get_import_executor_dependency: lambda: executor})
+def _start(stack: ExitStack, executor: ImportExecutor, held: _HeldImports | None = None) -> _Api:
+    client = build_client(stack)
+    set_import_executor(stack.enter_context(pytest.MonkeyPatch.context()), executor)
     assert create_project(client, _PROJECT).status_code == 201
     return _Api(client, held or _HeldImports())
 
@@ -520,7 +527,7 @@ def test_a_name_another_import_took_while_this_one_waited_fails_the_import(
 
     # Act
     for import_id in (first, second):
-        get_import_executor().submit_import(import_id)
+        DbosImportExecutor(get_import_store()).submit_import(import_id)
         held_api.wait_for_end(import_id)
     ended = held_api.wait_for_end(second)
 
