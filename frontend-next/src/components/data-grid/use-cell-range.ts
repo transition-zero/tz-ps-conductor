@@ -8,9 +8,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	CELL_RANGE_CLASS,
 	type CellCoord,
-	type CellRangeStore,
 	cellCoordFromEvent,
 	cellRangeStore,
+	type Rectangle,
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
 import { columnId, type DataGridColumn } from "@/components/data-grid/columns";
@@ -70,16 +70,17 @@ function focusedCoord(api: GridApi): CellCoord | undefined {
 		: { rowIndex: focused.rowIndex, colId: focused.column.getColId() };
 }
 
-function rangeOf(api: GridApi, store: CellRangeStore): CellRange | undefined {
-	const shown = store.rectangle();
-	const rowIds =
-		shown?.rowIndices.flatMap((index) => {
-			const id = api.getDisplayedRowAtIndex(index)?.id;
-			return id === undefined ? [] : [id];
-		}) ?? [];
-	return shown === undefined || rowIds.length === 0
-		? undefined
-		: { rowIds, colIds: shown.colIds };
+function rangeOf(
+	api: GridApi,
+	shown: Rectangle | undefined,
+): CellRange | undefined {
+	if (shown === undefined) return undefined;
+	const rowIds: string[] = [];
+	for (let index = shown.top; index <= shown.bottom; index++) {
+		const id = api.getDisplayedRowAtIndex(index)?.id;
+		if (id !== undefined) rowIds.push(id);
+	}
+	return rowIds.length === 0 ? undefined : { rowIds, colIds: shown.colIds };
 }
 
 function focusedRange(api: GridApi): CellRange | undefined {
@@ -95,8 +96,11 @@ function focusedRange(api: GridApi): CellRange | undefined {
 		: { rowIds: [rowId], colIds: [focused.colId] };
 }
 
-function reported(api: GridApi, store: CellRangeStore): CellRange | undefined {
-	return rangeOf(api, store) ?? focusedRange(api);
+function reported(
+	api: GridApi,
+	shown: Rectangle | undefined,
+): CellRange | undefined {
+	return rangeOf(api, shown) ?? focusedRange(api);
 }
 
 function cellText<TRow>(
@@ -151,7 +155,15 @@ const EDGES = {
 	bottom: `${CELL_RANGE_CLASS}-bottom`,
 	left: `${CELL_RANGE_CLASS}-left`,
 	right: `${CELL_RANGE_CLASS}-right`,
+	end: `${CELL_RANGE_CLASS}-end`,
 };
+
+const NO_HEADS: readonly string[] = [];
+
+interface Shown extends Rectangle {
+	columns: ReadonlySet<string>;
+	cells: number;
+}
 
 export function useCellRange<TRow>({
 	api,
@@ -173,18 +185,53 @@ export function useCellRange<TRow>({
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
+	const [heads, setHeads] = useState(NO_HEADS);
 
-	return useMemo(() => {
+	const tools = useMemo(() => {
+		// The class rules run for every cell and rule on each repaint, so they read the
+		// rectangle worked out once per change of range, rows or columns.
+		let cached: Shown | undefined | null = null;
+		let litHeads = "";
+
+		function shown(): Shown | undefined {
+			if (cached === null) {
+				const rectangle = store.rectangle();
+				cached =
+					rectangle === undefined
+						? undefined
+						: {
+								...rectangle,
+								columns: new Set(rectangle.colIds),
+								cells:
+									(rectangle.bottom - rectangle.top + 1) *
+									rectangle.colIds.length,
+							};
+			}
+			return cached;
+		}
+
+		// A single cell shows only the grid's own focus, as in a spreadsheet.
+		function painted(): Shown | undefined {
+			const at = shown();
+			return at !== undefined && at.cells > 1 ? at : undefined;
+		}
+
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
+			cached = null;
 			if (repaintQueued.current) return;
 			repaintQueued.current = true;
 			setTimeout(() => {
 				repaintQueued.current = false;
 				const grid = api();
-				if (grid !== undefined && !grid.isDestroyed()) {
-					grid.refreshCells({ force: true });
+				if (grid === undefined || grid.isDestroyed()) return;
+				grid.refreshCells({ force: true });
+				const at = painted();
+				const lit = at === undefined || at.allColumns ? NO_HEADS : at.colIds;
+				if (lit.join("\n") !== litHeads) {
+					litHeads = lit.join("\n");
+					setHeads(lit);
 				}
 			});
 		}
@@ -197,7 +244,7 @@ export function useCellRange<TRow>({
 			const start = store.current()?.focus ?? focusedCoord(grid);
 			const ids = rangeColumnIds(grid);
 			if (start === undefined || !ids.includes(start.colId)) return;
-			if (store.current() === undefined) store.startAt(start);
+			const started = store.current() === undefined && store.startAt(start);
 			const colId = ids[ids.indexOf(start.colId) + step.cols] ?? start.colId;
 			const rowIndex = Math.min(
 				grid.getDisplayedRowCount() - 1,
@@ -205,7 +252,8 @@ export function useCellRange<TRow>({
 			);
 			grid.ensureIndexVisible(rowIndex);
 			grid.ensureColumnVisible(colId);
-			changed(store.extendTo({ rowIndex, colId }));
+			changed(store.extendTo({ rowIndex, colId }) || started);
+			grid.setFocusedCell(rowIndex, colId);
 		}
 
 		function selectAll(grid: GridApi<TRow>) {
@@ -218,44 +266,52 @@ export function useCellRange<TRow>({
 			changed(store.extendTo({ rowIndex: last, colId: end }) || moved);
 		}
 
-		// A single cell shows only the grid's own focus, as in a spreadsheet.
 		function shownAt({ node, column }: CellClassParams) {
-			const shown = store.rectangle();
+			const at = painted();
+			const colId = column.getColId();
 			if (
-				shown === undefined ||
-				shown.rowIndices.length * shown.colIds.length < 2 ||
+				at === undefined ||
 				node.rowPinned != null ||
 				node.rowIndex == null ||
-				!shown.rowIndices.includes(node.rowIndex) ||
-				!shown.colIds.includes(column.getColId())
+				node.rowIndex < at.top ||
+				node.rowIndex > at.bottom ||
+				!at.columns.has(colId)
 			) {
 				return undefined;
 			}
-			return { shown, rowIndex: node.rowIndex, colId: column.getColId() };
+			return { at, rowIndex: node.rowIndex, colId };
 		}
 
 		const cellClassRules: CellClassRules = {
 			[CELL_RANGE_CLASS]: (params) => shownAt(params) !== undefined,
 			[EDGES.top]: (params) => {
-				const at = shownAt(params);
-				return at !== undefined && at.rowIndex === at.shown.rowIndices[0];
+				const cell = shownAt(params);
+				return cell !== undefined && cell.rowIndex === cell.at.top;
 			},
 			[EDGES.bottom]: (params) => {
-				const at = shownAt(params);
-				return at !== undefined && at.rowIndex === at.shown.rowIndices.at(-1);
+				const cell = shownAt(params);
+				return cell !== undefined && cell.rowIndex === cell.at.bottom;
 			},
 			[EDGES.left]: (params) => {
-				const at = shownAt(params);
-				return at !== undefined && at.colId === at.shown.colIds[0];
+				const cell = shownAt(params);
+				return cell !== undefined && cell.colId === cell.at.colIds[0];
 			},
 			[EDGES.right]: (params) => {
-				const at = shownAt(params);
-				return at !== undefined && at.colId === at.shown.colIds.at(-1);
+				const cell = shownAt(params);
+				return cell !== undefined && cell.colId === cell.at.colIds.at(-1);
+			},
+			[EDGES.end]: (params) => {
+				const cell = shownAt(params);
+				return (
+					cell !== undefined &&
+					cell.rowIndex === cell.at.end.rowIndex &&
+					cell.colId === cell.at.end.colId
+				);
 			},
 		};
 
 		function copyRange(grid: GridApi<TRow>, headers: boolean) {
-			const range = reported(grid, store);
+			const range = reported(grid, shown());
 			if (range === undefined) return;
 			const cells = range.rowIds.length * range.colIds.length;
 			void writeClipboard(
@@ -270,14 +326,38 @@ export function useCellRange<TRow>({
 				: undefined;
 		}
 
+		// The grid moves its focus to a pressed cell on pointerdown, so a capturing
+		// listener reads the cell focused before it, for a Shift+click with no range
+		// yet to extend from.
+		let pressedFrom: CellCoord | undefined;
+
+		function onPointerDown() {
+			const grid = api();
+			pressedFrom = grid === undefined ? undefined : focusedCoord(grid);
+		}
+
 		function onMouseDown(event: MouseEvent) {
 			const coord = rangeCell(event);
-			if (event.button !== 0 || coord === undefined) return;
+			const grid = api();
+			const from = pressedFrom;
+			pressedFrom = undefined;
+			if (event.button !== 0 || coord === undefined || grid === undefined) {
+				return;
+			}
 			dragging.current = true;
+			if (!event.shiftKey) {
+				changed(store.startAt(coord));
+				return;
+			}
+			const anchored =
+				store.current() === undefined &&
+				from !== undefined &&
+				rangeColumnIds(grid).includes(from.colId) &&
+				store.startAt(from);
 			changed(
-				event.shiftKey && store.current() !== undefined
-					? store.extendTo(coord)
-					: store.startAt(coord),
+				store.current() === undefined
+					? store.startAt(coord)
+					: store.extendTo(coord) || anchored,
 			);
 		}
 
@@ -308,14 +388,14 @@ export function useCellRange<TRow>({
 			} else if (command && key === "c") {
 				copyRange(grid, event.shiftKey);
 			} else if (fillDown !== undefined && command && key === "d") {
-				const range = rangeOf(grid, store);
+				const range = rangeOf(grid, shown());
 				if (range !== undefined && range.rowIds.length > 1) fillDown(range);
 			} else if (
 				clear !== undefined &&
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
-				const range = reported(grid, store);
+				const range = reported(grid, shown());
 				if (range !== undefined) clear(range);
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
@@ -341,21 +421,27 @@ export function useCellRange<TRow>({
 			// A row of the range that is no longer shown ends it; rows added or removed
 			// around it move its highlight.
 			rowsMoved() {
+				cached = null;
 				if (store.lost()) changed(store.clear());
 				else if (store.current() !== undefined) repaint();
+			},
+			columnsMoved() {
+				cached = null;
+				if (store.current() !== undefined) repaint();
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
 			// a go-to, ends it; otherwise Delete and copy would act on cells the person
 			// has moved away from.
 			focusMoved() {
 				const grid = api();
-				const shown = store.rectangle();
+				const at = shown();
 				const focused = grid === undefined ? undefined : focusedCoord(grid);
 				if (
-					shown !== undefined &&
+					at !== undefined &&
 					(focused === undefined ||
-						!shown.rowIndices.includes(focused.rowIndex) ||
-						!shown.colIds.includes(focused.colId))
+						focused.rowIndex < at.top ||
+						focused.rowIndex > at.bottom ||
+						!at.columns.has(focused.colId))
 				) {
 					changed(store.clear());
 				}
@@ -364,11 +450,13 @@ export function useCellRange<TRow>({
 			// so a key the range takes never reaches the grid's own navigation.
 			attach(element: HTMLElement | null) {
 				if (!enabled || element === null) return;
+				element.addEventListener("pointerdown", onPointerDown, true);
 				element.addEventListener("mousedown", onMouseDown);
 				element.addEventListener("mouseover", onMouseOver);
 				element.addEventListener("keydown", onKeyDown, true);
 				window.addEventListener("mouseup", onMouseUp);
 				return () => {
+					element.removeEventListener("pointerdown", onPointerDown, true);
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
@@ -377,4 +465,6 @@ export function useCellRange<TRow>({
 			},
 		};
 	}, [api, enabled, store]);
+	// The columns whose headers the design lights: the range's, but never every one.
+	return { ...tools, heads };
 }

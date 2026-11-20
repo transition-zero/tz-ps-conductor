@@ -16,6 +16,7 @@ import {
 	type Ref,
 	useCallback,
 	useEffect,
+	useId,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -32,6 +33,7 @@ import { gridEdition } from "@/components/data-grid/register";
 import {
 	gridTheme,
 	noRowsGridTheme,
+	RANGE_HEAD_STYLE,
 	sheetGridTheme,
 } from "@/components/data-grid/theme";
 import {
@@ -152,6 +154,7 @@ export function DataGrid<TRow>({
 }: DataGridProps<TRow>) {
 	const { t } = useLingui();
 	const localeText = useGridLocaleText();
+	const scope = useId();
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -273,6 +276,7 @@ export function DataGrid<TRow>({
 	return (
 		<div
 			data-grid=""
+			data-grid-scope={scope}
 			ref={range.attach}
 			className={cn(
 				"overflow-hidden bg-card",
@@ -280,6 +284,16 @@ export function DataGrid<TRow>({
 				framed && "rounded-xl border border-border",
 			)}
 		>
+			{range.heads.length > 0 && (
+				<style>
+					{`${range.heads
+						.map(
+							(colId) =>
+								`[data-grid-scope="${quoted(scope)}"] .ag-header-cell[col-id="${quoted(colId)}"]`,
+						)
+						.join(", ")} { ${RANGE_HEAD_STYLE} }`}
+				</style>
+			)}
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
@@ -302,6 +316,7 @@ export function DataGrid<TRow>({
 				}}
 				onFilterChanged={range.clear}
 				onCellFocused={range.focusMoved}
+				onDisplayedColumnsChanged={range.columnsMoved}
 				columnDefs={columnDefs}
 				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus
@@ -383,6 +398,9 @@ export function DataGrid<TRow>({
 		</div>
 	);
 }
+
+// Inside a quoted CSS attribute value.
+const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;

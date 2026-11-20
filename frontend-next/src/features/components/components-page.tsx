@@ -42,10 +42,11 @@ import {
 import {
 	type DraftRow,
 	editField,
+	editFields,
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
-import { draftKey, readDraft, updateDraft } from "@/features/drafts/store";
+import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -352,22 +353,26 @@ export function ComponentsPageCard({
 				);
 			},
 			editCells: (writes) => {
-				const before = readDraft(project, name);
-				for (const { row, field } of writes) clear(row, field);
-				write((current) =>
-					writes.reduce(
-						(next, { row, field, value }) =>
-							editField(next, { type, name: row.key }, field, value, row.saved),
+				useSaveVersion.getState().clearRefusals(
+					draftKey(project, name),
+					type,
+					writes.map(({ row, field }) => ({ name: row.key, field })),
+				);
+				const step = write((current) =>
+					editFields(
 						current,
+						type,
+						writes.map(({ row, field, value }) => ({
+							name: row.key,
+							field,
+							value,
+							saved: row.saved,
+						})),
 					),
 				);
-				const made = readDraft(project, name);
-				if (made === before) return () => {};
-				return () => {
-					if (readDraft(project, name) === made) {
-						useDraftUndo.getState().undo(project, name);
-					}
-				};
+				return step === undefined
+					? undefined
+					: () => useDraftUndo.getState().undoStep(project, name, step);
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);

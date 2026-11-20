@@ -50,8 +50,13 @@ export function useRangeWrites({
 	| undefined {
 	const { t } = useLingui();
 	if (editing === undefined) return undefined;
-	const write = (cells: readonly GridCell[]) => {
-		const { writes, skipped } = planCells(cells, rows, fields, series);
+	const write = (
+		cells: readonly GridCell[],
+		fromSource: readonly SkippedCells[] = [],
+	) => {
+		const planned = planCells(cells, rows, fields, series);
+		const { writes } = planned;
+		const skipped = [...fromSource, ...planned.skipped];
 		const undo = writes.length > 0 ? editing.editCells(writes) : undefined;
 		if (skipped.length > 0) {
 			const count = skipped.reduce((sum, each) => sum + each.cells, 0);
@@ -75,7 +80,8 @@ export function useRangeWrites({
 			);
 		},
 		fillDown: (range) => {
-			const { count, undo } = write(filledCells(range, rows, series));
+			const { cells, skipped } = filledCells(range, rows, fields, series);
+			const { count, undo } = write(cells, skipped);
 			if (undo === undefined) return;
 			const shown = toast.add({
 				title: plural(count, {

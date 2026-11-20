@@ -328,18 +328,6 @@ msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
 #: src/features/components/utils.ts
-msgid "{label} is a curve"
-msgstr "{label} is a curve"
-
-#: src/features/components/utils.ts
-msgid "{label} is a series"
-msgstr "{label} is a series"
-
-#: src/features/components/utils.ts
-msgid "{label} is required"
-msgstr "{label} is required"
-
-#: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
 
@@ -420,9 +408,21 @@ msgstr "{name} changed to v{now} while you were editing."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/components/utils.ts
+msgid "{name} is a curve"
+msgstr "{name} is a curve"
+
+#: src/features/components/utils.ts
+msgid "{name} is a series"
+msgstr "{name} is a series"
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/components/utils.ts
+msgid "{name} is required"
+msgstr "{name} is required"
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
