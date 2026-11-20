@@ -879,7 +879,7 @@ test("a deleted row has no Duplicate", async () => {
 	).toBeInTheDocument();
 });
 
-test("the sheet says a duplicated row's series are not copied", async () => {
+test("a duplicated row's series that cannot be read is named, and Add still adds the row", async () => {
 	// Arrange
 	arrange();
 	server.use(
@@ -887,6 +887,10 @@ test("the sheet says a duplicated row's series are not copied", async () => {
 			version_id: "v-8",
 			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
 		}),
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			() => new HttpResponse(null, { status: 500 }),
+		),
 	);
 	await renderComponentGrid();
 
@@ -895,8 +899,9 @@ test("the sheet says a duplicated row's series are not copied", async () => {
 
 	// Assert
 	expect(
-		sheet.getByText("Series are not copied: P Max Pu."),
+		await sheet.findByText("Series could not be copied: P Max Pu."),
 	).toBeInTheDocument();
+	expect(sheet.getByRole("button", { name: "Add to draft" })).toBeEnabled();
 });
 
 async function edit(row: string) {

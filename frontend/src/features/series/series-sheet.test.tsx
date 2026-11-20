@@ -203,6 +203,42 @@ test("Copy all in the sheet copies every timestep's label beside its value", asy
 	);
 });
 
+test("a duplicate of a row that holds a series holds a copy of it", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	const add = form.getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Open the p_max_pu series of ES1-solar 2",
+		}),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: /ES1-solar 2/ }),
+	);
+	await waitFor(() =>
+		expect(
+			sheet.getByTestId(gridTestId.cell("2", "ES1-solar 2")),
+		).toHaveTextContent("0.7"),
+	);
+	expect(stat(sheet, "Length")).toHaveTextContent("3");
+});
+
 test("a held series is drawn as a chart in the sheet", async () => {
 	// Arrange
 	arrangeSeries();
