@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -15,9 +16,21 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers import constraint_results
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedValue,
+    confirm_cells,
+    confirm_only_row_total,
+    confirm_problem,
+    confirm_row_total,
+    confirm_total,
+    find_calculated,
+)
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.http.network import parse_calculated
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
+    ExpressionProblem,
     ResultsRefusal,
     SubmissionRefusal,
 )
@@ -38,12 +51,18 @@ from tests.support.waits import wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        DerivedValueCells,
+        DerivedValueEntry,
+        SeriesKey,
+        VersionFinding,
+    )
 
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
+_NOT_SOLVED = "/problems/network-not-solved"
 _REFUSED_SOLVE_PARAMS = "/problems/invalid-solve-params"
 _SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, tuple[int, str]] = {
     "unknown method": (httpx.codes.UNPROCESSABLE_ENTITY, "/problems/unknown-method"),
@@ -77,6 +96,9 @@ class HttpRunDriver(HttpDriver):
         self._submitted: dict[str, Any] | None = None
         self._cancel_refusal: httpx.Response | None = None
         self._cancels: list[httpx.Response] = []
+        self._calculation: dict[str, Any] | None = None
+        self._calculation_refusal: httpx.Response | None = None
+        self._calculated_network = ""
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -363,6 +385,34 @@ class HttpRunDriver(HttpDriver):
         if found is None or found["binding"] is not True:
             raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        constraint_results.confirm_not_binding(self._find_constraint(name))
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        constraint_results.confirm_dual(self._find_constraint(name))
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        constraint_results.confirm_value(self._find_constraint(name), value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        constraint_results.confirm_slack_below(self._find_constraint(name), bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        constraint_results.confirm_value_in_each_snapshot(
+            self._find_constraint(name), value, slack, snapshots
+        )
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        constraint_results.confirm_binding_in(self._find_constraint(name), binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
+        return constraint_results.find_constraint(self._get_results()["constraints"], name)
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         for bus, expected in prices.items():
             confirm_values(
@@ -451,7 +501,12 @@ class HttpRunDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
         (answered,) = response.json()["measures"]
-        return {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        rows = {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        if len(rows) != len(answered["rows"]):
+            raise AssertionError(
+                f"expected {measure} to answer one row for each group, found {answered['rows']}"
+            )
+        return rows
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
@@ -468,6 +523,114 @@ class HttpRunDriver(HttpDriver):
         total = self._query_measure(measure, component_type, component)["total"]
         (row,) = self._get_rows(expression)
         confirm_values(f"the total of {expression!r}", [row["total"]], [total])
+
+    def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        self._clear_calculation()
+        path = f"/runs/{self._get_run()['id']}/derived-values"
+        if drafts is None:
+            response = self._send("GET", path)
+        else:
+            body = {"derived_values": [asdict(draft) for draft in drafts]}
+            response = self._send("POST", f"{path}:calculate", json=body)
+        self._keep_calculation(response)
+
+    def calculate_results_derived_values(self, project: str, network: str) -> None:
+        self._clear_calculation()
+        self._calculated_network = f"/projects/{project}/networks/{network}"
+        response = self._send("GET", f"{self._calculated_network}/results/derived-values")
+        if response.status_code == httpx.codes.CONFLICT:
+            self._calculation_refusal = response
+            return
+        self._keep_calculation(response)
+
+    def _clear_calculation(self) -> None:
+        self._calculation = None
+        self._calculation_refusal = None
+
+    def _keep_calculation(self, response: httpx.Response) -> None:
+        expect(response, httpx.codes.OK)
+        self._calculation = response.json()
+
+    def _get_calculation(self) -> dict[str, Any]:
+        if self._calculation is None:
+            raise AssertionError(
+                f"expected derived values worked out, found {self._calculation_refusal}"
+            )
+        return self._calculation
+
+    def _list_calculated(self) -> list[CalculatedValue]:
+        return [parse_calculated(held) for held in self._get_calculation()["derived_values"]]
+
+    def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
+        confirm_cells(find_calculated(self._list_calculated(), name), cells)
+
+    def confirm_calculated_total(self, name: str, total: float) -> None:
+        confirm_total(find_calculated(self._list_calculated(), name), total)
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        component_type, held_by, attribute = output
+        outputs = self._get_results()["outputs"]
+        value = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(held_by)
+        if not isinstance(value, int | float):
+            raise AssertionError(f"expected {output} to hold one number, found {value!r}")
+        confirm_row_total(find_calculated(self._list_calculated(), name), component, value)
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        objective = self._get_results()["objective"]
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        rows = self._query_groups(measure, filters, [group_by], over_time=over_time)
+        found = sorted(str(group) for (group,) in rows)
+        if found != sorted(groups):
+            raise AssertionError(
+                f"expected {measure} by {group_by} to have groups {sorted(groups)}, found {found}"
+            )
+
+    def confirm_calculated_unit(self, name: str, unit: str) -> None:
+        found = find_calculated(self._list_calculated(), name).unit
+        if found != unit:
+            raise AssertionError(f"expected {name!r} in {unit!r}, found {found!r}")
+
+    def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
+        confirm_problem(find_calculated(self._list_calculated(), name), problem)
+
+    def confirm_calculated_names(self, names: Sequence[str]) -> None:
+        found = [held.name for held in self._list_calculated()]
+        if found != list(names):
+            raise AssertionError(f"expected derived values {list(names)}, found {found}")
+
+    def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None:
+        found = self._get_calculation()["timesteps"]
+        if found != list(snapshots):
+            raise AssertionError(f"expected the snapshots {list(snapshots)}, found {found}")
+
+    def confirm_calculated_at_current_version(self) -> None:
+        response = self._send("GET", self._calculated_network)
+        expect(response, httpx.codes.OK)
+        current = response.json()["version_id"]
+        found = self._get_calculation()["version_id"]
+        if found != current:
+            raise AssertionError(f"expected the current version {current!r}, found {found!r}")
+
+    def confirm_calculation_refused_as_unsolved(self) -> None:
+        refusal = self._calculation_refusal
+        if refusal is None:
+            raise AssertionError(f"expected the derived values refused, found {self._calculation}")
+        expect(refusal, httpx.codes.CONFLICT)
+        found = refusal.json()["type"]
+        if found != _NOT_SOLVED:
+            raise AssertionError(f"expected the problem {_NOT_SOLVED!r}, found {found!r}")
 
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         """The network refuses to hold the derived value, as it checks it on the write."""

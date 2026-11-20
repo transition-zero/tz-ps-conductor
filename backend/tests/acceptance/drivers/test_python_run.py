@@ -9,6 +9,7 @@ from tz_ps_models.errors import InvalidSnapshotWeightingsError
 from tz_ps_models.snapshot_weightings import WeightingProblem
 
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
+from tz_ps_composer import NetworkNotSolvedError
 
 _REFUSAL = InvalidSnapshotWeightingsError([WeightingProblem("objective[1]", "at 01:00")])
 
@@ -221,3 +222,44 @@ def test_a_run_waits_for_its_own_instruction_to_be_claimed_before_it_is_cancelle
 
     # Assert
     assert events == ["unclaimed run-2", "claimed run-2", "cancelled"]
+
+
+def _build_driver_calculating(answers: list[Any], solver_harness: Path) -> PythonRunDriver:
+    def calculate_derived_values(network: str) -> Any:
+        answer = answers.pop(0)
+        if isinstance(answer, NetworkNotSolvedError):
+            raise answer
+        return answer
+
+    project = SimpleNamespace(calculate_derived_values=calculate_derived_values)
+    return _build_driver(solver_harness, project)  # type: ignore[arg-type]
+
+
+_NOT_SOLVED = NetworkNotSolvedError("acme", "baseline", "never solved")
+_CALCULATION = SimpleNamespace(record=SimpleNamespace(timesteps=["t1"]), results=[])
+
+
+def test_a_calculation_after_a_refusal_is_not_taken_as_refused(tmp_path: Path) -> None:
+    # Arrange
+    driver = _build_driver_calculating([_NOT_SOLVED, _CALCULATION], tmp_path)
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Act
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Assert
+    with pytest.raises(AssertionError, match="expected a NetworkNotSolvedError"):
+        driver.confirm_calculation_refused_as_unsolved()
+
+
+def test_a_refusal_after_a_calculation_leaves_no_values_to_check(tmp_path: Path) -> None:
+    # Arrange
+    driver = _build_driver_calculating([_CALCULATION, _NOT_SOLVED], tmp_path)
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Act
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Assert
+    with pytest.raises(AssertionError, match="expected derived values worked out"):
+        driver.confirm_calculated_snapshots(["t1"])

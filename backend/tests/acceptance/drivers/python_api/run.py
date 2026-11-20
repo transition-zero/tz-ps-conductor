@@ -48,12 +48,24 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers import constraint_results
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedValue,
+    confirm_cells,
+    confirm_only_row_total,
+    confirm_problem,
+    confirm_row_total,
+    confirm_total,
+    find_calculated,
+)
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
+    ExpressionProblem,
     ResultsRefusal,
     SubmissionRefusal,
 )
 from tests.acceptance.drivers.python_api.listing import find_network_summary
+from tests.acceptance.drivers.python_api.network import describe_calculated
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -67,16 +79,32 @@ from tests.acceptance.drivers.solved_values import (
 )
 from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
-from tz_ps_composer import NetworkNotFoundError, Project, ProjectNotFoundError
+from tz_ps_composer import (
+    NetworkNotFoundError,
+    NetworkNotSolvedError,
+    Project,
+    ProjectNotFoundError,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
+    from tz_ps_models import (
+        DerivedValueResult,
+        DerivedValueResults,
+        MethodAvailability,
+        RunValueTable,
+        VersionId,
+    )
     from tz_ps_runner import SolveRun
 
-    from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
+    from tests.acceptance.drivers.interfaces import (
+        DerivedValueCells,
+        DerivedValueEntry,
+        SeriesKey,
+        VersionFinding,
+    )
     from tz_ps_composer import Network
 
 
@@ -121,6 +149,9 @@ class PythonRunDriver:
         self._versions_before = 0
         self._cancel_refusal: Exception | None = None
         self._cancels: list[Exception | None] = []
+        self._calculation: DerivedValueResults | None = None
+        self._calculation_refusal: Exception | None = None
+        self._calculated_network = ("", "")
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -442,6 +473,38 @@ class PythonRunDriver:
         if found is None or found.binding is not True:
             raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        constraint_results.confirm_not_binding(self._find_constraint(name))
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        constraint_results.confirm_dual(self._find_constraint(name))
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        constraint_results.confirm_value(self._find_constraint(name), value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        constraint_results.confirm_slack_below(self._find_constraint(name), bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        constraint_results.confirm_value_in_each_snapshot(
+            self._find_constraint(name), value, slack, snapshots
+        )
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        constraint_results.confirm_binding_in(self._find_constraint(name), binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
+        """In the shape the results route answers, so both drivers check one shape."""
+        held = self._get_run().get_result().constraints
+        return constraint_results.find_constraint(
+            [result.model_dump(mode="json") for result in held], name
+        )
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         solved = self._get_solved()
         for bus, expected in prices.items():
@@ -544,6 +607,110 @@ class PythonRunDriver:
         if found is None:
             raise AssertionError(f"expected {expression!r} to have a total, found none")
         confirm_values(f"the total of {expression!r}", [found], [total])
+
+    def calculate_derived_values(self, drafts: Sequence[DerivedValueEntry] | None = None) -> None:
+        self._clear_calculation()
+        run = self._get_run()
+        key, version = run.runner.get_authored_version(run.run_id)
+        project = Project.get(key.project)
+        held = (
+            project.get_network_record(key.name).derived_values
+            if drafts is None
+            else [_build_derived_value(draft) for draft in drafts]
+        )
+        self._calculation = project.calculate_derived_values(
+            key.name, version_id=version, derived_values=held
+        )
+
+    def calculate_results_derived_values(self, project: str, network: str) -> None:
+        self._clear_calculation()
+        self._calculated_network = (project, network)
+        try:
+            self._calculation = self._find_project(project).calculate_derived_values(network)
+        except NetworkNotSolvedError as refusal:
+            self._calculation_refusal = refusal
+
+    def _clear_calculation(self) -> None:
+        self._calculation = None
+        self._calculation_refusal = None
+
+    def _get_calculation(self) -> DerivedValueResults:
+        if self._calculation is None:
+            raise AssertionError(
+                f"expected derived values worked out, found {self._calculation_refusal!r}"
+            )
+        return self._calculation
+
+    def _list_calculated(self) -> list[CalculatedValue]:
+        return [_describe_calculated(result) for result in self._get_calculation().results]
+
+    def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
+        confirm_cells(find_calculated(self._list_calculated(), name), cells)
+
+    def confirm_calculated_total(self, name: str, total: float) -> None:
+        confirm_total(find_calculated(self._list_calculated(), name), total)
+
+    def confirm_calculated_unit(self, name: str, unit: str) -> None:
+        found = find_calculated(self._list_calculated(), name).unit
+        if found != unit:
+            raise AssertionError(f"expected {name!r} in {unit!r}, found {found!r}")
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        component_type, held_by, attribute = output
+        held = self._get_solved().find_component(component_type, held_by)
+        value = None if held is None else held.find_value(attribute)
+        if not isinstance(value, int | float):
+            raise AssertionError(f"expected {output} to hold one number, found {value!r}")
+        confirm_row_total(find_calculated(self._list_calculated(), name), component, value)
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        objective = self._get_run().get_result().attribute(OBJECTIVE)
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        table = self._query_groups(measure, filters, [group_by], over_time=over_time)
+        found = sorted(str(group) for (group,) in (held.group for held in table.groups))
+        if found != sorted(groups):
+            raise AssertionError(
+                f"expected {measure} by {group_by} to have groups {sorted(groups)}, found {found}"
+            )
+
+    def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
+        confirm_problem(find_calculated(self._list_calculated(), name), problem)
+
+    def confirm_calculated_names(self, names: Sequence[str]) -> None:
+        found = [held.name for held in self._list_calculated()]
+        if found != list(names):
+            raise AssertionError(f"expected derived values {list(names)}, found {found}")
+
+    def confirm_calculated_snapshots(self, snapshots: Sequence[str]) -> None:
+        found = list(self._get_calculation().record.timesteps)
+        if found != list(snapshots):
+            raise AssertionError(f"expected the snapshots {list(snapshots)}, found {found}")
+
+    def confirm_calculated_at_current_version(self) -> None:
+        project, network = self._calculated_network
+        current = Project.get(project).get_network_record(network).version.version_id
+        found = self._get_calculation().record.version.version_id
+        if found != current:
+            raise AssertionError(f"expected the current version {current!r}, found {found!r}")
+
+    def confirm_calculation_refused_as_unsolved(self) -> None:
+        if not isinstance(self._calculation_refusal, NetworkNotSolvedError):
+            raise AssertionError(
+                f"expected a NetworkNotSolvedError, found {self._calculation_refusal!r} "
+                f"and the answer {self._calculation}"
+            )
 
     def confirm_derived_value_refused(self, expression: str, reason: str) -> None:
         result = self._calculate_derived_result(expression)
@@ -854,3 +1021,18 @@ def _read_series(network: Network, component_type: str, name: str, attribute: st
     if values is None:
         raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
     return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]
+
+
+def _build_derived_value(draft: DerivedValueEntry) -> DerivedValue:
+    return DerivedValue(
+        name=draft.name,
+        expression=draft.expression,
+        unit=draft.unit,
+        description=draft.description,
+    )
+
+
+def _describe_calculated(result: DerivedValueResult) -> CalculatedValue:
+    held = result.derived_value
+    problem = result.problem
+    return describe_calculated(held.name, held.unit, result.cells, problem)

@@ -67,7 +67,7 @@ from tests.steps.api_client import (
     put,
     store_dispatch_network,
 )
-from tests.steps.workflow_run_reads import create_workflow_run
+from tests.support.workflow_run_records import create_workflow_run
 from tz_ps_composer import get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network

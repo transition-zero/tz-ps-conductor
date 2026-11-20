@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import httpx
 
-from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
+from tests.acceptance.drivers.attribute_refusals import confirm_rules_broken, is_attribute_refusal
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.interfaces import ComponentEdit
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
         ComponentRefusal,
         Curve,
         ReferrerKind,
+        RuleBroken,
         WarningKind,
         WriteWarning,
     )
@@ -351,6 +353,22 @@ class HttpComponentDriver(HttpDriver):
         found = [(error["location"], error["message"]) for error in errors]
         if len(found) != 1 or not is_attribute_refusal(expected, cause, *found[0]):
             raise AssertionError(f"expected one refusal at {expected} for {cause}, found {found}")
+
+    def confirm_refused_for_rules(self, problems: Sequence[RuleBroken]) -> None:
+        refusal = self._refusal
+        found_type = None if refusal is None else refusal.json().get("type")
+        if refusal is None or found_type not in (_INVALID_ATTRIBUTES, _UNRESOLVED):
+            found = None if refusal is None else f"{refusal.status_code}: {refusal.text}"
+            raise AssertionError(f"expected a refusal naming {list(problems)}, found {found}")
+        locate = (
+            self._locate_in_request
+            if found_type == _INVALID_ATTRIBUTES
+            else (self._locate_in_batch)
+        )
+        confirm_rules_broken(
+            [replace(problem, location=locate(problem.location)) for problem in problems],
+            [(error["location"], error["message"]) for error in refusal.json().get("errors", [])],
+        )
 
     def confirm_referrers(
         self, kind: ReferrerKind, references: Sequence[ComponentReference]

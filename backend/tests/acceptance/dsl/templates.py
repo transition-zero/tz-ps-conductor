@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 from tz_ps_testing.paths import BACKEND
+from tz_ps_testing.three_node import build_three_node_components
 
 from tests.acceptance.drivers.interfaces import Weighting
 
@@ -495,6 +496,25 @@ _COMMITTABLE_LINK = BuiltTemplate(
     ),
 )
 
+
+def _build_three_node(gas_built: float | None = None) -> BuiltTemplate:
+    components = []
+    for body in build_three_node_components():
+        attributes = {
+            key: value for key, value in body.items() if key not in {"component_type", "name"}
+        }
+        if gas_built is not None and body["name"] == "vic_gas":
+            attributes["p_nom"] = gas_built
+        components.append(TemplateComponent(body["component_type"], body["name"], attributes))
+    return BuiltTemplate(
+        framework="PyPSA",
+        snapshots=3,
+        spacing_hours=1,
+        components=tuple(components),
+        solve_params={} if gas_built is None else {"include_objective_constant": True},
+    )
+
+
 TEMPLATES: Mapping[str, NetworkTemplate] = {
     "model energy": FileTemplate(
         "PyPSA",
@@ -507,6 +527,8 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
     "two-bus": _TWO_BUS,
+    "three-node": _build_three_node(),
+    "three-node with gas built": _build_three_node(gas_built=10.0),
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
     "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,
@@ -518,6 +540,45 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
         "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc"
     ),
 }
+
+CALLIOPE_NOTEBOOK: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ("Global", "global", {"objective": "min_cost_optimisation"}),
+    ("Node", "region1", {"latitude": 40.0, "longitude": -2.0}),
+    ("Node", "region2", {"latitude": 40.0, "longitude": 1.0}),
+    (
+        "Tech",
+        "ccgt",
+        {
+            "base_tech": "supply",
+            "carrier_out[carriers=power]": True,
+            "flow_out_eff": 0.5,
+            "cost_flow_cap[costs=monetary]": 750.0,
+            "cost_flow_out[costs=monetary]": 0.02,
+        },
+    ),
+    ("Tech", "demand_power", {"base_tech": "demand", "carrier_in[carriers=power]": True}),
+    (
+        "Tech",
+        "ac",
+        {
+            "base_tech": "transmission",
+            "carrier_in[carriers=power]": True,
+            "carrier_out[carriers=power]": True,
+            "link_from": "region1",
+            "link_to": "region2",
+            "flow_cap_max": 10000.0,
+        },
+    ),
+    ("TechNode", "ccgt@region1", {"tech": "ccgt", "node": "region1", "flow_cap_max": 30000.0}),
+    ("TechNode", "demand_power@region2", {"tech": "demand_power", "node": "region2"}),
+)
+"""The two-region Calliope notebook's network: a gas plant at region1 serves a demand at
+region2 over one transmission tech, which has no TechNode. It is not one of ``TEMPLATES``,
+whose references are solved where Calliope is not installed."""
+CALLIOPE_NOTEBOOK_DEMAND = ("TechNode", "demand_power@region2", "sink_use_equals")
+"""Calliope builds no model without an input that varies over time, so the notebook's
+demand is a series."""
+
 
 LEGACY_PYPSA_FILES: Mapping[float, Path] = {
     3.0: BACKEND / "tests" / "fixtures" / "pypsa_legacy_snapshot_weightings.nc",

@@ -17,6 +17,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    ExpressionMode,
     NetworkOrder,
     NetworkStatus,
     ProblemSeverity,
@@ -24,6 +25,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.errors import (
     Inconsistency,
+    InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
@@ -31,7 +33,22 @@ from tz_ps_models.errors import (
 )
 
 from tests.acceptance.drivers.compared_versions import ComparedVersions, summarise_timesteps
-from tests.acceptance.drivers.interfaces import DerivedValueEntry, ExpressionProblem
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedRow,
+    CalculatedValue,
+    ReadPreview,
+    confirm_preview_holds,
+    confirm_preview_matched,
+    confirm_preview_snapshots,
+    confirm_problem,
+    get_preview,
+)
+from tests.acceptance.drivers.interfaces import (
+    ConstraintEntry,
+    DerivedValueEntry,
+    ExpressionProblem,
+    QuantityCount,
+)
 from tests.acceptance.drivers.python_api.listing import (
     find_network_summary,
     list_network_summaries,
@@ -51,12 +68,15 @@ from tz_ps_composer.project import run_in_project
 from tz_ps_composer.series_patch import SeriesItem
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import Cells
     from tz_ps_models import NetworkRecord, VersionInfo
 
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        DerivedValueCells,
         DerivedValueChange,
         ListingOrder,
+        PreviewMode,
         SeriesKey,
         SliceRefusal,
         VersionChoice,
@@ -98,7 +118,9 @@ class PythonNetworkDriver:
         self._copied_from: CopiedFrom | None = None
         self._read: NetworkRecord | None = None
         self._noted: VersionId | None = None
+        self._preview: ReadPreview | None = None
         self._check: dict[str, list[ExpressionProblem]] | None = None
+        self._counted: dict[str, list[QuantityCount]] | None = None
 
     def has_network(
         self,
@@ -265,7 +287,31 @@ class PythonNetworkDriver:
         )
         self._check = {entry.name: [] for entry in derived_values}
         for problem in problems:
-            self._check.setdefault(problem.name, []).append(_describe_problem(problem))
+            self._check.setdefault(problem.name, []).append(describe_problem(problem))
+
+    def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
+        self._start_action()
+        preview = self._get_project().read_reference_preview(
+            self._name, reference, mode=ExpressionMode(mode), limit=limit
+        )
+        self._preview = ReadPreview(
+            matched=preview.matched,
+            components=tuple(name for _, name in preview.components),
+            snapshots=tuple(preview.record.timesteps[: preview.timestep_count]),
+            value=describe_calculated(reference, "", preview.cells, preview.problem),
+        )
+
+    def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
+        confirm_preview_matched(get_preview(self._preview), count, names)
+
+    def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
+        confirm_preview_holds(get_preview(self._preview), cells)
+
+    def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
+        confirm_preview_snapshots(get_preview(self._preview), snapshots)
+
+    def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
+        confirm_problem(get_preview(self._preview).value, problem)
 
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         held = self._get_project().get_network_record(self._name).derived_values
@@ -288,7 +334,7 @@ class PythonNetworkDriver:
             raise AssertionError(
                 f"expected derived value {name!r} refused, found {self._refusal!r}"
             )
-        found = [_describe_problem(held) for held in self._refusal.problems if held.name == name]
+        found = [describe_problem(held) for held in self._refusal.problems if held.name == name]
         expected = (True, problem.severity, problem.position, problem.end)
         if [
             (held.message.startswith(problem.message), held.severity, held.position, held.end)
@@ -312,7 +358,7 @@ class PythonNetworkDriver:
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
         if self._check is None:
-            raise AssertionError("expected a check of derived values, found none")
+            raise AssertionError("expected a check, found none")
         found = self._check.get(name)
         if found != list(problems):
             raise AssertionError(
@@ -326,6 +372,110 @@ class PythonNetworkDriver:
         self, name: str, fields: Sequence[tuple[str, object, object]]
     ) -> None:
         self._get_compared().confirm_derived_value_changed(name, fields)
+
+    def has_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        self._update_constraints(constraints, None)
+
+    def set_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None = None
+    ) -> None:
+        self._start_action()
+        try:
+            self._update_constraints(constraints, title)
+        except (InvalidConstraintsError, VersionConflictError, ValueError) as refusal:
+            self._refusal = refusal
+
+    def make_with_constraints(
+        self, project: str, network: str, framework: str, constraints: Sequence[ConstraintEntry]
+    ) -> None:
+        self._project = get_project(project)
+        self._name = network
+        self._refusal = None
+        try:
+            built = Network(network, framework)
+            built.constraints = _build_constraints(constraints)
+            # A save checks only the weightings, so a modeller checks the network first,
+            # as the route that makes one does.
+            built.validate()
+            self._project.save_network(built, title=_TITLE)
+        except (InvalidConstraintsError, ValueError) as refusal:
+            self._refusal = refusal
+
+    def confirm_constraints(
+        self, constraints: Sequence[ConstraintEntry], version: VersionChoice | None
+    ) -> None:
+        version_id = None if version is None else self._choose_version(version)
+        held = self._get_project().get_network(self._name, version_id=version_id).constraints
+        found = [
+            ConstraintEntry(constraint.name, constraint.expression, constraint.description)
+            for constraint in held
+        ]
+        if found != list(constraints):
+            raise AssertionError(f"expected the constraints {list(constraints)}, found {found}")
+
+    def confirm_constraint_refused(self, name: str, problem: ExpressionProblem) -> None:
+        if not isinstance(self._refusal, InvalidConstraintsError):
+            raise AssertionError(f"expected constraint {name!r} refused, found {self._refusal!r}")
+        found = [describe_problem(held) for held in self._refusal.problems if held.name == name]
+        expected = (True, problem.severity, problem.position, problem.end)
+        if [
+            (held.message.startswith(problem.message), held.severity, held.position, held.end)
+            for held in found
+        ] != [expected]:
+            raise AssertionError(
+                f"expected constraint {name!r} refused with {problem}, found {found}"
+            )
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        refusal = self._refusal
+        message = str(refusal).casefold()
+        if (
+            not isinstance(refusal, ValueError)
+            or "constraint names are not unique" not in message
+            or name.casefold() not in message
+        ):
+            raise AssertionError(
+                f"expected a refusal naming the repeated name {name!r}, found {refusal!r}"
+            )
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        self._start_action()
+        checked = self._get_project().check_constraints(self._name, _build_constraints(constraints))
+        self._check = {entry.name: [] for entry in constraints}
+        for problem in checked.problems:
+            self._check.setdefault(problem.name, []).append(describe_problem(problem))
+        self._counted = {entry.name: [] for entry in constraints}
+        for count in checked.quantities:
+            self._counted.setdefault(count.name, []).append(
+                QuantityCount(count.quantity, count.position, count.variables, count.constants)
+            )
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        if self._counted is None:
+            raise AssertionError("expected a check of constraints, found none")
+        found = self._counted.get(name)
+        if found != list(counts):
+            raise AssertionError(
+                f"expected the check to count {list(counts)} for {name!r}, found {found}"
+            )
+
+    def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None:
+        self._get_compared().confirm_constraint(name, change)
+
+    def confirm_constraint_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        self._get_compared().confirm_constraint_changed(name, fields)
+
+    def _update_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None
+    ) -> None:
+        self._get_project().update_constraints(
+            self._name,
+            _build_constraints(constraints),
+            title=_TITLE if title is None else title,
+            expected_version_id=self._version_read,
+        )
 
     def _update_derived_values(
         self, derived_values: Sequence[DerivedValueEntry], title: str | None
@@ -650,7 +800,14 @@ class PythonNetworkDriver:
             ),
             description_changed=comparison.has_changed_description,
             description=(comparison.from_record.description, comparison.to_record.description),
-            constraints_changed=any((constraints.added, constraints.removed, constraints.changed)),
+            constraints_added=frozenset(held.name for held in constraints.added),
+            constraints_removed=frozenset(held.name for held in constraints.removed),
+            constraints_changed={
+                held.name: tuple(
+                    (field.field, field.from_value, field.to_value) for field in held.fields
+                )
+                for held in constraints.changed
+            },
             derived_values_added=frozenset(held.name for held in derived_values.added),
             derived_values_removed=frozenset(held.name for held in derived_values.removed),
             derived_values_changed={
@@ -1015,7 +1172,16 @@ def _build_derived_values(derived_values: Sequence[DerivedValueEntry]) -> list[D
     ]
 
 
-def _describe_problem(problem: ConstraintProblem) -> ExpressionProblem:
+def _build_constraints(constraints: Sequence[ConstraintEntry]) -> list[CustomConstraint]:
+    return [
+        CustomConstraint(
+            name=entry.name, expression=entry.expression, description=entry.description
+        )
+        for entry in constraints
+    ]
+
+
+def describe_problem(problem: ConstraintProblem) -> ExpressionProblem:
     return ExpressionProblem(
         "error" if problem.severity is ProblemSeverity.ERROR else "warning",
         problem.message,
@@ -1048,3 +1214,42 @@ def _describe(summary: WeightingSummary) -> str:
     if summary.other_snapshots:
         parts.append(f"other values on {summary.other_snapshots} snapshots")
     return ", ".join(parts)
+
+
+def describe_calculated(
+    name: str, unit: str, cells: Cells | None, problem: ConstraintProblem | None
+) -> CalculatedValue:
+    return CalculatedValue(
+        name=name,
+        unit=unit,
+        dimensions=() if cells is None else _list_dimensions(cells),
+        rows=None if cells is None else _list_rows(cells),
+        problem=None if problem is None else describe_problem(problem),
+    )
+
+
+def _list_dimensions(cells: Cells) -> tuple[str, ...]:
+    return (
+        *(("components",) if cells.components is not None else ()),
+        *(("time",) if cells.has_time else ()),
+    )
+
+
+def _list_rows(cells: Cells) -> tuple[CalculatedRow, ...]:
+    names = cells.components if cells.components is not None else (None,)
+    totals = cells.calculate_totals()
+    return tuple(
+        CalculatedRow(
+            component=name,
+            total=totals[index],
+            values=tuple(
+                float(value) if is_held else None
+                for value, is_held in zip(
+                    cells.values[index].tolist(), cells.is_held[index].tolist(), strict=True
+                )
+            )
+            if cells.has_time
+            else None,
+        )
+        for index, name in enumerate(names)
+    )

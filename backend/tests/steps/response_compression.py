@@ -5,7 +5,7 @@ from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import components_url
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tests.steps.framework_description import _response
+from tests.steps.read_revalidation import _response
 from tests.steps.series_reads import _series_url
 
 _ACCEPTS_GZIP = {"Accept-Encoding": "gzip"}
