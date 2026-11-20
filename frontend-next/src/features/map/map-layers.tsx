@@ -11,6 +11,7 @@ import {
 	DOT_PX,
 	GLYPH_PX,
 	HIT_PX,
+	MAP_FONT,
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -33,7 +34,7 @@ export type MapInk = {
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
 
-const FONT = ["Noto Sans Bold"];
+const FONT = [MAP_FONT, "Noto Sans Bold"];
 
 export function MapLayers({
 	drawn,
@@ -42,8 +43,7 @@ export function MapLayers({
 	drawn: ReturnType<typeof drawZoom>;
 	ink: MapInk;
 }) {
-	const fill = (glyph: string, color: string) =>
-		`${glyph}|${color}|fill|${ink.halo}`;
+	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
 	const markerLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": [
 			"concat",
@@ -64,8 +64,7 @@ export function MapLayers({
 			],
 			"|",
 			["case", ["get", "outline"], "outline", "fill"],
-			"|",
-			["case", SELECTED, ink.selected, ink.halo],
+			["case", SELECTED, `|${ink.selected}`, ""],
 		],
 		"icon-size": ["/", ["get", "size"], GLYPH_PX],
 		"icon-offset": [

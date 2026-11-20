@@ -61,7 +61,7 @@ class ComponentSelection:
 
 
 def _is_port_number(text: str) -> bool:
-    return text.isascii() and text.isdecimal()
+    return text.isascii() and text.isdecimal() and (text == "0" or not text.startswith("0"))
 
 
 def _normalise_type(component_type: str) -> str:
@@ -71,7 +71,7 @@ def _normalise_type(component_type: str) -> str:
 @dataclass(frozen=True)
 class TypeColumns:
     """Each of ``port_families`` keeps every attribute that is the family's name followed by
-    digits, as ``bus`` keeps ``bus2`` and ``bus10``."""
+    a port number, as ``bus`` keeps ``bus0`` and ``bus10`` but not ``bus02``."""
 
     component_type: str
     attributes: frozenset[str]

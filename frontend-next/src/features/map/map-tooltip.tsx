@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { RefObject } from "react";
+import { type RefObject, useMemo } from "react";
 import {
 	LOAD_SHOWN_MW,
 	TOOLTIP_GAP_PX,
@@ -37,6 +37,12 @@ export function MapTooltip({
 	container: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
+	const bubbleId =
+		hover.layer === "bubbles" ? Number(hover.properties.id) : null;
+	const mix = useMemo(
+		() => (bubbleId === null ? null : bubbleMix(network, index, bubbleId)),
+		[network, index, bubbleId],
+	);
 	const number = (value: number, digits = 0) =>
 		i18n.number(
 			value,
@@ -160,10 +166,7 @@ export function MapTooltip({
 		const mw = Number(properties.mw);
 		const count = t`${plural(buses, { one: "# bus", other: "# buses" })}`;
 		title = mw > 0 ? t`${count} · ${power(mw)} installed` : count;
-		parts = ranked(bubbleMix(network, index, Number(properties.id))).slice(
-			0,
-			TOOLTIP_ROWS.bubble,
-		);
+		parts = ranked(mix ?? undefined).slice(0, TOOLTIP_ROWS.bubble);
 	} else if (hover.layer === "merged-hits") {
 		const count = (key: string) => Number(properties[key] ?? 0);
 		const listed = [
@@ -220,7 +223,11 @@ export function MapTooltip({
 				align="start"
 				sideOffset={TOOLTIP_GAP_PX}
 				alignOffset={0}
-				collisionAvoidance={{ side: "none", align: "shift" }}
+				collisionAvoidance={{
+					side: "flip",
+					align: "shift",
+					fallbackAxisSide: "none",
+				}}
 				style={{ maxWidth: Math.min(room, hover.width) }}
 				className="pointer-events-none max-h-(--available-height) w-auto min-w-37.5 overflow-hidden px-3.5 py-3 wrap-break-word data-open:animate-none data-closed:animate-none"
 			>

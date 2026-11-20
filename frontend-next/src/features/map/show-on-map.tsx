@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useId } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
 import type { MapKind } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -45,11 +46,12 @@ export function ShowOnMap({
 		<Popover>
 			<PopoverTrigger
 				render={
-					<Button
+					<TooltipButton
 						variant="ghost"
 						size="icon-lg"
-						aria-label={t`Show on map`}
-						title={t`Show on map`}
+						label={t`Show on map`}
+						side="bottom"
+						container={container}
 					/>
 				}
 			>
