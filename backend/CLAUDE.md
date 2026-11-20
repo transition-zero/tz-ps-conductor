@@ -189,9 +189,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
   names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
   `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
-  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
-  member's test packages install both databases. The published wheel installs `git` with
-  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  and the desktop payload carry the driver and DuckDB's `postgres` extension. `serve.sh`
+  syncs with `--no-dev`, because a member's test packages install both databases. The
+  published wheel installs `git` with no extra, through `tz-ps-app`, and offers
+  `postgresql` as its one extra:
   `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
   folded in. A `POSTGRESQL` warehouse built without its driver raises
   `PostgresqlDriverNotInstalledError`, which names the extra.

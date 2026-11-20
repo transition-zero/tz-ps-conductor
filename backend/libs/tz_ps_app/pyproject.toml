@@ -13,6 +13,11 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
+[project.optional-dependencies]
+# Here, because `uv export --package tz-ps-app` does not reach the extras of
+# tz-ps-conductor-backend.
+postgresql = ["tz-ps-conductor-backend[postgresql]"]
+
 [project.scripts]
 tz-ps-conductor = "tz_ps_app.__main__:main"
 

@@ -3501,6 +3501,11 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+postgresql = [
+    { name = "tz-ps-conductor-backend", extra = ["postgresql"] },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "tz-ps-ports" },
@@ -3511,6 +3516,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
+    { name = "tz-ps-conductor-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
     { name = "tz-ps-conductor-backend", extras = ["pypsa", "git"], editable = "." },
     { name = "tz-ps-demo-data", editable = "libs/tz_ps_demo_data" },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
@@ -3518,6 +3524,7 @@ requires-dist = [
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
+provides-extras = ["postgresql"]
 
 [package.metadata.requires-dev]
 dev = [
