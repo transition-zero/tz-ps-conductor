@@ -12,7 +12,7 @@ def _parse_values(text: str) -> list[float]:
 @when(
     parsers.re(
         rf'the modeller plans to add {_COMPONENT}(?: on bus "(?P<bus>[^"]+)")?'
-        r'(?: with an? (?P<attribute>\w+) of "(?P<value>[^"]*)")?'
+        r'(?: with an? (?P<attribute>\w+) of (?:"(?P<text>[^"]*)"|(?P<number>-?[\d.]+)))?'
     )
 )
 def _plan_add(
@@ -21,8 +21,10 @@ def _plan_add(
     name: str,
     bus: str | None,
     attribute: str | None,
-    value: str | None,
+    text: str | None,
+    number: str | None,
 ) -> None:
+    value = text if number is None else float(number)
     attributes = {} if attribute is None else {attribute: value}
     dsl.component.plan_add(component_type, name, bus, attributes)
 
@@ -66,7 +68,7 @@ def _save_planned(dsl: Dsl) -> None:
     dsl.component.save_planned()
 
 
-@then(parsers.re(rf"{_COMPONENT} has an? (?P<attribute>\w+) of (?P<value>[\d.]+)"))
+@then(parsers.re(rf"{_COMPONENT} has an? (?P<attribute>\w+) of (?P<value>-?[\d.]+)"))
 def _confirm_value(dsl: Dsl, component_type: str, name: str, attribute: str, value: str) -> None:
     dsl.component.confirm_value(component_type, name, attribute, float(value))
 

@@ -1,14 +1,22 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from tz_ps_datawarehouse import VersionConflictError
-from tz_ps_models import ReferenceStrength, UnresolvedReference
+from tz_ps_models import (
+    ReferenceStrength,
+    UnresolvedReference,
+    ValueShapeError,
+    list_negative_capacities,
+)
 from tz_ps_models.errors import InvalidNetworkValuesError
+from tz_ps_models.values import is_curve_value
 
+from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
 from tests.acceptance.drivers.interfaces import ComponentEdit
 from tests.acceptance.drivers.python_api.project import get_project
+from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
 from tz_ps_composer import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -19,9 +27,17 @@ from tz_ps_composer import (
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tz_ps_models import ComponentModel, VersionId
+    from tz_ps_models import ComponentKey, ComponentModel, Referrer, VersionId
 
-    from tests.acceptance.drivers.interfaces import ComponentRefusal, EditKind
+    from tests.acceptance.drivers.interfaces import (
+        AttributeRefusal,
+        ComponentReference,
+        ComponentRefusal,
+        Curve,
+        EditKind,
+        ReferrerKind,
+        WriteWarning,
+    )
 
 _TITLE = "acceptance"
 _ERROR_BY_REFUSAL: Mapping[ComponentRefusal, type[Exception]] = {
@@ -36,6 +52,7 @@ _REFUSALS = (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     InvalidNetworkValuesError,
+    ValueShapeError,
     VersionConflictError,
 )
 
@@ -49,7 +66,10 @@ class PythonComponentDriver:
         self._versions_before = 0
         self._refusal: Exception | None = None
         self._versions_read: dict[tuple[str, str], VersionId | None] = {}
-        self._warnings: list[str] = []
+        self._warnings: list[FoundWarning] = []
+        self._edit_refused: ComponentEdit | None = None
+        self._referrers: list[Referrer] = []
+        self._dependents: list[ComponentKey] = []
 
     def has_component(
         self,
@@ -62,6 +82,45 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         held.add_component(component_type, name, **attributes)
         held.save(title=_TITLE)
+
+    def has_values(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+    ) -> None:
+        held = _get_network(project, network)
+        _set_values(held, component_type, name, values)
+        held.save(title=_TITLE)
+
+    def confirm_curve(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attribute: str,
+        curve: Curve | None,
+    ) -> None:
+        held = _get_network(project, network).get_component_handle(component_type, name)
+        found = held.find_curve(attribute)
+        listed = None if found is None else list(found.items())
+        if listed != (None if curve is None else list(curve)):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold the {attribute} curve {curve}, "
+                f"found {listed}"
+            )
+
+    def confirm_no_single_value(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        found = getattr(_get_component(project, network, component_type, name), attribute)
+        if found is not None:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold no single {attribute}, found {found!r}"
+            )
 
     def rename(
         self, project: str, network: str, component_type: str, name: str, new_name: str
@@ -118,13 +177,7 @@ class PythonComponentDriver:
         name: str,
         attributes: Mapping[str, object],
     ) -> None:
-        self._start_change(project, network)
-        held = _get_network(project, network)
-        held.add_component(component_type, name, **attributes)
-        try:
-            self._save(held, project, network)
-        except (InvalidNetworkValuesError, VersionConflictError) as refusal:
-            self._refusal = refusal
+        self.save_edits(project, network, [ComponentEdit("add", component_type, name, attributes)])
 
     def change(
         self,
@@ -135,13 +188,8 @@ class PythonComponentDriver:
         attributes: Mapping[str, object],
         cleared: Sequence[str],
     ) -> None:
-        self._start_change(project, network)
-        held = _get_network(project, network)
-        try:
-            held.update_component(component_type, name, set=attributes, clear=cleared)
-            self._save(held, project, network)
-        except _REFUSALS as refusal:
-            self._refusal = refusal
+        edit = ComponentEdit("change", component_type, name, attributes, cleared)
+        self.save_edits(project, network, [edit])
 
     def confirm_refused_as_unresolved(self, location: str, referred: str) -> None:
         if not isinstance(self._refusal, InvalidNetworkValuesError):
@@ -175,11 +223,16 @@ class PythonComponentDriver:
     def save_edits(self, project: str, network: str, edits: Sequence[ComponentEdit]) -> None:
         self._start_change(project, network)
         held = _get_network(project, network)
+        loaded = {
+            (component.component_type, component.name): component for component in held.components
+        }
         removed: list[ComponentModel] = []
-        written = {key for key in map(_find_written, edits) if key is not None}
+        written_keys = [key for key in map(_find_written, edits) if key is not None]
         try:
             for edit in edits:
+                self._edit_refused = edit
                 removed.extend(_apply(held, edit))
+            self._edit_refused = None
             for edit in edits:
                 if (
                     edit.kind == "remove"
@@ -190,15 +243,14 @@ class PythonComponentDriver:
         except _REFUSALS as refusal:
             self._refusal = refusal
             return
-        names = {(component.component_type, component.name) for component in removed}
+        written = _list_written(held, loaded, written_keys)
         self._warnings = [
-            unresolved.location
-            for unresolved in held.list_unresolved_references()
-            if unresolved.strength is ReferenceStrength.ADVISORY
-            and (
-                (unresolved.component_type, unresolved.name) in written
-                or any((target, unresolved.value) in names for target in unresolved.target_types)
-            )
+            *_list_reference_warnings(held, loaded, written, removed),
+            *(
+                FoundWarning("below zero", negative.location, negative.message)
+                for component in written
+                for negative in list_negative_capacities(component)
+            ),
         ]
 
     def confirm_new_version(self) -> None:
@@ -219,13 +271,55 @@ class PythonComponentDriver:
         if found != sorted(referrers):
             raise AssertionError(f"expected {sorted(referrers)} to need it, found {found}")
 
-    def confirm_warned(self, locations: Sequence[str]) -> None:
+    def confirm_warned(self, warnings: Sequence[WriteWarning]) -> None:
         if self._refusal is not None:
             raise AssertionError(f"expected the write to land, found {self._refusal!r}")
-        if sorted(self._warnings) != sorted(locations):
+        confirm_warned(warnings, self._warnings)
+
+    def read_referrers(self, project: str, network: str, component_type: str, name: str) -> None:
+        held = _get_network(project, network)
+        self._referrers = held.list_referrers(component_type, name)
+        self._dependents = held.list_dependents(component_type, name)
+
+    def confirm_unset(
+        self, project: str, network: str, component_type: str, name: str, attribute: str
+    ) -> None:
+        written = _get_component(project, network, component_type, name).serialize_write_body()
+        if attribute in written:
             raise AssertionError(
-                f"expected warnings at {sorted(locations)}, found {self._warnings}"
+                f"expected {component_type} {name!r} to hold no {attribute}, "
+                f"found {written[attribute]!r}"
             )
+
+    def confirm_refused_at(self, location: str, cause: AttributeRefusal) -> None:
+        refusal, edit = self._refusal, self._edit_refused
+        if not isinstance(refusal, InvalidComponentAttributesError | ValueShapeError) or (
+            edit is None
+        ):
+            raise AssertionError(f"expected an attribute refusal, found {refusal!r}")
+        found = [
+            (f"{edit.component_type}.{edit.name}.{failure.attribute}", failure.message)
+            for failure in refusal.failures
+        ]
+        if len(found) != 1 or not is_attribute_refusal(location, cause, *found[0]):
+            raise AssertionError(f"expected one refusal at {location} for {cause}, found {found}")
+
+    def confirm_referrers(
+        self, kind: ReferrerKind, references: Sequence[ComponentReference]
+    ) -> None:
+        strength = ReferenceStrength.REQUIRED if kind == "needs" else ReferenceStrength.ADVISORY
+        found = sorted(
+            (referrer.component_type, referrer.name, referrer.attribute)
+            for referrer in self._referrers
+            if referrer.strength is strength
+        )
+        if found != sorted(references):
+            raise AssertionError(f"expected {sorted(references)} to refer by {kind}, found {found}")
+
+    def confirm_dependents(self, components: Sequence[tuple[str, str]]) -> None:
+        found = sorted((dependent.component_type, dependent.name) for dependent in self._dependents)
+        if found != sorted(components):
+            raise AssertionError(f"expected a removal to take {sorted(components)}, found {found}")
 
     def _save(self, held: Network, project: str, network: str) -> None:
         held.save(title=_TITLE, expected_version_id=self._versions_read.get((project, network)))
@@ -240,9 +334,17 @@ class PythonComponentDriver:
 def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
     """The components the edit removed."""
     if edit.kind == "add":
-        network.add_component(edit.component_type, edit.name, **edit.attributes)
+        constants = {
+            attribute: value
+            for attribute, value in edit.attributes.items()
+            if not is_curve_value(value)
+        }
+        network.add_component(edit.component_type, edit.name, **constants)
+        _set_values(network, edit.component_type, edit.name, edit.attributes)
     elif edit.kind == "change":
-        network.update_component(edit.component_type, edit.name, set=edit.attributes)
+        network.update_component(
+            edit.component_type, edit.name, set=edit.attributes, clear=edit.cleared
+        )
     elif edit.kind == "rename":
         network.update_component_name(edit.component_type, edit.name, str(edit.attributes["name"]))
     elif edit.kind == "remove":
@@ -252,17 +354,76 @@ def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:
     return []
 
 
+def _set_values(
+    network: Network, component_type: str, name: str, values: Mapping[str, object]
+) -> None:
+    """A notebook sets a curve through the component's handle; the network's own writes
+    refuse one."""
+    curves: dict[str, Any] = {
+        attribute: value for attribute, value in values.items() if is_curve_value(value)
+    }
+    others = {attribute: value for attribute, value in values.items() if attribute not in curves}
+    if others:
+        network.update_component(component_type, name, set=others)
+    if curves:
+        network.get_component_handle(component_type, name).set_curve(**curves)
+
+
 def _find_written(edit: ComponentEdit) -> tuple[str, str] | None:
     """As the batch route counts it: an added or renamed component, or one given a value
-    that is not a series."""
+    that is not a series, or one with a value cleared."""
     if edit.kind == "rename":
         return edit.component_type, str(edit.attributes["name"])
     if edit.kind == "add" or (
         edit.kind == "change"
-        and any(not isinstance(value, list) for value in edit.attributes.values())
+        and (
+            bool(edit.cleared)
+            or any(not isinstance(value, list) for value in edit.attributes.values())
+        )
     ):
         return edit.component_type, edit.name
     return None
+
+
+def _list_written(
+    network: Network,
+    loaded: Mapping[tuple[str, str], ComponentModel],
+    written: Iterable[tuple[str, str]],
+) -> list[ComponentModel]:
+    """As the edits leave them: one they added and then removed, or left as loaded, is not
+    among them."""
+    held = (network.find_component(*key) for key in dict.fromkeys(written))
+    return [
+        component
+        for component in held
+        if component is not None
+        and component != loaded.get((component.component_type, component.name))
+    ]
+
+
+def _list_reference_warnings(
+    network: Network,
+    loaded: Mapping[tuple[str, str], ComponentModel],
+    written: Sequence[ComponentModel],
+    removed: Sequence[ComponentModel],
+) -> list[FoundWarning]:
+    """Only the references that name nothing because of the edits: those a written component
+    holds, and those that name a component the network held before and the edits removed."""
+    held = {(component.component_type, component.name) for component in written}
+    gone = {
+        (component.component_type.lower(), component.name)
+        for component in removed
+        if (component.component_type, component.name) in loaded
+    }
+    return [
+        FoundWarning("names nothing", unresolved.location, unresolved.message)
+        for unresolved in network.list_unresolved_references()
+        if unresolved.strength is ReferenceStrength.ADVISORY
+        and (
+            (unresolved.component_type, unresolved.name) in held
+            or any((target.lower(), unresolved.value) in gone for target in unresolved.target_types)
+        )
+    ]
 
 
 def _get_network(project: str, network: str) -> Network:
