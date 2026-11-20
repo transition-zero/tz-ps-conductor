@@ -25,6 +25,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -453,6 +454,44 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 	expect(busImage()).toContain("#1e1e1e");
 });
 
+test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
+	// Arrange
+	const image = { width: 1, height: 1 };
+	const context = {
+		scale: vi.fn(),
+		translate: vi.fn(),
+		stroke: vi.fn(),
+		fill: vi.fn(),
+		getImageData: () => image,
+	};
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as unknown as CanvasRenderingContext2D,
+	);
+	vi.stubGlobal("Path2D", class {});
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
+		.calls[0]?.[0] as (id: string) => void;
+	const busImage = String(
+		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
+			.layout["icon-image"],
+	);
+
+	// Act
+	resolve(busImage);
+	resolve("no-such-glyph|#000|fill|#fff");
+
+	// Assert
+	expect(mapDouble.instance.addImage).toHaveBeenCalledTimes(1);
+	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(busImage, image, {
+		pixelRatio: 2,
+	});
+});
+
 test("a network read that fails offers Try again instead of a blank page", async () => {
 	// Arrange
 	let failing = true;
@@ -518,23 +557,31 @@ test.each([
 	"Project gb, switch project",
 	"Network zonal, switch network",
 	"Version 1, open versions",
-])("the %s menu opens inside Full view", async (crumb) => {
-	// Arrange
-	serveMap(AURELIA);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Full view" }),
-	);
-	const view = screen.getByRole("dialog", { name: "Map, full view" });
+])(
+	"the %s menu opens inside Full view, and Esc closes only the menu",
+	async (crumb) => {
+		// Arrange
+		serveMap(AURELIA);
+		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Full view" }),
+		);
+		const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-	// Act
-	await userEvent.click(
-		await within(view).findByRole("button", { name: crumb }),
-	);
+		// Act
+		await userEvent.click(
+			await within(view).findByRole("button", { name: crumb }),
+		);
+		await within(view).findByRole("menu");
+		await userEvent.keyboard("{Escape}");
 
-	// Assert
-	expect(await within(view).findByRole("menu")).toBeVisible();
-});
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		expect(
+			screen.getByRole("dialog", { name: "Map, full view" }),
+		).toBeVisible();
+	},
+);
 
 test("Esc closes Full view after a click on its bar's text", async () => {
 	// Arrange
