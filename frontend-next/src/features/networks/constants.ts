@@ -14,3 +14,5 @@ export const NETWORKS_SORTS = [
 	"last_solve",
 	"updated_at",
 ].flatMap((column) => [column, `-${column}`]);
+
+export const NETWORKS_PAGE_SIZE = 50;
