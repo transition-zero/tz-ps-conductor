@@ -145,9 +145,10 @@ UNASSIGNED_PROJECT = "_unassigned"
 
 ListingOrder = Literal["name", "last updated first"]
 
-SeriesRefusal = Literal["version", "network", "series", "component"]
+SeriesRefusal = Literal["version", "network", "series", "component", "results"]
 """Why a series read, list or sheet is refused: the network holds no such version, the
-project no such network, the network no such series, or no such component."""
+project no such network, the network no such series, no such component, or, for a read of
+outputs, the version read holds no results."""
 
 SnapshotWindow = tuple[int, int | None]
 """The position of the first snapshot a read covers, and how many it covers; None covers
@@ -293,6 +294,11 @@ class NetworkDriver(Protocol):
         """Notes the network's current version, for a later call to name as ``noted``."""
         ...
 
+    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
+        """Replaces the network's derived values with ``derived_values``, each name with its
+        expression."""
+        ...
+
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         """A refusal is kept for ``confirm_refused_as_missing_version``, not raised."""
         ...
@@ -389,6 +395,8 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_not_run(self) -> None: ...
+
+    def confirm_results_name_no_run(self) -> None: ...
 
     def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
         """None checks the network's results, and a version that version's own."""
@@ -917,8 +925,11 @@ class SeriesDriver(Protocol):
         narrowing: SeriesNarrowing,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
-        """None reads the current version over every snapshot."""
+        """None reads the current version over every snapshot. ``of_outputs`` reads the
+        series a solve wrote instead of the network's own."""
         ...
 
     def read_one(
@@ -928,6 +939,8 @@ class SeriesDriver(Protocol):
         key: SeriesKey,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None: ...
 
     def list_series(
@@ -1234,6 +1247,38 @@ class RunDriver(Protocol):
     def confirm_measure_sums_to_total(
         self, measure: str, component_type: str, component: str
     ) -> None: ...
+
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        """The measure of the components ``filters`` keeps, summed by ``group_by``, has
+        exactly the groups of ``groups``, each with its total over the run. A key of
+        ``filters`` or ``group_by`` is ``component_type``, ``bus`` or ``carrier``."""
+        ...
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        """As ``confirm_measure_groups``, with each group's value at each snapshot."""
+        ...
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        """Asked for its values at each snapshot, every group of the measure holds its
+        total and none."""
+        ...
+
+    def confirm_results_name_run(self) -> None:
+        """Waits until the run ends. The network's current version names the run as the
+        source of its results."""
+        ...
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         """The derived value of ``expression``, worked out from the run, has one row:

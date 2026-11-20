@@ -12,6 +12,7 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
+    RESULTS_RUN_ID,
     DerivedValue,
     FailureReason,
     JobStatus,
@@ -56,7 +57,9 @@ from tests.acceptance.drivers.python_api.listing import find_network_summary
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
+    confirm_groups,
     confirm_idle_snapshots,
+    confirm_no_values_per_snapshot,
     confirm_not_share,
     confirm_share,
     confirm_sums_to_total,
@@ -70,7 +73,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tz_ps_expressions import Cells
-    from tz_ps_models import DerivedValueResult, MethodAvailability, VersionId
+    from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
@@ -463,6 +466,67 @@ class PythonRunDriver:
         found, total = self._read_measure(measure, component_type, component)
         confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
 
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        table = self._query_groups(measure, filters, group_by, over_time=False)
+        confirm_groups(
+            f"{measure} by {list(group_by)}",
+            {held.group: [held.total] for held in table.groups},
+            {group: [total] for group, total in groups.items()},
+        )
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        table = self._query_groups(measure, filters, group_by, over_time=True)
+        confirm_groups(
+            f"{measure} by {list(group_by)} at each snapshot",
+            {held.group: list(held.values or ()) for held in table.groups},
+            groups,
+        )
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        table = self._query_groups(measure, {}, (), over_time=True)
+        confirm_no_values_per_snapshot(measure, {held.group: held.values for held in table.groups})
+
+    def confirm_results_name_run(self) -> None:
+        expected = self._get_run().run_id
+        if self._project is None:
+            raise AssertionError("expected a run of a network, found none")
+        record = self._project.get_network_record(self._network)
+        found = record.metadata.get(RESULTS_RUN_ID)
+        if found != expected:
+            raise AssertionError(f"expected the network to name run {expected!r}, found {found!r}")
+
+    def _query_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> RunValueTable:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        query = RunValuesQuery(
+            names=frozenset({measure}),
+            filters={key: frozenset({value}) for key, value in filters.items()},
+            group_by=tuple(group_by),
+            is_over_time=over_time,
+        )
+        return self._project.read_run_values(
+            self._network, query, version_id=self._get_solved().version
+        )
+
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
 
@@ -610,8 +674,7 @@ class PythonRunDriver:
     def _get_solved(self) -> Network:
         if self._project is None:
             raise AssertionError("expected a solved network, found none")
-        self._get_run()
-        return self._project.get_results(self._network)
+        return self._project.get_results(self._network, run_id=self._get_run().run_id)
 
     def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
         expected = _CANCEL_REFUSALS[reason]

@@ -11,7 +11,15 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     VersionNotFoundError,
 )
-from tz_ps_models import CopiedFrom, CustomConstraint, NetworkOrder, NetworkStatus, VersionId
+from tz_ps_models import (
+    RESULTS_RUN_ID,
+    CopiedFrom,
+    CustomConstraint,
+    DerivedValue,
+    NetworkOrder,
+    NetworkStatus,
+    VersionId,
+)
 from tz_ps_models.errors import (
     Inconsistency,
     InvalidNetworkValuesError,
@@ -232,6 +240,16 @@ class PythonNetworkDriver:
     def note_version(self) -> None:
         self._noted = self._choose_version("current")
 
+    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
+        self._get_project().update_derived_values(
+            self._name,
+            [
+                DerivedValue(name=name, expression=expression)
+                for name, expression in derived_values.items()
+            ],
+            title=_TITLE,
+        )
+
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
         self._comparison = None
@@ -368,6 +386,11 @@ class PythonNetworkDriver:
         found = self._get_project().get_network_record(self._name).version.status
         if found is not NetworkStatus.NOT_RUN:
             raise AssertionError(f"expected the network not run, found {found}")
+
+    def confirm_results_name_no_run(self) -> None:
+        found = self._get_project().get_network_record(self._name).metadata.get(RESULTS_RUN_ID)
+        if found is not None:
+            raise AssertionError(f"expected the network to name no run, found {found!r}")
 
     def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
         try:
