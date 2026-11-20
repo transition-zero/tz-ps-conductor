@@ -130,6 +130,11 @@ const ABOVE_BUBBLES = new Set([
 	"markers-kept",
 	"marker-counts-kept",
 ]);
+const HOVER_SHARED = new Set([
+	"branch-selected",
+	"link-selected",
+	"bus-selection",
+]);
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
@@ -170,7 +175,10 @@ function readHits(
 ) {
 	const hits = features
 		.map((feature) => ({
-			above: ABOVE_BUBBLES.has(feature.layer.id),
+			above:
+				ABOVE_BUBBLES.has(feature.layer.id) &&
+				(!HOVER_SHARED.has(feature.layer.id) ||
+					feature.properties.selected === true),
 			band: BANDS.has(feature.layer.id),
 			layer: HOVER_AS.get(feature.layer.id) ?? feature.layer.id,
 			properties: feature.properties,
@@ -314,19 +322,22 @@ export function MapView({
 		| { bubble: MapGeoJSONFeature }
 		| { hit: NonNullable<ReturnType<typeof readHits>> }
 		| { merged: true }
+		| { stale: true }
 		| null => {
 		const ref = map.current;
 		if (ref === null) return null;
 		const present = INTERACTIVE.filter((id) => ref.getLayer(id));
-		const hit =
+		const features =
 			present.length === 0
-				? undefined
-				: readHits(
-						drawn,
-						ref.queryRenderedFeatures(point, { layers: present }),
-						true,
-					);
-		if (hit === undefined) return null;
+				? []
+				: ref.queryRenderedFeatures(point, { layers: present });
+		const hit = readHits(drawn, features, true);
+		if (hit === undefined)
+			return features.some(
+				({ properties }) => properties.drawing !== drawn.drawing,
+			)
+				? { stale: true }
+				: null;
 		if (hit.layer === "bubbles") return { bubble: hit.feature };
 		if (hit.layer === "merged-hits") return { merged: true };
 		return { hit };
@@ -380,7 +391,7 @@ export function MapView({
 		if (held === undefined || rect === undefined) return null;
 		const at = { x: held.clientX, y: held.clientY };
 		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
-		if (picked === null || "merged" in picked) return null;
+		if (picked === null || "merged" in picked || "stale" in picked) return null;
 		if ("bubble" in picked)
 			return {
 				at,
@@ -554,7 +565,7 @@ export function MapView({
 									if (selected !== undefined) onSelect(undefined);
 									return;
 								}
-								if ("merged" in picked) return;
+								if ("merged" in picked || "stale" in picked) return;
 								if ("bubble" in picked) {
 									zoomInto(picked.bubble);
 									return;

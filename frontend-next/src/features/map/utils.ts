@@ -103,9 +103,10 @@ export function validateMapSearch(search: Record<string, unknown>): {
 		: {};
 }
 
-export function parseSelected(selected: string | undefined): Selection | null {
-	const at = selected?.indexOf("/") ?? -1;
-	if (selected === undefined || at < 1) return null;
+export function parseSelected(selected: unknown): Selection | null {
+	if (typeof selected !== "string") return null;
+	const at = selected.indexOf("/");
+	if (at < 1) return null;
 	const type = selected.slice(0, at);
 	const name = selected.slice(at + 1);
 	return isMapType(type) && name !== "" ? { type, name } : null;

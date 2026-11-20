@@ -2181,3 +2181,141 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 	expect(await screen.findByText("This network has no buses")).toBeVisible();
 	expect(useInspector.getState().target).toBeNull();
 });
+
+test("a field held only as a time series shows without Show all, a port among them", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields:
+				params.type === "links"
+					? [
+							field("efficiency", {
+								display_name: "Efficiency",
+								default_rank: null,
+							}),
+						]
+					: (FIELDS[String(params.type)] ?? []),
+			display: { glyph: "link", rank: 0, visibility: "always" },
+			port_families:
+				params.type === "links"
+					? [
+							{
+								name: "efficiency",
+								members: "efficiency2, efficiency3, …",
+								pattern: "^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+								base: "efficiency",
+								input: true,
+								references: null,
+							},
+						]
+					: [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [{ component_type: "Link", name: "hvdc" }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: {
+				links: { efficiency: { hvdc: 8760 }, efficiency2: { hvdc: 8760 } },
+			},
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("link-hits", named("links", "hvdc"));
+
+	// Assert
+	const panel = within(await inspector("hvdc"));
+	for (const label of ["Efficiency", "efficiency2"])
+		expect(
+			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
+		).toHaveTextContent("Time series");
+	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
+});
+
+test("a selection that is not text selects nothing", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/map?selected=123`);
+
+	// Assert
+	expect(screen.getByTestId("map")).toBeVisible();
+	expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("a hovered line does not cover a bubble it crosses", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	await openMap(
+		`${NETWORK}/map`,
+		networkMap({
+			buses: [
+				...DENSE_BUSES,
+				{ name: "west", x: -60, y: 47.55 },
+				{ name: "east", x: 70, y: 47.55 },
+			],
+			lines: [{ name: "l", bus0: "west", bus1: "east" }],
+		}),
+	);
+	expect(named("branches", "l")).toBeDefined();
+	const stack: [string, DrawnFeature | undefined][] = [
+		["branch-selected", named("branches", "l")],
+		["bubbles", features("bubbles")[0]],
+	];
+
+	// Act
+	await hoverStack(stack);
+	underAll(stack);
+	clickAt();
+
+	// Assert
+	expect(screen.getByRole("tooltip")).toHaveTextContent("buses");
+	expect(mapDouble.ref.easeTo).toHaveBeenCalled();
+});
+
+test("a click on a feature from the last drawing keeps the selection", async () => {
+	// Arrange
+	const { router } = await openMap(`${NETWORK}/map?selected=buses/North`);
+	const north = named("buses", "North");
+
+	// Act
+	click(
+		"buses",
+		north && { ...north, properties: { ...north.properties, drawing: -1 } },
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+});
+
+test("Back to another selection keeps focus in the inspector, so Esc still closes it", async () => {
+	// Arrange
+	const { router } = await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	await inspector("North");
+	click("branch-hits", named("branches", "n-c"));
+	within(await inspector("n-c"))
+		.getByRole("button", { name: "Close" })
+		.focus();
+
+	// Act
+	act(() => router.history.back());
+
+	// Assert
+	const north = await inspector("North");
+	await waitFor(() =>
+		expect(north.contains(document.activeElement)).toBe(true),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});

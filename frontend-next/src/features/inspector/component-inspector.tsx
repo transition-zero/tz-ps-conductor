@@ -60,6 +60,11 @@ const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
+const keepFocus = (aside: HTMLElement | null) => {
+	if (document.activeElement === document.body)
+		aside?.focus({ preventScroll: true });
+};
+
 function isSet(value: unknown) {
 	return value !== undefined && value !== null;
 }
@@ -67,6 +72,7 @@ function isSet(value: unknown) {
 function rowsOf(
 	{ fields, port_families: families }: ComponentTypeDescription,
 	body: ComponentBody,
+	held: Set<string>,
 ): Row[] {
 	const inputs = fields.filter((field) => !field.is_output);
 	const baseOf = (key: string) => {
@@ -89,9 +95,10 @@ function rowsOf(
 			usual:
 				field.default_rank !== null ||
 				field.required === true ||
-				isSet(body[field.name]),
+				isSet(body[field.name]) ||
+				held.has(field.name),
 		})),
-		...Object.keys(body)
+		...[...new Set([...Object.keys(body), ...held])]
 			.filter((key) => !NOT_ATTRIBUTES.has(key) && !known.has(key))
 			.map((key) => {
 				const base = baseOf(key);
@@ -122,6 +129,7 @@ export function ComponentInspector() {
 	const picked = parseSelected(selected);
 	const [kept, setKept] = useState(picked);
 	if (
+		target !== null &&
 		picked !== null &&
 		(picked.type !== kept?.type || picked.name !== kept.name)
 	)
@@ -184,6 +192,11 @@ function ComponentInspectorPanel({
 		staleTime: "static",
 	});
 	const held = series.data?.series[target.type] ?? {};
+	const heldHere = new Set(
+		Object.keys(held).filter(
+			(field) => held[field]?.[target.component] !== undefined,
+		),
+	);
 	const [all, setAll] = useState(false);
 	const typeNames: Record<string, string> = {
 		buses: t`Bus`,
@@ -242,7 +255,8 @@ function ComponentInspectorPanel({
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
-	const listed = body && description.data ? rowsOf(description.data, body) : [];
+	const listed =
+		body && description.data ? rowsOf(description.data, body, heldHere) : [];
 	const rest = listed.filter((row) => !row.usual).length;
 
 	let content: React.ReactNode;
@@ -308,7 +322,7 @@ function ComponentInspectorPanel({
 										key={row.name}
 										row={row}
 										shown={shown}
-										series={held[row.name]?.[target.component] !== undefined}
+										series={heldHere.has(row.name)}
 									/>
 								))}
 							</CollapsibleContent>
@@ -335,6 +349,7 @@ function ComponentInspectorPanel({
 
 	return (
 		<aside
+			ref={keepFocus}
 			tabIndex={-1}
 			aria-labelledby={title}
 			onKeyDown={(event) => {
