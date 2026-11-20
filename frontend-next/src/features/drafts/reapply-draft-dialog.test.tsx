@@ -378,3 +378,61 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 		seriesBaseAxis: { count: 0 },
 	});
 });
+
+async function reapply() {
+	await open();
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+	);
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+}
+
+test("Re-apply leaves out the series edits once the time axis has changed", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: {
+			count: 3,
+			first: "2026-01-01T00:00:00Z",
+			last: "2026-01-01T02:00:00Z",
+		},
+	});
+
+	// Act
+	await reapply();
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("Re-apply leaves out the series edits of a component the new version no longer holds", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "0.5" }, "Z3 coal": { "1": "7" } },
+			},
+		},
+	});
+
+	// Act
+	await reapply();
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
+	);
+});

@@ -3,6 +3,7 @@ import {
 	currentName,
 	type DeleteEntry,
 	type DraftEntry,
+	deletedBy,
 	type EntryKey,
 	sameValue,
 	type UpdateEntry,
@@ -14,9 +15,11 @@ import {
 	recordOf,
 	seriesPart,
 } from "@/features/drafts/record";
-import type {
-	AxisFingerprint,
-	SeriesDraft,
+import {
+	type AxisFingerprint,
+	changedSeries,
+	type SeriesDraft,
+	withoutSeries,
 } from "@/features/drafts/series-draft";
 
 export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
@@ -26,6 +29,13 @@ export interface AtVersion {
 	axis: AxisFingerprint;
 	// The touched types' components at the target, by url token.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
+	// Whether the time axis changed, and, by `seriesId`, whether the target holds
+	// another series than the base did. A series absent from `changed` could not be
+	// compared.
+	series?: {
+		axisChanged: boolean;
+		changed: ReadonlyMap<string, boolean>;
+	};
 }
 
 export interface FieldConflict {
@@ -46,10 +56,35 @@ export interface RebaseItem {
 	taken?: { name: string };
 }
 
+// `component` is the draft's key for it, as the series draft holds it.
+export interface SeriesKey {
+	type: string;
+	attribute: string;
+	component: string;
+}
+
+export const seriesId = ({ type, attribute, component }: SeriesKey) =>
+	JSON.stringify(["series", type, attribute, component]);
+
+// Kept as data until the series epic gives a series a row of its own: a flagged series
+// that is still there carries the draft's cells.
+export interface SeriesItem {
+	key: SeriesKey;
+	cells: number;
+	whole: boolean;
+	outcome: "carried" | "dropped" | "flagged";
+	dropped?: "axis-changed" | "already-deleted";
+	gone?: boolean;
+	changed?: "differs" | "unknown";
+	// The create it rides on; dropping the create drops the series.
+	create?: EntryKey;
+}
+
 export interface Rebase {
 	target: string;
 	axis: AxisFingerprint;
 	items: RebaseItem[];
+	series: SeriesItem[];
 }
 
 // By `entryId` of each item's entry, the items the user chose to drop.
@@ -117,6 +152,52 @@ function planUpdate(
 			};
 }
 
+function planSeries(
+	record: DraftRecord,
+	atVersion: AtVersion,
+	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+): SeriesItem[] {
+	const component = componentPart(record) ?? {
+		baseVersion: record.baseVersion,
+		entries: [],
+	};
+	return changedSeries(seriesPart(record)).map(
+		({ type, attribute, component: name, cells, values }): SeriesItem => {
+			const key = { type, attribute, component: name };
+			const item = {
+				key,
+				cells: Object.keys(cells).length,
+				whole: values !== undefined,
+			};
+			if (atVersion.series?.axisChanged) {
+				return { ...item, outcome: "dropped", dropped: "axis-changed" };
+			}
+			const entryKey = { type, name };
+			if (
+				record.entries.some(
+					(entry) =>
+						entry.op === "create" && entry.type === type && entry.name === name,
+				)
+			) {
+				return { ...item, outcome: "carried", create: entryKey };
+			}
+			if (!savedOf(type).has(name)) {
+				return deletedBy(component, entryKey) === undefined
+					? { ...item, outcome: "flagged", gone: true }
+					: { ...item, outcome: "dropped", dropped: "already-deleted" };
+			}
+			const changed = atVersion.series?.changed.get(seriesId(key));
+			return changed === false
+				? { ...item, outcome: "carried" }
+				: {
+						...item,
+						outcome: "flagged",
+						changed: changed === true ? "differs" : "unknown",
+					};
+		},
+	);
+}
+
 export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 	const savedOf = (type: string) =>
 		new Map(
@@ -143,6 +224,7 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 		target: atVersion.target,
 		axis: atVersion.axis,
 		items,
+		series: planSeries(record, atVersion, savedOf),
 	};
 }
 
@@ -154,6 +236,14 @@ export function unresolved(rebase: Rebase, drops: Drops): number {
 	return rebase.items.filter(
 		(item) => mustDrop(item) && !drops.has(entryId(item.entry)),
 	).length;
+}
+
+function seriesDropped(item: SeriesItem, drops: Drops): boolean {
+	return (
+		item.outcome === "dropped" ||
+		item.gone === true ||
+		(item.create !== undefined && drops.has(entryId(item.create)))
+	);
 }
 
 function onTarget(item: RebaseItem): DraftEntry {
@@ -168,8 +258,8 @@ function onTarget(item: RebaseItem): DraftEntry {
 	return { ...entry, before };
 }
 
-// The whole draft on the target, its series carried as they are. A created
-// component's series follow its create through a drop chosen here.
+// The whole draft on the target. A created component's series follow its create
+// through a drop chosen here.
 export function applyRebase(
 	record: DraftRecord,
 	rebase: Rebase,
@@ -183,12 +273,17 @@ export function applyRebase(
 				!drops.has(entryId(item.entry)),
 		)
 		.map(onTarget);
-	const series: SeriesDraft = {
+	let series: SeriesDraft = {
 		baseVersion: rebase.target,
 		baseAxis: rebase.axis,
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
 	};
+	for (const item of rebase.series) {
+		if (seriesDropped(item, drops)) {
+			series = withoutSeries(series, item.key);
+		}
+	}
 	const next = followCreates(
 		record,
 		recordOf({ baseVersion: rebase.target, entries }, series),
