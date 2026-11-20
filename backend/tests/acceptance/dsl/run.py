@@ -17,6 +17,7 @@ from tests.acceptance.drivers.interfaces import (
     SubmissionRefusal,
     VersionFinding,
 )
+from tests.acceptance.dsl.component import COMPONENT_TYPES
 from tests.acceptance.dsl.network import (
     CELL_DIMENSIONS,
     parse_cell_rows,
@@ -107,6 +108,13 @@ _NARROWINGS: Mapping[str, Mapping[str, str]] = {
 
 _CARRIER = re.compile(r'carrier "(?P<carrier>[^"]+)"')
 
+_CALLIOPE_NARROWING = re.compile(r'(?:at|of) (?P<word>node|tech) "(?P<label>[^"]+)"')
+_CALLIOPE_NARROWING_KEYS = {"node": "nodes", "tech": "techs"}
+
+_CALLIOPE_CAPACITY_FACTOR = "systemwide_capacity_factor[carriers=power]"
+"""The capacity factor Calliope reports for each tech, on its one carrier in the notebook
+network."""
+
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
 _UNWEIGHTED = "every snapshot weighted 1"
 
@@ -154,6 +162,13 @@ class RunDsl:
             *self._build_submission(), (_COMPONENT_TYPES[component_type], name, {"bus": bus})
         )
 
+    def solve_with_unsaved_tech_node(self, name: str) -> None:
+        """The tech node names the tech and the node its name joins."""
+        tech, node = name.split("@", 1)
+        self._driver.solve_with_unsaved_component(
+            *self._build_submission(), ("TechNode", name, {"tech": tech, "node": node})
+        )
+
     def confirm_no_new_version(self) -> None:
         self._driver.confirm_no_new_version()
 
@@ -162,7 +177,7 @@ class RunDsl:
     ) -> None:
         """The reference is the attribute named for the type it refers to, as ``bus``."""
         self._driver.confirm_solve_refused(
-            f"{_COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
+            f"{COMPONENT_TYPES[component_type]}.{name}.{referred_type}", referred
         )
 
     def has_solver_reporting(self, component: str, dispatch: float) -> None:
@@ -348,6 +363,29 @@ class RunDsl:
     def confirm_constraint_binding(self, name: str) -> None:
         self._driver.confirm_constraint_binding(name)
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        self._driver.confirm_constraint_not_binding(name)
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        self._driver.confirm_constraint_dual(name)
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        self._driver.confirm_constraint_value(name, value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        self._driver.confirm_constraint_slack_below(name, bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        self._driver.confirm_constraint_value_in_each_snapshot(name, value, slack, snapshots)
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        self._driver.confirm_constraint_binding_in(name, binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        self._driver.confirm_constraint_without_cells(name)
+
     def confirm_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
         self._driver.confirm_share(
             _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share
@@ -498,6 +536,28 @@ class RunDsl:
     def confirm_calculated_unit(self, name: str, unit: str) -> None:
         self._driver.confirm_calculated_unit(name, unit)
 
+    def confirm_calculated_is_calliope_capacity_factor(
+        self, name: str, component: str, tech: str
+    ) -> None:
+        self._driver.confirm_calculated_is_output(
+            name, component, ("Tech", tech, _CALLIOPE_CAPACITY_FACTOR)
+        )
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        self._driver.confirm_calculated_is_objective(name)
+
+    def confirm_measure_group_names(
+        self, measure: str, narrowing: str, key: str, over_time: bool, groups: str
+    ) -> None:
+        """``narrowing`` is the modeller's words, as ``at node "region1"``, or empty."""
+        self._driver.confirm_measure_group_names(
+            measure,
+            _parse_calliope_narrowing(narrowing),
+            key,
+            parse_names(groups),
+            over_time=over_time,
+        )
+
     def confirm_calculated_problem(self, name: str, position: int, end: int, message: str) -> None:
         self._driver.confirm_calculated_problem(
             name, ExpressionProblem("error", message, position, end)
@@ -564,6 +624,17 @@ def _build_solve_params(options: Sequence[tuple[str, JsonValue]]) -> dict[str, J
 
 def _parse_keys(keys: str) -> tuple[str, ...]:
     return tuple(keys.split(" and "))
+
+
+def _parse_calliope_narrowing(narrowing: str) -> Mapping[str, str]:
+    if not narrowing:
+        return {}
+    if narrowing == "of the tech nodes":
+        return {"component_type": "TechNode"}
+    found = _CALLIOPE_NARROWING.fullmatch(narrowing)
+    if found is None:
+        raise ValueError(f"{narrowing!r} names no narrowing the run DSL reads")
+    return {_CALLIOPE_NARROWING_KEYS[found["word"]]: found["label"]}
 
 
 def _parse_narrowing(narrowing: str) -> Mapping[str, str]:

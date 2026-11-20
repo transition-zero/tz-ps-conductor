@@ -28,7 +28,9 @@ class ComparedVersions:
     timesteps: tuple[Timesteps, Timesteps]
     description_changed: bool
     description: tuple[str, str]
-    constraints_changed: bool
+    constraints_added: frozenset[str]
+    constraints_removed: frozenset[str]
+    constraints_changed: Mapping[str, FieldChanges]
     derived_values_added: frozenset[str]
     derived_values_removed: frozenset[str]
     derived_values_changed: Mapping[str, FieldChanges]
@@ -95,7 +97,9 @@ class ComparedVersions:
             "series changed": dict(self.series_changed),
             "snapshots": self.timesteps_changed,
             "description": self.description_changed,
-            "constraints": self.constraints_changed,
+            "constraints added": sorted(self.constraints_added),
+            "constraints removed": sorted(self.constraints_removed),
+            "constraints changed": dict(self.constraints_changed),
             "derived values added": sorted(self.derived_values_added),
             "derived values removed": sorted(self.derived_values_removed),
             "derived values changed": dict(self.derived_values_changed),
@@ -105,27 +109,58 @@ class ComparedVersions:
             raise AssertionError(f"expected no difference, found {found}")
 
     def confirm_derived_value(self, name: str, change: DerivedValueChange) -> None:
-        listed = {
-            "added": self.derived_values_added,
-            "removed": self.derived_values_removed,
-            "changed": frozenset(self.derived_values_changed),
-        }
-        found = [held for held, names in listed.items() if name in names]
-        expected = [] if change == "unchanged" else [change]
-        if found != expected:
-            raise AssertionError(
-                f"expected derived value {name!r} {change}, found it in {found or 'none'} of "
-                f"{ {held: sorted(names) for held, names in listed.items()} }"
-            )
+        _confirm_named(
+            "derived value",
+            name,
+            change,
+            (self.derived_values_added, self.derived_values_removed, self.derived_values_changed),
+        )
 
     def confirm_derived_value_changed(
         self, name: str, fields: Sequence[tuple[str, object, object]]
     ) -> None:
-        found = self.derived_values_changed.get(name)
-        if found != tuple(fields):
-            raise AssertionError(
-                f"expected derived value {name!r} changed in {list(fields)}, found {found}"
-            )
+        _confirm_named_changed("derived value", name, fields, self.derived_values_changed)
+
+    def confirm_constraint(self, name: str, change: DerivedValueChange) -> None:
+        _confirm_named(
+            "constraint",
+            name,
+            change,
+            (self.constraints_added, self.constraints_removed, self.constraints_changed),
+        )
+
+    def confirm_constraint_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        _confirm_named_changed("constraint", name, fields, self.constraints_changed)
+
+
+def _confirm_named(
+    noun: str,
+    name: str,
+    change: DerivedValueChange,
+    compared: tuple[frozenset[str], frozenset[str], Mapping[str, FieldChanges]],
+) -> None:
+    added, removed, changed = compared
+    listed = {"added": added, "removed": removed, "changed": frozenset(changed)}
+    found = [held for held, names in listed.items() if name in names]
+    expected = [] if change == "unchanged" else [change]
+    if found != expected:
+        raise AssertionError(
+            f"expected {noun} {name!r} {change}, found it in {found or 'none'} of "
+            f"{ {held: sorted(names) for held, names in listed.items()} }"
+        )
+
+
+def _confirm_named_changed(
+    noun: str,
+    name: str,
+    fields: Sequence[tuple[str, object, object]],
+    changed: Mapping[str, FieldChanges],
+) -> None:
+    found = changed.get(name)
+    if found != tuple(fields):
+        raise AssertionError(f"expected {noun} {name!r} changed in {list(fields)}, found {found}")
 
 
 def summarise_timesteps(labels: Sequence[str]) -> Timesteps:
