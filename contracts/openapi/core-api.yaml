@@ -4242,7 +4242,22 @@ paths:
         - name: sort
           in: query
           required: false
-          schema: {type: string, enum: [name, -updated_at], default: name}
+          schema:
+            type: string
+            enum: [name, -name, project, -project, updated_at, -updated_at]
+            default: name
+          description: |
+            `name` is the network's name in any case, then the project; `project` is the
+            project's name in any case, then the name; `updated_at` is when the current
+            version was recorded.
+            A leading `-` reverses the first key only.
+        - name: search
+          in: query
+          required: false
+          schema: {type: string}
+          description: |
+            Part of a network's name, in any case, every character literal. Trimmed; blank
+            means no search. Applied before paging, so `total` counts the matches.
       responses:
         '200':
           description: One page of networks in `sort` order, ties by project then name.
@@ -4250,7 +4265,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
         '422':
-          description: A paging query outside its bounds, or an unknown `sort`.
+          description: |
+            A paging query outside its bounds, an unknown `sort`, or a `search` holding
+            the NUL character.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
