@@ -391,6 +391,27 @@ def test_a_process_that_exits_without_memory_and_no_limit_is_a_solver_error(
     )
 
 
+# STATUS_ILLEGAL_INSTRUCTION on Windows, and SIGILL as multiprocessing reports it elsewhere.
+@pytest.mark.parametrize("exit_code", [0xC000001D, -4])
+def test_a_process_that_runs_an_instruction_its_processor_lacks_is_a_solver_error_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exit_code: int
+) -> None:
+    # Arrange
+    _report_exit_code(monkeypatch, exit_code)
+    build_prepared_solve = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        f"the solve process exited with code {exit_code} and sent no response: it ran a "
+        "processor instruction this machine does not support",
+    )
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
 def test_a_process_killed_with_sigkill_under_a_limit_is_out_of_memory(tmp_path: Path) -> None:
     # Act
