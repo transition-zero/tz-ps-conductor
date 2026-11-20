@@ -129,9 +129,10 @@ export function MapView({
 	const [cursor, setCursor] = useState<string>();
 	const pointer = useRef<PointLike | null>(null);
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
+	const drawnZoom = index === null ? 0 : zoom;
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index),
-		[network, zoom, index],
+		() => drawZoom(network, drawnZoom, index),
+		[network, drawnZoom, index],
 	);
 	const pane = useRef<HTMLDivElement | null>(null);
 	const fitOptions = () => ({
