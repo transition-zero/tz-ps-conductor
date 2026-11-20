@@ -16,6 +16,7 @@ import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/g
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { useInspector } from "@/features/inspector/use-inspector";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
@@ -1766,4 +1767,126 @@ test("an inspector's rows at a fixed version never go stale and are never droppe
 	});
 	expect(rows?.options).toHaveProperty("staleTime", "static");
 	expect(rows?.options).toHaveProperty("gcTime", Number.POSITIVE_INFINITY);
+});
+
+test("the inspector takes focus when it opens, not when the selection moves", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = await inspector("North");
+	await waitFor(() => expect(panel).toHaveFocus());
+	const map = screen.getByRole("region", { name: "Network map" });
+	act(() => map.focus());
+
+	// Act
+	click("branch-lines", named("branches", "n-c"));
+	await inspector("n-c");
+
+	// Assert
+	expect(map).toHaveFocus();
+});
+
+test("a year reads without a thousands separator", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [
+				field("build_year", {
+					display_name: "Build year",
+					unit: "year",
+					value_type: "int",
+				}),
+			],
+			display: { glyph: "node", rank: 0, visibility: "always" },
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler(() => ({
+			version_id: "v2",
+			items: [{ component_type: "Bus", name: "North", build_year: 2030 }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(await panel.findByRole("textbox", { name: /Build year/ })).toHaveValue(
+		"2030",
+	);
+});
+
+test("a version the warehouse no longer holds leaves the current map in place, with Try again in the panel", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/version-not-found",
+					title: "Version not found",
+					status: 404,
+				},
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(await panel.findByRole("button", { name: "Try again" })).toBeVisible();
+	expect(
+		screen.queryByRole("heading", { name: "Page not found" }),
+	).not.toBeInTheDocument();
+});
+
+test("a refresh that leaves nothing to draw closes the inspector", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return version === "v3"
+				? { ...networkMap({ buses: [] }), version_id: "v3" }
+				: { ...SMALL, version_id: "v2" };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	await inspector("North");
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("This network has no buses")).toBeVisible();
+	expect(useInspector.getState().target).toBeNull();
 });

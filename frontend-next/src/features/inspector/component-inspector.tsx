@@ -17,7 +17,7 @@ import {
 } from "@/features/inspector/use-inspector";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -54,8 +54,8 @@ type Row = {
 const GROUPS = [...Object.values(ParameterGroup), null];
 const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 
-const focus = (element: HTMLElement | null) =>
-	element?.focus({ preventScroll: true });
+const focusPanel = (popup: HTMLElement | null) =>
+	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
 function isSet(value: unknown) {
 	return value !== undefined && value !== null;
@@ -130,6 +130,7 @@ export function ComponentInspector() {
 			}}
 		>
 			<DrawerContent
+				ref={focusPanel}
 				container={shown.container}
 				role="presentation"
 				initialFocus={false}
@@ -146,11 +147,7 @@ export function ComponentInspector() {
 	);
 }
 
-export function ComponentInspectorPanel({
-	target,
-}: {
-	target: InspectorTarget;
-}) {
+function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const rows = useQuery({
@@ -191,12 +188,15 @@ export function ComponentInspectorPanel({
 		spores: t`SPORES`,
 		results: t`Results`,
 	};
-	const shown = (value: unknown, numeric: boolean) => {
+	const shown = (value: unknown, row: Row) => {
 		if (!isSet(value)) return "";
 		if (typeof value === "number")
-			return i18n.number(value, { maximumSignificantDigits: 15 });
+			return i18n.number(value, {
+				maximumSignificantDigits: 15,
+				useGrouping: row.unit !== "year",
+			});
 		if (
-			numeric &&
+			row.numeric &&
 			(value === "Infinity" || value === "-Infinity" || value === "NaN")
 		)
 			return i18n.number(Number(value));
@@ -208,7 +208,14 @@ export function ComponentInspectorPanel({
 		return String(value);
 	};
 
-	if (isApiNotFound(rows.error)) throw notFound();
+	if (
+		isApiNotFound(rows.error) &&
+		!(
+			target.pinned === undefined &&
+			problemOf(rows.error)?.type === "/problems/version-not-found"
+		)
+	)
+		throw notFound();
 	const error = rows.error ?? description.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed = body && description.data ? rowsOf(description.data, body) : [];
@@ -298,7 +305,6 @@ export function ComponentInspectorPanel({
 
 	return (
 		<aside
-			ref={focus}
 			tabIndex={-1}
 			aria-labelledby={title}
 			onKeyDown={(event) => {
@@ -340,12 +346,12 @@ export function ComponentInspectorPanel({
 	);
 }
 
-export function ComponentInspectorField({
+function ComponentInspectorField({
 	row,
 	shown,
 }: {
 	row: Row;
-	shown: (value: unknown, numeric: boolean) => string;
+	shown: (value: unknown, row: Row) => string;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -377,10 +383,8 @@ export function ComponentInspectorField({
 				<InputGroupInput
 					id={id}
 					readOnly
-					value={shown(row.value, row.numeric)}
-					placeholder={
-						isSet(row.fallback) ? shown(row.fallback, row.numeric) : t`none`
-					}
+					value={shown(row.value, row)}
+					placeholder={isSet(row.fallback) ? shown(row.fallback, row) : t`none`}
 				/>
 				{row.unit && (
 					<InputGroupAddon align="inline-end">

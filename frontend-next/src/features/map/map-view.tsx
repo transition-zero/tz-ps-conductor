@@ -238,6 +238,15 @@ export function MapView({
 	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
+	const attachPane = useCallback((element: HTMLDivElement | null) => {
+		pane.current = element;
+		if (element === null) return;
+		return () => {
+			pane.current = null;
+			const { target, close } = useInspector.getState();
+			if (target?.container === element) close();
+		};
+	}, []);
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
 		const hit = readHits(network, drawn, features);
 		setHover(
@@ -413,7 +422,7 @@ export function MapView({
 				/>
 			)}
 			<div
-				ref={pane}
+				ref={attachPane}
 				className={cn("@container relative flex-1", full && "border-t")}
 			>
 				<ContextMenu
@@ -520,7 +529,8 @@ export function MapView({
 								}
 								const spot = spotOf(picked.hit);
 								if (spot && spot.names.length > 1) {
-									setMenu({ open: true, target: menuAt(event.originalEvent) });
+									const target = menuAt(event.originalEvent);
+									if (target) setMenu({ open: true, target });
 									return;
 								}
 								const next = selectionOf(
