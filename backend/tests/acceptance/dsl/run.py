@@ -101,6 +101,12 @@ _CANCEL_REFUSALS: Mapping[str, CancelRefusal] = {"the run has finished": "finish
 
 _PRECONDITIONS = {"the version holds no results": "has_results"}
 
+_FAILURE_REASONS = {"infeasible": "infeasible", "a solver error": "solver_error"}
+
+_LOG_SOURCES = {"the solver": "solver", "PyPSA": "pypsa", "Composer": "composer"}
+
+_WARNINGS = {"the power flow did not converge": "pf-not-converged"}
+
 _NARROWINGS: Mapping[str, Mapping[str, str]] = {
     "the generators": {"component_type": "Generator"},
     "the links": {"component_type": "Link"},
@@ -217,10 +223,12 @@ class RunDsl:
             idempotency_key=None if idempotency_key is None else self._root.alias(idempotency_key),
         )
 
-    def submit_with_options(self, options: Sequence[tuple[str, JsonValue]]) -> None:
+    def submit_with_options(
+        self, options: Sequence[tuple[str, JsonValue]], method: str | None = None
+    ) -> None:
         """An option inside another is named by its dotted path, as
         ``solver_options.presolve``."""
-        self.submit(solve_params=_build_solve_params(options))
+        self.submit(method=method, solve_params=_build_solve_params(options))
 
     def confirm_names_submitted_version(self) -> None:
         self._driver.confirm_names_submitted_version()
@@ -234,8 +242,9 @@ class RunDsl:
     def confirm_results_refused(self, reason: str) -> None:
         self._driver.confirm_results_refused(_RESULTS_REFUSALS[reason])
 
-    def confirm_failed(self, reason: str) -> None:
-        self._driver.confirm_failed(reason)
+    def confirm_failed(self, reason: str, detail: str | None = None) -> None:
+        """``reason`` is the modeller's words, as ``a solver error``."""
+        self._driver.confirm_failed(_FAILURE_REASONS[reason], detail)
 
     def confirm_times_in_order(self) -> None:
         self._driver.confirm_times_in_order()
@@ -291,8 +300,16 @@ class RunDsl:
     def confirm_every_run_succeeded(self) -> None:
         self._driver.confirm_every_run_succeeded()
 
-    def confirm_log_contains(self, text: str) -> None:
-        self._driver.confirm_log_contains(text)
+    def confirm_log_lines(self, count: str, source: str, text: str) -> None:
+        """``count`` is ``a`` for at least one, ``no`` or a number, and ``source`` the
+        modeller's words, as ``the solver``."""
+        self._driver.confirm_log_lines(_LOG_SOURCES[source], text, _parse_line_count(count))
+
+    def confirm_no_warnings(self) -> None:
+        self._driver.confirm_warnings([])
+
+    def confirm_only_warning(self, warning: str, detail: str) -> None:
+        self._driver.confirm_warnings([(_WARNINGS[warning], detail)])
 
     def confirm_method_available(self, method: str) -> None:
         project = self._root.project
@@ -620,6 +637,14 @@ def _build_solve_params(options: Sequence[tuple[str, JsonValue]]) -> dict[str, J
             held = inner
         held[name] = value
     return params
+
+
+def _parse_line_count(count: str) -> int | None:
+    if count == "a":
+        return None
+    if count == "no":
+        return 0
+    return int(count)
 
 
 def _parse_keys(keys: str) -> tuple[str, ...]:

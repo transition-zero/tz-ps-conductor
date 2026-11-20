@@ -16,7 +16,6 @@ from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
-from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_constraints import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
@@ -30,13 +29,10 @@ from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
-from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
-from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.steps.read_revalidation import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
-from tests.steps.run_logs import *  # noqa: F401, F403
 from tests.steps.run_measures import *  # noqa: F401, F403
 from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403

@@ -34,6 +34,7 @@ from tests.acceptance.drivers.interfaces import (
     ResultsRefusal,
     SubmissionRefusal,
 )
+from tests.acceptance.drivers.run_logs import confirm_log_line_count
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -212,10 +213,12 @@ class HttpRunDriver(HttpDriver):
             _RESULTS_REFUSALS[reason],
         )
 
-    def confirm_failed(self, reason: str) -> None:
+    def confirm_failed(self, reason: str, detail: str | None = None) -> None:
         run = self._get_run()
         if run["status"] != "failed" or run["failure_reason"] != reason:
             raise AssertionError(f"expected the run to fail as {reason!r}, found {run}")
+        if detail is not None and run["error"] != detail:
+            raise AssertionError(f"expected the run's error {detail!r}, found {run['error']!r}")
 
     def confirm_times_in_order(self) -> None:
         run = self._get_run()
@@ -818,15 +821,19 @@ class HttpRunDriver(HttpDriver):
         if not runs or failed:
             raise AssertionError(f"expected every run to succeed, found {runs}")
 
-    def confirm_log_contains(self, text: str) -> None:
+    def confirm_log_lines(self, source: str, text: str, count: int | None) -> None:
         response = self._send(
             "GET", f"/runs/{self._get_run()['id']}/log", params={"limit": _WHOLE_LOG}
         )
         expect(response, httpx.codes.OK)
         lines: list[dict[str, Any]] = response.json()["lines"]
-        if not any(line["source"] == "solver" and text in line["text"] for line in lines):
-            found = [line["text"] for line in lines if line["source"] == "solver"]
-            raise AssertionError(f"expected a line from the solver holding {text!r}, found {found}")
+        from_source = [line["text"] for line in lines if line["source"] == source]
+        confirm_log_line_count(source, text, count, from_source)
+
+    def confirm_warnings(self, warnings: Sequence[tuple[str, str]]) -> None:
+        found = [(warning["type"], warning["detail"]) for warning in self._get_run()["warnings"]]
+        if found != list(warnings):
+            raise AssertionError(f"expected the run to warn of {list(warnings)}, found {found}")
 
     def confirm_method_available(self, project: str, network: str, method: str) -> None:
         found = self._find_method_availability(project, network, method)

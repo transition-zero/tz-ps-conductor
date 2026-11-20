@@ -363,6 +363,11 @@ class ComponentDsl:
             *self._network, COMPONENT_TYPES[component_type], name, attribute, value
         )
 
+    def confirm_not_extendable(self, component_type: str, name: str) -> None:
+        self._driver.confirm_refers_to(
+            *self._network, COMPONENT_TYPES[component_type], name, "p_nom_extendable", False
+        )
+
     def confirm_value_in(
         self, network: str, component_type: str, name: str, attribute: str, value: float
     ) -> None:
