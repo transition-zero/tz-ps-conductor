@@ -37,12 +37,17 @@ type Point = { type: "Point"; coordinates: Position };
 type MultiLineString = { type: "MultiLineString"; coordinates: Position[][] };
 type LineString = { type: "LineString"; coordinates: Position[] };
 
-type Marker = {
+type Group = {
 	bus: string;
 	glyph: string;
 	color: string | null;
 	outline: boolean;
 	count: number;
+	scale: "power" | "demand" | "energy";
+	value: number;
+};
+
+type Marker = Omit<Group, "scale" | "value"> & {
 	label: string;
 	size: number;
 	offsetXInIconUnits: number;
@@ -302,18 +307,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			return [name, color && CSS.supports("color", color) ? color : null];
 		}),
 	);
-	type Group = Omit<
-		Marker,
-		| "size"
-		| "offsetXInIconUnits"
-		| "offsetYInIconUnits"
-		| "badgeXInEms"
-		| "badgeYInEms"
-		| "label"
-	> & {
-		scale: "power" | "demand" | "energy";
-		value: number;
-	};
 	const groups = new Map<Spot, Map<string, Group>>();
 	const add = (
 		buses: (string | null)[],
