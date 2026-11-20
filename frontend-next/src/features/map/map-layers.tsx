@@ -46,7 +46,7 @@ export function MapLayers({
 					}}
 				/>
 			</Source>
-			<Source id="links" type="geojson" data={drawn.links} promoteId="name">
+			<Source id="links" type="geojson" data={drawn.links}>
 				<Layer
 					id="link-lines"
 					type="line"
