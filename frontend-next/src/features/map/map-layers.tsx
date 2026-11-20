@@ -11,6 +11,7 @@ import {
 	DOT_PX,
 	GLYPH_PX,
 	HIT_PX,
+	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/utils";
@@ -31,7 +32,6 @@ export type MapInk = {
 };
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
-const RING_PX = 3;
 
 const FONT = ["Noto Sans Bold"];
 
@@ -363,6 +363,19 @@ export function MapLayers({
 				type="symbol"
 				filter={SELECTED}
 				layout={markerLayout}
+			/>
+			<Layer
+				id="marker-ring"
+				source="markers"
+				type="symbol"
+				filter={SELECTED}
+				layout={{
+					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
+					"icon-size": ["/", ["+", ["get", "size"], RING_PX * 2], GLYPH_PX],
+					"icon-offset": ["get", "ring"],
+					"icon-allow-overlap": true,
+					"icon-ignore-placement": true,
+				}}
 			/>
 		</>
 	);

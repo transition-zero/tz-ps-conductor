@@ -18,6 +18,7 @@ import {
 	type MapKind,
 	MERGED_PX,
 	PARALLEL_GAP_PX,
+	RING_PX,
 	SMALL_NETWORK_BUSES,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -47,6 +48,7 @@ type Marker = {
 	offset: Position;
 	// In ems of the count badge's text.
 	badge: Position;
+	ring: Position;
 };
 
 // Without a version it reads the current map, for a network that has no version id,
@@ -388,7 +390,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			];
 		}),
 	);
-	type Group = Omit<Marker, "size" | "offset" | "badge" | "label"> & {
+	type Group = Omit<Marker, "size" | "offset" | "badge" | "ring" | "label"> & {
 		scale: "power" | "demand" | "energy";
 		value: number;
 	};
@@ -512,6 +514,10 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 					{
 						...marker,
 						offset: [x * units, y * units],
+						ring: [
+							(x * GLYPH_PX) / (marker.size + RING_PX * 2),
+							(y * GLYPH_PX) / (marker.size + RING_PX * 2),
+						],
 						badge: [(x + corner) / BADGE_TEXT_PX, (y - corner) / BADGE_TEXT_PX],
 					},
 				),
