@@ -5,7 +5,6 @@ import type {
 	Error as Problem,
 	SeriesPatch,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
@@ -27,6 +26,7 @@ import {
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { readAttributeSeries } from "@/features/drafts/series-read";
+import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -202,10 +202,16 @@ export async function draftPatch(
 		grouped.set(each.type, attributes);
 	}
 	for (const [type, attributes] of grouped) {
+		// The rows and the time axis at the base the series were drafted on, which a
+		// version's read never changes; the latest's cache can hold another version.
 		const [description, rows, network] = await Promise.all([
 			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
-			queryClient.fetchQuery(componentRowsQueryOptions(project, name, type)),
-			queryClient.ensureQueryData(getGetNetworkQueryOptions(project, name)),
+			queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, draft.baseVersion),
+			),
+			queryClient.ensureQueryData(
+				networkOverviewQueryOptions(project, name, draft.baseVersion),
+			),
 		]);
 		const timesteps = network.timesteps ?? [];
 		const created = new Map(

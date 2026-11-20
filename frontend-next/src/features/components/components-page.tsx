@@ -47,6 +47,7 @@ import {
 } from "@/features/drafts/draft";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import type { BatchRefusal } from "@/features/drafts/utils";
@@ -217,12 +218,14 @@ export function ComponentsPageCard({
 	const held = useSaveVersion(
 		(state) => state.refused[draftKey(project, name)] ?? NO_REFUSALS,
 	);
+	// The whole record, since a draft of series alone has no component part.
+	const isDrafting = useDraftRecord(project, name) !== undefined;
 	const refusals = useMemo(
 		() =>
-			version !== undefined || draft === undefined
+			version !== undefined || !isDrafting
 				? NO_REFUSALS
 				: held.filter((each) => each.entry.type === type),
-		[held, version, draft, type],
+		[held, version, isDrafting, type],
 	);
 	const focus = useSaveVersion((state) => state.focus);
 	const focusCell = useMemo(

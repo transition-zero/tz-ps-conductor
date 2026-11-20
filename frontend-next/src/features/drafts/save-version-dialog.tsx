@@ -24,6 +24,7 @@ import { type Draft, emptyDraft, toBatch } from "@/features/drafts/draft";
 import {
 	afterBatch,
 	componentPart,
+	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
 import { clearSaved, draftKey, followVersion } from "@/features/drafts/store";
@@ -188,32 +189,62 @@ function SaveVersionDialogBody({
 		onBusyChange(true);
 		const sent = draft ?? emptyDraft(record.baseVersion);
 		const { batch, sources } = toBatch(sent, title.trim(), description);
-		try {
-			let patch: SeriesPatch | undefined;
-			if (series !== undefined) {
-				const built = await draftPatch(
+		const stale = () => {
+			setOutcome({
+				kind: "failed",
+				message: t`The network version changed. Your draft is kept.`,
+			});
+			return undefined;
+		};
+		const finish = () => {
+			sending.current = false;
+			onBusyChange(false);
+		};
+		if (!restsOn(record, record.baseVersion)) {
+			finish();
+			return stale();
+		}
+		let patch: SeriesPatch | undefined;
+		if (series !== undefined) {
+			let built: Awaited<ReturnType<typeof draftPatch>>;
+			try {
+				built = await draftPatch(
 					queryClient,
 					{ project, name, framework },
 					series,
 					draft,
 				);
-				if ("stale" in built) {
-					setOutcome({
-						kind: "failed",
-						message: t`The series changed since you drafted them, so nothing was saved. Your draft is kept.`,
-					});
-					return undefined;
-				}
-				if ("problems" in built) {
-					setOutcome({ kind: "failed", message: built.problems.join(" ") });
-					return undefined;
-				}
-				patch =
-					Object.keys(built.patch).length === 0
-						? undefined
-						: draft === undefined
-							? built.patch
-							: afterBatch(built.patch, draft);
+			} catch (error) {
+				finish();
+				setOutcome({
+					kind: "failed",
+					message:
+						problemOf(error)?.detail ?? t`Could not read the series to save.`,
+				});
+				return undefined;
+			}
+			if ("stale" in built) {
+				finish();
+				return stale();
+			}
+			if ("problems" in built) {
+				finish();
+				setOutcome({ kind: "failed", message: built.problems.join(" ") });
+				return undefined;
+			}
+			patch =
+				Object.keys(built.patch).length === 0
+					? undefined
+					: draft === undefined
+						? built.patch
+						: afterBatch(built.patch, draft);
+		}
+		try {
+			if (batch.operations.length === 0 && patch === undefined) {
+				saved.current = record.baseVersion;
+				await clearSaved(project, name, record);
+				toast.add({ title: t`Nothing changed.`, type: "success" });
+				return record.baseVersion;
 			}
 			const written = await send(batch, patch, record.baseVersion);
 			saved.current = written.version_id;

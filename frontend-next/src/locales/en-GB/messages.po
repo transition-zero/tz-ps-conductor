@@ -1005,6 +1005,10 @@ msgstr "Could not make the copy. Try again."
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not read the series to save."
+msgstr "Could not read the series to save."
+
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
@@ -2784,8 +2788,8 @@ msgid "The import failed."
 msgstr "The import failed."
 
 #: src/features/drafts/save-version-dialog.tsx
-msgid "The series changed since you drafted them, so nothing was saved. Your draft is kept."
-msgstr "The series changed since you drafted them, so nothing was saved. Your draft is kept."
+msgid "The network version changed. Your draft is kept."
+msgstr "The network version changed. Your draft is kept."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."

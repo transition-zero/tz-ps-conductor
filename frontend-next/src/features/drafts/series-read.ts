@@ -24,6 +24,11 @@ export interface AttributeSeries {
 const READ_BUDGET = 6000;
 const PART_VALUES = 2_000_000;
 
+// A spread into `push` puts every element on the stack, which a window overflows.
+function append<T>(into: T[], from: readonly T[]) {
+	for (const item of from) into.push(item);
+}
+
 function seriesParts(names: readonly string[], steps: number): string[][] {
 	const parts: string[][] = [];
 	let characters = 0;
@@ -90,8 +95,8 @@ export async function readAttributeSeries(
 				offset: timesteps.length,
 				limit: PART_VALUES,
 			});
-			timesteps.push(...last.timesteps);
-			values.push(...(last.series[only] ?? []));
+			append(timesteps, last.timesteps);
+			append(values, last.series[only] ?? []);
 		}
 		return {
 			version_id: first.version_id,
