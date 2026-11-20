@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import subprocess
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from tz_ps_http.app import build_app
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_conductor.errors import InvalidConfigError, StorageRootInUseError
 from tz_ps_conductor.root_lock import RootLock
+from tz_ps_conductor.seed import SEED_ENV_VAR
 
 
 @pytest.fixture(autouse=True)
@@ -118,3 +121,57 @@ def test_shutdown_releases_the_storage_root_lock(
 
     # Assert
     second.stop()
+
+
+def test_startup_writes_the_demo_project_into_an_empty_storage_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The project is named by whichever package announces the demo data, which this one
+    may not import, so the check is that one project arrived with networks under it."""
+    # Arrange
+    _store_state_under(monkeypatch, tmp_path / "data")
+    monkeypatch.setenv(SEED_ENV_VAR, "1")
+
+    # Act
+    with TestClient(build_app()) as client:
+        listed = client.get("/api/projects").json()
+        name = listed["items"][0]["name"] if listed["items"] else ""
+        networks = client.get(f"/api/projects/{name}/networks").json() if name else {}
+
+    # Assert
+    assert listed["total"] == 1, listed
+    assert len(networks.get("items", [])) == 2, networks
+
+
+def test_a_failed_seed_is_logged_and_the_server_still_serves(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    _store_state_under(monkeypatch, tmp_path / "data")
+    monkeypatch.setenv(SEED_ENV_VAR, "1")
+
+    def _refuse() -> bool:
+        raise OSError("storage is unwritable")
+
+    app_module = sys.modules["tz_ps_http.app"]
+    monkeypatch.setattr(app_module, "write_demo_project_at_first_start", _refuse)
+
+    # Act
+    with _recording(app_module.logger, caplog), TestClient(build_app()) as client:
+        listed = client.get("/api/projects").json()
+
+    # Assert
+    assert listed["total"] == 0
+    assert "the demo project was not written" in caplog.text
+
+
+@contextmanager
+def _recording(logger: logging.Logger, caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    """The warehouse configures logging as it opens, after which the package loggers do not
+    propagate, so caplog's own root handler sees nothing."""
+    caplog.set_level(logging.ERROR, logger=logger.name)
+    logger.addHandler(caplog.handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(caplog.handler)
