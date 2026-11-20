@@ -70,7 +70,7 @@ export function MapPage({
 	);
 }
 
-export function MapPageFailed({
+function MapPageFailed({
 	error,
 	onRetry,
 }: {
@@ -84,13 +84,7 @@ export function MapPageFailed({
 	);
 }
 
-export function MapPageEmpty({
-	title,
-	detail,
-}: {
-	title: string;
-	detail?: string;
-}) {
+function MapPageEmpty({ title, detail }: { title: string; detail?: string }) {
 	return (
 		<Empty className="pb-24">
 			<EmptyHeader>
