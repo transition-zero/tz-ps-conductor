@@ -1,3 +1,4 @@
+import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import type {
 	LayerSpecification,
 	StyleSpecification,
@@ -6,6 +7,10 @@ import { describe, expect, test } from "vitest";
 import { BASEMAP_INK } from "@/features/map/constants";
 import { drawNetwork, isPlausible, quietBasemap } from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
+
+function draw(map: NetworkMap) {
+	return drawNetwork(map, String);
+}
 
 describe("isPlausible", () => {
 	test.each([
@@ -55,7 +60,7 @@ const FOUR_BUSES = [
 describe("drawNetwork", () => {
 	test("draws only plausible buses, counts the rest and fits to the drawn ones", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({ buses: [...FOUR_BUSES, { name: "far", x: 200, y: 10 }] }),
 		);
 
@@ -75,7 +80,7 @@ describe("drawNetwork", () => {
 
 	test("has no bounds when no bus is plausible", () => {
 		// Act
-		const drawn = drawNetwork(networkMap({ buses: [{ name: "unset" }] }));
+		const drawn = draw(networkMap({ buses: [{ name: "unset" }] }));
 
 		// Assert
 		expect(drawn.bounds).toBeNull();
@@ -84,7 +89,7 @@ describe("drawNetwork", () => {
 
 	test("draws a line or transformer only when both its buses are drawn", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -114,7 +119,7 @@ describe("drawNetwork", () => {
 
 	test("fans a link with three ports from bus0 as one feature holding a leg to each drawn port", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 				links: [
@@ -177,7 +182,7 @@ describe("drawNetwork", () => {
 
 	test("offsets parallel branches between the same two buses to distinct sides, whichever way they run", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -211,7 +216,7 @@ describe("drawNetwork", () => {
 
 	test("offsets a link with one drawn leg against the branch beside it, but not a fan's legs", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -240,7 +245,7 @@ describe("drawNetwork", () => {
 
 	test("scales branch widths to the largest branch it draws, not one it cannot", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -258,7 +263,7 @@ describe("drawNetwork", () => {
 
 	test("leaves a branch it does not draw for zero length out of the width scale", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 				lines: [{ name: "drawn", bus0: "a", bus1: "b", s_nom: 100 }],
@@ -276,7 +281,7 @@ describe("drawNetwork", () => {
 
 	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				lines: [
@@ -295,7 +300,7 @@ describe("drawNetwork", () => {
 
 	test("groups a bus's markers by type and carrier, coloured by the carrier", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				carriers: [
@@ -340,7 +345,7 @@ describe("drawNetwork", () => {
 
 	test("sizes markers 9 to 20 px by the square root of their share of the largest", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				generators: [
@@ -360,7 +365,7 @@ describe("drawNetwork", () => {
 
 	test("spreads a bus's markers on an arc above it, centred over the bus", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				generators: [
@@ -401,7 +406,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("puts one upright transformer symbol at each transformer's midpoint", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				transformers: [{ name: "t", bus0: "a", bus1: "c" }],
@@ -416,7 +421,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("puts a symbol on its leg as MapLibre draws it, straight on the Mercator map", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [
 					{ name: "south-west", x: 5, y: 47 },
@@ -439,7 +444,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("draws neither a transformer between buses at one spot nor its symbol", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 				transformers: [{ name: "t", bus0: "a", bus1: "a-twin" }],
@@ -453,7 +458,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("draws no link or arrow between buses MapLibre puts at one spot near the pole", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [
 					{ name: "north", x: 1, y: 86 },
@@ -470,7 +475,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("moves the symbols of parallel transformers apart, as their lines are", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				transformers: [
@@ -489,7 +494,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("points a link's arrow from bus0 to bus1, beside its line when offset", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				links: [
@@ -511,7 +516,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("points an arrow along a link between buses at the pole", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: [
 					{ name: "pole-west", x: 1, y: -90 },
@@ -529,7 +534,7 @@ describe("drawNetwork branch symbols", () => {
 
 	test("gives each leg of a fan its own arrow at the leg's midpoint", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c" }],
@@ -567,7 +572,7 @@ describe("drawNetwork markers", () => {
 
 	test("sizes a bus's loads by their summed demand, a negative load included", () => {
 		// Act
-		const drawn = drawNetwork(
+		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				loads: [
@@ -606,7 +611,7 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	};
 
 	// Act
-	const drawn = drawNetwork(map);
+	const drawn = draw(map);
 
 	// Assert
 	expect(drawn.bounds?.[0]).toEqual([-10, 50]);
