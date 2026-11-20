@@ -237,7 +237,9 @@ export function MapTooltip({
 						{rows.map(([label, value]) => (
 							<div key={label} className="flex justify-between gap-4 text-xs">
 								<span className="min-w-0 text-muted-foreground">{label}</span>
-								<span className="tabular-nums">{value}</span>
+								<span className="min-w-0 text-end tabular-nums wrap-anywhere">
+									{value}
+								</span>
 							</div>
 						))}
 					</div>
