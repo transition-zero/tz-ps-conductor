@@ -12,6 +12,7 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
+    RESULTS_RUN_ID,
     DerivedValue,
     FailureReason,
     JobStatus,
@@ -496,6 +497,15 @@ class PythonRunDriver:
     def confirm_measure_not_over_time(self, measure: str) -> None:
         table = self._query_groups(measure, {}, (), over_time=True)
         confirm_no_values_per_snapshot(measure, {held.group: held.values for held in table.groups})
+
+    def confirm_results_name_run(self) -> None:
+        expected = self._get_run().run_id
+        if self._project is None:
+            raise AssertionError("expected a run of a network, found none")
+        record = self._project.get_network_record(self._network)
+        found = record.metadata.get(RESULTS_RUN_ID)
+        if found != expected:
+            raise AssertionError(f"expected the network to name run {expected!r}, found {found!r}")
 
     def _query_groups(
         self,

@@ -79,6 +79,20 @@ def build_template_components(template: str) -> list[dict[str, Any]]:
     ]
 
 
+def write_series(client: httpx.Client, path: str, item: str, values: Sequence[float | str]) -> str:
+    """``item`` is ``<url token>/<attribute>/<component>``. Answers the version written."""
+    response = client.put(f"{path}/series/{item}", json={"values": list(values)})
+    assert response.status_code == httpx.codes.OK, response.text
+    return read_current_version(client, path)
+
+
+def read_current_version(client: httpx.Client, path: str) -> str:
+    response = client.get(path)
+    assert response.status_code == httpx.codes.OK, response.text
+    version_id: str = response.json()["version_id"]
+    return version_id
+
+
 def solve(client: httpx.Client, path: str, params: Mapping[str, Any] | None = None) -> str:
     """Answers the ID of the run, which succeeded. None for ``params`` chooses HiGHS, as a
     PyPSA solve needs."""

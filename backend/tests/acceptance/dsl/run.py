@@ -402,6 +402,9 @@ class RunDsl:
     def confirm_measure_not_over_time(self, measure: str) -> None:
         self._driver.confirm_measure_not_over_time(measure)
 
+    def confirm_results_name_run(self) -> None:
+        self._driver.confirm_results_name_run()
+
     def confirm_objective(self, objective: float) -> None:
         self._driver.confirm_objective_matches_reference(objective)
 
