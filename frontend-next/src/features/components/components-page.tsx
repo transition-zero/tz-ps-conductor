@@ -2,13 +2,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
 	useCallback,
@@ -31,6 +26,9 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
+	componentRowsQueryOptions,
+	componentSeriesQueryOptions,
+	componentTypeQueryOptions,
 	defaultColumns,
 	gridFields,
 	incomingFields,
@@ -47,6 +45,7 @@ import {
 	overlayRows,
 	renameComponent,
 	revertField,
+	sameValue,
 } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -66,34 +65,6 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-
-export function componentRowsQueryOptions(
-	project: string,
-	name: string,
-	type: string,
-	version?: string,
-) {
-	return getListComponentsQueryOptions(project, name, type, {
-		outputs: true,
-		...(version === undefined ? {} : { version }),
-	});
-}
-
-export function componentTypeQueryOptions(framework: string, type: string) {
-	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
-		descriptions: true,
-	});
-}
-
-// Read at the version the rows came from, so a version landing between the two reads
-// cannot pair one version's rows with another's series.
-export function componentSeriesQueryOptions(
-	project: string,
-	name: string,
-	version: string,
-) {
-	return getGetNetworkSeriesIndexQueryOptions(project, name, { version });
-}
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
@@ -266,10 +237,13 @@ export function ComponentsPageCard({
 		solved,
 	);
 	const shownFields = resultsShown ? withResults : fields;
-	const shownSeries = useMemo(
-		() => ({ ...outputs.series, ...series }),
-		[outputs.series, series],
-	);
+	// Kept while its contents are: a new object rebuilds the grid's columns, which
+	// closes an open editor, and every draft write makes one.
+	const shownSeries = useRef<TypeSeries>(NO_SERIES);
+	const nextSeries = { ...outputs.series, ...series };
+	if (!sameValue(shownSeries.current, nextSeries)) {
+		shownSeries.current = nextSeries;
+	}
 	const listed = useMemo(
 		() =>
 			description.data === undefined
@@ -320,6 +294,7 @@ export function ComponentsPageCard({
 		return {
 			project,
 			name,
+			framework,
 			tokens,
 			fields: shownFields,
 			edit: (row, field, value) =>
@@ -352,6 +327,7 @@ export function ComponentsPageCard({
 		base,
 		project,
 		name,
+		framework,
 		typeItems,
 		referencedBy,
 		shownFields,
@@ -505,7 +481,7 @@ export function ComponentsPageCard({
 					fields={shownFields}
 					visible={visible}
 					rows={draftRows}
-					series={shownSeries}
+					series={shownSeries.current}
 					editing={editing}
 					outputs={outputs.values}
 					quickFilter={quickFilter}

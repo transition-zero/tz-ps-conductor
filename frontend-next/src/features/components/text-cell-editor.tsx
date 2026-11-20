@@ -83,6 +83,11 @@ export function TextCellEditor({
 						return;
 					}
 					event.preventDefault();
+					if (text === initial) {
+						pending.current.settled = true;
+						close();
+						return;
+					}
 					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);

@@ -286,7 +286,8 @@ export function DataGrid<TRow>({
 					})
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
-				// or moves focus into its other control, before it opens the row.
+				// or moves focus into its other control, before it opens the row. A
+				// control taken out of the tab order is not the cell's to press.
 				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -297,7 +298,9 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = target.querySelector(OWN_CLICK);
+					const control = [...target.querySelectorAll(OWN_CLICK)].find(
+						(each) => each.getAttribute("tabindex") !== "-1",
+					);
 					if (control instanceof HTMLElement) {
 						if (control.matches("a, button")) {
 							control.click();

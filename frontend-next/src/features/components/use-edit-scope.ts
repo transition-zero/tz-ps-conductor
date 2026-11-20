@@ -7,6 +7,7 @@ import type { DraftRow } from "@/features/drafts/draft";
 export interface EditScope {
 	project: string;
 	name: string;
+	framework: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];

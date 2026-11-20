@@ -4,7 +4,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, use, useMemo } from "react";
+import { type ReactNode, type Ref, use, useMemo, useRef } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -12,6 +12,7 @@ import {
 	type DataGridColumnGroup,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { NameEditor } from "@/features/components/name-editor";
 import { ReferenceEditor } from "@/features/components/reference-editor";
@@ -31,7 +32,6 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
-import { Switch } from "@/ui/switch";
 
 export interface ComponentGridProps {
 	label: string;
@@ -133,7 +133,6 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
 }
 
-// The design's corner on a cell the draft changes, or on the name of a row it adds.
 function DraftMark() {
 	return (
 		<span
@@ -144,7 +143,6 @@ function DraftMark() {
 	);
 }
 
-// The design's mark and a tooltip with the saved value, and a Revert while editing.
 function DraftedCell({
 	row,
 	field,
@@ -174,41 +172,22 @@ function DraftedCell({
 			{editing !== undefined && (
 				<button
 					type="button"
+					tabIndex={-1}
 					aria-label={t`Revert ${label}`}
 					onClick={(event) => {
 						event.stopPropagation();
 						editing.revert(row, field);
 					}}
 					className={cn(
-						"text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
+						"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
 						!numeric && "order-last",
 					)}
 				>
 					<Undo2Icon className="size-3.5" />
 				</button>
 			)}
-			<span className="min-w-0 truncate">{children}</span>
+			{children}
 		</span>
-	);
-}
-
-function CellSwitch({
-	row,
-	field,
-	checked,
-}: {
-	row: DraftRow;
-	field: FieldDescription;
-	checked: boolean;
-}) {
-	const { t } = useLingui();
-	const editing = use(EditScopeContext);
-	return (
-		<Switch
-			aria-label={t`${field.display_name} of ${row.key}`}
-			checked={checked}
-			onCheckedChange={(next) => editing?.edit(row, field.name, next)}
-		/>
 	);
 }
 
@@ -260,8 +239,11 @@ export function ComponentGrid({
 		[rows, outputs],
 	);
 	// The columns read only whether the grid edits, so a new scope rebuilds none of
-	// them and an open editor stays open; each cell reads the scope from context.
+	// them and an open editor stays open; a cell reads the scope from context, and
+	// Space from `scope`.
 	const editable = editing !== undefined;
+	const scope = useRef(editing);
+	scope.current = editing;
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
@@ -320,13 +302,7 @@ export function ComponentGrid({
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const value =
-						isBool && editable && canEdit(data) ? (
-							<CellSwitch
-								row={data}
-								field={field}
-								checked={"value" in cell && cell.value === true}
-							/>
-						) : cell.kind === "none" ? (
+						cell.kind === "none" ? (
 							<span className="text-muted-foreground">—</span>
 						) : (
 							<span
@@ -361,10 +337,21 @@ export function ComponentGrid({
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(editable && {
+					editable: canEdit,
+					editor: isBool ? BoolEditor : picks ? ReferenceEditor : ValueEditor,
+				}),
 				...(editable &&
-					!isBool && {
-						editable: canEdit,
-						editor: picks ? ReferenceEditor : ValueEditor,
+					isBool && {
+						onSpace: (row: DraftRow) => {
+							const edit = scope.current?.edit;
+							if (edit === undefined || !canEdit(row)) return false;
+							const value = isSet(row.body, field.name)
+								? row.body[field.name]
+								: field.default;
+							edit(row, field.name, value !== true);
+							return true;
+						},
 					}),
 			};
 		};
@@ -403,7 +390,7 @@ export function ComponentGrid({
 									numeric={false}
 									saved={t`Draft · saved value ${savedName}`}
 								>
-									{data.body.name}
+									<span className="min-w-0 truncate">{data.body.name}</span>
 								</DraftedCell>
 							) : (
 								<span title={data.body.name} className="block truncate">

@@ -1,8 +1,11 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
@@ -21,8 +24,11 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
+
+const SWITCH = "P nom extendable of Z1 gas";
 
 const FIELDS: FieldDescription[] = [
 	{
@@ -36,7 +42,7 @@ const FIELDS: FieldDescription[] = [
 			also_catalogue: false,
 		},
 	},
-	field("carrier", { value_type: "string", rank: 2 }),
+	field("carrier", { value_type: "string", required: true, rank: 2 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
 	field("p_nom_extendable", {
 		group: "capacity",
@@ -52,11 +58,48 @@ const FIELDS: FieldDescription[] = [
 		pairedInput: "p_nom",
 	}),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
+	field("min_up_time", {
+		group: "operation",
+		value_type: "int",
+		default: 0,
+		rank: 6,
+	}),
 ];
+
+const LINE_FIELDS: FieldDescription[] = [
+	{
+		...field("type", { value_type: "string", rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: ["LineType"],
+			type_from_field: null,
+			component_type: null,
+			strength: null,
+			also_catalogue: true,
+		},
+	},
+];
+
+const STANDARD = "Al/St 240/40 4-bundle 380.0";
+
+const LINES = [
+	{ component_type: "Line", name: "L1" },
+	{ component_type: "Line", name: "L2", type: STANDARD },
+] as ComponentBody[];
+
+const LINE_TYPES = [
+	{ component_type: "LineType", name: "Own type" },
+] as ComponentBody[];
 
 const GENERATORS = [
 	{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 1600 },
-	{ component_type: "Generator", name: "Z2 wind", bus: "Z2", p_nom: 900 },
+	{
+		component_type: "Generator",
+		name: "Z2 wind",
+		bus: "Z2",
+		p_nom: 900,
+		p_nom_extendable: true,
+	},
 ] as ComponentBody[];
 
 const BUSES = [
@@ -73,11 +116,24 @@ const SOLVED: ComponentOutputs = {
 
 function setUp(outputs?: ComponentOutputs) {
 	arrange({
-		fields: { generators: FIELDS },
-		rows: { generators: GENERATORS, buses: BUSES },
+		fields: { generators: FIELDS, lines: LINE_FIELDS },
+		rows: {
+			generators: GENERATORS,
+			buses: BUSES,
+			lines: LINES,
+			line_types: LINE_TYPES,
+		},
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
 		...(outputs && { outputs: { generators: outputs } }),
 	});
+	server.use(
+		getListFrameworkStandardTypesMockHandler(({ params }) => ({
+			items:
+				params.type === "line_types"
+					? [{ name: STANDARD, values: { r_per_length: 0.03 } }]
+					: [],
+		})),
+	);
 }
 
 beforeEach(() => {
@@ -85,10 +141,13 @@ beforeEach(() => {
 	setUp();
 });
 
-async function open(path = `${NETWORK}/components/generators`) {
+async function open(
+	path = `${NETWORK}/components/generators`,
+	first = "Z1 gas",
+) {
 	const rendered = await renderWithRouter({ initialLocation: path });
 	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
+		gridTestId.cell(first, "name"),
 		{},
 		{ timeout: 5000 },
 	);
@@ -207,7 +266,7 @@ test("editing a cell back to its saved value takes it out of the draft", async (
 	expect(marked("Z1 gas", "p_nom")).toBe(false);
 });
 
-test("an empty text cell resets the field to its default", async () => {
+test("an emptied number cell resets the field to its default", async () => {
 	// Arrange
 	await open();
 
@@ -259,16 +318,69 @@ test("Undo takes back a cell edit", async () => {
 	);
 });
 
-test("a true/false cell flips with a click", async () => {
+test("a true/false cell reads True or False, its default muted", async () => {
 	// Arrange
 	await open();
 
 	// Act
-	await userEvent.click(
-		within(cell("Z1 gas", "p_nom_extendable")).getByRole("switch", {
-			name: "P nom extendable of Z1 gas",
-		}),
-	);
+	const unset = cell("Z1 gas", "p_nom_extendable");
+	const own = cell("Z2 wind", "p_nom_extendable");
+
+	// Assert
+	expect(unset).toHaveTextContent("False");
+	expect(within(unset).getByText("False")).toHaveClass("italic");
+	expect(own).toHaveTextContent("True");
+	expect(within(own).getByText("True")).not.toHaveClass("italic");
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test.each([
+	["Enter", "{Enter}"],
+	["F2", "{F2}"],
+])(
+	"%s opens a true/false cell's switch, which edits the draft",
+	async (_, key) => {
+		// Arrange
+		await open();
+		await userEvent.click(cell("Z1 gas", "p_nom_extendable"));
+
+		// Act
+		await userEvent.keyboard(key);
+		await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [
+				update(
+					"Z1 gas",
+					{ p_nom_extendable: true },
+					{ p_nom_extendable: null },
+				),
+			],
+		});
+		expect(screen.getByRole("switch", { name: SWITCH })).toBeChecked();
+		expect(marked("Z1 gas", "p_nom_extendable")).toBe(true);
+	},
+);
+
+test("a double-click opens a true/false cell's switch", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+
+	// Assert
+	expect(await screen.findByRole("switch", { name: SWITCH })).not.toBeChecked();
+});
+
+test("Space on a true/false cell flips it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "p_nom_extendable"));
+
+	// Act
+	await userEvent.keyboard(" ");
 
 	// Assert
 	expect(await stored()).toMatchObject({
@@ -276,7 +388,43 @@ test("a true/false cell flips with a click", async () => {
 			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
 		],
 	});
-	expect(marked("Z1 gas", "p_nom_extendable")).toBe(true);
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("True"),
+	);
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("a set true/false cell resets to its default", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Reset to default" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
+		],
+	});
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False"),
+	);
+});
+
+test("an unset true/false cell offers no reset", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+
+	// Assert
+	await screen.findByRole("switch", { name: SWITCH });
+	expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
 });
 
 test("a reference cell picks from the names its target type holds", async () => {
@@ -284,11 +432,15 @@ test("a reference cell picks from the names its target type holds", async () => 
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 	const picker = await screen.findByRole("combobox", { name: "Bus" });
+	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
 
 	// Act
 	await userEvent.clear(picker);
 	await userEvent.type(picker, "Z3");
-	await userEvent.click(await screen.findByRole("option", { name: "Z3" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
+	);
+	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
 
 	// Assert
 	expect(await stored()).toMatchObject({
@@ -370,7 +522,262 @@ test("an earlier version opens no editor", async () => {
 
 	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
-	expect(
-		within(cell("Z1 gas", "p_nom_extendable")).queryByRole("switch"),
-	).toBeNull();
+	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("Enter on a drafted cell opens its editor holding the draft value", async () => {
+	// Arrange
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "P nom" })).toHaveValue(
+		"2000",
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
+test("Enter on text left as it was records no step for Undo", async () => {
+	// Arrange
+	await open();
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: "P nom" })).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("Enter on an empty required field left empty closes with no reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "carrier"));
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: "Carrier" })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "Carrier" })).toBeNull(),
+	);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a required field emptied stays in the editor with the reason", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "carrier", "Carrier", " ");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Carrier is required.",
+	);
+	expect(screen.getByRole("textbox", { name: "Carrier" })).toHaveValue(" ");
+	expect(await stored()).toBeUndefined();
+});
+
+test("typing over a selected cell starts an edit with what was typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await userEvent.keyboard("7");
+	const input = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.type(input, "5{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 75 }, { p_nom: 1600 })],
+	});
+});
+
+test("a click elsewhere keeps the edit", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000");
+
+	// Act
+	await userEvent.click(cell("Z2 wind", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
+test("a whole number too large to keep exactly stays in the editor with the reason", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "min_up_time", "Min up time", "9007199254740993");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"That number is too large to keep exactly.",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a reference cell lists a component the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [{ op: "create", type: "buses", name: "Z4", body: {} }],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "Z4" })).toBeVisible();
+	expect(screen.getByRole("option", { name: "Z1" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+const LINE_PATH = `${NETWORK}/components/lines`;
+
+test("a line's type can be set to a standard type from the catalogue", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L1", "type"));
+	await screen.findByRole("option", { name: "Own type" });
+
+	// Act
+	await userEvent.click(screen.getByRole("option", { name: STANDARD }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L1",
+				patch: { type: STANDARD },
+				before: { type: null },
+			},
+		],
+	});
+	await waitFor(() => expect(cell("L1", "type")).toHaveTextContent(STANDARD));
+});
+
+test("a reference holding a standard type opens with it picked", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+
+	// Act
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: STANDARD })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+test("an optional reference resets to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
+test("a required reference offers no reset", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	await screen.findByRole("option", { name: "Z1" });
+	expect(screen.queryByRole("option", { name: "Reset to default" })).toBeNull();
+});
+
+test("a reference whose names cannot be read says so, and tries again", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Act
+	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	fail = false;
+	await userEvent.click(
+		within(failed).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(failed).toHaveTextContent("Names are unavailable.");
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
 });
