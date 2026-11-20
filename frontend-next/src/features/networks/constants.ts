@@ -72,3 +72,13 @@ export const GLYPHS = new Map<string, { d: string; fill: string }>(
 		generic: GENERIC_GLYPH,
 	}),
 );
+
+export const NETWORKS_SORTS = [
+	"name",
+	"buses",
+	"lines",
+	"generators",
+	"snapshot_count",
+	"last_solve",
+	"updated_at",
+].flatMap((column) => [column, `-${column}`]);

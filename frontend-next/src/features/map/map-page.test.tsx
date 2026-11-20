@@ -10,6 +10,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
 	MAX_ZOOM,
@@ -164,6 +165,32 @@ test("in dark mode the map opens on the dark basemap", async () => {
 
 	// Assert
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.dark);
+});
+
+test("the basemap is quietened in the current theme's colours as it loads", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const style = {
+		version: 8 as const,
+		sources: {},
+		layers: [{ id: "background", type: "background" as const }],
+	};
+	const transform = mapDouble.props?.transformStyle;
+
+	// Act
+	const light = transform?.(undefined, style);
+	act(() => document.documentElement.classList.add("dark"));
+	const dark = transform?.(undefined, style);
+
+	// Assert
+	expect(light?.layers[0]?.paint).toEqual({
+		"background-color": BASEMAP_INK.light.land,
+	});
+	expect(dark?.layers[0]?.paint).toEqual({
+		"background-color": BASEMAP_INK.dark.land,
+	});
 });
 
 test("Zoom in, Zoom out and Fit to network move the map, Fit stopping at zoom 8", async () => {
