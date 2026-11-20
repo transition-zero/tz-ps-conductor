@@ -174,7 +174,7 @@ def test_a_calliope_create_that_breaks_a_network_rule_is_422_located_at_the_comp
     assert _count_versions(calliope_network) == before
 
 
-def test_a_calliope_global_math_naming_composer_constraints_is_422_located_at_its_math(
+def test_a_calliope_global_math_naming_conductor_constraints_is_422_located_at_its_math(
     calliope_network: _Network,
 ) -> None:
     # Arrange
@@ -186,7 +186,7 @@ def test_a_calliope_global_math_naming_composer_constraints_is_422_located_at_it
         json={
             "component_type": "Global",
             "name": "global",
-            "math": "composer_constraints: null",
+            "math": "conductor_constraints: null",
         },
     )
 

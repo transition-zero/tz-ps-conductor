@@ -218,7 +218,7 @@ def test_the_methods_leave_out_every_description_unless_asked_and_move_their_eta
     assert described.headers["etag"] != plain.headers["etag"]
 
 
-def test_the_component_types_are_listed_in_url_token_order_with_their_spellings_and_counts(
+def test_the_component_types_are_listed_in_url_token_order_with_spellings_counts_and_display(
     client: httpx.Client,
 ) -> None:
     # Act
@@ -238,6 +238,7 @@ def test_the_component_types_are_listed_in_url_token_order_with_their_spellings_
             "url_token": declared.url_token,
             "description": declared.description,
             "field_count": len(declared.parameter_types),
+            "display": declared.display.model_dump(mode="json"),
         }
 
 

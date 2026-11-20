@@ -40,7 +40,7 @@ _WHOLE_LOG: Final = 10_000
 def _build_one_solve() -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
@@ -58,7 +58,7 @@ def _build_raise_gas() -> Workflow:
     )
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float)
         .add_variable("max_passes", int)
         .add_step("load", load, Var("base"))
@@ -83,7 +83,7 @@ def _build_price_check() -> Workflow:
     )
     return (
         Workflow("price-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float)
         .add_step("load", load, Var("base"))
         .add_step(

@@ -205,7 +205,7 @@ def test_a_run_whose_graph_holds_a_value_the_json_form_cannot_hold_answers_409(
     # Arrange
     workflow = (
         Workflow("keyed")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("describe", set_description, description={1: "one"})
     )
@@ -304,7 +304,7 @@ def test_a_node_in_the_path_of_a_condition_the_run_did_not_take_reads_skipped(
     # Arrange
     workflow = (
         Workflow("branched")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
         .add_condition(
