@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import {
@@ -6,6 +7,7 @@ import {
 	type ComponentTypeDescription,
 	type ComponentTypeSummary,
 	type FieldDescription,
+	type FieldReference,
 	type Network,
 	ParameterGroup,
 	type TypeSection,
@@ -398,4 +400,86 @@ export function withOutputs(
 		placed.splice(last < 0 ? placed.length : last + 1, 0, ...run);
 	}
 	return placed;
+}
+
+const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
+
+// Commas are read as thousands separators only where they group digits in threes.
+const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
+
+// `Number` alone would also read hex, binary and octal.
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+function withoutGrouping(text: string): string | undefined {
+	if (!text.includes(",")) return text;
+	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
+}
+
+// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+// which is how the contract marks an ExtendedFloat.
+function takesNonFinite(field: FieldDescription): boolean {
+	return (
+		field.value_type === "float" &&
+		typeof field.default === "string" &&
+		NON_FINITE.includes(field.default)
+	);
+}
+
+// Text left empty resets the field to its default, which a required field refuses.
+export function parseValue(
+	field: FieldDescription,
+	text: string,
+): { value: unknown } | { error: string } {
+	const trimmed = text.trim();
+	if (trimmed === "") {
+		const label = field.display_name;
+		return field.required === true
+			? { error: t`${label} is required.` }
+			: { value: null };
+	}
+	switch (field.value_type) {
+		case "bool": {
+			const lower = trimmed.toLowerCase();
+			return lower === "true" || lower === "false"
+				? { value: lower === "true" }
+				: { error: t`Enter true or false.` };
+		}
+		case "int": {
+			const digits = withoutGrouping(trimmed);
+			return digits !== undefined && /^[+-]?\d+$/.test(digits)
+				? { value: Number(digits) }
+				: { error: t`Enter a whole number.` };
+		}
+		case "float": {
+			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
+				return { value: trimmed };
+			}
+			const digits = withoutGrouping(trimmed);
+			const number =
+				digits !== undefined && DECIMAL.test(digits)
+					? Number(digits)
+					: Number.NaN;
+			if (Number.isFinite(number)) return { value: number };
+			return {
+				error: takesNonFinite(field)
+					? t`Enter a number, Infinity, -Infinity or NaN.`
+					: t`Enter a number.`,
+			};
+		}
+		default:
+			return { value: trimmed };
+	}
+}
+
+// The types a component reference may name, each with its url token; none for a
+// reference of another kind or to a type the framework does not list.
+export function referenceTargets(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): { componentType: string; token: string }[] {
+	if (reference?.kind !== "component") return [];
+	return reference.component_types.flatMap((componentType) => {
+		const token = tokens.get(componentType);
+		return token === undefined ? [] : [{ componentType, token }];
+	});
 }

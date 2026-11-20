@@ -26,6 +26,7 @@ import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
@@ -38,6 +39,15 @@ import {
 	type TypeSeries,
 	withOutputs,
 } from "@/features/components/utils";
+import {
+	type DraftRow,
+	editField,
+	overlayRows,
+	revertField,
+} from "@/features/drafts/draft";
+import { updateDraft } from "@/features/drafts/store";
+import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
@@ -84,7 +94,6 @@ export function componentSeriesQueryOptions(
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
-const NO_SKIP: ReadonlySet<string> = new Set();
 
 export interface ComponentsPageProps {
 	project: string;
@@ -181,7 +190,7 @@ export function ComponentsPageCard({
 	});
 	const only = useMemo(() => new Set(readOnlyNames(typed)), [typed]);
 	const rowFilter = useCallback(
-		(row: ComponentBody) => only.has(row.name),
+		(row: DraftRow) => only.has(row.body.name),
 		[only],
 	);
 	const counts = network.data?.component_counts ?? {};
@@ -201,6 +210,26 @@ export function ComponentsPageCard({
 		description.data !== undefined &&
 		seriesIndex.data !== undefined;
 	const items = rows.data?.items ?? NO_ROWS;
+	const draft = useDraft(project, name);
+	const componentType = summary?.component_type ?? "";
+	// An earlier version shows what it saved, without the draft.
+	const draftRows = useMemo(
+		() =>
+			overlayRows(
+				version === undefined ? draft : undefined,
+				type,
+				componentType,
+				items,
+			),
+		[draft, version, type, componentType, items],
+	);
+	const drafted = useMemo(
+		() =>
+			new Set(
+				draftRows.flatMap((row) => (row.status === undefined ? [] : [row.key])),
+			),
+		[draftRows],
+	);
 	const held = seriesIndex.data?.series;
 	const series =
 		held !== undefined && Object.hasOwn(held, type)
@@ -215,8 +244,8 @@ export function ComponentsPageCard({
 	);
 	const solved = rows.data?.outputs?.status === "succeeded";
 	const outputs = useMemo(
-		() => outputsBeside(rows.data?.outputs, NO_SKIP),
-		[rows.data?.outputs],
+		() => outputsBeside(rows.data?.outputs, drafted),
+		[rows.data?.outputs, drafted],
 	);
 	const withResults = useMemo(
 		() =>
@@ -265,6 +294,33 @@ export function ComponentsPageCard({
 		[fields],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	const base = rows.data?.version_id;
+	const typeItems = types.data?.items;
+	const editing = useMemo((): EditScope | undefined => {
+		if (version !== undefined || base === undefined) return undefined;
+		const write = (change: Parameters<typeof updateDraft>[3]) =>
+			useDraftUndo
+				.getState()
+				.undoable(project, name, () =>
+					updateDraft(project, name, base, change),
+				);
+		return {
+			project,
+			name,
+			tokens: new Map(
+				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
+			),
+			fields: shownFields,
+			edit: (row, field, value) =>
+				write((current) =>
+					editField(current, { type, name: row.key }, field, value, row.saved),
+				),
+			revert: (row, field) =>
+				write((current) =>
+					revertField(current, { type, name: row.key }, field),
+				),
+		};
+	}, [version, base, project, name, typeItems, shownFields, type]);
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
@@ -412,8 +468,9 @@ export function ComponentsPageCard({
 					label={label}
 					fields={shownFields}
 					visible={visible}
-					rows={items}
+					rows={draftRows}
 					series={shownSeries}
+					editing={editing}
 					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}

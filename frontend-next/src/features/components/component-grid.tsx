@@ -13,34 +13,46 @@ import {
 	type DataGridHandle,
 } from "@/components/data-grid";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
+import { ReferenceEditor } from "@/features/components/reference-editor";
+import {
+	type EditScope,
+	EditScopeContext,
+} from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import {
 	isSet,
 	type OutputValues,
+	referenceTargets,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
+import { ValueEditor } from "@/features/components/value-editor";
+import type { DraftRow } from "@/features/drafts/draft";
 import { shownNumber } from "@/lib/format-number";
-import { LockIcon } from "@/ui/icons";
+import { cn } from "@/lib/utils";
+import { LockIcon, Undo2Icon } from "@/ui/icons";
+import { Switch } from "@/ui/switch";
 
 export interface ComponentGridProps {
 	label: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
-	rows: ComponentBody[];
+	rows: DraftRow[];
 	series: TypeSeries;
 	outputs: OutputValues;
 	quickFilter: string;
-	rowFilter?: (row: ComponentBody) => boolean;
+	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
 	onShownChange: (count: number) => void;
+	// Absent on an earlier version, whose grid edits nothing.
+	editing?: EditScope;
 	ref?: Ref<DataGridHandle>;
 }
 
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
-const rowId = (row: ComponentBody) => row.name;
+const rowId = (row: DraftRow) => row.key;
 
 type Words = {
 	yes: string;
@@ -67,11 +79,12 @@ function hasNoValue(value: unknown) {
 function shownOf(
 	field: FieldDescription,
 	row: ComponentBody,
+	key: string,
 	series: TypeSeries,
 	i18n: I18n,
 	words: Words,
 ): Shown {
-	const steps = stepsOf(series, field.name, row.name);
+	const steps = stepsOf(series, field.name, key);
 	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
@@ -94,9 +107,10 @@ function shownOf(
 function exportValue(
 	field: FieldDescription,
 	row: ComponentBody,
+	key: string,
 	series: TypeSeries,
 ) {
-	const steps = stepsOf(series, field.name, row.name);
+	const steps = stepsOf(series, field.name, key);
 	if (steps !== undefined) return `series · ${steps}`;
 	const value = row[field.name];
 	if (
@@ -119,6 +133,31 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
 }
 
+// The design's corner on a cell the draft changes, or on the name of a row it adds.
+function DraftMark() {
+	return (
+		<span
+			aria-hidden
+			data-drafted=""
+			className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
+		/>
+	);
+}
+
+// A cell holds a series, a curve or an output, none of which it edits, and a row the
+// draft deletes edits nothing.
+function editableIn(field: FieldDescription, series: TypeSeries) {
+	return (row: DraftRow) => {
+		const value = row.body[field.name];
+		return (
+			!field.is_output &&
+			row.status !== "deleted" &&
+			stepsOf(series, field.name, row.key) === undefined &&
+			(typeof value !== "object" || value === null)
+		);
+	};
+}
+
 export function ComponentGrid({
 	label,
 	fields,
@@ -130,6 +169,7 @@ export function ComponentGrid({
 	rowFilter,
 	noRows,
 	onShownChange,
+	editing,
 	ref,
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
@@ -145,12 +185,14 @@ export function ComponentGrid({
 	const shownRows = useMemo(
 		() =>
 			rows.map((row) =>
-				outputs[row.name] === undefined
+				outputs[row.key] === undefined
 					? row
-					: { ...row, ...outputs[row.name] },
+					: { ...row, body: { ...row.body, ...outputs[row.key] } },
 			),
 		[rows, outputs],
 	);
+	const editable = editing !== undefined;
+	const tokens = editing?.tokens;
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
@@ -164,59 +206,120 @@ export function ComponentGrid({
 				return t`Curve · ${count} points`;
 			},
 		};
-		const shown = (field: FieldDescription, row: ComponentBody | undefined) =>
+		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
 			row === undefined
 				? ({ kind: "none" } as const)
-				: shownOf(field, row, series, i18n, words);
-		const fieldColumn = (
-			field: FieldDescription,
-		): DataGridColumn<ComponentBody> => ({
-			colId: field.name,
-			headerName: field.name,
-			headerHint: field.display_name,
-			...(field.unit === null ? {} : { headerUnit: field.unit }),
-			// Sort and the column filter take the number a numeric cell shows, and the
-			// text any other shows; a series or a dash is no value.
-			valueGetter: ({ data }) => {
-				const cell = shown(field, data);
-				if (cell.kind === "none" || cell.kind === "series") return null;
-				return isNumeric(field) && typeof cell.value === "number"
-					? cell.value
-					: cell.text;
-			},
-			getQuickFilterText: ({ data }) => {
-				const cell = shown(field, data);
-				return cell.kind === "none" ? "" : cell.text;
-			},
-			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) => {
-				const cell = shown(field, data);
-				if (cell.kind === "none") {
-					return <span className="text-muted-foreground">—</span>;
-				}
-				return (
-					<span
-						className={
-							cell.kind === "series"
-								? "text-foreground-secondary"
-								: cell.kind === "default"
-									? "text-muted-foreground italic"
-									: undefined
-						}
-					>
-						{cell.text}
-					</span>
-				);
-			},
-			exportValue: (row) => exportValue(field, row, series),
-			// A cell shows set or default, which its value cannot tell apart.
-			equals: () => false,
-			filter: isNumeric(field) ? "number" : "text",
-			numeric: isNumeric(field),
-			hide: !visible.has(field.name),
-			initialWidth: columnWidth(field, series),
-			...(field.is_output && { cellClass: "text-foreground-secondary" }),
-		});
-		const groups: DataGridColumnGroup<ComponentBody>[] = [];
+				: shownOf(field, row.body, row.key, series, i18n, words);
+		const savedText = (field: FieldDescription, row: DraftRow) => {
+			const saved = row.saved?.[field.name];
+			const text =
+				saved === null || saved === undefined
+					? t`empty`
+					: typeof saved === "number"
+						? shownNumber(i18n, saved)
+						: typeof saved === "boolean"
+							? saved
+								? words.yes
+								: words.no
+							: String(saved);
+			return t`Draft · saved value ${text}`;
+		};
+		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
+			const canEdit = editableIn(field, series);
+			const isBool = field.value_type === "bool" && field.references === null;
+			const picks =
+				tokens !== undefined &&
+				referenceTargets(field.references, tokens).length > 0;
+			return {
+				colId: field.name,
+				headerName: field.name,
+				headerHint: field.display_name,
+				...(field.unit === null ? {} : { headerUnit: field.unit }),
+				// Sort and the column filter take the number a numeric cell shows, and the
+				// text any other shows; a series or a dash is no value.
+				valueGetter: ({ data }) => {
+					const cell = shown(field, data);
+					if (cell.kind === "none" || cell.kind === "series") return null;
+					return isNumeric(field) && typeof cell.value === "number"
+						? cell.value
+						: cell.text;
+				},
+				getQuickFilterText: ({ data }) => {
+					const cell = shown(field, data);
+					return cell.kind === "none" ? "" : cell.text;
+				},
+				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
+					if (data === undefined) return null;
+					const cell = shown(field, data);
+					const changed = data.changed.includes(field.name);
+					const value =
+						isBool && editing !== undefined && canEdit(data) ? (
+							<Switch
+								aria-label={t`${field.display_name} of ${data.key}`}
+								checked={"value" in cell && cell.value === true}
+								onCheckedChange={(checked) =>
+									editing.edit(data, field.name, checked)
+								}
+							/>
+						) : cell.kind === "none" ? (
+							<span className="text-muted-foreground">—</span>
+						) : (
+							<span
+								className={cn(
+									"min-w-0 truncate",
+									cell.kind === "series" && "text-foreground-secondary",
+									cell.kind === "default" && "text-muted-foreground italic",
+								)}
+							>
+								{cell.text}
+							</span>
+						);
+					if (!changed) return value;
+					return (
+						<span
+							title={savedText(field, data)}
+							className={cn(
+								"group/cell flex w-full items-center gap-1",
+								isNumeric(field) && "justify-end",
+							)}
+						>
+							<DraftMark />
+							{editing !== undefined && (
+								<button
+									type="button"
+									aria-label={t`Revert ${field.display_name}`}
+									onClick={(event) => {
+										event.stopPropagation();
+										editing.revert(data, field.name);
+									}}
+									className={cn(
+										"text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
+										!isNumeric(field) && "order-last",
+									)}
+								>
+									<Undo2Icon className="size-3.5" />
+								</button>
+							)}
+							{value}
+						</span>
+					);
+				},
+				exportValue: (row) => exportValue(field, row.body, row.key, series),
+				// A cell shows set or default, which its value cannot tell apart.
+				equals: () => false,
+				filter: isNumeric(field) ? "number" : "text",
+				numeric: isNumeric(field),
+				hide: !visible.has(field.name),
+				initialWidth: columnWidth(field, series),
+				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(editable &&
+					!isBool && {
+						editable: canEdit,
+						editor: picks ? ReferenceEditor : ValueEditor,
+					}),
+			};
+		};
+		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
 			const key = field.group ?? "other";
 			const last = groups.at(-1);
@@ -239,7 +342,15 @@ export function ComponentGrid({
 					{
 						colId: "name",
 						headerName: "name",
-						field: "name",
+						valueGetter: ({ data }) => data?.body.name,
+						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) =>
+							data === undefined ? null : (
+								<>
+									{data.status === "created" && <DraftMark />}
+									{data.body.name}
+								</>
+							),
+						exportValue: (row) => row.body.name,
 						headerEnd: (
 							<LockIcon
 								role="img"
@@ -251,26 +362,38 @@ export function ComponentGrid({
 						filter: "text",
 						initialWidth: 170,
 						cellClass: "font-medium",
-					} satisfies DataGridColumn<ComponentBody>,
+					} satisfies DataGridColumn<DraftRow>,
 				],
 			},
 			...groups,
 		];
-	}, [shownFields, visible, series, labels, t, i18n]);
+	}, [
+		shownFields,
+		visible,
+		series,
+		labels,
+		t,
+		i18n,
+		editing,
+		editable,
+		tokens,
+	]);
 
 	return (
-		<DataGrid<ComponentBody>
-			ref={ref}
-			aria-label={label}
-			look="sheet"
-			framed={false}
-			columns={columns}
-			rows={shownRows}
-			rowId={rowId}
-			quickFilter={quickFilter}
-			rowFilter={rowFilter}
-			onShownChange={onShownChange}
-			noRows={noRows}
-		/>
+		<EditScopeContext value={editing}>
+			<DataGrid<DraftRow>
+				ref={ref}
+				aria-label={label}
+				look="sheet"
+				framed={false}
+				columns={columns}
+				rows={shownRows}
+				rowId={rowId}
+				quickFilter={quickFilter}
+				rowFilter={rowFilter}
+				onShownChange={onShownChange}
+				noRows={noRows}
+			/>
+		</EditScopeContext>
 	);
 }

@@ -119,6 +119,12 @@ msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 msgid "{0} MW"
 msgstr "{0} MW"
 
+#. placeholder {0}: field.display_name
+#. placeholder {1}: data.key
+#: src/features/components/component-grid.tsx
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -235,6 +241,10 @@ msgstr "{days}d ago"
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
+#: src/features/components/type-list.tsx
+msgid "{edited} edited in your draft"
+msgstr "{edited} edited in your draft"
+
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
@@ -267,6 +277,10 @@ msgstr "{label} · {words}"
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
+
+#: src/features/components/utils.ts
+msgid "{label} is required."
+msgstr "{label} is required."
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -1081,6 +1095,11 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#. placeholder {0}: String(fallback)
+#: src/features/components/value-editor.tsx
+msgid "default {0}"
+msgstr "default {0}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Define"
 msgstr "Define"
@@ -1194,6 +1213,10 @@ msgstr "Does not equal"
 msgid "Done"
 msgstr "Done"
 
+#: src/features/components/component-grid.tsx
+msgid "Draft · saved value {text}"
+msgstr "Draft · saved value {text}"
+
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Draft discarded"
 msgstr "Draft discarded"
@@ -1234,6 +1257,7 @@ msgstr "Electrical"
 msgid "Emissions"
 msgstr "Emissions"
 
+#: src/features/components/component-grid.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "empty"
 msgstr "empty"
@@ -1262,6 +1286,11 @@ msgstr "Enter a name"
 msgid "Enter a number of 0 or more."
 msgstr "Enter a number of 0 or more."
 
+#: src/features/components/utils.ts
+msgid "Enter a number, Infinity, -Infinity or NaN."
+msgstr "Enter a number, Infinity, -Infinity or NaN."
+
+#: src/features/components/utils.ts
 #: src/features/runs/utils.ts
 msgid "Enter a number."
 msgstr "Enter a number."
@@ -1290,6 +1319,7 @@ msgstr "Enter a whole number of months of at least 1."
 msgid "Enter a whole number of years of at least 1."
 msgstr "Enter a whole number of years of at least 1."
 
+#: src/features/components/utils.ts
 #: src/features/runs/utils.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
@@ -1305,6 +1335,10 @@ msgstr "Enter the start."
 #: src/features/networks/overview-header.tsx
 msgid "Enter to save · Esc to cancel"
 msgstr "Enter to save · Esc to cancel"
+
+#: src/features/components/utils.ts
+msgid "Enter true or false."
+msgstr "Enter true or false."
 
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
@@ -1394,6 +1428,10 @@ msgstr "Filtered: {rows} of {of} rows"
 #: src/components/data-grid/locale-text.ts
 msgid "Filtering operator"
 msgstr "Filtering operator"
+
+#: src/features/components/reference-editor.tsx
+msgid "Find a name…"
+msgstr "Find a name…"
 
 #. placeholder {0}: i18n.number(PREVIEW_ROWS)
 #. placeholder {1}: i18n.number(total)
@@ -1698,6 +1736,10 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/components/reference-editor.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
 #: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
@@ -1887,6 +1929,10 @@ msgstr "no header"
 #: src/components/data-grid/locale-text.ts
 msgid "No matching rows"
 msgstr "No matching rows"
+
+#: src/features/components/reference-editor.tsx
+msgid "No name matches."
+msgstr "No name matches."
 
 #: src/features/projects/project-page.tsx
 msgid "No networks found"
@@ -2299,6 +2345,11 @@ msgstr "Results are for v{solvedNumber}, the last version solved. v{currentNumbe
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
+
+#. placeholder {0}: field.display_name
+#: src/features/components/component-grid.tsx
+msgid "Revert {0}"
+msgstr "Revert {0}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts

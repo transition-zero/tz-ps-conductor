@@ -138,3 +138,105 @@ export function editField(
 	}
 	return replaceEntry(draft, key, withField(entry, key, field, value, saved));
 }
+
+// `key` is the entry key's name; `saved` is the component as the base version holds
+// it, absent for one the draft creates.
+export interface DraftRow {
+	key: string;
+	body: ComponentBody;
+	saved?: ComponentBody;
+	status?: "created" | "updated" | "deleted";
+	changed: readonly string[];
+}
+
+export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || !(field in entry.patch)) {
+		return draft;
+	}
+	return replaceEntry(
+		draft,
+		key,
+		withField(entry, key, field, entry.before[field], undefined),
+	);
+}
+
+// The component's own delete, or the cascade that takes it.
+function deletedBy(draft: Draft, key: EntryKey): DeleteEntry | undefined {
+	const deletes = draft.entries.filter(
+		(entry): entry is DeleteEntry => entry.op === "delete",
+	);
+	return (
+		deletes.find((entry) => sameKey(entry, key)) ??
+		deletes.find(
+			(entry) =>
+				entry.cascade &&
+				entry.referrers.some((referrer) => sameKey(referrer, key)),
+		)
+	);
+}
+
+const unchanged = (body: ComponentBody): DraftRow => ({
+	key: body.name,
+	changed: [],
+	body,
+	saved: body,
+});
+
+export function overlayRows(
+	draft: Draft | undefined,
+	type: string,
+	componentType: string,
+	saved: readonly ComponentBody[],
+): DraftRow[] {
+	if (draft === undefined) {
+		return saved.map(unchanged);
+	}
+	const created = draft.entries
+		.filter((entry): entry is CreateEntry => entry.op === "create")
+		.filter((entry) => entry.type === type)
+		.map(
+			(entry): DraftRow => ({
+				key: entry.name,
+				status: "created",
+				changed: [],
+				body: {
+					component_type: componentType,
+					name: entry.name,
+					...entry.body,
+				},
+			}),
+		);
+	const overlaid = saved.map((body): DraftRow => {
+		const key = { type, name: body.name };
+		const entry = findEntry(draft, key);
+		if (deletedBy(draft, key) !== undefined) {
+			return {
+				key: body.name,
+				status: "deleted",
+				changed: [],
+				body,
+				saved: body,
+			};
+		}
+		if (entry?.op === "update") {
+			return {
+				key: body.name,
+				status: "updated",
+				changed: Object.keys(entry.patch),
+				body: { ...body, ...entry.patch } as ComponentBody,
+				saved: body,
+			};
+		}
+		return unchanged(body);
+	});
+	return [...created, ...overlaid];
+}
+
+export function typeCounts(draft: Draft | undefined): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const entry of draft?.entries ?? []) {
+		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+	}
+	return counts;
+}

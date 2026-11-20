@@ -1,7 +1,11 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { GridEditionName } from "@/components/data-grid/edition";
+import {
+	type DataGridEditorProps,
+	PopupEditor,
+} from "@/components/data-grid/editor";
 import { ColumnHeader } from "@/components/data-grid/header";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +58,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
+	editable?: boolean | ((row: TRow) => boolean);
+	editor?: ComponentType<DataGridEditorProps<TRow>>;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header.
@@ -125,6 +131,8 @@ export function toColDef<TRow>(
 		headerHint,
 		headerEnd,
 		exportValue: _exportValue,
+		editable,
+		editor,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -135,6 +143,24 @@ export function toColDef<TRow>(
 			: () => cellClass;
 	return {
 		...column,
+		...(editable === undefined
+			? {}
+			: {
+					editable:
+						typeof editable === "function"
+							? ({ data }) => data !== undefined && editable(data)
+							: editable,
+				}),
+		...(editor === undefined
+			? {}
+			: {
+					cellEditor: PopupEditor,
+					cellEditorParams: { editor },
+					cellEditorPopup: true,
+					// The editor commits on Enter itself; the grid would only close it.
+					suppressKeyboardEvent: ({ editing, event }) =>
+						editing && event.key === "Enter",
+				}),
 		...(filter === undefined
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),

@@ -235,6 +235,7 @@ export function DataGrid<TRow>({
 				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
+				stopEditingWhenCellsLoseFocus
 				rowData={rows}
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
