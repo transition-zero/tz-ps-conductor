@@ -1454,7 +1454,7 @@ def test_an_allowed_raw_option_reaches_highs(tmp_path: Path) -> None:
     log = _solve_with({"solver_options": {"presolve": "off"}}, tmp_path)
 
     # Assert
-    assert log.count(LogSource.SOLVER, "Solving LP without presolve or useful basis") == 1
+    assert log.count(LogSource.SOLVER, "Not presolved: solving the LP") == 1
 
 
 @requires_pypsa
