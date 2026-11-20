@@ -299,7 +299,6 @@ export function MapView({
 					}}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
-						// Not event.features, which can hold the last feature hovered.
 						const ref = map.current;
 						if (!ref?.getLayer("bubbles")) return;
 						const [bubble] = ref.queryRenderedFeatures(event.point, {
@@ -419,7 +418,7 @@ export function MapView({
 	);
 }
 
-export function MapViewBar({
+function MapViewBar({
 	project,
 	name,
 	container,

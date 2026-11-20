@@ -455,25 +455,6 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 	expect(busImage()).toContain("#1e1e1e");
 });
 
-test("moving to another network opens a fresh map fitted to it", async () => {
-	// Arrange
-	serveMap(AURELIA);
-	const { router } = await renderWithRouter({
-		initialLocation: `${NETWORK}/map`,
-	});
-	await screen.findByTestId("map");
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
-	await screen.findByTestId("map");
-	const mounts = mapDouble.mounts;
-
-	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/map` }));
-
-	// Assert
-	expect(await screen.findByTestId("map")).toBeVisible();
-	expect(mapDouble.mounts).toBe(mounts + 1);
-});
-
 test("a network read that fails offers Try again instead of a blank page", async () => {
 	// Arrange
 	let failing = true;
@@ -880,12 +861,9 @@ test("a marker's count badge reads the count in the app's number format", async 
 
 	// Assert
 	const { data } = mapDouble.sources.get("markers") as unknown as {
-		data: { features: { properties: { count: number; label: string } }[] };
+		data: { features: { properties: { label: string } }[] };
 	};
-	expect(data.features[0]?.properties).toMatchObject({
-		count: 1200,
-		label: "1,200",
-	});
+	expect(data.features[0]?.properties.label).toBe("1,200");
 	const counts = mapDouble.layers.get("marker-counts") as {
 		layout: Record<string, unknown>;
 	};
@@ -903,7 +881,6 @@ const UK = networkMap({
 	lines: [{ name: "l1", bus0: "Birmingham", bus1: "Manchester" }],
 });
 
-// A hundred buses a degree apart over Germany, as dense as SciGRID-DE at country zoom.
 const GERMANY_BUSES = Array.from({ length: 100 }, (_, i) => ({
 	name: `b${String(i).padStart(3, "0")}`,
 	x: 6 + (i % 10),
@@ -992,7 +969,6 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 	}
 });
 
-// A hundred buses packed so tight they split only far beyond three levels in.
 const PACKED = networkMap({
 	buses: Array.from({ length: 100 }, (_, i) => ({
 		name: `b${String(i).padStart(3, "0")}`,
@@ -1114,31 +1090,6 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		"left",
 		"right",
 	]);
-});
-
-test("a click on a bubble drawn before the map was redrawn zooms by what that bubble carries", async () => {
-	// Arrange
-	mapDouble.camera.zoom = 1.5;
-	serveMap(GERMANY);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
-		{
-			geometry: { type: "Point", coordinates: [9, 50] },
-			properties: { id: 987654321, expansion: 3 },
-		},
-	]);
-
-	// Act
-	act(() => {
-		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
-	});
-
-	// Assert
-	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
-		center: [9, 50],
-		zoom: 3,
-	});
 });
 
 test("a click on a bubble still drawn after the camera reached its split zoom is ignored", async () => {

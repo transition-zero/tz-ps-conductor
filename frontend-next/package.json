@@ -32,6 +32,7 @@
     "ag-grid-react": "^36.3.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "kdbush": "^4.1.0",
     "lucide-react": "^1.69.0",
     "maplibre-gl": "^6.19.0",
     "papaparse": "^5.7.0",
