@@ -64,6 +64,16 @@ class HttpDriver:
         self, project: str, network: str, framework: str, path: Path
     ) -> dict[str, Any]:
         """Answers the import as `GET /imports/{id}` reads it once it succeeded."""
+        ended = self._submit_import(project, network, framework, path)
+        if ended["status"] != "succeeded":
+            raise AssertionError(f"expected the import of {path.name} to succeed, found {ended}")
+        return ended
+
+    def _submit_import(
+        self, project: str, network: str, framework: str, path: Path
+    ) -> dict[str, Any]:
+        """Streams the file up and answers the import as `GET /imports/{id}` reads it once
+        it ended."""
         file_format = self._find_import_format(framework, path)
         with path.open("rb") as file:
             response = self._send(
@@ -83,8 +93,6 @@ class HttpDriver:
             return ended["status"] in _IMPORT_ENDED
 
         wait_until(has_ended, f"the import of {path.name}")
-        if ended["status"] != "succeeded":
-            raise AssertionError(f"expected the import of {path.name} to succeed, found {ended}")
         return ended
 
     def _find_import_format(self, framework: str, path: Path) -> str:

@@ -122,11 +122,51 @@ class WriteWarning:
 
 
 @dataclass(frozen=True)
+class RuleBroken:
+    """One problem a refused write names: ``location`` is as ``TechNode.ccgt@region1.name``,
+    and ``message`` is the start of what the system says."""
+
+    location: str
+    message: str
+
+
+ImportRefusal = Literal["not a network file", "snapshots not one list", "not representable"]
+
+
+@dataclass(frozen=True)
+class FileWarning:
+    """``location`` is as ``Generator.g0.p_nom``. The warning's message holds each of
+    ``texts``. ``value_left_out`` marks a value the framework refused."""
+
+    location: str
+    texts: tuple[str, ...]
+    value_left_out: bool = False
+
+
+@dataclass(frozen=True)
 class DerivedValueEntry:
     name: str
     expression: str
     unit: str = ""
     description: str = ""
+
+
+@dataclass(frozen=True)
+class ConstraintEntry:
+    name: str
+    expression: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class QuantityCount:
+    """How many of the components that one quantity of a constraint names are variables of
+    the solve, and how many are constants, with where the quantity starts."""
+
+    quantity: str
+    position: int
+    variables: int
+    constants: int
 
 
 ProblemSeverity = Literal["error", "warning"]
@@ -572,6 +612,58 @@ class NetworkDriver(Protocol):
         after."""
         ...
 
+    def has_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        """Replaces the constraints the network holds with ``constraints``."""
+        ...
+
+    def set_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None = None
+    ) -> None:
+        """Replaces the network's constraints, while it is still at the version read, if the
+        modeller read one. A refusal is kept, not raised."""
+        ...
+
+    def make_with_constraints(
+        self, project: str, network: str, framework: str, constraints: Sequence[ConstraintEntry]
+    ) -> None:
+        """Makes a network with no components or snapshots, holding ``constraints``. A
+        refusal is kept, not raised."""
+        ...
+
+    def confirm_constraints(
+        self, constraints: Sequence[ConstraintEntry], version: VersionChoice | None
+    ) -> None:
+        """The network holds exactly ``constraints``, in this order, at ``version``, or at its
+        current version with None."""
+        ...
+
+    def confirm_constraint_refused(self, name: str, problem: ExpressionProblem) -> None:
+        """The last write was refused at constraint ``name`` with ``problem`` alone, its
+        message starting with ``problem``'s."""
+        ...
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        """The last write was refused because two constraints share ``name``, in any case."""
+        ...
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        """Checks ``constraints`` against the network's current version, as a save would,
+        for ``confirm_check_found`` and ``confirm_check_counted``."""
+        ...
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        """The last check counted exactly ``counts`` for constraint ``name``, in this order."""
+        ...
+
+    def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None: ...
+
+    def confirm_constraint_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        """``fields`` holds every field that changed, as its name and the values before and
+        after."""
+        ...
+
     def confirm_not_refused(self) -> None: ...
 
     def confirm_refused_as_taken(self) -> None:
@@ -806,6 +898,11 @@ class ComponentDriver(Protocol):
         """The last write landed, warned of each of ``warnings`` and of nothing else."""
         ...
 
+    def confirm_refused_for_rules(self, problems: Sequence[RuleBroken]) -> None:
+        """The last write was refused, by the check of a value or of the network as a whole,
+        for exactly ``problems``, in any order."""
+        ...
+
     def confirm_referrers(
         self, kind: ReferrerKind, references: Sequence[ComponentReference]
     ) -> None:
@@ -876,6 +973,45 @@ class NetworkObjectDriver(Protocol):
         self, project: str, network: str, component_type: str, name: str, *, if_present: bool
     ) -> None: ...
 
+    def remove_by_name(
+        self, project: str, network: str, component_type: str, name: str, *, if_present: bool
+    ) -> None:
+        """By the type's name, keeping the answer. A refusal is kept, not raised."""
+        ...
+
+    def add_by_class_with_values_beside(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, object],
+        *,
+        replace: bool,
+    ) -> None:
+        """Gives ``values`` as keywords beside the object of the type's class. A refusal is
+        kept, not raised."""
+        ...
+
+    def add_by_keyword(self, project: str, network: str, component_type: str, name: str) -> None:
+        """Gives the type and the name as keywords. A refusal is kept, not raised."""
+        ...
+
+    def build_in_one_chain(
+        self,
+        project: str,
+        network: str,
+        snapshots: Sequence[str],
+        components: Sequence[tuple[str, str, Mapping[str, object]]],
+    ) -> None:
+        """Sets the snapshots, then adds each component by the type's name, each call on what
+        the call before answered, keeping what the last call answered."""
+        ...
+
+    def assign_snapshots(self, project: str, network: str, snapshots: Sequence[str]) -> None:
+        """Assigns the snapshots to the network object's attribute, as a notebook does."""
+        ...
+
     def confirm_handle_reaches(self, component_type: str, name: str) -> None:
         """The handle's component is the one the network object holds."""
         ...
@@ -912,6 +1048,16 @@ class NetworkObjectDriver(Protocol):
         """Both the lookup and the listing were refused."""
         ...
 
+    def confirm_refused_as_call_not_taken(self) -> None:
+        """The last call was refused for the arguments it was given, before it changed the
+        network object."""
+        ...
+
+    def confirm_component_names(self, component_type: str | None, names: Sequence[str]) -> None:
+        """The network object holds exactly ``names`` of ``component_type``, or of every type
+        with None."""
+        ...
+
     def confirm_holds(self, component_type: str, name: str, attribute: str, value: object) -> None:
         """The network object's component holds ``value`` in ``attribute``."""
         ...
@@ -937,14 +1083,14 @@ class NetworkObjectDriver(Protocol):
     def confirm_answered_network_object(self) -> None: ...
 
     def confirm_removed(self, component_type: str, name: str) -> None:
-        """The last removal by class answered the component the network object held before it."""
+        """The last removal answered the component the network object held before it."""
         ...
 
     def confirm_answered_nothing(self) -> None: ...
 
     def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
         """Sets the network object's snapshots from ``count`` hours from ``first``, as a
-        notebook sets them from a range of dates."""
+        notebook sets them from a range of dates, keeping the answer."""
         ...
 
     def confirm_landed(self) -> None:
@@ -1011,6 +1157,62 @@ class ImportDriver(Protocol):
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         """Compares the imported version with a later version of the same network that
         holds no snapshot weightings."""
+        ...
+
+    def has_file(self, framework: str, file_name: str) -> None:
+        """Writes the file of that name, outside the system under test, for ``imports`` to
+        import as a file of ``framework``."""
+        ...
+
+    def imports(self, project: str, network: str, *, refusal_expected: bool) -> None:
+        """Imports the file ``has_file`` wrote and waits for the import to end. Unless
+        ``refusal_expected``, a refused import raises AssertionError."""
+        ...
+
+    def confirm_imported(self) -> None:
+        """The network holds as many components of each type, and the same snapshots, as
+        PyPSA reads from the file."""
+        ...
+
+    def confirm_import_refused(self, refusal: ImportRefusal, texts: Sequence[str] = ()) -> None:
+        """The refusal's message holds each of ``texts``."""
+        ...
+
+    def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:
+        """The import warned of each of ``warnings`` and of nothing else."""
+        ...
+
+    def confirm_constraints(self, names: Sequence[str]) -> None:
+        """The imported network holds exactly these constraints, in this order."""
+        ...
+
+    def confirm_constraint(self, name: str, expression: str, description: str) -> None: ...
+
+    def confirm_undeclared_kept(
+        self, component_type: str, name: str, column: str, value: str | float
+    ) -> None:
+        """The component keeps ``value`` under ``column``, which the framework does not
+        declare."""
+        ...
+
+    def confirm_transmission_techs(self, count: int) -> None:
+        """``count`` of the Calliope network's techs have the base tech ``transmission``,
+        and no TechNode names one of them."""
+        ...
+
+    def confirm_custom_maths(self, entries: Sequence[str]) -> None:
+        """The Calliope network's Global holds custom maths of exactly these entries, each
+        with content."""
+        ...
+
+    def confirm_undeclared_as_in_file(self, attribute: str) -> None:
+        """Each tech the imported file gives a value of ``attribute`` keeps that value as
+        undeclared, and no other component holds one. The driver reads the file itself,
+        outside the system under test."""
+        ...
+
+    def confirm_held_by_no_component(self, attribute: str) -> None:
+        """No component holds ``attribute``, declared or undeclared."""
         ...
 
 
@@ -1334,6 +1536,29 @@ class RunDriver(Protocol):
 
     def confirm_constraint_binding(self, name: str) -> None: ...
 
+    def confirm_constraint_not_binding(self, name: str) -> None: ...
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        """The constraint has one row, and its dual is a finite number."""
+        ...
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None: ...
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        """The value is above 0, and the slack is ``bound`` less the value."""
+        ...
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None: ...
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        """The constraint has a row per snapshot, binds in ``binding`` of them, and has a
+        finite dual in each."""
+        ...
+
+    def confirm_constraint_without_cells(self, name: str) -> None: ...
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
@@ -1425,6 +1650,29 @@ class RunDriver(Protocol):
         ...
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None: ...
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        """The row of ``component`` totals the value the solve reported for ``output``, a
+        component type, a component and an attribute that holds one value."""
+        ...
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        """The one row totals the run's objective."""
+        ...
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        """The query has one group for each of ``groups``, in any order, and no other."""
+        ...
 
     def confirm_calculated_problem(self, name: str, problem: ExpressionProblem) -> None:
         """``name`` works out to no value, and ``problem`` is its problem."""
@@ -1583,3 +1831,248 @@ class WorkflowDriver(Protocol):
     def confirm_only_starting_version(self, project: str, network: str) -> None:
         """The network holds the version the run started from, and no other."""
         ...
+
+
+FieldKind = Literal["input", "variable", "result"]
+"""How an expression reads a field: as a value the network holds, as a variable of the
+solve, or as a value only a solve gives."""
+
+MeasureGroup = Literal["measures", "built-ins"]
+
+
+@dataclass(frozen=True)
+class NamedReference:
+    """What a field's value names: a component of one of ``component_types``, a component of
+    the type the field ``type_from_field`` holds, or, for an ``attribute`` reference, an
+    attribute of ``component_type``. ``also_catalogue`` lets the value name a standard type
+    in place of a component."""
+
+    kind: Literal["component", "attribute"]
+    component_types: tuple[str, ...] = ()
+    type_from_field: str | None = None
+    component_type: str | None = None
+    strength: Literal["required", "advisory"] | None = None
+    also_catalogue: bool = False
+
+
+@dataclass(frozen=True)
+class CurveSupport:
+    """``x`` is the quantity a curve's breakpoints measure, and ``scaled_by`` the capacity
+    that scales it, if any. ``one_sign`` keeps every value on one side of zero."""
+
+    x: str
+    scaled_by: str | None
+    one_sign: bool
+
+
+@dataclass(frozen=True)
+class MethodFacts:
+    label: str
+    preconditions: tuple[str, ...]
+    writes: str
+    has_objective: bool
+
+
+QuantityKind = Literal["variable", "input"]
+
+
+@dataclass(frozen=True)
+class VocabularyQuantity:
+    """A quantity a custom constraint may name, as ``Type.attribute``, with the keys that
+    filter its components."""
+
+    name: str
+    kind: QuantityKind
+    filter_keys: tuple[str, ...]
+
+
+class FrameworkDriver(Protocol):
+    """Every check raises AssertionError naming what it expected and what it found.
+
+    A framework is named as the modeller names it, whatever the case, and a component type
+    by its name, not its url token. Every description is read with its descriptions."""
+
+    def confirm_installed(self, framework: str, version: str) -> None:
+        """The installed frameworks include ``framework`` at ``version``."""
+        ...
+
+    def confirm_read_as(self, spelling: str, framework: str, version: str) -> None:
+        """The framework read as ``spelling`` names itself ``framework``, at ``version``."""
+        ...
+
+    def confirm_not_installed(self, framework: str) -> None: ...
+
+    def confirm_component_type_count(self, framework: str, count: int) -> None: ...
+
+    def confirm_component_type_not_declared(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_no_unit_in_descriptions(self, framework: str, component_type: str) -> None:
+        """At least one field has a unit, and no field's description repeats it."""
+        ...
+
+    def confirm_field_settings(
+        self,
+        framework: str,
+        component_type: str,
+        field: str,
+        unit: str | None,
+        default: JsonValue,
+        required: bool | None,
+    ) -> None: ...
+
+    def confirm_ranked(
+        self, framework: str, component_type: str, outputs: bool, fields: Sequence[str]
+    ) -> None:
+        """The inputs, or the outputs, that carry a default rank are ``fields``, ranked 1, 2
+        and on in this order."""
+        ...
+
+    def confirm_no_default_rank(self, framework: str, component_type: str, field: str) -> None: ...
+
+    def confirm_curve(
+        self, framework: str, component_type: str, field: str, curve: CurveSupport | None
+    ) -> None:
+        """None means the field takes no curve."""
+        ...
+
+    def confirm_field_kind(
+        self, framework: str, component_type: str, field: str, kind: FieldKind
+    ) -> None: ...
+
+    def confirm_field_reference(
+        self, framework: str, component_type: str, field: str, reference: NamedReference | None
+    ) -> None:
+        """None means the field names nothing."""
+        ...
+
+    def confirm_port_family(
+        self, framework: str, component_type: str, family: str, base: str, is_input: bool
+    ) -> None: ...
+
+    def confirm_no_port_families(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_family_pattern(
+        self, framework: str, component_type: str, family: str, member: str, non_member: str
+    ) -> None:
+        """The family's pattern matches the whole of ``member`` and does not match
+        ``non_member``."""
+        ...
+
+    def confirm_family_members(
+        self, framework: str, component_type: str, family: str, members: str
+    ) -> None: ...
+
+    def confirm_family_reference(
+        self, framework: str, component_type: str, family: str, reference: NamedReference | None
+    ) -> None: ...
+
+    def confirm_referrers(
+        self, framework: str, component_type: str, referrers: Sequence[str], *, exactly: bool
+    ) -> None:
+        """Each referrer is ``<type>.<field>``, a single field. With ``exactly``, the type's
+        single-field referrers are these and no other, in this order."""
+        ...
+
+    def confirm_not_referrer(self, framework: str, component_type: str, referrer: str) -> None: ...
+
+    def confirm_family_referrers(
+        self, framework: str, component_type: str, family: str, referrers: Sequence[str]
+    ) -> None:
+        """The port family ``family`` of each of ``referrers`` names the type, in this order,
+        each listed with the family's own pattern."""
+        ...
+
+    def confirm_referrer_order(self, framework: str, component_type: str) -> None:
+        """The referrers are in their types' url token order, then in the order each type
+        declares its fields and then its port families."""
+        ...
+
+    def confirm_shipped_standard_types(self, framework: str, component_type: str) -> None:
+        """The standard types listed are the ones the framework's shipped catalogue holds
+        for ``component_type``, in name order."""
+        ...
+
+    def confirm_standard_type(
+        self,
+        framework: str,
+        component_type: str,
+        name: str,
+        values: Mapping[str, JsonValue],
+    ) -> None:
+        """The standard type holds ``values``, among others."""
+        ...
+
+    def confirm_no_standard_types(self, framework: str, component_type: str) -> None: ...
+
+    def confirm_measures(
+        self, framework: str, group: MeasureGroup, expected: Sequence[Mapping[str, JsonValue]]
+    ) -> None:
+        """The framework publishes these measures, or built-ins, in this order. Each row
+        holds the facts it names, among ``name``, ``unit``, ``dimensions``, ``arguments``,
+        ``description`` and ``component_types``; a ``component_types`` of None means rows of
+        every type."""
+        ...
+
+    def confirm_method_order(self, framework: str, methods: Sequence[str]) -> None: ...
+
+    def confirm_method(self, framework: str, method: str, facts: MethodFacts) -> None: ...
+
+    def confirm_method_options(self, framework: str, method: str, options: Sequence[str]) -> None:
+        """The method takes these options and no other, in this order."""
+        ...
+
+    def confirm_method_description(self, framework: str, method: str, description: str) -> None: ...
+
+    def confirm_takes_constraints(self, framework: str) -> None:
+        """A network of the framework may hold custom constraints."""
+        ...
+
+    def confirm_vocabulary_includes(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        """The constraint vocabulary holds each of ``quantities``, among others."""
+        ...
+
+    def confirm_vocabulary_lists(
+        self, framework: str, quantities: Sequence[VocabularyQuantity]
+    ) -> None:
+        """The constraint vocabulary holds exactly ``quantities``, in this order."""
+        ...
+
+    def confirm_vocabulary_names_none(self, framework: str, names: Sequence[str]) -> None: ...
+
+    def confirm_vocabulary_order(self, framework: str, component_types: Sequence[str]) -> None:
+        """The vocabulary names the quantities of exactly ``component_types``, one type after
+        another in this order, and each type's variables before its inputs."""
+        ...
+
+    def confirm_vocabulary_filter_keys(self, framework: str, keys: Sequence[str]) -> None:
+        """Every key any quantity takes, in the order first taken."""
+        ...
+
+    def confirm_measure_keys(self, framework: str, keys: Sequence[str]) -> None:
+        """The keys a run's measures may be grouped and filtered by, in this order."""
+        ...
+
+    def confirm_vocabulary_not_installed(self, framework: str) -> None: ...
+
+
+class CapabilityDriver(Protocol):
+    """What the server says it can do. Only the server answers this, so a driver for the
+    library raises."""
+
+    def confirm_keeps_history(self) -> None: ...
+
+    def confirm_keeps_no_history(self, detail: str) -> None: ...
+
+    def confirm_keeps_run_measures(self) -> None: ...
+
+    def confirm_reads_network_files(self) -> None: ...
+
+    def confirm_file_format_listed(
+        self, file_format: str, title: str, framework: str, file_extension: str
+    ) -> None: ...
+
+    def confirm_file_format_abilities(
+        self, file_format: str, *, can_import: bool, can_export: bool
+    ) -> None: ...
