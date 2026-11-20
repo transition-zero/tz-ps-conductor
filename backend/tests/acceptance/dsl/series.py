@@ -30,6 +30,7 @@ _REFUSALS: Mapping[str, SeriesRefusal] = {
     "network": "network",
     "series": "series",
     "component": "component",
+    "results": "results",
 }
 _NO_SERIES = "no series"
 _ABSENT_COMPONENT = "a component the network does not hold"
@@ -103,12 +104,15 @@ class SeriesDsl:
         version: str | None = None,
         window: str | None = None,
         network: str | None = None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
         self._driver.read(
             *self._find_network(network),
             _parse_narrowing(narrowing),
             _parse_version(version),
             self._parse_window(window),
+            of_outputs=of_outputs,
         )
 
     def read_one(
@@ -118,12 +122,15 @@ class SeriesDsl:
         attribute: str,
         version: str | None = None,
         window: str | None = None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
         self._driver.read_one(
             *self._network,
             (COMPONENT_TYPES[component_type], name, attribute),
             _parse_version(version),
             self._parse_window(window),
+            of_outputs=of_outputs,
         )
 
     def list_series(

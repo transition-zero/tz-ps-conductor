@@ -145,9 +145,10 @@ UNASSIGNED_PROJECT = "_unassigned"
 
 ListingOrder = Literal["name", "last updated first"]
 
-SeriesRefusal = Literal["version", "network", "series", "component"]
+SeriesRefusal = Literal["version", "network", "series", "component", "results"]
 """Why a series read, list or sheet is refused: the network holds no such version, the
-project no such network, the network no such series, or no such component."""
+project no such network, the network no such series, no such component, or, for a read of
+outputs, the version read holds no results."""
 
 SnapshotWindow = tuple[int, int | None]
 """The position of the first snapshot a read covers, and how many it covers; None covers
@@ -177,6 +178,18 @@ class SeriesChangeRefusal:
     length: int = 0
     snapshots: int = 0
 
+
+SubmissionRefusal = Literal["unknown method", "no project", "no network", "key used", "no results"]
+"""Why a run submission is refused: the network's framework declares no such method, the
+project or the network does not exist, the idempotency key was used for another run, or the
+method needs results the version does not hold."""
+
+ResultsRefusal = Literal["not succeeded", "inputs changed", "cancelled"]
+"""Why a run's results are refused: the run has not succeeded, its method changes the
+inputs and writes no results, or the run was cancelled."""
+
+CancelRefusal = Literal["finished"]
+"""Why a cancel is refused: the run has already succeeded or failed."""
 
 VersionFinding = Literal["solved", "succeeded", "by run", "by version solved"]
 """A filter of a network's versions: solved ones, those whose status is succeeded, those a
@@ -281,6 +294,11 @@ class NetworkDriver(Protocol):
         """Notes the network's current version, for a later call to name as ``noted``."""
         ...
 
+    def set_derived_values(self, derived_values: Mapping[str, str]) -> None:
+        """Replaces the network's derived values with ``derived_values``, each name with its
+        expression."""
+        ...
+
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         """A refusal is kept for ``confirm_refused_as_missing_version``, not raised."""
         ...
@@ -377,6 +395,8 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_not_run(self) -> None: ...
+
+    def confirm_results_name_no_run(self) -> None: ...
 
     def confirm_results_unreadable(self, version: VersionChoice | None) -> None:
         """None checks the network's results, and a version that version's own."""
@@ -905,8 +925,11 @@ class SeriesDriver(Protocol):
         narrowing: SeriesNarrowing,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None:
-        """None reads the current version over every snapshot."""
+        """None reads the current version over every snapshot. ``of_outputs`` reads the
+        series a solve wrote instead of the network's own."""
         ...
 
     def read_one(
@@ -916,6 +939,8 @@ class SeriesDriver(Protocol):
         key: SeriesKey,
         version: VersionChoice | None,
         window: SnapshotWindow | None,
+        *,
+        of_outputs: bool = False,
     ) -> None: ...
 
     def list_series(
@@ -1023,9 +1048,90 @@ class RunDriver(Protocol):
         ...
 
     def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
-        """Returns once the run is submitted, without waiting for it to end."""
+        """Returns once the run is submitted, without waiting for it to end. None for
+        ``method`` is the framework's default. A refusal is kept for
+        ``confirm_submission_refused``, not raised."""
+        ...
+
+    def confirm_names_submitted_version(self) -> None:
+        """The run names the network it was submitted for, at the version the network held
+        just before the submission."""
+        ...
+
+    def confirm_method(self, method: str) -> None: ...
+
+    def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
+        """The last submission was refused for ``reason``."""
+        ...
+
+    def confirm_results_refused(self, reason: ResultsRefusal) -> None:
+        """Reads the results without waiting until the run ends."""
+        ...
+
+    def confirm_failed(self, reason: str) -> None:
+        """Waits until the run ends. ``reason`` is a failure reason, as ``infeasible``."""
+        ...
+
+    def confirm_times_in_order(self) -> None:
+        """Waits until the run ends. The run was submitted, started and finished, in that
+        order."""
+        ...
+
+    def confirm_measurements(self, objective: float) -> None:
+        """Waits until the run ends. The run reports ``objective`` and a solve time."""
+        ...
+
+    def confirm_no_measurements(self) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_no_failure(self) -> None:
+        """Waits until the run ends. The run reports no failure reason and no error."""
+        ...
+
+    def confirm_second_is_first(self) -> None:
+        """The second submission of the scenario answered the first submission's run. Does
+        not wait until the run ends."""
+        ...
+
+    def confirm_second_is_new(self) -> None:
+        """The second submission of the scenario answered a run of its own."""
+        ...
+
+    def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
+        """The last submission was refused for the solve params at ``params``, in that
+        order. A param inside another is written as its dotted path."""
+        ...
+
+    def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_no_output(self, component_type: str, attribute: str) -> None:
+        """Waits until the run ends. No component of ``component_type`` reports
+        ``attribute``."""
+        ...
+
+    def confirm_second_solved_version_first_saved(self) -> None:
+        """Waits until both runs of the scenario end."""
+        ...
+
+    def confirm_each_run_saved_own_results(self) -> None:
+        """Waits until every run of the scenario ends. Each run saved a version of its own,
+        which holds results and names that run as its author."""
         ...
 
     def solve_with_unsaved_component(
@@ -1042,7 +1148,40 @@ class RunDriver(Protocol):
         ``confirm_solve_refused``, not raised."""
         ...
 
-    def cancel(self) -> None: ...
+    def cancel(self) -> None:
+        """A refusal is kept for ``confirm_cancel_refused`` and
+        ``confirm_every_cancel_accepted``, not raised."""
+        ...
+
+    def confirm_cancel_refused(self, reason: CancelRefusal) -> None: ...
+
+    def confirm_every_cancel_accepted(self) -> None:
+        """The scenario cancelled the run at least once, and no cancel was refused."""
+        ...
+
+    def confirm_results_readable(self) -> None:
+        """Waits until the run ends."""
+        ...
+
+    def confirm_every_run_succeeded(self) -> None:
+        """Waits until every run of the scenario ends."""
+        ...
+
+    def confirm_log_contains(self, text: str) -> None:
+        """Waits until the run ends. A line the solver wrote to the run's log holds
+        ``text``."""
+        ...
+
+    def confirm_method_available(self, project: str, network: str, method: str) -> None:
+        """``method`` can run on the network's latest version."""
+        ...
+
+    def confirm_method_unavailable(
+        self, project: str, network: str, method: str, precondition: str
+    ) -> None:
+        """``method`` cannot run on the network's latest version, which does not meet
+        ``precondition``, as ``has_results``."""
+        ...
 
     def cancel_first(self) -> None:
         """Cancels the first run the scenario submitted."""
@@ -1108,6 +1247,38 @@ class RunDriver(Protocol):
     def confirm_measure_sums_to_total(
         self, measure: str, component_type: str, component: str
     ) -> None: ...
+
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        """The measure of the components ``filters`` keeps, summed by ``group_by``, has
+        exactly the groups of ``groups``, each with its total over the run. A key of
+        ``filters`` or ``group_by`` is ``component_type``, ``bus`` or ``carrier``."""
+        ...
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        """As ``confirm_measure_groups``, with each group's value at each snapshot."""
+        ...
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        """Asked for its values at each snapshot, every group of the measure holds its
+        total and none."""
+        ...
+
+    def confirm_results_name_run(self) -> None:
+        """Waits until the run ends. The network's current version names the run as the
+        source of its results."""
+        ...
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         """The derived value of ``expression``, worked out from the run, has one row:
