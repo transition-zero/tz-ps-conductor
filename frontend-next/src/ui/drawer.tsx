@@ -119,8 +119,11 @@ function DrawerSwipeHandle({
 function DrawerContent({
 	className,
 	children,
+	container,
 	...props
-}: DrawerPrimitive.Popup.Props) {
+}: DrawerPrimitive.Popup.Props & {
+	container?: DrawerPrimitive.Portal.Props["container"];
+}) {
 	const {
 		hasSnapPoints,
 		modal,
@@ -135,14 +138,17 @@ function DrawerContent({
 		swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
 	return (
-		<DrawerPortal data-slot="drawer-portal">
+		<DrawerPortal data-slot="drawer-portal" container={container}>
 			{modal === true && (
 				<DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
 			)}
 			<DrawerPrimitive.Viewport
 				data-slot="drawer-viewport"
 				data-modal={modal}
-				className="pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
+				className={cn(
+					"pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto",
+					container && "absolute z-20 overflow-hidden",
+				)}
 				onPointerDown={(event) => {
 					pressedViewport.current = event.target === event.currentTarget;
 				}}
@@ -178,6 +184,7 @@ function DrawerContent({
 						"data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:origin-top data-[swipe-direction=up]:[--closed-transform:translate3d(0,calc(-100%-var(--drawer-inset,0px)-2px),0)] data-[swipe-direction=up]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--stack-shrink)*var(--stack-height)))]",
 						"data-[swipe-direction=left]:start-0 data-[swipe-direction=left]:origin-start data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)] data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
 						"data-[swipe-direction=right]:end-0 data-[swipe-direction=right]:origin-end data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
+						container && "absolute [--drawer-inset:0.75rem]",
 						className,
 					)}
 					{...props}

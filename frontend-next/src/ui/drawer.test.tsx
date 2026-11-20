@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { Drawer, DrawerContent, DrawerTitle } from "@/ui/drawer";
 
@@ -104,4 +104,26 @@ test("a press on the scrim closes the drawer", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Details" })).toBeNull(),
 	);
+});
+
+test("a drawer given a container opens inside it, with no scrim", async () => {
+	// Arrange
+	const container = document.createElement("div");
+	document.body.append(container);
+	onTestFinished(() => container.remove());
+
+	// Act
+	renderWithQuery(
+		<Drawer open modal={false} swipeDirection="right">
+			<DrawerContent container={container}>
+				<DrawerTitle>Details</DrawerTitle>
+			</DrawerContent>
+		</Drawer>,
+	);
+
+	// Assert
+	expect(container).toContainElement(
+		await screen.findByRole("dialog", { name: "Details" }),
+	);
+	expect(document.querySelector("[data-slot=drawer-overlay]")).toBeNull();
 });

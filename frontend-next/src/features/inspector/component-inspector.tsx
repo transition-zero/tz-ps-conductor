@@ -10,7 +10,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
-import { createPortal } from "react-dom";
 import {
 	type InspectorTarget,
 	useInspector,
@@ -22,6 +21,7 @@ import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
+import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { ChevronUpIcon, XIcon } from "@/ui/icons";
 import {
@@ -108,13 +108,36 @@ function rowsOf(
 
 export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
-	if (target === null) return null;
-	return createPortal(
-		<ComponentInspectorPanel
-			key={`${target.type}/${target.component}`}
-			target={target}
-		/>,
-		target.container,
+	const shown = useInspector((state) => state.shown);
+	const closed = useInspector((state) => state.closed);
+	return (
+		<Drawer
+			open={target !== null}
+			modal={false}
+			disablePointerDismissal
+			swipeDirection="right"
+			onOpenChange={(next, { reason }) => {
+				if (!next && reason === "swipe") target?.onClose();
+			}}
+			onOpenChangeComplete={(open) => {
+				if (!open) closed();
+			}}
+		>
+			{shown && (
+				<DrawerContent
+					container={shown.container}
+					role="presentation"
+					initialFocus={false}
+					finalFocus={false}
+					className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
+				>
+					<ComponentInspectorPanel
+						key={`${shown.type}/${shown.component}`}
+						target={shown}
+					/>
+				</DrawerContent>
+			)}
+		</Drawer>
 	);
 }
 
@@ -301,7 +324,7 @@ export function ComponentInspectorPanel({
 				event.stopPropagation();
 				target.onClose();
 			}}
-			className="absolute inset-y-3 end-3 z-20 flex w-90 flex-col @max-sm:start-3 @max-sm:w-auto overflow-hidden rounded-xl border bg-card shadow-float outline-none"
+			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
 			<div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
 				<div className="flex min-w-0 items-center gap-2">
