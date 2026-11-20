@@ -177,6 +177,13 @@ These are the states and behaviours the design does not draw, or draws different
   - **Tiles fail:** after the style or its tiles fail, the network draws on a plain background with a "Map tiles didn't load · Retry" pill.
   - **No WebGL2:** a device that cannot draw the map shows its own message, with no Retry.
 - **Zoom limits:** manual zoom is capped at 14. The design allows 22.
+- **The filter keeps a click inside it:** a map click on a component inside the bus filter keeps the filter, and one outside clears it.
+- **Hover highlights:** hovering a bus or bubble rings it, and hovering a line, link or transformer draws it in the selection colour, lighter than a selection.
+- **Marker halos follow their fill:** a dark fill takes a light halo and a light one a dark halo, so a carrier's colour reads on either basemap. The type colours take their own dark-mode values.
+- **A field held as a time series** shows a "Time series" badge in the inspector instead of its static value.
+- **Buses at one spot:** each bus in the list opens a submenu with that bus's actions.
+- **Show in table from Map view** opens the Buses tab with that bus's row highlighted.
+- **On a pane narrower than 384 px,** the zoom controls hide while the inspector is open.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
 
 ## Coordinates
