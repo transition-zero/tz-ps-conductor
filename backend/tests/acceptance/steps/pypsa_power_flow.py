@@ -37,6 +37,6 @@ def _confirm_only_warning(dsl: Dsl, warning: str, detail: str) -> None:
     dsl.run.confirm_only_warning(warning, detail)
 
 
-@then(parsers.re(r"the run fails as (?P<reason>a solver error): (?P<detail>.+)"))
+@then(parsers.re(r"the run fails as (?P<reason>a solver error|invalid): (?P<detail>.+)"))
 def _confirm_failed_with(dsl: Dsl, reason: str, detail: str) -> None:
     dsl.run.confirm_failed(reason, detail)

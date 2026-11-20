@@ -6,6 +6,7 @@ from tests.acceptance.steps.calliope_components import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_constraints import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_file_imports import *  # noqa: F401, F403
 from tests.acceptance.steps.calliope_measures import *  # noqa: F401, F403
+from tests.acceptance.steps.calliope_solve import *  # noqa: F401, F403
 from tests.acceptance.steps.capabilities import *  # noqa: F401, F403
 from tests.acceptance.steps.component_change_sets import *  # noqa: F401, F403
 from tests.acceptance.steps.component_handles import *  # noqa: F401, F403
@@ -41,6 +42,7 @@ from tests.acceptance.steps.network_version_restores import *  # noqa: F401, F40
 from tests.acceptance.steps.network_versions import *  # noqa: F401, F403
 from tests.acceptance.steps.output_series_reads import *  # noqa: F401, F403
 from tests.acceptance.steps.piecewise_curves import *  # noqa: F401, F403
+from tests.acceptance.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_fix_methods import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.acceptance.steps.pypsa_snapshot_weighting_import import *  # noqa: F401, F403

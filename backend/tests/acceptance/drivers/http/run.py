@@ -37,11 +37,16 @@ from tests.acceptance.drivers.interfaces import (
 from tests.acceptance.drivers.run_logs import confirm_log_line_count, confirm_log_read_whole
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
+    confirm_counts_kept,
     confirm_delay,
+    confirm_differ,
+    confirm_exceeds,
     confirm_groups,
     confirm_idle_snapshots,
     confirm_no_values_per_snapshot,
+    confirm_node_labels,
     confirm_not_share,
+    confirm_number,
     confirm_share,
     confirm_sums_to_total,
     confirm_values,
@@ -53,8 +58,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.acceptance.drivers.interfaces import (
+        CellDimension,
+        ConstraintNumbers,
+        ConstraintRow,
         DerivedValueCells,
         DerivedValueEntry,
+        GlobalConstraintNumbers,
         SeriesKey,
         VersionFinding,
     )
@@ -412,6 +421,72 @@ class HttpRunDriver(HttpDriver):
 
     def confirm_constraint_without_cells(self, name: str) -> None:
         constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        constraint_results.confirm_numbers(self._get_results()["constraints"], constraints)
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        constraint_results.confirm_numbers(self._get_results()["global_constraints"], constraints)
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        constraint_results.confirm_cells(self._find_constraint(name), dimensions, rows)
+
+    def confirm_saved_version_invalid(self) -> None:
+        run = self._get_run()
+        version_id = run["output_version_id"]
+        if version_id is None:
+            raise AssertionError(f"expected run {run['id']!r} to save a version, found none")
+        response = self._send("GET", self._network_path, params={"version": version_id})
+        expect(response, httpx.codes.OK)
+        saved = response.json()
+        if (saved["status"], saved["metadata"]) != ("invalid", {}):
+            raise AssertionError(
+                f"expected the version the run saved to be invalid, with no metadata, found "
+                f"{saved['status']!r} with {saved['metadata']}"
+            )
+
+    def confirm_network_output(self, attribute: str) -> None:
+        saved = self._read_version(self._get_run()["output_version_id"])
+        confirm_number(f"the whole network's {attribute!r}", saved["metadata"].get(attribute))
+
+    def confirm_no_component_added(self) -> None:
+        run = self._get_run()
+        read = self._read_version(run["network"]["version_id"])
+        saved = self._read_version(run["output_version_id"])
+        confirm_counts_kept(read["component_counts"], saved["component_counts"])
+
+    def confirm_outputs_differ(
+        self, component_type: str, name: str, first: str, second: str
+    ) -> None:
+        confirm_differ(
+            f"{first!r} and {second!r} of {component_type} {name!r}",
+            self._read_series(component_type, name, first),
+            self._read_series(component_type, name, second),
+        )
+
+    def confirm_output_nodes(self, component_type: str, name: str, nodes: frozenset[str]) -> None:
+        outputs = self._get_results()["outputs"].get(self._get_url_token(component_type), {})
+        attributes = [attribute for attribute, held in outputs.items() if name in held]
+        confirm_node_labels(f"{component_type} {name!r}", attributes, nodes)
+
+    def confirm_output_exceeds(
+        self, component_type: str, name: str, attribute: str, floor: float
+    ) -> None:
+        confirm_exceeds(
+            f"{attribute!r} of {component_type} {name!r}",
+            self._read_series(component_type, name, attribute),
+            floor,
+        )
+
+    def _read_version(self, version_id: str | None) -> dict[str, Any]:
+        if version_id is None:
+            raise AssertionError("expected the run to name a version, found none")
+        response = self._send("GET", self._network_path, params={"version": version_id})
+        expect(response, httpx.codes.OK)
+        held: dict[str, Any] = response.json()
+        return held
 
     def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
         return constraint_results.find_constraint(self._get_results()["constraints"], name)
@@ -786,6 +861,8 @@ class HttpRunDriver(HttpDriver):
     def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
         outputs = self._get_results()["outputs"]
         values = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(name)
+        if isinstance(values, int | float):
+            return [float(values)]
         if not isinstance(values, list):
             raise AssertionError(
                 f"expected {component_type} {name!r} to report a series of {attribute!r}, "

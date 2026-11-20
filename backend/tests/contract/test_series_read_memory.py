@@ -21,7 +21,7 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import OBJECTIVE, ComponentModel, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_ports import ObjectStore
 
-from tests.steps.api_client import build_client
+from tests.support.api_client import build_client
 from tests.support.solved_versions import write_solved_version
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import build_object_store, get_warehouse

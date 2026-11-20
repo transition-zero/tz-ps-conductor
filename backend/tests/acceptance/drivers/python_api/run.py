@@ -13,6 +13,7 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
     RESULTS_RUN_ID,
+    ComponentKey,
     DerivedValue,
     FailureReason,
     JobStatus,
@@ -69,11 +70,16 @@ from tests.acceptance.drivers.python_api.network import describe_calculated
 from tests.acceptance.drivers.run_logs import confirm_log_line_count, confirm_log_read_whole
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
+    confirm_counts_kept,
     confirm_delay,
+    confirm_differ,
+    confirm_exceeds,
     confirm_groups,
     confirm_idle_snapshots,
     confirm_no_values_per_snapshot,
+    confirm_node_labels,
     confirm_not_share,
+    confirm_number,
     confirm_share,
     confirm_sums_to_total,
     confirm_values,
@@ -101,8 +107,12 @@ if TYPE_CHECKING:
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import (
+        CellDimension,
+        ConstraintNumbers,
+        ConstraintRow,
         DerivedValueCells,
         DerivedValueEntry,
+        GlobalConstraintNumbers,
         SeriesKey,
         VersionFinding,
     )
@@ -501,6 +511,75 @@ class PythonRunDriver:
 
     def confirm_constraint_without_cells(self, name: str) -> None:
         constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        held = self._get_run().get_result().constraints
+        constraint_results.confirm_numbers(
+            [result.model_dump(mode="json") for result in held], constraints
+        )
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        held = self._get_run().get_result().global_constraints
+        constraint_results.confirm_numbers(
+            [result.model_dump(mode="json") for result in held], constraints
+        )
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        constraint_results.confirm_cells(self._find_constraint(name), dimensions, rows)
+
+    def confirm_saved_version_invalid(self) -> None:
+        run = self._get_run()
+        version_id = run.runner.get_run(run.run_id).output_version_id
+        if version_id is None:
+            raise AssertionError(f"expected run {run.run_id!r} to save a version, found none")
+        saved = self._get_project().get_network_record(self._network, version_id=version_id)
+        if saved.version.status is not NetworkStatus.INVALID or saved.metadata:
+            raise AssertionError(
+                f"expected the version the run saved to be invalid, with no metadata, found "
+                f"{saved.version.status} with {saved.metadata}"
+            )
+
+    def confirm_network_output(self, attribute: str) -> None:
+        saved, _ = self._read_run_versions()
+        record = self._get_project().get_network_record(self._network, version_id=saved)
+        described = f"the whole network's {attribute!r}"
+        confirm_number(described, record.metadata.get(attribute))
+        confirm_number(f"{described} of the run", self._get_run().get_result().attribute(attribute))
+
+    def confirm_no_component_added(self) -> None:
+        saved, solved = self._read_run_versions()
+        project = self._get_project()
+        confirm_counts_kept(
+            project.get_network_record(self._network, version_id=solved).component_counts,
+            project.get_network_record(self._network, version_id=saved).component_counts,
+        )
+
+    def confirm_outputs_differ(
+        self, component_type: str, name: str, first: str, second: str
+    ) -> None:
+        solved = self._get_solved()
+        confirm_differ(
+            f"{first!r} and {second!r} of {component_type} {name!r}",
+            _read_series(solved, component_type, name, first),
+            _read_series(solved, component_type, name, second),
+        )
+
+    def confirm_output_nodes(self, component_type: str, name: str, nodes: frozenset[str]) -> None:
+        held = self._get_run().get_result().result_parameters
+        outputs = held.get(ComponentKey(name=name, component_type=component_type), ())
+        attributes = [parameter.attribute for parameter in outputs]
+        confirm_node_labels(f"{component_type} {name!r}", attributes, nodes)
+
+    def confirm_output_exceeds(
+        self, component_type: str, name: str, attribute: str, floor: float
+    ) -> None:
+        confirm_exceeds(
+            f"{attribute!r} of {component_type} {name!r}",
+            _read_series(self._get_solved(), component_type, name, attribute),
+            floor,
+        )
 
     def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
         """In the shape the results route answers, so both drivers check one shape."""
@@ -1026,7 +1105,12 @@ def _has_ended(run: SolveRun) -> bool:
 
 def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:
     component = network.find_component(component_type, name)
-    values = None if component is None else getattr(component, attribute)
+    values = None if component is None else getattr(component, attribute, None)
+    if values is None and component is not None:
+        # A solve writes an output the model declares no field for, such as p_nom_opt, as a
+        # parameter.
+        parameter = component.find_parameter(attribute)
+        values = None if parameter is None else parameter.values
     if values is None:
         raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
     return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]

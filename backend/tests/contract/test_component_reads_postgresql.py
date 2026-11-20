@@ -6,7 +6,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401  Registers the framework the network is built on.
 from tz_ps_datawarehouse import WarehouseKind
 
-from tests.steps.api_client import build_client_on, get, network_url
+from tests.support.api_client import build_client_on, get, network_url
 from tz_ps_composer import Network, Project
 
 _TIMESTEP_COUNT = 600

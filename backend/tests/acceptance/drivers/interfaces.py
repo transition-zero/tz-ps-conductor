@@ -199,6 +199,34 @@ class DerivedValueCells:
     rows: Mapping[str | None, Sequence[float]]
 
 
+@dataclass(frozen=True)
+class ConstraintNumbers:
+    """A single-row constraint's result. None for a number the result holds none of."""
+
+    name: str
+    value: float | None
+    slack: float | None
+    dual: float | None
+    binding: bool
+
+
+@dataclass(frozen=True)
+class GlobalConstraintNumbers(ConstraintNumbers):
+    is_applied: bool
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class ConstraintRow:
+    """One row of a constraint's result by cell. ``component`` is its type and name, or None
+    where the constraint has no component dimension. ``values`` holds its value at each
+    snapshot, None for a gap, or is None where the constraint does not keep time."""
+
+    component: tuple[str, str] | None
+    total: float
+    values: tuple[float | None, ...] | None
+
+
 PreviewMode = Literal["derived", "constraint"]
 """What a preview reads as: a derived value reads inputs and outputs, a constraint inputs
 only."""
@@ -1564,6 +1592,56 @@ class RunDriver(Protocol):
         ...
 
     def confirm_constraint_without_cells(self, name: str) -> None: ...
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        """Waits until the run ends. The run reports exactly ``constraints``, in order."""
+        ...
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        """Waits until the run ends. The run reports exactly ``constraints``, in order."""
+        ...
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        """Waits until the run ends. Each of the constraint's ``value``, ``slack``, ``dual``
+        and ``binding`` is by cell over ``dimensions``, and holds only the row ``rows``
+        gives it."""
+        ...
+
+    def confirm_saved_version_invalid(self) -> None:
+        """Waits until the run ends. The version the run saved is invalid and holds no
+        metadata."""
+        ...
+
+    def confirm_network_output(self, attribute: str) -> None:
+        """Waits until the run ends. The version the run saved holds ``attribute`` as a
+        finite number, an output of the whole network rather than of a component."""
+        ...
+
+    def confirm_no_component_added(self) -> None:
+        """Waits until the run ends. The version the run saved holds as many components of
+        each type as the version it read."""
+        ...
+
+    def confirm_outputs_differ(
+        self, component_type: str, name: str, first: str, second: str
+    ) -> None:
+        """Waits until the run ends. The run reports both outputs of the component, with
+        different values."""
+        ...
+
+    def confirm_output_nodes(self, component_type: str, name: str, nodes: frozenset[str]) -> None:
+        """Waits until the run ends. The ``nodes=`` labels of the component's outputs are
+        exactly ``nodes``."""
+        ...
+
+    def confirm_output_exceeds(
+        self, component_type: str, name: str, attribute: str, floor: float
+    ) -> None:
+        """Waits until the run ends. The output holds a value above ``floor`` in at least
+        one snapshot."""
+        ...
 
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""

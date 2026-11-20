@@ -24,7 +24,7 @@ from tz_ps_models import (
 )
 from tz_ps_testing.paths import REPOSITORY
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     JSON_MEDIA_TYPE,
     add_components,
     build_client,

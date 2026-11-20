@@ -7,7 +7,7 @@ import pytest
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel
 from tz_ps_models.errors import Inconsistency
 
-from tests.steps.api_client import build_client, create_network, create_project, get, network_url
+from tests.support.api_client import build_client, create_network, create_project, get, network_url
 from tests.support.stub_frameworks import DeclaringFramework, install_framework
 
 _FRAMEWORK = "rule-fw"

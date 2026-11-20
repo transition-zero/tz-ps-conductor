@@ -46,7 +46,7 @@ VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
 PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
-SCENARIOS_MODULE = "test_features.py"
+SCENARIOS = Path(__file__).resolve().parent / "acceptance"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -96,8 +96,9 @@ def _deselect_the_unversioned_examples(config: pytest.Config, items: list[pytest
 
 def _is_an_unversioned_example(item: pytest.Item) -> bool:
     callspec = getattr(item, "callspec", None)
-    example = callspec.params.get("_pytest_bdd_example", {}) if callspec else {}
-    return bool(example.get("backend") == "unversioned")
+    params = callspec.params if callspec else {}
+    example = params.get("_pytest_bdd_example", {})
+    return "unversioned" in (example.get("backend"), params.get("backend"))
 
 
 def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
@@ -109,7 +110,8 @@ def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pyte
 
 def _collects_every_scenario(config: pytest.Config) -> bool:
     is_narrowed = bool(config.option.keyword or config.option.markexpr)
-    return not is_narrowed and any(Path(arg).name == SCENARIOS_MODULE for arg in config.args)
+    named = {Path(arg).resolve() for arg in config.args}
+    return not is_narrowed and bool(named & {SCENARIOS, SCENARIOS / "test_features.py"})
 
 
 @pytest.fixture(autouse=True)

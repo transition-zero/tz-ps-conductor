@@ -126,6 +126,16 @@ class ComponentDsl:
         attributes = {**_build_defaults(held_type, name), **parse_holdings(holdings)}
         self._driver.has_component(*self._network, held_type, name, attributes)
 
+    def has_capacity_limit(self, name: str, carrier: str, limit: float) -> None:
+        """A GlobalConstraint holding the capacity built of ``carrier`` at most ``limit``."""
+        attributes = {
+            "type": "tech_capacity_expansion_limit",
+            "carrier_attribute": carrier,
+            "sense": "<=",
+            "constant": limit,
+        }
+        self._driver.has_component(*self._network, "GlobalConstraint", name, attributes)
+
     def has_transmission_tech(self, name: str, link_from: str, link_to: str) -> None:
         attributes = {"base_tech": _TRANSMISSION, "link_from": link_from, "link_to": link_to}
         self._driver.has_component(*self._network, "Tech", name, attributes)

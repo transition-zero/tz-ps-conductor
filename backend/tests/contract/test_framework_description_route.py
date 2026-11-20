@@ -16,7 +16,7 @@ from tz_ps_models import (
     StandardType,
 )
 
-from tests.steps.api_client import build_client
+from tests.support.api_client import build_client
 from tests.support.stub_frameworks import (
     DeclaringFramework,
     build_parameter_type,
