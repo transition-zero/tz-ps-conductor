@@ -77,6 +77,23 @@ export const isColumnGroup = <TRow>(
 export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
 	column.colId ?? String(column.field);
 
+// Gives a column with neither `colId` nor `field` an id of its own, so the grid and
+// the wrapper's lookups by id name it alike; the grid would otherwise number it.
+export function withColumnIds<TRow>(
+	columns: readonly DataGridColumnOrGroup<TRow>[],
+): DataGridColumnOrGroup<TRow>[] {
+	let unnamed = 0;
+	const named = (column: DataGridColumn<TRow>): DataGridColumn<TRow> =>
+		column.colId !== undefined || column.field !== undefined
+			? column
+			: { ...column, colId: `column-${unnamed++}` };
+	return columns.map((column) =>
+		isColumnGroup(column)
+			? { ...column, children: column.children.map(named) }
+			: named(column),
+	);
+}
+
 export function leafColumns<TRow>(
 	columns: readonly DataGridColumnOrGroup<TRow>[],
 ): DataGridColumn<TRow>[] {

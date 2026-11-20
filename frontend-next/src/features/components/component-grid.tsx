@@ -1,4 +1,5 @@
 import type { I18n } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
@@ -164,14 +165,10 @@ export function ComponentGrid({
 		const words: Words = {
 			yes: t`True`,
 			no: t`False`,
-			series: (steps) => {
-				const count = i18n.number(steps);
-				return t`Series · ${count} steps`;
-			},
-			curve: (points) => {
-				const count = i18n.number(points);
-				return t`Curve · ${count} points`;
-			},
+			series: (steps) =>
+				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			curve: (points) =>
+				plural(points, { one: "Curve · # point", other: "Curve · # points" }),
 		};
 		const shown = (field: FieldDescription, row: ComponentBody | undefined) =>
 			row === undefined

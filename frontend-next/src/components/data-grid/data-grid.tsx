@@ -25,6 +25,7 @@ import {
 	type DataGridColumnOrGroup,
 	leafColumns,
 	toColDefs,
+	withColumnIds,
 } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
@@ -89,6 +90,9 @@ interface DataGridProps<TRow> {
 	ref?: Ref<DataGridHandle>;
 }
 
+// AG Grid's own width for a column that sets none, which Reset column widths restores.
+const DEFAULT_WIDTH = 200;
+
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
@@ -121,6 +125,7 @@ export function DataGrid<TRow>({
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
+	const identified = useMemo(() => withColumnIds(columns), [columns]);
 	const grid = useRef<AgGridReact<TRow>>(null);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -137,7 +142,7 @@ export function DataGrid<TRow>({
 		},
 		exportCsv: ({ fileName, allColumns }) => {
 			const api = grid.current?.api;
-			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
+			if (api) exportCsv(api, leafColumns(identified), fileName, allColumns);
 		},
 		resetColumnWidths: () => {
 			if (fitContent) {
@@ -145,12 +150,10 @@ export function DataGrid<TRow>({
 				return;
 			}
 			grid.current?.api?.applyColumnState({
-				state: leafColumns(columns).flatMap((column) => {
-					const width = column.initialWidth ?? column.width;
-					return width === undefined
-						? []
-						: [{ colId: columnId(column), width }];
-				}),
+				state: leafColumns(identified).map((column) => ({
+					colId: columnId(column),
+					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
+				})),
 			});
 		},
 	}));
@@ -185,7 +188,7 @@ export function DataGrid<TRow>({
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			toColDefs(columns, edition, (def) => {
+			toColDefs(identified, edition, (def) => {
 				return controlled
 					? {
 							...def,
@@ -198,7 +201,7 @@ export function DataGrid<TRow>({
 						}
 					: def;
 			}),
-		[columns, edition, controlled, sortOnClient, sortColId, sortDirection],
+		[identified, edition, controlled, sortOnClient, sortColId, sortDirection],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),

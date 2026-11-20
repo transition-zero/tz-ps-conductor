@@ -88,7 +88,7 @@ export function ColumnChooser({
 			<PopoverContent
 				align="end"
 				aria-labelledby={title}
-				className="w-80 gap-1.5 rounded-2xl p-2"
+				className="max-h-(--available-height) w-80 gap-1.5 rounded-2xl p-2"
 			>
 				<div className="flex items-baseline justify-between px-2.5 pt-1.5 pb-1">
 					<span id={title} className="text-base font-semibold">
@@ -111,7 +111,7 @@ export function ColumnChooser({
 						aria-label={t`Search columns`}
 					/>
 				</InputGroup>
-				<ScrollArea viewportClassName="max-h-105">
+				<ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-105">
 					{/* The popover's width, so a long label truncates rather than widening the list. */}
 					<div className="w-76">
 						{groups.length === 0 && (
