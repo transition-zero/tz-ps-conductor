@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { useAppForm } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import {
 	FieldControl,
 	FieldMessage,
@@ -30,7 +31,6 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import { Textarea } from "#/ui/components/textarea";
 import {
 	COPY_FIELDS,
 	type CopyField,
@@ -266,7 +266,7 @@ function SaveAsNetworkForm({
 									Description
 								</FieldLabel>
 								<FieldControl error={message} place="top-end">
-									<Textarea
+									<DescriptionTextarea
 										id="save-as-description"
 										value={field.state.value}
 										onBlur={field.handleBlur}

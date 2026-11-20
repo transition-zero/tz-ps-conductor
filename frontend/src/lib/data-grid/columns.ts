@@ -167,18 +167,30 @@ export function toColDef<TRow>(
 						if (!(target instanceof Element)) {
 							return false;
 						}
-						const isInControl = target.closest("a, button") !== null;
-						if (!isInControl && target.querySelector("a, button") === null) {
+						const control = target.closest("a, button");
+						const headerCell = target.closest<HTMLElement>(".ag-header-cell");
+						const controls = [
+							...(headerCell?.querySelectorAll("a, button") ?? []),
+						];
+						if (controls.length === 0) {
 							return false;
 						}
 						if (event.key === "Enter") {
-							return isInControl;
+							return control !== null;
 						}
-						if (event.key !== "Tab" || isInControl !== event.shiftKey) {
+						if (event.key !== "Tab") {
 							return false;
 						}
-						if (isInControl) {
-							target.closest<HTMLElement>(".ag-header-cell")?.focus();
+						if (control === null) {
+							return !event.shiftKey;
+						}
+						const at = controls.indexOf(control) + (event.shiftKey ? -1 : 1);
+						if (at === controls.length) {
+							return false;
+						}
+						// The browser's own Shift+Tab from the first control would leave the grid.
+						if (at < 0) {
+							headerCell?.focus();
 							event.preventDefault();
 						}
 						return true;

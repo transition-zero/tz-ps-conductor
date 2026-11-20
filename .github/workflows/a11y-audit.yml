@@ -59,6 +59,10 @@ jobs:
         run: make bundle
 
       - name: Start the app
+        # TZ_PS_CONDUCTOR_SEED off: a seeded demo project would add its pages to the crawl
+        # from /projects, and so to what the audit reports.
+        env:
+          TZ_PS_CONDUCTOR_SEED: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/servers"
           cd backend

@@ -20,7 +20,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind, find_measure
+from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -57,6 +57,7 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
@@ -1052,6 +1053,7 @@ class NetworkExport(BaseModel):
     framework: str
     format: str
     file_name: str
+    has_file: bool
     submitted_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None

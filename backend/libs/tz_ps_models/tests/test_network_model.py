@@ -8,10 +8,10 @@ from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
 from tz_ps_models.component_bodies import serialize_write_bodies
 from tz_ps_models.errors import Inconsistency, MalformedParameterError
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import (
