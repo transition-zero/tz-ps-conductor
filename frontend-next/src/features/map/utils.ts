@@ -4,6 +4,7 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
+import KDBush from "kdbush";
 import Supercluster from "supercluster";
 import {
 	ARROW_PX,
@@ -457,13 +458,18 @@ export function drawZoom(
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
 ) {
-	const level = Math.floor(zoom);
-
 	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
+	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
+	let maxMw = 0;
+	let maxBuses = 0;
+	for (const { properties } of points)
+		if ("cluster" in properties) {
+			maxMw = Math.max(maxMw, properties.mw);
+			maxBuses = Math.max(maxBuses, properties.buses);
+		}
 	const bubbles: Feature<Point, Bubble>[] = [];
-	const mws: number[] = [];
-	for (const point of index?.getClusters([-180, -90, 180, 90], level) ?? []) {
+	for (const point of points) {
 		const { properties } = point;
 		if (!("cluster" in properties) || index === null) continue;
 		const at = point.geometry.coordinates as Position;
@@ -473,7 +479,6 @@ export function drawZoom(
 			Number.POSITIVE_INFINITY,
 		))
 			gathered.set(leaf.properties.id, end);
-		mws.push(properties.mw);
 		bubbles.push(
 			feature(
 				{ type: "Point", coordinates: at },
@@ -481,57 +486,35 @@ export function drawZoom(
 					id: properties.cluster_id,
 					buses: properties.buses,
 					label: network.format.count(properties.buses),
-					size: 0,
+					size:
+						BUBBLE_PX.min +
+						(BUBBLE_PX.max - BUBBLE_PX.min) *
+							Math.sqrt(
+								maxMw > 0 ? properties.mw / maxMw : properties.buses / maxBuses,
+							),
 					expansion: index.getClusterExpansionZoom(properties.cluster_id),
 				},
 			),
 		);
 	}
-	let maxMw = 0;
-	let maxBuses = 0;
-	bubbles.forEach(({ properties }, i) => {
-		maxMw = Math.max(maxMw, mws[i] ?? 0);
-		maxBuses = Math.max(maxBuses, properties.buses);
-	});
-	bubbles.forEach(({ properties }, i) => {
-		const share =
-			maxMw > 0 ? (mws[i] ?? 0) / maxMw : properties.buses / maxBuses;
-		properties.size =
-			BUBBLE_PX.min + (BUBBLE_PX.max - BUBBLE_PX.min) * Math.sqrt(share);
-	});
 
 	// 2. Lone spots, in full when nothing else is within FULL_SPACING_PX on screen
 	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
-	const scale = (512 * 2 ** level) / (2 * Math.PI);
+	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
 	const pixels = (at: Position): Position => {
 		const [x, y] = project(at);
 		return [x * scale, y * scale];
 	};
-	const cellOf = ([x, y]: Position) =>
-		[Math.floor(x / FULL_SPACING_PX), Math.floor(y / FULL_SPACING_PX)] as const;
 	const lonePixels = lone.map((spot) => pixels(spot.at));
-	const cells = new Map<string, Position[]>();
-	for (const at of [
+	const near = new KDBush(lonePixels.length + bubbles.length);
+	for (const [x, y] of [
 		...lonePixels,
 		...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
-	]) {
-		const key = cellOf(at).join(",");
-		const cell = cells.get(key);
-		if (cell) cell.push(at);
-		else cells.set(key, [at]);
-	}
-	const crowded = (at: Position) => {
-		const [cx, cy] = cellOf(at);
-		for (let dx = -1; dx <= 1; dx += 1)
-			for (let dy = -1; dy <= 1; dy += 1)
-				for (const other of cells.get(`${cx + dx},${cy + dy}`) ?? [])
-					if (
-						other !== at &&
-						Math.hypot(other[0] - at[0], other[1] - at[1]) < FULL_SPACING_PX
-					)
-						return true;
-		return false;
-	};
+	])
+		near.add(x, y);
+	near.finish();
+	const crowded = ([x, y]: Position) =>
+		near.within(x, y, FULL_SPACING_PX).length > 1;
 	const full = new Set(
 		lone
 			.filter((_, i) => index === null || !crowded(lonePixels[i] ?? [0, 0]))
