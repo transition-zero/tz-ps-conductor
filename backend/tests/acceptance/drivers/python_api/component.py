@@ -17,14 +17,14 @@ from tests.acceptance.drivers.attribute_refusals import is_attribute_refusal
 from tests.acceptance.drivers.interfaces import ComponentEdit
 from tests.acceptance.drivers.python_api.project import get_project
 from tests.acceptance.drivers.write_warnings import FoundWarning, confirm_warned
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     Network,
 )
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tz_ps_models import ComponentKey, ComponentModel, Referrer, VersionId

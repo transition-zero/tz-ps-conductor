@@ -1,4 +1,4 @@
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 
 type Value = WorkflowValue | undefined;
 

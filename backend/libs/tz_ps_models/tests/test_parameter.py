@@ -6,13 +6,13 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel
 from tz_ps_models.errors import (
     BreakpointOrderError,
     MalformedParameterError,
     UnknownFrameworkError,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType

@@ -5,14 +5,14 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { MeasureQuery } from "@tz-ps-composer/sdk/generated/model/measureQuery";
-import type { MeasureValues } from "@tz-ps-composer/sdk/generated/model/measureValues";
-import type { RunMeasures as Measures } from "@tz-ps-composer/sdk/generated/model/runMeasures";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { MeasureQuery } from "@tz-ps-conductor/sdk/generated/model/measureQuery";
+import type { MeasureValues } from "@tz-ps-conductor/sdk/generated/model/measureValues";
+import type { RunMeasures as Measures } from "@tz-ps-conductor/sdk/generated/model/runMeasures";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	getQueryRunMeasuresMutationKey,
 	queryRunMeasures,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useMemo, useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { readProblem } from "#/features/forms/problem";

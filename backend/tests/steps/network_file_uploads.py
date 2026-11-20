@@ -30,9 +30,9 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Network, NetworkImports, Project
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Network, NetworkImports, Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_executor,
@@ -192,6 +192,13 @@ def _build_with_constraints(constraints: object) -> pypsa.Network:
     return network
 
 
+def _build_with_both_meta_keys() -> pypsa.Network:
+    network = _build_two_generators()
+    network.meta["conductor"] = {"constraints": [_CAP]}
+    network.meta["composer"] = {"constraints": [_SHARE]}
+    return network
+
+
 def _build_with_composer_list() -> pypsa.Network:
     network = _build_two_generators()
     network.meta["composer"] = [_CAP]
@@ -200,6 +207,7 @@ def _build_with_composer_list() -> pypsa.Network:
 
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
+    "constraints-under-both-keys.nc": _build_with_both_meta_keys,
     "null-constraints.nc": lambda: _build_with_constraints(None),
     "composer-not-an-object.nc": _build_with_composer_list,
     "constraints-repeated-in-case.nc": lambda: _build_with_constraints(

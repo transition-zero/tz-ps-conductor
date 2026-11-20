@@ -7,8 +7,8 @@ from uuid import uuid4
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
     get_workflow_run_executor,

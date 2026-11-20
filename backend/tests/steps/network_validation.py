@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import pytest
 from pytest_bdd import when
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 class _RecordingRunner:

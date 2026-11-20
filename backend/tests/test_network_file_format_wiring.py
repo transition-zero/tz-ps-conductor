@@ -1,4 +1,4 @@
-"""Which package advertises each network file format, and how the composer finds a reader."""
+"""Which package advertises each network file format, and how the conductor finds a reader."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from tz_ps_ports import (
 )
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import get_network_file_formats
-from tz_ps_composer.network_file_formats import (
+from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.network_file_formats import (
     discover_network_file_formats,
     get_network_file_reader,
 )
@@ -63,7 +63,7 @@ def test_the_discovery_imports_neither_framework_library() -> None:
     code = textwrap.dedent(
         """
         import sys
-        from tz_ps_composer.network_file_formats import discover_network_file_formats
+        from tz_ps_conductor.network_file_formats import discover_network_file_formats
 
         assert discover_network_file_formats()
         imported = sorted(name for name in ("pypsa", "calliope") if name in sys.modules)
@@ -202,7 +202,7 @@ def test_a_class_that_is_not_a_usable_format_is_logged_and_left_out(
 ) -> None:
     _advertise(monkeypatch, advertised)
 
-    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.network_file_formats"):
+    with caplog.at_level(logging.ERROR, logger="tz_ps_conductor.network_file_formats"):
         formats = [found.format for found in discover_network_file_formats()]
 
     assert advertised.name not in formats
@@ -232,8 +232,8 @@ class TestTheFrameworkObjectIsTheOneUsed:
     def test_the_supplied_framework_does_the_import(self) -> None:
         import tz_ps_solver_pypsa  # noqa: F401  (registers the stock framework)
 
-        from tz_ps_composer.dependencies import discover_frameworks
-        from tz_ps_composer.network import Network
+        from tz_ps_conductor.dependencies import discover_frameworks
+        from tz_ps_conductor.network import Network
 
         discover_frameworks()
         fixture = Path(__file__).parent / "fixtures" / "written_by_an_old_pypsa.nc"

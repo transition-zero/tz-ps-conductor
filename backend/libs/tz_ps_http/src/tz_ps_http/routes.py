@@ -17,6 +17,7 @@ from collections.abc import (
 )
 from contextlib import AbstractContextManager, contextmanager
 from functools import partial
+from operator import attrgetter
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
@@ -128,7 +129,7 @@ from tz_ps_workflow.graph import (
     read_run_graph,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
@@ -149,25 +150,26 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.capabilities import Capabilities
-from tz_ps_composer.component_handle import build_value_shape_error
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
     get_export_executor,
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.measures_backfill import read_measure_status
-from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
-from tz_ps_composer.project import run_in_project
-from tz_ps_composer.release import get_release
-from tz_ps_composer.series_csv import WideSeriesCsv
-from tz_ps_composer.series_read import NetworkSeriesRead
-from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
-from tz_ps_composer.version_comparison import (
+from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
+from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.series_csv import WideSeriesCsv
+from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
@@ -372,6 +374,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 # so a "title" member would read as one.
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
+SearchQuery = Annotated[StorableText, Query()]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -408,6 +411,20 @@ def create_project(
     return _build_project_resource(project.record)
 
 
+def _build_project_name_key(project: schemas.Project) -> tuple[str, str]:
+    return project.name.casefold(), project.name
+
+
+_PROJECT_ORDERS: Final[dict[schemas.ProjectSort, tuple[Callable[[schemas.Project], Any], bool]]] = {
+    schemas.ProjectSort.NAME: (_build_project_name_key, False),
+    schemas.ProjectSort.NAME_DESCENDING: (_build_project_name_key, True),
+    schemas.ProjectSort.FEWEST_NETWORKS_FIRST: (attrgetter("network_count"), False),
+    schemas.ProjectSort.MOST_NETWORKS_FIRST: (attrgetter("network_count"), True),
+    schemas.ProjectSort.LAST_UPDATED_LAST: (attrgetter("last_updated_at"), False),
+    schemas.ProjectSort.LAST_UPDATED_FIRST: (attrgetter("last_updated_at"), True),
+}
+
+
 @router.get(
     "/projects",
     operation_id="list_projects",
@@ -421,16 +438,22 @@ def list_projects(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
+    search: str = "",
 ) -> schemas.ProjectPage:
-    by_name = sorted(
-        (_build_project_resource(record) for record in projects.list_project_records()),
-        key=lambda project: project.name,
+    needle = search.strip().casefold()
+    found = sorted(
+        (
+            project
+            for project in map(_build_project_resource, projects.list_project_records())
+            if needle in project.name.casefold()
+        ),
+        key=_build_project_name_key,
     )
-    if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
-        by_name.sort(key=lambda project: project.last_updated_at, reverse=True)
+    key, descending = _PROJECT_ORDERS[sort]
+    found.sort(key=key, reverse=descending)
     return schemas.ProjectPage(
-        items=by_name[offset : offset + limit],
-        total=len(by_name),
+        items=found[offset : offset + limit],
+        total=len(found),
         limit=limit,
         offset=offset,
     )
@@ -526,7 +549,7 @@ def create_network(
         network.timesteps = body.timesteps
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-        network.model.validate_constraints()
+        validate_constraints(network.model)
         owner.save_network(
             network, title="create network", description=_build_request_note(request)
         )
@@ -561,6 +584,10 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 
 _NETWORK_ORDERS = {
     schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.NAME_DESCENDING: NetworkOrder.NAME_DESCENDING,
+    schemas.NetworkSort.PROJECT: NetworkOrder.PROJECT,
+    schemas.NetworkSort.PROJECT_DESCENDING: NetworkOrder.PROJECT_DESCENDING,
+    schemas.NetworkSort.LAST_UPDATED_LAST: NetworkOrder.LAST_UPDATED_LAST,
     schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
 }
 
@@ -572,8 +599,9 @@ _NETWORK_ORDERS = {
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["networks"],
     description=(
-        "List every project's networks in `sort` order, ties by project then name. A "
-        "summary carries no time axis, metadata or constraints."
+        "List every project's networks in `sort` order, ties by project then name, only "
+        "those whose name holds `search` in any case. A summary carries no time axis, "
+        "metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -582,8 +610,11 @@ def list_all_networks(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
+    search: SearchQuery = "",
 ) -> schemas.NetworkSummaryPage:
-    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
+    page = projects.list_network_summaries(
+        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+    )
     unfinished = {
         key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
         for key, status in runner.read_unfinished_run_statuses(page.items).items()
@@ -763,9 +794,13 @@ def write_network_constraints(
     ),
 )
 def get_network_snapshot_weightings(
-    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects, version)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.NetworkSnapshotWeightings(
@@ -3270,6 +3305,14 @@ def _build_component_type_summary(
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
         field_count=len(component_type.parameter_types),
+        display=_build_component_type_display(component_type),
+    )
+
+
+def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
+    display = component_type.display
+    return schemas.ComponentTypeDisplay(
+        glyph=display.glyph, rank=display.rank, visibility=display.visibility
     )
 
 
@@ -3280,6 +3323,7 @@ def _build_component_type_description(
         component_type=component_type.name,
         url_token=component_type.url_token,
         description=component_type.description if descriptions else None,
+        display=_build_component_type_display(component_type),
         fields=[
             _build_field_description(field, descriptions)
             for field in component_type.parameter_types
@@ -3395,7 +3439,7 @@ def _validate_numeric_attributes(
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
     model refuses keeps the model's entry alone."""
-    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # The conductor refuses a boolean too, but a refused build of the values never reaches
     # a curve's breakpoints, so the whole body is checked here.
     booleans = {
         failure.attribute: failure
@@ -3625,7 +3669,7 @@ def export_network(
 ) -> schemas.NetworkExport:
     submitted = exports.submit(project, name, file_format=file_format, version_id=version)
     response.headers["Location"] = _build_path("exports", submitted.export_id)
-    return _build_export_resource(submitted)
+    return _build_export_resource(submitted, exports)
 
 
 @router.get(
@@ -3636,7 +3680,7 @@ def export_network(
     tags=["exports"],
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.get(export_id))
+    return _build_export_resource(exports.get(export_id), exports)
 
 
 @router.post(
@@ -3655,7 +3699,7 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     ),
 )
 def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.cancel(export_id))
+    return _build_export_resource(exports.cancel(export_id), exports)
 
 
 @router.get(
@@ -3725,7 +3769,9 @@ def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
             yield chunk
 
 
-def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+def _build_export_resource(
+    exported: NetworkExport, exports: NetworkExports
+) -> schemas.NetworkExport:
     request = exported.request
     outcome = exported.outcome
     return schemas.NetworkExport(
@@ -3737,6 +3783,7 @@ def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
         framework=request.framework,
         format=request.format,
         file_name=request.file_name,
+        has_file=exports.has_file(exported),
         submitted_at=exported.created_at,
         started_at=exported.started_at,
         finished_at=exported.finished_at,
@@ -4462,9 +4509,9 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
 
 
 def _get_network_without_series_values(
-    project: str, name: str, projects: ProjectFactory
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return projects.get(project).get_network_without_series_values(name)
+    return projects.get(project).get_network_without_series_values(name, version_id=version_id)
 
 
 def _get_network_no_series(

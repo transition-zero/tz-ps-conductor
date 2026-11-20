@@ -9,7 +9,7 @@ from tz_ps_models import VersionId
 from tests.acceptance.drivers.interfaces import SeriesNarrowing
 from tests.acceptance.drivers.python_api import series
 from tests.acceptance.drivers.python_api.series import PythonSeriesDriver
-from tz_ps_composer.series_patch import SeriesItem
+from tz_ps_conductor.series_patch import SeriesItem
 
 
 class _Project:

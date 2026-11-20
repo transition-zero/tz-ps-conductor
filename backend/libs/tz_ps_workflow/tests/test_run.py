@@ -38,8 +38,8 @@ from tz_ps_workflow import (
     loop_until,
 )
 
-from tz_ps_composer import Project, ProjectNotFoundError
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor import Project, ProjectNotFoundError
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _ARITHMETIC_STEPS = """\
 import asyncio

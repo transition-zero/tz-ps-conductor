@@ -177,7 +177,10 @@ export async function startFakeGitHub(
 			return notFound();
 		}
 		if (pathname === `${apiPath}/releases`) {
-			return json(200, releases.map(releaseJson));
+			const query = new URL(request.url ?? "/", url).searchParams;
+			const perPage = Number(query.get("per_page") ?? 30);
+			const start = (Number(query.get("page") ?? 1) - 1) * perPage;
+			return json(200, releases.slice(start, start + perPage).map(releaseJson));
 		}
 		if (pathname === `${apiPath}/releases/latest`) {
 			const latest = releases.find((release) => !release.prerelease);

@@ -3,17 +3,19 @@ from __future__ import annotations
 import pytest
 from tz_ps_expressions import (
     Call,
-    Filter,
-    FilterOperator,
     Negation,
     Number,
     Operation,
     Operator,
-    Quantity,
-    Selection,
     Sense,
     iterate_references,
     parse_constraint,
+)
+from tz_ps_models.expressions import (
+    Filter,
+    FilterOperator,
+    Quantity,
+    Selection,
 )
 
 

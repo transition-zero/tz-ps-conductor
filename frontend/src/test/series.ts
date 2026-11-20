@@ -1,20 +1,20 @@
 import { readFileSync } from "node:fs";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
-import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
-import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
-import type { SeriesRef } from "@tz-ps-composer/sdk/generated/model/seriesRef";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
+import type { NetworkSeriesWrite } from "@tz-ps-conductor/sdk/generated/model/networkSeriesWrite";
+import type { SeriesCsvSelection } from "@tz-ps-conductor/sdk/generated/model/seriesCsvSelection";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
+import type { SeriesRef } from "@tz-ps-conductor/sdk/generated/model/seriesRef";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
@@ -98,7 +98,7 @@ export function arrangeSeries({
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
+		"conductor.columns.PyPSA/generators",
 		JSON.stringify(["bus", "p_nom", "p_max_pu", "p_set"]),
 	);
 	return reads;

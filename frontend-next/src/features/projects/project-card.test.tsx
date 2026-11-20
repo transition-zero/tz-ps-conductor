@@ -1,13 +1,13 @@
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import type { ProjectUpdate } from "@tz-ps-composer/sdk/generated/model/projectUpdate";
-import { getListAllNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import type { ProjectUpdate } from "@tz-ps-conductor/sdk/generated/model/projectUpdate";
+import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {

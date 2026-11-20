@@ -1,5 +1,5 @@
-import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model/derivedValueCells";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { useMemo } from "react";
 import { formatCell, ShapedGrid } from "#/features/runs/cells";
 import { seriesHeader } from "#/features/series/csv";

@@ -483,7 +483,7 @@ class RunDsl:
 
 
 def _get_solver_params(framework: str) -> Mapping[str, JsonValue]:
-    """A framework name is matched whatever its case, as Composer matches it."""
+    """A framework name is matched whatever its case, as Conductor matches it."""
     for name, params in _SOLVER_BY_FRAMEWORK.items():
         if name.casefold() == framework.casefold():
             return params

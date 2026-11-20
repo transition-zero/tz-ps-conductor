@@ -1,16 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { getListAllNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { NetworksTable } from "@/features/networks/networks-table";
-import { Skeleton } from "@/ui/skeleton";
+import { Link } from "@tanstack/react-router";
+import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	NetworksTable,
+	NetworksTableSkeleton,
+} from "@/features/networks/networks-table";
+import { buttonVariants } from "@/ui/button";
+import { ArrowRightIcon } from "@/ui/icons";
 import {
 	HomeSection,
 	HomeSectionError,
 	HomeSectionHeader,
 	HomeSectionTitle,
 } from "./home-section";
-
-const PLACEHOLDERS = Array.from({ length: 6 }, (_, i) => `network-${i}`);
 
 export const recentNetworksQueryOptions = () =>
 	getListAllNetworksQueryOptions(
@@ -26,22 +29,20 @@ export function RecentNetworks() {
 		<HomeSection>
 			<HomeSectionHeader>
 				<HomeSectionTitle>{t`Networks`}</HomeSectionTitle>
+				<Link
+					to="/networks"
+					className={buttonVariants({ variant: "ghost", size: "sm" })}
+				>
+					{t`View all`}
+					<ArrowRightIcon data-icon="inline-end" strokeWidth={1.75} />
+				</Link>
 			</HomeSectionHeader>
 			{error && !data ? (
 				<HomeSectionError error={error} />
 			) : data ? (
 				<NetworksTable networks={data.items} />
 			) : (
-				<div className="overflow-hidden rounded-xl border bg-card">
-					{PLACEHOLDERS.map((key) => (
-						<div
-							key={key}
-							className="flex h-12 items-center border-b px-3 last:border-b-0"
-						>
-							<Skeleton className="h-4 w-full" />
-						</div>
-					))}
-				</div>
+				<NetworksTableSkeleton />
 			)}
 		</HomeSection>
 	);

@@ -1,4 +1,4 @@
-"""Generate the release project the published ``tz-ps-composer`` wheel is built from.
+"""Generate the release project the published ``tz-ps-conductor`` wheel is built from.
 
 Folds every shipped workspace member's ``pyproject.toml`` into ``release/pyproject.toml``:
 third-party dependencies with workspace references dropped and the member extras they
@@ -28,20 +28,22 @@ from typing import Any
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
-DISTRIBUTION = "tz-ps-composer"
-DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
+DISTRIBUTION = "tz-ps-conductor"
+DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
 # tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
 # is decided; tests/test_release_manifest.py reads this set.
 _NOT_RELEASED = frozenset(
     {"tz-ps-testing", "tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"}
 )
-ROOT_DISTRIBUTION = "tz-ps-composer-backend"
+ROOT_DISTRIBUTION = "tz-ps-conductor-backend"
 PUBLISHED_EXTRAS = ("postgresql",)
 """The root package's extras the wheel offers as its own; every other extra is folded in."""
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]{8}|\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")
+_VERSION = re.compile(
+    r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]{8}|(?:rc|b)[0-9]+|\+[a-z0-9]+(?:\.[a-z0-9]+)*)?"
+)
 _HEADER = (
     "# GENERATED FILE -- DO NOT EDIT.\n"
     "# Folded from the workspace members by backend/ci_scripts/generate_release_manifest.py.\n"
@@ -220,7 +222,8 @@ def stage(destination: Path, version: str) -> None:
 def _release_version(version: str) -> str:
     if _VERSION.fullmatch(version) is None:
         raise argparse.ArgumentTypeError(
-            f"{version!r} is not X.Y.Z, X.Y.Z.devYYYYMMDD or X.Y.Z+<local>, e.g. 0.1.1.dev20261005"
+            f"{version!r} is not X.Y.Z, X.Y.ZrcN, X.Y.ZbN, X.Y.Z.devYYYYMMDD or X.Y.Z+<local>,"
+            " e.g. 0.1.1.dev20261005"
         )
     return version
 

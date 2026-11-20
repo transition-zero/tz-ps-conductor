@@ -16,19 +16,19 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageTimeoutError
 
-import tz_ps_composer.network as network_module
+import tz_ps_conductor.network as network_module
 from tests.steps.api_client import build_client, build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.steps.network_file_uploads import PYPSA_NETCDF, read_upload
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_import_staging_space,
     get_import_store,
 )
-from tz_ps_composer.network_file_formats import get_importable_format
+from tz_ps_conductor.network_file_formats import get_importable_format
 
 _ADDED_AGAIN = "Added again"
 # Taken before any scenario holds imports at their save.

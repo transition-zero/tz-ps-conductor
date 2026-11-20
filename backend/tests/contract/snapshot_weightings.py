@@ -36,8 +36,9 @@ class _Network:
         body = {"weightings": weightings} | ({} if title is None else {"title": title})
         return self.client.put(f"{self.path}/snapshot-weightings", json=body, headers=headers)
 
-    def read_weightings(self) -> httpx.Response:
-        return self.client.get(f"{self.path}/snapshot-weightings")
+    def read_weightings(self, version: str | None = None) -> httpx.Response:
+        params = {} if version is None else {"version": version}
+        return self.client.get(f"{self.path}/snapshot-weightings", params=params)
 
     def add_component(self, url_token: str, body: Mapping[str, object]) -> None:
         _expect_ok(self.client.post(f"{self.path}/components/{url_token}", json=body))
@@ -223,6 +224,33 @@ def test_reading_weightings_lists_every_name_the_framework_declares(network: _Ne
         "generators": _ALL_ONE,
         "stores": _ALL_ONE,
     }
+
+
+def test_reading_weightings_at_an_earlier_version_answers_its_weightings_and_etag(
+    network: _Network,
+) -> None:
+    # Arrange
+    earlier = network.write_weightings({"objective": [3.0] * len(_SNAPSHOTS)}).json()
+    _expect_ok(network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)}))
+
+    # Act
+    response = network.read_weightings(version=earlier["version_id"])
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    body = response.json()
+    _validate_against_contract("NetworkSnapshotWeightings", body)
+    assert body["version_id"] == earlier["version_id"]
+    assert response.headers["etag"] == f'"{earlier["version_id"]}"'
+    assert body["weightings"]["objective"] == [3.0] * len(_SNAPSHOTS)
+
+
+def test_reading_weightings_at_an_unknown_version_answers_404(network: _Network) -> None:
+    # Act
+    response = network.read_weightings(version="absent")
+
+    # Assert
+    _assert_problem(response, httpx.codes.NOT_FOUND, "version-not-found")
 
 
 def test_reading_weightings_of_a_missing_network_answers_404(network: _Network) -> None:

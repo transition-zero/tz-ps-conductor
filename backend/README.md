@@ -1,6 +1,6 @@
 # Backend
 
-Backend for the TZ Power System Composer.
+Backend for Conductor.
 
 ## Requirements
 
@@ -33,31 +33,54 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. `make serve TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
 
 ## Configuration
 
-One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
-file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
+One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
+file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
+Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES` and `TZ_PS_CONDUCTOR_SEED`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-conductor"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
+its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
+and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
+is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
+file that cannot be read stops the move. A `storage.root_path` in that old file does not
+stop the move; it moves with the file. When `--root`, or a config supplied through
+`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
+file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
+command, exits with:
+
+- **2** when the config or the flags are refused;
+- **4** when another process holds the storage root, the old one included; nothing moves;
+- **5** when the old root could not be moved, for example after waiting 60 seconds for
+  another process that is moving it. The folder stays where it was, and the message says
+  when its config file was already rewritten.
 
 ### Checking for a newer release
 
 `GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
-`TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
+`TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
+
+### Writing the demo project
+
+A server writes the `Demo` project at its first start on a storage root that holds no
+projects, and records that it ran under the root's `state/` directory. Switch it off with
+`{"seed": {"demo_data": false}}` or `TZ_PS_CONDUCTOR_SEED=0`; the variable wins when both
+are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
 
 ### Where a time series is stored
 
@@ -119,7 +142,7 @@ too — there is no separate conversion step to run.
 `POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
 the jobs and DBOS's checkpoints. It needs:
 
-1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+1. The driver. Install the `postgresql` extra: `tz-ps-conductor[postgresql]` from a release,
    or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
    stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
 2. An empty database, and a role that can create tables and a schema in it. The service
@@ -153,7 +176,7 @@ A package declares its own config by subclassing `Config` (`tz_ps_models`), nami
 `key` it is read from, and asking for it by type:
 
 ```python
-from tz_ps_composer import get_config
+from tz_ps_conductor import get_config
 from tz_ps_datawarehouse import StorageConfig
 
 root = get_config(StorageConfig).resolved_root_path()
@@ -165,17 +188,17 @@ The service writes one log, to the console and to a file, in one format. Three s
 under `logging` control it:
 
 ```json
-{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-conductor/logs/service.log", "level": "INFO"}}}
 ```
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
 - `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
-  by default. With no `path`, the file is `logs/tz-ps-composer.log` under the storage
+  by default. With no `path`, the file is `logs/tz-ps-conductor.log` under the storage
   root, so `{"file": {"level": "DEBUG"}}` keeps that file and follows the storage root.
 - A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
   refuses to start with any other level or any other key under `logging`.
 
-When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+When the document has no `file` key, the log goes to `logs/tz-ps-conductor.log` under the
 storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
 midnight, and the service keeps 14 days of it.
 
@@ -204,7 +227,7 @@ The PostgreSQL warehouse writes only a network's first version so far. It logs t
 The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
 `alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
 its `INFO` is every SQL statement. The libraries an installed framework or solver package
-declares under the `tz_ps_composer.library_loggers` entry point, such as `pypsa`, also reach
+declares under the `tz_ps_conductor.library_loggers` entry point, such as `pypsa`, also reach
 the console and the file at `WARNING` and above only, including those from a solve process.
 The solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
 
@@ -233,7 +256,7 @@ sends. A record made during a request, a run or a job carries `request.id`, `run
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
-Every signal names the service `tz-ps-composer`, with the installed package version. The
+Every signal names the service `tz-ps-conductor`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
 apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section enables
 it. The service also refuses to start with telemetry on if another component, such as
@@ -245,11 +268,11 @@ Once the service has started it logs one INFO line saying whether telemetry is o
 
 ## HTTP API
 
-`tz_ps_composer` is usable as a plain library with no web dependency. The HTTP
+`tz_ps_conductor` is usable as a plain library with no web dependency. The HTTP
 adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Because
-`tz_ps_http` depends on the composer, the composer carries no `http` extra; that would
+`tz_ps_http` depends on the conductor, the conductor carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
-distribution, `tz-ps-composer`, carries every shipped member, the PyPSA framework and
+distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
 solver, and the built frontend (see [Try it](../README.md#try-it)).
 
 `contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
@@ -285,37 +308,45 @@ solved for real. The `calliope` extra brings the Calliope framework, its solver 
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
 `--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
+`tz-highspy-extras` from the private registry after that sync. They overwrite the files of
+`highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
+without the variable finds them and reinstalls the locked pair. Any other sync does not: after
+`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
+--reinstall-package highspy-extras`. uv reads the registry
+with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
+and a `gcloud auth application-default login`.
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash
-TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+TZ_PS_CONDUCTOR_CONFIG=/path/to/config.json make serve
 ```
 
 `DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
-default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+default, or `postgresql`. With no `TZ_PS_CONDUCTOR_CONFIG`, `postgresql` needs the database
 in `WAREHOUSE_URL`; with one, the document names it:
 
 ```bash
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
-in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-composer` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
+`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
+`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
 so export it first to get the same storage root `make serve` would pick:
 
 ```bash
-export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
+export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http                       # the API alone
 uv run python -m tz_ps_http             # the same
-uv run tz-ps-composer serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -328,16 +359,19 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-`tz-ps-composer seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
-unset, so export the variable above first to seed the root `make serve` uses. A store
-that already has a `sample` project is left as it is, even one without `dispatch`, and the
-POST below then answers 404. Seed, start a server, then:
+A server writes the `Demo` project itself at its first start on an empty storage root, so
+`make serve` already has a network to solve; see
+[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
+project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor`
+when the variable is unset, so export the variable above first to write into the root
+`make serve` uses. It refuses while a server holds that root. A store that already has a
+`Demo` project is left as it is, even one without `dispatch`, and the POST below then
+answers 404. Start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # {"items":[],"total":0,...}
-curl -s -X POST localhost:8080/api/projects/sample/networks/dispatch/runs
-curl -s 'localhost:8080/api/runs?project=sample&network=dispatch' # poll until the run is terminal
+curl -s -X POST localhost:8080/api/projects/Demo/networks/dispatch/runs
+curl -s 'localhost:8080/api/runs?project=Demo&network=dispatch' # poll until the run is terminal
 ```
 
 A network of your own goes in through the library (`Project.create` + `Network.save`)
@@ -357,21 +391,21 @@ backend/
   pyproject.toml          # project metadata, deps, and tool config
   Makefile
   src/
-    tz_ps_composer/       # application package
+    tz_ps_conductor/      # application package
   libs/                   # workspace libraries (uv workspace members)
   tests/                  # pytest suite (fixtures live in conftest.py)
 ```
 
 ## Modules
 
-- `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
+- `tz_ps_conductor` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
@@ -381,7 +415,8 @@ backend/
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-composer` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
+- `tz_ps_demo_data` — the `Demo` project a server writes at its first start: the two demo networks, built with the domain API, announced under the `tz_ps_conductor.demo_data` entry point. `tz-ps-http`'s `pypsa` extra installs it, so every way of starting a server holds it.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
@@ -392,10 +427,10 @@ caps how much of it runs at once, re-runs a solve or an import interrupted by a 
 and counts a solve's retry attempts in a way that survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
 dependency.
 
-Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-conductor"}}
 ```
 
 | Field | Default | Meaning |
@@ -419,6 +454,21 @@ started with, including across a restart.
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
 
+DBOS records which application owns each of its rows. The service was named
+`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
+the old name gives them to the new one before DBOS launches. The rename does not resume
+their work: this release also moves the application version, and DBOS recovers only a
+workflow whose version matches, so start-up fails each solve an older release left
+unfinished and starts each unfinished import again from its staged file. A PostgreSQL
+deployment starts fresh under the new name: nothing is renamed there.
+
+Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
+held. The new release reads only the new name. With it unset, the release reads
+`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
+reads selects another root than the old variable did, it finds none of the old networks,
+rows or staged imports there, and reports no error. The old root is left as it was, so
+setting the variable and starting again recovers it.
+
 ### The measures backfill
 
 When the server starts, it queues one more durable job: the measures backfill. It gives
@@ -435,7 +485,7 @@ there the server queues no backfill.
 To run it by hand, with no server running on the same storage root:
 
 ```bash
-tz-ps-composer backfill-measures [--root <path>]
+tz-ps-conductor backfill-measures [--root <path>]
 ```
 
 It prints how many runs gained measures, names each run that failed on standard error,
@@ -469,7 +519,7 @@ the container's cgroup limit when one is set (v2 `memory.max`, v1
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
 gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
 `solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Composer through a
+Only the process's own cgroup files are read. On a host that limits Conductor through a
 systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
 `compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
 refused, since a quarter of it would leave the queries no memory.
@@ -536,8 +586,8 @@ the run page's Log tab shows them as they arrive.
 
 - **The cap.** Each attempt keeps its first `log_head_lines` and its last
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
-  source `composer` says how many. When DBOS recovers an attempt after a crash, the
-  lines that attempt wrote before are dropped, and a `composer` line says so.
+  source `conductor` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `conductor` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
   `log_poll_seconds`. The solve process passes the lines to the service through a

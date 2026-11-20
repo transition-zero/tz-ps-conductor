@@ -13,7 +13,7 @@ from tz_ps_models import NetworkKey
 
 from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 @dataclass

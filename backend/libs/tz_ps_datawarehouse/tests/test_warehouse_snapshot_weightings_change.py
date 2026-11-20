@@ -11,7 +11,12 @@ from typing import Any
 
 import duckdb
 import pytest
-from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, SnapshotWeightingsChange
+from tz_ps_datawarehouse import (
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SnapshotWeightingsChange,
+    VersionNotFoundError,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
@@ -23,7 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -38,6 +42,7 @@ from tz_ps_models import (
     ValueKind,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 
 FRAMEWORK = "weighted_fw"
 
@@ -199,6 +204,23 @@ class TestASnapshotWeightingsChange:
             "snapshot_weightings"
             not in warehouse.get_document(KEY, version_id=info.version_id).document
         )
+
+    def test_an_earlier_version_keeps_its_own_weightings(
+        self, warehouse: NetworkWarehouse, count: int, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        earlier = warehouse.update(KEY, _weigh(count), "weigh")
+        warehouse.update(KEY, _weigh(count, generators=2.0), "weigh again")
+
+        # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                warehouse.get_document(KEY, version_id=earlier.version_id)
+            return
+        read = warehouse.get_document(KEY, version_id=earlier.version_id)
+
+        # Assert
+        assert read.document["snapshot_weightings"] == {"objective": [3.0] * count}
 
     @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(

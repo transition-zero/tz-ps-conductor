@@ -56,7 +56,7 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tests.steps.api_lifecycle import SolvedResult, _object_store, _stub_runner
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_warehouse
 
 _PROBLEM_JSON = "application/problem+json"
 # The last revision before runs kept their times, so a row written at it is one that

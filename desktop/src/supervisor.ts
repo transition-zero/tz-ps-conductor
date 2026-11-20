@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
 const CONFIG_ERROR_EXIT_CODE = 2;
-const ROOT_IN_USE_EXIT_CODE = 4;
+export const ROOT_IN_USE_EXIT_CODE = 4;
 // uvicorn's STARTUP_FAILURE.
 const STARTUP_FAILURE_EXIT_CODE = 3;
 const STDERR_TAIL_CHARACTERS = 8_192;
@@ -95,7 +95,7 @@ export function isRefusalExit(exit: BackendExit | undefined): boolean {
 
 type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 
-/** Runs `tz-ps-composer serve --stop-on-stdin-close`, or anything that keeps its
+/** Runs `tz-ps-conductor serve --stop-on-stdin-close`, or anything that keeps its
  * contract: listening on the port its launch asked for; one stdout line
  * `{"event": "listening", "url": …}` once it serves, or, when start-up fails, one
  * `{"event": "startup-failed", "reason": <error type>, "detail": <message>}` before the

@@ -4,7 +4,7 @@ how far the RSS rose.
 Usage: ``import_memory_child.py write <file> <generator count> [<file> <generator count>
 ...]``, or
 ``import_memory_child.py import <warm-up file> <measured file>``. An import reads its
-storage from ``TZ_PS_COMPOSER_CONFIG`` and prints one JSON object: ``rss_before``,
+storage from ``TZ_PS_CONDUCTOR_CONFIG`` and prints one JSON object: ``rss_before``,
 ``rss_peak``, ``values_held`` and ``seconds``.
 """
 
@@ -22,8 +22,8 @@ import pypsa
 from tz_ps_models import NetworkKey
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.project import Project
 
 TIMESTEP_COUNT = 8_760
 """One year of hourly values, for the ``p_max_pu`` of each generator."""

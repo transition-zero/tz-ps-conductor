@@ -1,25 +1,25 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkMethodsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
 	useCreateRun,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
-import { useEffect, useRef, useState } from "react";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	capabilitiesQueryOptions,
@@ -73,11 +73,50 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
 import { latestRunQueryOptions } from "./latest-run";
 import { RunTrigger } from "./run-trigger";
 
 // The refusal of the run's method, beside the refusals of its options.
 const METHOD = "method";
+
+// A network's name can be one unbroken word wider than the dialog. `after` stays
+// beside it, so a full stop never wraps onto a line of its own. A clipped name is a
+// Tab stop, so the keyboard can reach the tooltip that shows it whole.
+function ClippedName({ name, after }: { name: string; after?: string }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	const [clipped, setClipped] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new name needs measuring again
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (element === null) {
+			return;
+		}
+		const measure = () => setClipped(element.scrollWidth > element.clientWidth);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [name]);
+	return (
+		<span className="inline-flex min-w-0 max-w-full align-bottom">
+			<Tooltip disabled={!clipped}>
+				<TooltipTrigger
+					render={<span ref={ref} tabIndex={clipped ? 0 : undefined} />}
+					className="truncate rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+				>
+					{name}
+				</TooltipTrigger>
+				<TooltipContent>{name}</TooltipContent>
+			</Tooltip>
+			{after}
+		</span>
+	);
+}
 
 export function RunNetworkButton({
 	project,
@@ -499,20 +538,29 @@ export function RunNetworkButton({
 							}
 						}}
 					>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Run {network.name}?</AlertDialogTitle>
-							<AlertDialogDescription>
+						<AlertDialogHeader className="min-w-0">
+							{/* The name's flex items are blocks, so without the label the dialog's
+							    computed name reads "Run name ?". */}
+							<AlertDialogTitle
+								aria-label={`Run ${network.name}?`}
+								className="flex w-full min-w-0 gap-1 sm:group-data-[size=default]/alert-dialog-content:justify-start justify-center"
+							>
+								Run <ClippedName name={network.name} after="?" />
+							</AlertDialogTitle>
+							<AlertDialogDescription className="w-full min-w-0 wrap-anywhere">
 								{current === undefined
-									? `This runs the current version of ${network.name}.`
-									: `This runs ${versionLabel(current, isHistoryKept)}, the current version of ${network.name}.`}
+									? "This runs the current version of "
+									: `This runs ${versionLabel(current, isHistoryKept)}, the current version of `}
+								<ClippedName name={network.name} after="." />
 							</AlertDialogDescription>
 						</AlertDialogHeader>
 						{changed !== undefined && (
-							<Alert>
-								<p>
+							<Alert className="min-w-0">
+								<p className="min-w-0">
+									<ClippedName name={network.name} />
 									{changed === "opened"
-										? `${network.name} changed since this dialog was opened, so nothing was run.`
-										: `${network.name} changed after your save, so nothing was run.`}
+										? " changed since this dialog was opened, so nothing was run."
+										: " changed after your save, so nothing was run."}
 								</p>
 							</Alert>
 						)}

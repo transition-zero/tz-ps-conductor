@@ -67,17 +67,17 @@ from tests.acceptance.drivers.solved_values import (
 )
 from tests.acceptance.drivers.solver_harness import build_report
 from tests.support.waits import wait_until
-from tz_ps_composer import NetworkNotFoundError, Project, ProjectNotFoundError
+from tz_ps_conductor import NetworkNotFoundError, Project, ProjectNotFoundError
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tz_ps_expressions import Cells
     from tz_ps_models import DerivedValueResult, MethodAvailability, RunValueTable, VersionId
+    from tz_ps_models.expressions import Cells
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey, VersionFinding
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 
 _SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, type[Exception]] = {

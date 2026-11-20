@@ -8,7 +8,7 @@ import tz_ps_pypsa
 from tz_ps_models import ComponentKey, ComponentModel, Framework, InvalidNetworkValuesError
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 RegisterStub = Callable[[str], Framework]
 Unregister = Callable[[str], None]

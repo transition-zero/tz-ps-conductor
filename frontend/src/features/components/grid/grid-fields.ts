@@ -1,8 +1,8 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
-import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
+import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
 import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
@@ -64,6 +64,8 @@ function memberField(
 		...base,
 		name: key,
 		display_name: display,
+		// The base's text names the base's port, as `bus1`'s calls it the first bus.
+		description: undefined,
 		required: false,
 		default_rank: null,
 	};

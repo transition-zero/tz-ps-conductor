@@ -1,4 +1,4 @@
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
 import { FieldControl } from "#/features/forms/field-message";
 import { Alert, AlertAction, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";

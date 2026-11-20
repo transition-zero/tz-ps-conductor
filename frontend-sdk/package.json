@@ -1,5 +1,5 @@
 {
-  "name": "@tz-ps-composer/sdk",
+  "name": "@tz-ps-conductor/sdk",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,10 +18,15 @@
   },
   "scripts": {
     "generate-api": "orval",
+    "generate-grammar": "node scripts/generate-grammar.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint",
     "check": "biome check"
+  },
+  "dependencies": {
+    "antlr4-c3": "3.4.4",
+    "antlr4ng": "3.0.16"
   },
   "peerDependencies": {
     "@faker-js/faker": "^10.0.0",
@@ -37,12 +42,14 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.7",
+    "@biomejs/biome": "2.6.8",
     "@faker-js/faker": "10.6.0",
     "@tanstack/react-query": "5.107.1",
+    "@types/node": "24.19.2",
     "@types/react": "19.3.0",
-    "msw": "3.0.5",
-    "orval": "8.47.0",
+    "antlr-ng": "1.0.10",
+    "msw": "3.0.6",
+    "orval": "8.48.0",
     "react": "19.3.1",
     "typescript": "7.0.2",
     "vite": "8.3.8",

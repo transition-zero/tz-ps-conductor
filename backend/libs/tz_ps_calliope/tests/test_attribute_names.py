@@ -9,7 +9,7 @@ from tz_ps_calliope.attribute_names import (
     sort_dimensions,
 )
 
-from tz_ps_composer import InvalidComponentAttributesError, Network
+from tz_ps_conductor import InvalidComponentAttributesError, Network
 
 
 @pytest.mark.parametrize(

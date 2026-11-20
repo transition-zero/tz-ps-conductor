@@ -12,7 +12,7 @@ from typing import Any
 
 from tz_ps_models import NetworkModel
 
-NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP = "tz_ps_composer.network_file_formats"
+NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP = "tz_ps_conductor.network_file_formats"
 
 
 class NetworkFileFormat(ABC):

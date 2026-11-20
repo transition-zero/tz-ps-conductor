@@ -43,9 +43,9 @@ from tests.steps.api_client import (
     use_storage,
 )
 from tests.steps.api_lifecycle import _stub_runner, _with_series
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_object_store, get_persistence
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_object_store, get_persistence
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 _NEVER_HELD = "0123456789abcdef"
 _IMMUTABLE = "private, max-age=31536000, immutable"
