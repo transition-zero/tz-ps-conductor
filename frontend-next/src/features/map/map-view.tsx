@@ -193,6 +193,16 @@ export function MapView({
 					},
 		);
 	};
+	const readAt = (point: Point) => {
+		const ref = map.current;
+		if (ref === null) return;
+		hoverAt(
+			point,
+			ref.queryRenderedFeatures(point, {
+				layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+			}),
+		);
+	};
 	const fitOptions = () => ({
 		padding: fitPadding(
 			pane.current?.clientWidth ?? 0,
@@ -317,9 +327,9 @@ export function MapView({
 						setHover(null);
 					}}
 					onMouseUp={(event) => {
-						pointer.current = event.point;
-						if (!map.current?.isMoving())
-							hoverAt(event.point, event.features ?? []);
+						const released = event.originalEvent.buttons === 0;
+						pointer.current = released ? event.point : null;
+						if (released && !map.current?.isMoving()) readAt(event.point);
 					}}
 					onMouseOut={() => {
 						pointer.current = null;
@@ -327,14 +337,7 @@ export function MapView({
 					}}
 					onMoveStart={() => setHover(null)}
 					onIdle={() => {
-						const ref = map.current;
-						if (pointer.current === null || ref === null) return;
-						hoverAt(
-							pointer.current,
-							ref.queryRenderedFeatures(pointer.current, {
-								layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
-							}),
-						);
+						if (pointer.current !== null) readAt(pointer.current);
 					}}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {

@@ -2197,7 +2197,10 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 	});
 	const pressed = screen.queryByRole("tooltip");
 	act(() => {
-		fireMapEvent("onMouseUp", { point: { x: 300, y: 200 } });
+		fireMapEvent("onMouseUp", {
+			point: { x: 300, y: 200 },
+			originalEvent: { buttons: 0 },
+		});
 		fireMapEvent("onIdle", {});
 	});
 
@@ -2209,11 +2212,21 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 	);
 });
 
-test("a click without a drag shows the tooltip again on release", async () => {
+function release(buttons = 0) {
+	fireMapEvent("onMouseUp", {
+		point: { x: 100, y: 100 },
+		features: [{ ...named("buses", "North"), layer: { id: "buses" } }],
+		originalEvent: { buttons },
+	});
+}
+
+test("a click without a drag shows the tooltip again for what the map draws under the pointer now", async () => {
 	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"));
-	const feature = { ...named("buses", "North"), layer: { id: "buses" } };
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "South"), layer: { id: "buses" } },
+	]);
 
 	// Act
 	act(() => {
@@ -2221,15 +2234,43 @@ test("a click without a drag shows the tooltip again on release", async () => {
 	});
 	const pressed = screen.queryByRole("tooltip");
 	await act(async () => {
-		fireMapEvent("onMouseUp", {
-			point: { x: 100, y: 100 },
-			features: [feature],
-		});
+		release();
 	});
 
 	// Assert
 	expect(pressed).toBeNull();
-	expect(tooltip().getByText("North")).toBeVisible();
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
+		{ x: 100, y: 100 },
+		expect.anything(),
+	);
+	expect(tooltip().getByText("South")).toBeVisible();
+});
+
+test("a release while the map still glides, or with another button held, opens no tooltip", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "North"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
+	await act(async () => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		release();
+	});
+	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
+	await act(async () => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		release(2);
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("an idle while the button is held opens no tooltip", async () => {
