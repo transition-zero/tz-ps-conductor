@@ -8,7 +8,7 @@ from typing import cast
 from tz_ps_expressions import Measure, find_measure, list_framework_measures
 from tz_ps_models import MeasureFailure, RunValueGroup, RunValuesQuery, RunValueTable
 
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_http.schemas import (
     MeasureQuery,
     MeasureRow,

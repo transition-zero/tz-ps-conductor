@@ -30,7 +30,7 @@ import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 const from = process.env.DESKTOP_UPDATE_FROM || undefined;
 const to = process.env.DESKTOP_UPDATE_TO || undefined;
 const TOKEN = "gho_fakeTokenForTheUpdateTests";
-const INSTALLED_NAME = "TZ Power System Composer";
+const INSTALLED_NAME = "Conductor";
 const PACKAGE_NAME = "tz-ps-composer-desktop";
 const fakeBackend = path.join(
 	import.meta.dirname,

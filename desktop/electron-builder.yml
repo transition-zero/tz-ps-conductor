@@ -1,5 +1,5 @@
-appId: org.transitionzero.composer
-productName: TZ Power System Composer
+appId: org.transitionzero.conductor
+productName: Conductor
 artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
 
 directories:
@@ -50,6 +50,11 @@ win:
 nsis:
   oneClick: true
   perMachine: false
+  # The GUID electron-builder derived from the old appId, org.transitionzero.composer
+  # (UUID v5 in its namespace 50e065bc-3134-11e6-9bab-38c9862bdaf3). The installer finds
+  # an installed app by it, so a new one replaces the old app rather than installing a
+  # second. Never change it.
+  guid: fc03f694-f4d2-5fdd-8c23-3159caa2dbfe
 
 linux:
   executableName: tz-ps-composer-desktop

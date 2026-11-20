@@ -1,4 +1,4 @@
-import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	getDeleteNetworkMutationKey,
 	useDeleteNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import {
 	problemSlug,

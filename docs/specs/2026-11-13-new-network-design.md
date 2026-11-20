@@ -8,7 +8,7 @@ In `frontend-next/`, the New network split button and the first-visit start card
 - **import a network from one `.nc` file,** watching it go through Waiting, Reading the file, Saving components and Done, and cancel it;
 - **copy a network** by picking it from a list, which leads into #1672's Make a copy dialog.
 
-The design is the prototype `transition-zero/tz-ps-composer-design` (tag `handover-2026-11-05`, settings `design-settings/latest.json`, which picks time-axis variant G). Its files are:
+The design is the design prototype (tag `handover-2026-11-05`, settings `design-settings/latest.json`, which picks time-axis variant G). Its files are:
 
 - `src/pages/home/NewNetworkDialogs.tsx`: the start cards, Blank, Import, the Copy picker and Make a copy;
 - `src/pages/home/AxisSentence.tsx`: the time axis in variant G;

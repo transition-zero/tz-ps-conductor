@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from tz_ps_runner import Runner, SolverRegistry
     from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
 
-    from tz_ps_composer import Project
+    from tz_ps_conductor import Project
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
@@ -45,7 +45,7 @@ def isolated_home(
 ) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz-ps-composer.
+    developer's real ~/tz-ps-conductor.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -67,8 +67,19 @@ def _create_folder_link(link: Path, target: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def logging_left_unconfigured() -> None:
+    """A lib test that reaches get_warehouse or get_runner configures logging, and caplog
+    in a later test in the same process then catches records it should not. Cleared before
+    the test, not after: a test's own patch of the entry points is still in place at
+    teardown, and the clear reads them."""
+    logging_config = sys.modules.get("tz_ps_conductor.logging_config")
+    if logging_config is not None:
+        logging_config.clear_logging_handlers()
+
+
+@pytest.fixture(autouse=True)
 def registry_without_discovery() -> Iterator[None]:
-    """Once tz_ps_composer is imported, every registry read discovers first. In the test
+    """Once tz_ps_conductor is imported, every registry read discovers first. In the test
     process that would fill a registry a test patched to control which frameworks exist,
     and configure logging so caplog stops seeing records. Discovery on a registry read is
     proven in child processes, in tests/test_framework_discovery.py.
@@ -100,6 +111,17 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
 
     yield add
     backends_module.discover_backends.cache_clear()
+
+
+@pytest.fixture
+def registered_frameworks() -> None:
+    """``registry_without_discovery`` leaves both out until a test imports their packages."""
+    from tz_ps_calliope import CalliopeFramework
+    from tz_ps_models.framework import Framework
+    from tz_ps_pypsa import PyPSAFramework
+
+    Framework.register(PyPSAFramework())
+    Framework.register(CalliopeFramework())
 
 
 @pytest.fixture
@@ -221,7 +243,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     from tz_ps_runner import HandoverSpace, Runner
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_conductor.dependencies import get_warehouse
 
     def _build_runner(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(tmp_path))
@@ -238,7 +260,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-            # The port, not an adapter: only tz_ps_composer may name one, and this
+            # The port, not an adapter: only tz_ps_conductor may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
             handover=HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(storage)),
         )

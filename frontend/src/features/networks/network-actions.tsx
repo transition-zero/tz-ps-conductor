@@ -1,7 +1,7 @@
 import { DotsThreeIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-conductor/sdk/generated/model/networkFileFormat";
 import { type ReactElement, useState } from "react";
 import { exportableFormatsQueryOptions } from "#/features/capabilities/capabilities";
 import {

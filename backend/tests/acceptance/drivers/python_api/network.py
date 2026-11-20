@@ -15,15 +15,15 @@ from tz_ps_models.errors import (
 )
 
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionId, VersionInfo
 
     from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
     from tests.acceptance.dsl.templates import NetworkTemplate
-    from tz_ps_composer.version_comparison import VersionComparison, WeightingSummary
+    from tz_ps_conductor.version_comparison import VersionComparison, WeightingSummary
 
 _TITLE = "acceptance"
 

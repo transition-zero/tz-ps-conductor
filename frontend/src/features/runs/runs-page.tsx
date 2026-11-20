@@ -4,9 +4,9 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { createContext, use, useState } from "react";
 import { RunLink, runFacts } from "#/features/networks/latest-run";
 import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";

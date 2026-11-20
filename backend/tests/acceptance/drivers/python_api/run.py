@@ -26,15 +26,15 @@ from tests.acceptance.drivers.solved_values import (
     confirm_values,
 )
 from tests.support.waits import wait_until
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 if TYPE_CHECKING:
-    from tz_ps_expressions import Cells
     from tz_ps_models import DerivedValueResult
+    from tz_ps_models.expressions import Cells
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import SeriesKey
-    from tz_ps_composer import Network
+    from tz_ps_conductor import Network
 
 
 class PythonRunDriver:

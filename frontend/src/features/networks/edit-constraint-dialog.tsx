@@ -1,13 +1,14 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryOptions,
 	useWriteNetworkConstraints,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { followVersion } from "#/features/components/draft/store";
@@ -18,7 +19,6 @@ import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { versionTitle } from "#/lib/version-title";
 import {
 	Alert,

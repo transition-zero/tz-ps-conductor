@@ -121,6 +121,14 @@ def test_narrowing_a_choice_keeps_only_the_values_offered() -> None:
     narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs", "scip"])
 
     assert narrowed.get_option("solver").allowed_values == ("highs",)
+    assert narrowed.get_option("solver").default == "highs"
+
+
+def test_narrowing_drops_a_default_the_machine_does_not_offer() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values("solver", ["gurobi"])
+
+    assert narrowed.get_option("solver").allowed_values == ("gurobi",)
+    assert narrowed.get_option("solver").default is None
 
 
 def test_the_revision_moves_when_an_option_changes() -> None:

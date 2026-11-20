@@ -1,8 +1,8 @@
 import { useQueries } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 
 // The framework comes from the project's network listing, so nothing is known of a run
 // that reads a handover, or whose network the listing no longer holds under that name.

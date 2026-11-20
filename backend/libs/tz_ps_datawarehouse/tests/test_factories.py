@@ -75,7 +75,7 @@ def test_a_postgresql_store_without_its_driver_names_the_extra_to_install(
     storage = _postgresql_storage("postgresql+asyncpg://composer@localhost/composer")
 
     # Act / Assert
-    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-composer\[postgresql\]"):
+    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-conductor\[postgresql\]"):
         build(storage)
 
 

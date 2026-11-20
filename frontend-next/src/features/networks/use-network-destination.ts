@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
-import { ApiError } from "@tz-ps-composer/sdk/client";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { useCreateProject } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useCreateProject } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useState } from "react";
 import { nameProblem, nameRefusal, nextNewName } from "@/features/forms/names";
 import { NEW_PROJECT } from "@/features/networks/constants";

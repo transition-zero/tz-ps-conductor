@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SolveOption } from "@tz-ps-composer/sdk/generated/model";
+import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
 import { FloatingField } from "@/features/runs/floating-field";
 import { HelpTooltip } from "@/features/runs/help-tooltip";
 import { OptionControl } from "@/features/runs/option-control";

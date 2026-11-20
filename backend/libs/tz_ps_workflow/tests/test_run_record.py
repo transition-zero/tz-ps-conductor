@@ -12,7 +12,7 @@ from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _FOLLOWED_STEPS = """\
 import threading

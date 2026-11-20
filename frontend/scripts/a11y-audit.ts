@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import lighthouse, {
 	desktopConfig,
 	type Flags,

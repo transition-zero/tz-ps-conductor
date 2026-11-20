@@ -23,7 +23,7 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 def _compare_url(project: str, network: str) -> str:

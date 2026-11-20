@@ -124,7 +124,7 @@ def _list_library_configurations(backend: Path) -> list[str]:
 
 
 def test_no_library_configures_the_root_or_its_own_logger() -> None:
-    """Only tz_ps_composer adds handlers or sets levels on the root or a tz_ps_* logger;
+    """Only tz_ps_conductor adds handlers or sets levels on the root or a tz_ps_* logger;
     a library keeps to the NullHandler its __init__ installs. A library may still capture
     a third-party logger for a run log."""
     assert _list_library_configurations(BACKEND) == []

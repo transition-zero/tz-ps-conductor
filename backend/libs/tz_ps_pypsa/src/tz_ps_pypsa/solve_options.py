@@ -42,18 +42,28 @@ HIGHS_SOLVER_OPTIONS = (
 the log, the clock or the process, and none repeats an option declared below. A raw option
 reaches HiGHS unchecked, so an addition must meet the same bar."""
 
+HIPO = "hipo"
+
 HIGHS_ALGORITHMS = {
     "simplex": "simplex",
-    "ipm": "interior point (ipm)",
-    "hipo": "the HiPO interior point (hipo)",
+    "ipm": "interior point, HiPO where it is installed (ipm)",
+    "ipx": "the IPX interior point (ipx)",
+    HIPO: "the HiPO interior point (hipo)",
     "pdlp": "first-order PDLP (pdlp)",
 }
 
 
 def build_algorithm_description(offered: Iterable[str]) -> str:
-    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in offered]
+    algorithms = tuple(offered)
+    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in algorithms]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
-    return f"The HiGHS algorithm: {listed}. Left unchosen, HiGHS chooses."
+    ending = (
+        "The default is the HiPO interior point (hipo), except with a quadratic cost, where "
+        "HiGHS chooses."
+        if HIPO in algorithms
+        else "Left unchosen, HiGHS chooses."
+    )
+    return f"The HiGHS algorithm: {listed}. {ending}"
 
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
@@ -95,7 +105,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             value_type=SolveOptionType.STRING,
             default=HIGHS,
             description=(
-                "HiGHS comes with Composer. Another solver is offered only when it is "
+                "HiGHS comes with Conductor. Another solver is offered only when it is "
                 "installed and licensed."
             ),
         ),

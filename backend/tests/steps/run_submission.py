@@ -42,7 +42,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_config, get_persistence, get_warehouse
+from tz_ps_conductor.dependencies import get_config, get_persistence, get_warehouse
 
 
 @dataclass

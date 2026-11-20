@@ -36,7 +36,7 @@ def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
     members on disk. A package at or below the warehouse's or the object store's row is
     held by the layers contract, so the two adapter contracts list only those above it."""
     members = {path.parent.name for path in (_PYPROJECT.parent / "libs").glob("*/pyproject.toml")}
-    packages = members | {"tz_ps_composer"}
+    packages = members | {"tz_ps_conductor"}
     tool = pyproject["tool"]
     config = tool["importlinter"]
     contracts = {contract["name"]: contract for contract in config["contracts"]}
@@ -57,7 +57,7 @@ def _list_unlisted_members(pyproject: dict[str, Any]) -> list[str]:
                     "source_modules"
                 ]
             ),
-            _list_packages_above(config, "tz_ps_local_objectstore") - {"tz_ps_composer"},
+            _list_packages_above(config, "tz_ps_local_objectstore") - {"tz_ps_conductor"},
         ),
     }
     return [
@@ -155,7 +155,7 @@ def _framework_distributions(root: Path) -> list[str]:
             continue
         with pyproject.open("rb") as handle:
             data = tomllib.load(handle)
-        if "tz_ps_composer.frameworks" in data.get("project", {}).get("entry-points", {}):
+        if "tz_ps_conductor.frameworks" in data.get("project", {}).get("entry-points", {}):
             found.append(str(data["project"]["name"]))
     return found
 
@@ -188,15 +188,15 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
 
 
 _ENTRY_POINT_GROUPS = (
-    "tz_ps_composer.frameworks",
-    "tz_ps_composer.network_file_formats",
+    "tz_ps_conductor.frameworks",
+    "tz_ps_conductor.network_file_formats",
     "tz_ps_runner.solvers",
 )
 
 # Each sits above the frameworks in the layers, so only a forbidden contract keeps a
 # framework, file or solver package out of it.
 _FRAMEWORK_BLIND_CONTRACTS = (
-    "the composer does not know about frameworks",
+    "the conductor does not know about frameworks",
     "the runner does not know about frameworks",
     "tz_ps_http must not import the framework or solver packages",
     "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse",
@@ -346,10 +346,10 @@ def test_every_solver_package_is_in_the_warehouse_contract() -> None:
 _SDK_MODULES = ("opentelemetry.sdk", "opentelemetry.exporter")
 
 
-def _list_packages_below_the_composer(config: dict[str, Any]) -> list[str]:
+def _list_packages_below_the_conductor(config: dict[str, Any]) -> list[str]:
     layered = next(c for c in config["contracts"] if c["type"] == "layers")
     rows: list[str] = layered["layers"]
-    below = rows[rows.index("tz_ps_composer") + 1 :]
+    below = rows[rows.index("tz_ps_conductor") + 1 :]
     return [package.strip() for row in below for package in row.split("|")]
 
 
@@ -369,11 +369,11 @@ def _find_sdk_imports(root: Path) -> list[str]:
     return found
 
 
-def test_no_package_below_the_composer_imports_the_opentelemetry_sdk() -> None:
+def test_no_package_below_the_conductor_imports_the_opentelemetry_sdk() -> None:
     libs = _PYPROJECT.parent / "libs"
     sources = [
         libs / package / "src" / package
-        for package in _list_packages_below_the_composer(_import_linter_config())
+        for package in _list_packages_below_the_conductor(_import_linter_config())
     ]
     assert all(source.is_dir() for source in sources), sources
 
@@ -441,7 +441,6 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
         "numpy",
         "pydantic",
-        "tz-ps-expressions",
     ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):

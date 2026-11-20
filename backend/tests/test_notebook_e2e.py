@@ -13,7 +13,7 @@ import nbformat
 import pytest
 from nbclient import NotebookClient
 
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_conductor.dependencies import ENV_VAR
 
 _NOTEBOOK = Path(__file__).resolve().parents[1] / "test_book.ipynb"
 _KERNEL = "python3"
@@ -30,7 +30,7 @@ def executed_notebook(tmp_path_factory: pytest.TempPathFactory) -> nbformat.Note
     stopping at the first.
 
     The kernel is a subprocess and so misses the suite's autouse config fixture;
-    without its own the notebook solves against the real ``~/tz-ps-composer``. It
+    without its own the notebook solves against the real ``~/tz-ps-conductor``. It
     inherits this process's environment, which is why the env var is patched here.
     """
     state = tmp_path_factory.mktemp("notebook-state")

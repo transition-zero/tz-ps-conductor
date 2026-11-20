@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { nextNewName } from "@/features/forms/names";
+import { useNewProject } from "@/features/projects/use-new-project";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -24,13 +25,10 @@ import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
-export function NewProjectDialog({
-	open,
-	onOpenChange,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}) {
+export function NewProjectDialog() {
+	const open = useNewProject((state) => state.open);
+	const onOpenChange = (next: boolean) =>
+		useNewProject.setState({ open: next });
 	const [submitting, setSubmitting] = useState(false);
 	return (
 		<Dialog
@@ -111,7 +109,7 @@ function NewProjectForm({
 	});
 
 	useEffect(() => {
-		if (!form.getFieldMeta("name")?.isDirty)
+		if (!form.getFieldMeta("name")?.isDirty && form.state.values.name === "")
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
 	}, [form, suggestion]);
 

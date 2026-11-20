@@ -13,8 +13,8 @@ from tz_ps_models import ComponentKey, Framework, InvalidNetworkValuesError
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_runner import Runner
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 RegisterStub = Callable[[str], Framework]
 Unregister = Callable[[str], None]

@@ -53,7 +53,7 @@ from tests.steps.api_client import (
     store_dispatch_network,
     use_storage,
 )
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_config,
     get_persistence,

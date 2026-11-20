@@ -1,10 +1,10 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
-import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraphValues } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import {
 	getGetWorkflowRunGraphQueryKey,
 	getGetWorkflowRunGraphSuspenseQueryOptions,
@@ -12,7 +12,7 @@ import {
 	getListWorkflowRunNodesSuspenseQueryOptions,
 	getListWorkflowRunStepsSuspenseQueryOptions,
 	getWorkflowRunGraph,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactNode } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { RefreshFailed } from "#/features/runs/refresh-failed";
@@ -251,6 +251,12 @@ function RunVariables({
 					>
 						{variable.name} ={" "}
 						{formatVariableValue(variable, values[variable.name])}
+						{variable.framework !== undefined && (
+							<span className="text-muted-foreground">
+								{" "}
+								({variable.framework})
+							</span>
+						)}
 					</li>
 				))}
 			</ul>

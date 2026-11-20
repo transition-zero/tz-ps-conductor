@@ -34,8 +34,8 @@ from tz_ps_testing.postgresql import (
     run_embedded_server,
 )
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 OUTPUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "before_snapshot_weightings"
 PROJECT = "before-weightings"

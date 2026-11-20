@@ -21,7 +21,7 @@ from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"

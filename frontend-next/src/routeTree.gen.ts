@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellSplatRouteImport } from './routes/_shell/$'
+import { Route as ShellNetworksRouteImport } from './routes/_shell/networks'
 import { Route as ShellProjectsIndexRouteImport } from './routes/_shell/projects/index'
 import { Route as ShellProjectsProjectIndexRouteImport } from './routes/_shell/projects/$project/index'
 import { Route as ShellProjectsProjectNetworksNameRouteImport } from './routes/_shell/projects/$project/networks/$name'
@@ -41,6 +42,11 @@ const ShellIndexRoute = ShellIndexRouteImport.update({
 const ShellSplatRoute = ShellSplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellNetworksRoute = ShellNetworksRouteImport.update({
+  id: '/networks',
+  path: '/networks',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellProjectsIndexRoute = ShellProjectsIndexRouteImport.update({
@@ -151,6 +157,7 @@ const ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute =
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
   '/$': typeof ShellSplatRoute
+  '/networks': typeof ShellNetworksRoute
   '/projects/': typeof ShellProjectsIndexRoute
   '/projects/$project/': typeof ShellProjectsProjectIndexRoute
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
@@ -170,6 +177,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/$': typeof ShellSplatRoute
+  '/networks': typeof ShellNetworksRoute
   '/': typeof ShellIndexRoute
   '/projects': typeof ShellProjectsIndexRoute
   '/projects/$project': typeof ShellProjectsProjectIndexRoute
@@ -190,6 +198,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_shell': typeof ShellRouteWithChildren
   '/_shell/$': typeof ShellSplatRoute
+  '/_shell/networks': typeof ShellNetworksRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/projects/': typeof ShellProjectsIndexRoute
   '/_shell/projects/$project/': typeof ShellProjectsProjectIndexRoute
@@ -213,6 +222,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/networks'
     | '/projects/'
     | '/projects/$project/'
     | '/projects/$project/networks/$name'
@@ -232,6 +242,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$'
+    | '/networks'
     | '/'
     | '/projects'
     | '/projects/$project'
@@ -251,6 +262,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_shell'
     | '/_shell/$'
+    | '/_shell/networks'
     | '/_shell/'
     | '/_shell/projects/'
     | '/_shell/projects/$project/'
@@ -295,6 +307,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof ShellSplatRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/networks': {
+      id: '/_shell/networks'
+      path: '/networks'
+      fullPath: '/networks'
+      preLoaderRoute: typeof ShellNetworksRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/projects/': {
@@ -477,6 +496,7 @@ const ShellProjectsProjectNetworksNameRouteWithChildren =
 
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
+  ShellNetworksRoute: typeof ShellNetworksRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellProjectsProjectIndexRoute: typeof ShellProjectsProjectIndexRoute
@@ -485,6 +505,7 @@ interface ShellRouteChildren {
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
+  ShellNetworksRoute: ShellNetworksRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellProjectsProjectIndexRoute: ShellProjectsProjectIndexRoute,

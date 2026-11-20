@@ -1,14 +1,19 @@
-import type { ProjectCreate } from "@tz-ps-composer/sdk/generated/model/projectCreate";
-import { getListAllNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import type { ProjectCreate } from "@tz-ps-conductor/sdk/generated/model/projectCreate";
+import {
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
+	getGetProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -24,6 +29,10 @@ beforeEach(() => {
 		getListRunsMockHandler(empty),
 		getListProjectsMockHandler(empty),
 		getListAllNetworksMockHandler(empty),
+		getGetProjectMockHandler(({ params }) =>
+			getGetProjectResponseMock({ name: String(params.project) }),
+		),
+		getListNetworksMockHandler(empty),
 	);
 });
 
@@ -75,6 +84,24 @@ test("a project called just Project makes the suggestion Project 2", async () =>
 
 	// Assert
 	expect(dialog.getByLabelText("Name")).toHaveValue("Project 2");
+});
+
+test("the suggested name stays put when the project list changes underneath it", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openDialog({ keepName: true });
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project 1" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 1");
 });
 
 test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
@@ -180,7 +207,8 @@ test("typing a name and pressing Create project creates it, says so and opens it
 	expect(sent).toEqual({ name: "Vietnam", description: "Coal exit" });
 	expect(await screen.findByText("Vietnam created")).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull();
-	expect(projectReads).toBeGreaterThan(readsBefore);
+	await act(() => router.history.back());
+	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
 });
 
 test("Enter in the name field submits", async () => {

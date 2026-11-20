@@ -11,7 +11,6 @@ import yaml
 from httpx import Response
 from jsonschema import Draft202012Validator
 from pytest_bdd import given, parsers, then, when
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -25,6 +24,7 @@ from tz_ps_models import (
     StandardType,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_pypsa.registry import load_registry_document
 from tz_ps_testing.paths import REPOSITORY
 
@@ -498,7 +498,7 @@ def _(lifecycle_context: LifecycleContext, count: int) -> None:
     assert tokens == sorted(tokens), tokens
 
 
-@then("each listed type carries its spellings, description and field count")
+@then("each listed type carries its spellings, description, field count and display")
 def _(lifecycle_context: LifecycleContext) -> None:
     framework = Framework.get("pypsa")
     for item in _response(lifecycle_context).json()["items"]:
@@ -508,7 +508,27 @@ def _(lifecycle_context: LifecycleContext) -> None:
             "url_token": declared.url_token,
             "description": declared.description,
             "field_count": len(declared.parameter_types),
+            "display": declared.display.model_dump(mode="json"),
         }
+
+
+@then(
+    parsers.parse(
+        'listed type "{url_token}" is drawn as "{glyph}" at rank {rank:d}, listed "{visibility}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, url_token: str, glyph: str, rank: int, visibility: str
+) -> None:
+    items = _response(lifecycle_context).json()["items"]
+    listed = next(item for item in items if item["url_token"] == url_token)
+    assert listed["display"] == {"glyph": glyph, "rank": rank, "visibility": visibility}
+
+
+@then(parsers.parse('the type is drawn as "{glyph}" at rank {rank:d}, listed "{visibility}"'))
+def _(lifecycle_context: LifecycleContext, glyph: str, rank: int, visibility: str) -> None:
+    body = _response(lifecycle_context).json()
+    assert body["display"] == {"glyph": glyph, "rank": rank, "visibility": visibility}
 
 
 @then(parsers.parse('the body describes "{component_type}" at url token "{url_token}"'))

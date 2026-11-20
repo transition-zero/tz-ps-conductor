@@ -1,6 +1,6 @@
 import { QueryErrorResetBoundary, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, useRouter } from "@tanstack/react-router";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, Suspense } from "react";
 import { FIRST_PROJECTS_PAGE } from "#/features/projects/project-pages";
 import { Button } from "#/ui/components/button";

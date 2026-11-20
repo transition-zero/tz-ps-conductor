@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import {
 	getListAllNetworksQueryKey,
 	listAllNetworks,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNewNetwork } from "@/features/networks/use-new-network";

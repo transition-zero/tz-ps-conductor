@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
 import { measuresQueryOptions } from "#/features/statistics/built-in-statistics";
 import { derivedValuesQueryOptions } from "#/features/statistics/custom-statistics";

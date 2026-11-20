@@ -1,9 +1,10 @@
 name: Frontend
 
-# `contracts/**` is in the filter because the expression parser is generated from
-# it, and `frontend-sdk/**` because the app compiles the SDK as its own source; the
-# SDK's drift check is in frontend-sdk.yml. Biome, and with it the layer rules, is
-# not here — lint.yml runs the root `make lint`, which covers this side already.
+# `contracts/**` is in the filter because the tests read its fixtures, and
+# `frontend-sdk/**` because the app compiles the SDK as its own source; the SDK's drift
+# checks, for its client and its expression parser, are in frontend-sdk.yml. Biome, and
+# with it the layer rules, is not here — lint.yml runs the root `make lint`, which
+# covers this side already.
 on:
   push:
     branches: [main]
@@ -70,21 +71,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # The expression parser is committed, so this is what stops it drifting from
-      # contracts/grammar. antlr-ng generates it with no Java.
-      - name: Regenerate the expression parser
-        run: make grammar
-
-      - name: Check the committed parser matches the grammar
-        run: |
-          git diff --exit-code -- src/lib/expressions/generated
-          untracked=$(git ls-files --others --exclude-standard -- src/lib/expressions/generated)
-          if [ -n "$untracked" ]; then
-            echo "Generated but not committed:" >&2
-            echo "$untracked" >&2
-            exit 1
-          fi
 
       - name: Typecheck
         run: make typecheck
