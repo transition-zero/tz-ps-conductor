@@ -31,7 +31,6 @@ import {
 	TABLE_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
-import { useMapTable } from "@/features/map/use-map-table";
 import { GLYPHS } from "@/features/networks/constants";
 
 type Position = [number, number];
@@ -105,21 +104,6 @@ export function parseSelected(selected: string | undefined): Selection | null {
 	const type = selected.slice(0, at);
 	const name = selected.slice(at + 1);
 	return isMapType(type) && name !== "" ? { type, name } : null;
-}
-
-export function enterSelection(selected: string | undefined) {
-	const reveal = parseSelected(selected);
-	useMapTable.setState({ type: reveal?.type ?? "buses", reveal });
-}
-
-export function revealSelection(selected: string | undefined) {
-	const next = parseSelected(selected);
-	const { type, grid } = useMapTable.getState();
-	const here = next !== null && type === next.type;
-	grid?.selectRow(here ? next.name : null);
-	if (next === null || (here && grid?.scrollToRow(next.name)))
-		useMapTable.setState({ reveal: null });
-	else useMapTable.setState({ type: next.type, reveal: next });
 }
 
 export function settleTable(px: number) {
@@ -814,7 +798,7 @@ export function drawZoom(
 			fade: number;
 		}
 	>[] = [];
-	const symbols: Feature<Point, BranchSymbol & { fade: number }>[] = [];
+	const symbols: Feature<Point, BranchSymbol>[] = [];
 	type Tally = Record<
 		"lines" | "transformers" | "links",
 		{ count: number; capacity: number }

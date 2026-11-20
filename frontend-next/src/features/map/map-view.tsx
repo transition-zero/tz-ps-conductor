@@ -37,7 +37,7 @@ import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
-import { useMapTable } from "@/features/map/use-map-table";
+import { revealSelection, useMapTable } from "@/features/map/use-map-table";
 import {
 	atBuses,
 	clusterIndex,
@@ -48,7 +48,6 @@ import {
 	holds,
 	parseSelected,
 	quietBasemap,
-	revealSelection,
 	type Selection,
 	selectedBuses,
 	selectionOf,
@@ -161,7 +160,7 @@ type Hit = {
 	feature: MapGeoJSONFeature;
 };
 
-function pick(hits: Hit[]) {
+function topHit(hits: Hit[]) {
 	return (
 		hits.find(({ layer }) => POINTS.has(layer)) ??
 		hits.find(({ band }) => !band) ??
@@ -190,8 +189,8 @@ function readHits(
 		);
 	const bubble = hits.find(({ layer }) => layer === "bubbles");
 	return bubble
-		? (pick(hits.filter(({ above }) => above)) ?? bubble)
-		: pick(hits);
+		? (topHit(hits.filter(({ above }) => above)) ?? bubble)
+		: topHit(hits);
 }
 
 export function MapView({
@@ -275,13 +274,12 @@ export function MapView({
 				? { ...chosen, at: selected }
 				: null,
 		);
-	const filter = bus;
 	const filterFade = useMemo(
 		() =>
-			filter === null
+			bus === null
 				? null
-				: { lit: new Set([filter]), fade: DIM.filter, edges: true },
-		[filter],
+				: { lit: new Set([bus]), fade: DIM.filter, edges: true },
+		[bus],
 	);
 	const tabFade = useMemo(
 		() =>
@@ -421,12 +419,12 @@ export function MapView({
 	};
 	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
 		const rect = map.current?.getContainer().getBoundingClientRect();
-		const held =
+		const point =
 			event && "touches" in event
 				? (event as TouchEvent).touches[0]
 				: (event as MouseEvent | undefined);
-		if (held === undefined || rect === undefined) return null;
-		const at = { x: held.clientX, y: held.clientY };
+		if (point === undefined || rect === undefined) return null;
+		const at = { x: point.clientX, y: point.clientY };
 		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
 		if (picked === null || "merged" in picked) return null;
 		if ("bubble" in picked)
@@ -453,9 +451,9 @@ export function MapView({
 	};
 	const height = useMapLayout((state) => state.height);
 	const table = useRef<PanelImperativeHandle | null>(null);
-	const chip = filter !== null && (
+	const chip = bus !== null && (
 		<MapFilterChip
-			bus={filter}
+			bus={bus}
 			onClear={() => {
 				setFilter(null);
 				section.current?.focus();
@@ -468,7 +466,7 @@ export function MapView({
 	};
 	const pick = (next: Selection) => {
 		const encoded = `${next.type}/${next.name}`;
-		if (filter !== null && !filtered?.get(next.type)?.has(next.name))
+		if (bus !== null && !filtered?.get(next.type)?.has(next.name))
 			setFilter(null);
 		revealSelection(encoded);
 		if (encoded !== selected) onSelect(encoded);
@@ -498,7 +496,7 @@ export function MapView({
 		<MapTable
 			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
 			rowsAt={filtered?.get(type) ?? null}
-			filter={filter}
+			filter={bus}
 			chip={chip}
 			project={project}
 			name={name}

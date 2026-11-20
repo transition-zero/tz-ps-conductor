@@ -1,10 +1,6 @@
 import { create } from "zustand";
-import {
-	enterSelection,
-	parseSelected,
-	revealSelection,
-	validateMapSearch,
-} from "@/features/map/utils";
+import { enterSelection, revealSelection } from "@/features/map/use-map-table";
+import { parseSelected, validateMapSearch } from "@/features/map/utils";
 
 export type InspectorTarget = {
 	project: string;
