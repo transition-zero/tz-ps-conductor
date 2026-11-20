@@ -206,13 +206,11 @@ test.each([
 	});
 
 	// Assert
-	const heading = await screen.findByRole("heading", { level: 1 });
-	expect(typeList().getByRole("link", { current: "page" })).toHaveTextContent(
-		heading.textContent ?? "",
-	);
-	expect(
-		screen.getByRole("region", { name: heading.textContent ?? "" }),
-	).toBeVisible();
+	await screen.findByRole("heading", { level: 1 });
+	const current = typeList().getByRole("link", { current: "page" });
+	const label = (current.textContent ?? "").replace(/[\d,]+$/, "");
+	expect(screen.getByRole("heading", { level: 1, name: label })).toBeVisible();
+	expect(screen.getByRole("region", { name: label })).toBeVisible();
 });
 
 test("a Calliope network's list holds its own sections", async () => {

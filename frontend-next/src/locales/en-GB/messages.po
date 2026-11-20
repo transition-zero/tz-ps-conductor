@@ -337,6 +337,10 @@ msgstr "{shown} at every snapshot"
 msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
 
+#: src/features/components/components-page.tsx
+msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -983,8 +987,8 @@ msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
 #: src/features/components/component-grid.tsx
-msgid "Curve · {points} points"
-msgstr "Curve · {points} points"
+msgid "Curve · {count} points"
+msgstr "Curve · {count} points"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
@@ -1235,6 +1239,10 @@ msgstr "every"
 msgid "Every"
 msgstr "Every"
 
+#: src/features/components/component-grid.tsx
+msgid "Every component needs a name"
+msgstr "Every component needs a name"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
 msgstr "every minute"
@@ -1250,10 +1258,6 @@ msgstr "Export"
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
-
-#: src/features/components/components-page.tsx
-msgid "Exported {count} rows as CSV."
-msgstr "Exported {count} rows as CSV."
 
 #: src/features/history/compare-table.tsx
 msgid "Expression"
@@ -1301,8 +1305,8 @@ msgid "Filter…"
 msgstr "Filter…"
 
 #: src/features/components/components-page.tsx
-msgid "Filtered view: {count} of {of} {lower}."
-msgstr "Filtered view: {count} of {of} {lower}."
+msgid "Filtered view: {count} of {of} {lower}"
+msgstr "Filtered view: {count} of {of} {lower}"
 
 #: src/features/components/export-menu.tsx
 msgid "Filtered: {rows} of {of} rows"
@@ -1398,6 +1402,10 @@ msgstr "header “{0}” skipped"
 #: src/features/shell/help-menu.tsx
 msgid "Help and feedback"
 msgstr "Help and feedback"
+
+#: src/features/components/type-switcher.tsx
+msgid "Hide advanced types"
+msgstr "Hide advanced types"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -1781,6 +1789,10 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
+#: src/components/data-grid/locale-text.ts
+msgid "No matching rows"
+msgstr "No matching rows"
+
 #: src/features/projects/project-page.tsx
 msgid "No networks found"
 msgstr "No networks found"
@@ -1899,8 +1911,8 @@ msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
 #: src/features/components/components-page.tsx
-msgid "Only {onlyCount} {onlyNoun}"
-msgstr "Only {onlyCount} {onlyNoun}"
+msgid "Only {onlyCount} of {label}"
+msgstr "Only {onlyCount} of {label}"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
@@ -2155,6 +2167,10 @@ msgstr "Report a bug"
 msgid "Required"
 msgstr "Required"
 
+#: src/features/components/column-chooser.tsx
+msgid "Reset column widths"
+msgstr "Reset column widths"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -2300,6 +2316,10 @@ msgstr "Show {name}"
 #: src/features/components/column-chooser.tsx
 msgid "Show {name} (required)"
 msgstr "Show {name} (required)"
+
+#: src/features/components/type-switcher.tsx
+msgid "Show advanced types"
+msgstr "Show advanced types"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"

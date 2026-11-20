@@ -1005,4 +1005,94 @@ describe("a sheet", () => {
 			`"Cestas","solar","300","'=p2"`,
 		]);
 	});
+
+	test("a column keeps the width it opened at when its definition changes, until the widths are reset", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		const columns = (width: number): DataGridColumnOrGroup<Plant>[] => [
+			{ colId: "name", field: "name", headerName: "name", initialWidth: width },
+		];
+		const { rerender } = render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={columns(150)}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		expect(header.style.width).toBe("150px");
+
+		// Act
+		rerender(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={columns(220)}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		expect(header.style.width).toBe("150px");
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByRole("columnheader", { name: "name" }).style.width,
+			).toBe("220px"),
+		);
+	});
+
+	test("rows a row filter leaves out show the no-match note", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				rowFilter={() => false}
+				noRows="Nothing here"
+			/>,
+		);
+
+		// Assert
+		expect(await screen.findByText("No matching rows")).toBeVisible();
+		expect(screen.queryByText("Nothing here")).toBeNull();
+	});
+
+	test("a header's hint is its tooltip, and its end sits beside its name", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						headerHint: "Plant name",
+						headerEnd: <span role="img" aria-label="Locked" />,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: /^name/ });
+		expect(await within(header).findByTitle("Plant name")).toBeVisible();
+		expect(within(header).getByRole("img", { name: "Locked" })).toBeVisible();
+	});
 });

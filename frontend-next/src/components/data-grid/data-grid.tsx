@@ -40,6 +40,8 @@ export interface DataGridHandle {
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
 	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
+	// Each column back to its definition's width, as before a person dragged it.
+	resetColumnWidths: () => void;
 }
 
 const ROW_SELECTION = {
@@ -68,6 +70,8 @@ interface DataGridProps<TRow> {
 	quickFilter?: string;
 	// How many rows the grid shows, after each filter or change of rows.
 	onShownChange?: (count: number) => void;
+	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
+	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
@@ -101,6 +105,7 @@ export function DataGrid<TRow>({
 	look = "list",
 	quickFilter,
 	onShownChange,
+	rowFilter,
 	rowClasses,
 	onRowOpen,
 	sort,
@@ -129,6 +134,16 @@ export function DataGrid<TRow>({
 			const api = grid.current?.api;
 			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
 		},
+		resetColumnWidths: () => {
+			grid.current?.api?.applyColumnState({
+				state: leafColumns(columns).flatMap((column) => {
+					const width = column.initialWidth ?? column.width;
+					return width === undefined
+						? []
+						: [{ colId: columnId(column), width }];
+				}),
+			});
+		},
 	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
@@ -136,6 +151,14 @@ export function DataGrid<TRow>({
 	useEffect(() => {
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
+
+	// The grid asks for the row filter again only when told the filters changed.
+	const appliedFilter = useRef(rowFilter);
+	useEffect(() => {
+		if (appliedFilter.current === rowFilter) return;
+		appliedFilter.current = rowFilter;
+		grid.current?.api?.onFilterChanged();
+	}, [rowFilter]);
 
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
@@ -200,7 +223,12 @@ export function DataGrid<TRow>({
 							: gridTheme
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
+				suppressMovableColumns={look === "sheet"}
 				quickFilterText={quickFilter}
+				isExternalFilterPresent={rowFilter && (() => true)}
+				doesExternalFilterPass={
+					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
+				}
 				onModelUpdated={
 					onShownChange &&
 					(({ api }) => onShownChange(api.getDisplayedRowCount()))

@@ -7,7 +7,12 @@ import { useId, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
-import { ChevronDown, Columns3, SearchIcon } from "@/ui/icons";
+import {
+	ChevronDown,
+	Columns3,
+	MoveHorizontalIcon,
+	SearchIcon,
+} from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -17,6 +22,7 @@ export interface ColumnChooserProps {
 	visible: ReadonlySet<string>;
 	disabled: boolean;
 	onChange: (visible: ReadonlySet<string>) => void;
+	onResetWidths: () => void;
 }
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
@@ -26,6 +32,7 @@ export function ColumnChooser({
 	visible,
 	disabled,
 	onChange,
+	onResetWidths,
 }: ColumnChooserProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
@@ -173,6 +180,17 @@ export function ColumnChooser({
 						);
 					})}
 				</ScrollArea>
+				<div className="-mx-2 border-t px-2 pt-2">
+					<Button
+						variant="ghost"
+						size="lg"
+						onClick={onResetWidths}
+						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+					>
+						<MoveHorizontalIcon className="text-muted-foreground" />
+						{t`Reset column widths`}
+					</Button>
+				</div>
 			</PopoverContent>
 		</Popover>
 	);

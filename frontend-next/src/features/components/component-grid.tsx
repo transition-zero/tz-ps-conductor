@@ -1,8 +1,8 @@
+import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
 	FieldDescription,
-	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, type Ref, useMemo } from "react";
 import {
@@ -12,8 +12,11 @@ import {
 	type DataGridColumnGroup,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { useGroupLabels } from "@/features/components/use-group-labels";
-import { isSet, type TypeSeries } from "@/features/components/utils";
+import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
+import { shownNumber } from "@/lib/format-number";
+import { LockIcon } from "@/ui/icons";
 
 export interface ComponentGridProps {
 	label: string;
@@ -22,38 +25,72 @@ export interface ComponentGridProps {
 	rows: ComponentBody[];
 	series: TypeSeries;
 	quickFilter: string;
+	rowFilter?: (row: ComponentBody) => boolean;
 	noRows: ReactNode;
 	onShownChange: (count: number) => void;
 	ref?: Ref<DataGridHandle>;
 }
-
-const BANDS: Partial<Record<ParameterGroup, string>> = {
-	basics: "var(--color-group-basics)",
-	electrical: "var(--color-group-electrical)",
-	capacity: "var(--color-group-capacity)",
-	costs: "var(--color-group-costs)",
-	operation: "var(--color-group-operation)",
-	unit_commitment: "var(--color-group-unit-commitment)",
-	maintenance: "var(--color-group-maintenance)",
-	time: "var(--color-group-time)",
-};
-
-// Identity, and a group the design gives no colour, take a grey that follows the theme.
-const GREY_BAND =
-	"color-mix(in srgb, var(--foreground) 30%, var(--background))";
 
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
 const rowId = (row: ComponentBody) => row.name;
 
-// A series is the label the import skips; an unset field is empty, not its default.
+type Words = {
+	yes: string;
+	no: string;
+	series: (steps: number) => string;
+	curve: (points: number) => string;
+};
+
+// What a cell shows: its series, its own value, the field's default, or nothing.
+type Shown =
+	| { kind: "series"; text: string }
+	| { kind: "value" | "default"; text: string; value: unknown }
+	| { kind: "none" };
+
+function hasNoValue(value: unknown) {
+	return (
+		value === null ||
+		value === undefined ||
+		value === "NaN" ||
+		(typeof value === "number" && Number.isNaN(value))
+	);
+}
+
+function shownOf(
+	field: FieldDescription,
+	row: ComponentBody,
+	series: TypeSeries,
+	i18n: I18n,
+	words: Words,
+): Shown {
+	const steps = stepsOf(series, field.name, row.name);
+	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
+	const own = isSet(row, field.name);
+	const value = own ? row[field.name] : field.default;
+	if (hasNoValue(value)) return { kind: "none" };
+	const text =
+		typeof value === "number"
+			? shownNumber(i18n, value)
+			: typeof value === "boolean"
+				? value
+					? words.yes
+					: words.no
+				: typeof value === "object" && value !== null
+					? words.curve(Object.keys(value).length)
+					: String(value);
+	return { kind: own ? "value" : "default", text, value };
+}
+
+// What the import reads back as the component holds it: an unset field is empty, not
+// its default, and a series or a curve is the label the import skips.
 function exportValue(
 	field: FieldDescription,
 	row: ComponentBody,
 	series: TypeSeries,
 ) {
-	const steps = series[field.name]?.[row.name];
+	const steps = stepsOf(series, field.name, row.name);
 	if (steps !== undefined) return `series · ${steps}`;
 	const value = row[field.name];
 	if (
@@ -63,26 +100,17 @@ function exportValue(
 	) {
 		return value;
 	}
-	return value === null || value === undefined ? null : JSON.stringify(value);
-}
-
-function sortValue(field: FieldDescription, row: ComponentBody | undefined) {
-	if (row === undefined) return null;
-	const value = isSet(row, field.name) ? row[field.name] : field.default;
-	if (value === null || value === undefined) return null;
-	if (isNumeric(field)) {
-		return typeof value === "number" || typeof value === "string"
-			? Number(value)
-			: null;
+	if (typeof value === "object" && value !== null) {
+		return `curve · ${Object.keys(value).length} points`;
 	}
-	return typeof value === "object" ? JSON.stringify(value) : String(value);
+	return null;
 }
 
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	const header = (field.name.length + (field.unit?.length ?? 0)) * 7 + 64;
-	return Math.max(header, series[field.name] === undefined ? 136 : 190);
+	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
 }
 
 export function ComponentGrid({
@@ -92,38 +120,76 @@ export function ComponentGrid({
 	rows,
 	series,
 	quickFilter,
+	rowFilter,
 	noRows,
 	onShownChange,
 	ref,
 }: ComponentGridProps) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
 	const columns = useMemo(() => {
+		const words: Words = {
+			yes: t`True`,
+			no: t`False`,
+			series: (steps) => {
+				const count = i18n.number(steps);
+				return t`Series · ${count} steps`;
+			},
+			curve: (points) => {
+				const count = i18n.number(points);
+				return t`Curve · ${count} points`;
+			},
+		};
+		const shown = (field: FieldDescription, row: ComponentBody | undefined) =>
+			row === undefined
+				? ({ kind: "none" } as const)
+				: shownOf(field, row, series, i18n, words);
 		const fieldColumn = (
 			field: FieldDescription,
 		): DataGridColumn<ComponentBody> => ({
 			colId: field.name,
 			headerName: field.name,
+			headerHint: field.display_name,
 			...(field.unit === null ? {} : { headerUnit: field.unit }),
-			valueGetter: ({ data }) =>
-				data !== undefined && series[field.name]?.[data.name] !== undefined
-					? null
-					: sortValue(field, data),
-			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) =>
-				data === undefined ? null : (
-					<FieldValue field={field} row={data} series={series} />
-				),
+			// Sort and the column filter take the number a numeric cell shows, and the
+			// text any other shows; a series or a dash is no value.
+			valueGetter: ({ data }) => {
+				const cell = shown(field, data);
+				if (cell.kind === "none" || cell.kind === "series") return null;
+				return isNumeric(field) && typeof cell.value === "number"
+					? cell.value
+					: cell.text;
+			},
 			getQuickFilterText: ({ data }) => {
-				const value = data?.[field.name];
-				return value === null || value === undefined ? "" : String(value);
+				const cell = shown(field, data);
+				return cell.kind === "none" ? "" : cell.text;
+			},
+			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) => {
+				const cell = shown(field, data);
+				if (cell.kind === "none") {
+					return <span className="text-muted-foreground">—</span>;
+				}
+				return (
+					<span
+						className={
+							cell.kind === "series"
+								? "text-foreground-secondary"
+								: cell.kind === "default"
+									? "text-muted-foreground italic"
+									: undefined
+						}
+					>
+						{cell.text}
+					</span>
+				);
 			},
 			exportValue: (row) => exportValue(field, row, series),
-			// A cell shows set or default, which its sort value cannot tell apart.
+			// A cell shows set or default, which its value cannot tell apart.
 			equals: () => false,
 			filter: isNumeric(field) ? "number" : "text",
 			numeric: isNumeric(field),
 			hide: !visible.has(field.name),
-			width: columnWidth(field, series),
+			initialWidth: columnWidth(field, series),
 		});
 		const groups: DataGridColumnGroup<ComponentBody>[] = [];
 		for (const field of fields) {
@@ -134,7 +200,7 @@ export function ComponentGrid({
 				groups.push({
 					groupId: key,
 					headerName: labels[key],
-					band: (field.group && BANDS[field.group]) ?? GREY_BAND,
+					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
 					children: [fieldColumn(field)],
 				});
 			}
@@ -149,16 +215,23 @@ export function ComponentGrid({
 						colId: "name",
 						headerName: "name",
 						field: "name",
+						headerEnd: (
+							<LockIcon
+								role="img"
+								aria-label={t`Every component needs a name`}
+								className="size-3 shrink-0 text-foreground-faint"
+							/>
+						),
 						pinned: "left",
 						filter: "text",
-						width: 170,
+						initialWidth: 170,
 						cellClass: "font-medium",
 					} satisfies DataGridColumn<ComponentBody>,
 				],
 			},
 			...groups,
 		];
-	}, [fields, visible, series, labels, t]);
+	}, [fields, visible, series, labels, t, i18n]);
 
 	return (
 		<DataGrid<ComponentBody>
@@ -170,46 +243,9 @@ export function ComponentGrid({
 			rows={rows}
 			rowId={rowId}
 			quickFilter={quickFilter}
+			rowFilter={rowFilter}
 			onShownChange={onShownChange}
 			noRows={noRows}
 		/>
 	);
-}
-
-function FieldValue({
-	field,
-	row,
-	series,
-}: {
-	field: FieldDescription;
-	row: ComponentBody;
-	series: TypeSeries;
-}) {
-	const { t, i18n } = useLingui();
-	const steps = series[field.name]?.[row.name];
-	if (steps !== undefined) {
-		const count = i18n.number(steps);
-		return (
-			<span className="text-foreground-secondary">{t`Series · ${count} steps`}</span>
-		);
-	}
-	const text = (value: unknown) => {
-		if (typeof value === "number") return i18n.number(value);
-		if (typeof value === "boolean") return value ? t`True` : t`False`;
-		if (typeof value === "object" && value !== null) {
-			const points = i18n.number(Object.keys(value).length);
-			return t`Curve · ${points} points`;
-		}
-		return String(value);
-	};
-	if (!isSet(row, field.name)) {
-		return field.default === null || field.default === "NaN" ? (
-			<span className="text-muted-foreground">—</span>
-		) : (
-			<span className="text-muted-foreground italic">
-				{text(field.default)}
-			</span>
-		);
-	}
-	return <span>{text(row[field.name])}</span>;
 }
