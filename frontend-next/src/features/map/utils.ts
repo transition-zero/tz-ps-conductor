@@ -1,10 +1,17 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import type {
+	LayerSpecification,
+	StyleSpecification,
+} from "@vis.gl/react-maplibre";
 import Supercluster from "supercluster";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
+	BASEMAP_DETAIL_MIN_ZOOM,
+	type BASEMAP_INK,
+	BASEMAP_LABELS,
 	BRANCH_PX,
 	BUBBLE_PX,
 	BUS_PX,
@@ -1031,5 +1038,74 @@ export function drawGlyph(id: string) {
 	return {
 		image: context.getImageData(0, 0, canvas.width, canvas.height),
 		pixelRatio: ratio,
+	};
+}
+
+const LAND_COVER = new Set(["park", "landcover", "landuse"]);
+
+export function quietBasemap(
+	style: StyleSpecification,
+	ink: (typeof BASEMAP_INK)[keyof typeof BASEMAP_INK],
+): StyleSpecification {
+	return {
+		...style,
+		layers: style.layers.flatMap((layer): LayerSpecification[] => {
+			const from = "source-layer" in layer ? layer["source-layer"] : undefined;
+			if (layer.type === "background")
+				return [
+					{ ...layer, paint: { ...layer.paint, "background-color": ink.land } },
+				];
+			if (layer.type === "fill" && from === "water")
+				return [
+					{ ...layer, paint: { ...layer.paint, "fill-color": ink.water } },
+				];
+			if (layer.type === "line" && from === "waterway")
+				return [
+					{ ...layer, paint: { ...layer.paint, "line-color": ink.water } },
+				];
+			if (layer.type === "fill" && LAND_COVER.has(from ?? "")) return [];
+			if (layer.type === "line" && from === "transportation")
+				return [
+					{
+						...layer,
+						minzoom: Math.max(layer.minzoom ?? 0, BASEMAP_DETAIL_MIN_ZOOM),
+					},
+				];
+			if (layer.type !== "symbol") return [layer];
+			const label = BASEMAP_LABELS[layer.id];
+			if (label === undefined) return [];
+			return [
+				{
+					...layer,
+					...(label === "city" && {
+						minzoom: Math.max(layer.minzoom ?? 0, BASEMAP_DETAIL_MIN_ZOOM),
+					}),
+					layout: {
+						...layer.layout,
+						"text-field": [
+							"coalesce",
+							["get", "name_en"],
+							["get", "name:latin"],
+							["get", "name"],
+						],
+						"text-font": ["Noto Sans Regular"],
+						...(label === "country"
+							? {
+									"text-transform": "uppercase",
+									"text-letter-spacing": 0.08,
+									"text-size": 11,
+								}
+							: { "text-transform": "none", "text-size": 12 }),
+					},
+					paint: {
+						...layer.paint,
+						"text-color": label === "country" ? ink.country : ink.city,
+						"text-halo-color": ink.halo,
+						"text-halo-width": 1,
+						"text-halo-blur": 0,
+					},
+				},
+			];
+		}),
 	};
 }
