@@ -312,6 +312,35 @@ export function MapLayers({
 				}}
 			/>
 			<Layer
+				id="bus-kept-dots"
+				source="buses"
+				type="circle"
+				filter={[
+					"all",
+					["get", "shown"],
+					["get", "kept"],
+					["!", ["get", "full"]],
+				]}
+				paint={{
+					"circle-radius": DOT_PX / 2,
+					"circle-color": ink.muted,
+					"circle-stroke-color": ink.halo,
+					"circle-stroke-width": DOT_PX * 0.175,
+				}}
+			/>
+			<Layer
+				id="bus-kept"
+				source="buses"
+				type="symbol"
+				filter={["all", ["get", "shown"], ["get", "kept"], ["get", "full"]]}
+				layout={{
+					"icon-image": fill("node", ink.bus),
+					"icon-size": BUS_PX / GLYPH_PX,
+					"icon-allow-overlap": true,
+					"icon-ignore-placement": true,
+				}}
+			/>
+			<Layer
 				source="buses"
 				id="bus-selection"
 				type="circle"

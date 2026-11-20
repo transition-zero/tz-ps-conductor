@@ -15,7 +15,6 @@ import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
-import { useNetworkMap } from "@/features/map/use-network-map";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound } from "@/lib/errors";
@@ -110,18 +109,11 @@ export function ComponentInspectorPanel({
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const { network, map } = useNetworkMap(
-		target.project,
-		target.name,
-		target.version,
-	);
-	const version = map.data?.version_id;
-	const rows = useQuery({
-		...getListComponentsQueryOptions(target.project, target.name, target.type, {
-			version,
+	const rows = useQuery(
+		getListComponentsQueryOptions(target.project, target.name, target.type, {
+			version: target.version,
 		}),
-		enabled: version !== undefined,
-	});
+	);
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
@@ -173,13 +165,8 @@ export function ComponentInspectorPanel({
 		return String(value);
 	};
 
-	if (
-		isApiNotFound(rows.error) ||
-		isApiNotFound(network.error) ||
-		isApiNotFound(map.error)
-	)
-		throw notFound();
-	const error = rows.error ?? network.error ?? map.error ?? description.error;
+	if (isApiNotFound(rows.error)) throw notFound();
+	const error = rows.error ?? description.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed =
 		body && description.data ? rowsOf(description.data.fields, body) : [];
@@ -193,8 +180,6 @@ export function ComponentInspectorPanel({
 				className="p-4"
 				onRetry={() => {
 					if (rows.error) void rows.refetch();
-					if (network.error) void network.refetch();
-					if (map.error) void map.refetch();
 					if (description.error) void description.refetch();
 				}}
 			/>
@@ -299,7 +284,7 @@ export function ComponentInspectorPanel({
 				event.stopPropagation();
 				target.onClose();
 			}}
-			className="absolute inset-y-3 end-3 z-20 flex w-90 flex-col overflow-hidden rounded-xl border bg-card shadow-float outline-none"
+			className="absolute inset-y-3 end-3 z-20 flex w-90 flex-col @max-sm:start-3 @max-sm:w-auto overflow-hidden rounded-xl border bg-card shadow-float outline-none"
 		>
 			<div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
 				<div className="flex min-w-0 items-center gap-2">

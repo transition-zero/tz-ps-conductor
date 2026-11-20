@@ -1082,6 +1082,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		buses: 2,
 		label: "2 buses",
 		shown: true,
+		kept: false,
 		selected: false,
 	});
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
