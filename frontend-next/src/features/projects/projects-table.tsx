@@ -7,13 +7,14 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { type RefObject, useEffect, useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
 	type DataGridHandle,
-	type DataGridSort,
+	fromGridSort,
+	toGridSort,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
@@ -99,17 +100,7 @@ export function ProjectsTable({
 		},
 	});
 
-	const dialogOpen = confirming.open;
 	const clear = () => grid.current?.deselectAll();
-	useEffect(() => {
-		if (ticked.length === 0 || dialogOpen) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			grid.current?.deselectAll();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [ticked.length, dialogOpen, grid]);
 
 	const remove = async (chosen: Project[]) => {
 		setConfirming({ open: false, projects: chosen, deleted: true });
@@ -177,12 +168,6 @@ export function ProjectsTable({
 		],
 		[t, i18n],
 	);
-	const gridSort: DataGridSort | null = sort
-		? sort.startsWith("-")
-			? { colId: sort.slice(1), direction: "desc" }
-			: { colId: sort, direction: "asc" }
-		: null;
-
 	return (
 		<>
 			<DataGrid
@@ -199,17 +184,10 @@ export function ProjectsTable({
 				rows={projects}
 				rowId={projectId}
 				fitRows
-				sort={gridSort}
+				sort={toGridSort(sort)}
 				onSortChange={(next) => {
 					grid.current?.deselectAll();
-					onSortChange(
-						Object.values(ListProjectsSort).find(
-							(value) =>
-								next &&
-								value ===
-									`${next.direction === "desc" ? "-" : ""}${next.colId}`,
-						),
-					);
+					onSortChange(fromGridSort(next, Object.values(ListProjectsSort)));
 				}}
 				onRowOpen={(project) =>
 					void navigate({

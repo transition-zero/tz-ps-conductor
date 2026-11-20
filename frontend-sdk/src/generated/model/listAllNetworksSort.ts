@@ -58,5 +58,9 @@ export type ListAllNetworksSort = typeof ListAllNetworksSort[keyof typeof ListAl
 
 export const ListAllNetworksSort = {
   name: 'name',
+  '-name': '-name',
+  project: 'project',
+  '-project': '-project',
+  updated_at: 'updated_at',
   '-updated_at': '-updated_at',
 } as const;

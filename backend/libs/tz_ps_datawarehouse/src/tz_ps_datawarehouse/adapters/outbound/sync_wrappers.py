@@ -362,10 +362,15 @@ class SyncNetworkWarehouse:
         return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
         return self._loop_thread.run_until_complete(
-            self._networks.list_summaries(order, limit=limit, offset=offset)
+            self._networks.list_summaries(order, search=search, limit=limit, offset=offset)
         )
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
