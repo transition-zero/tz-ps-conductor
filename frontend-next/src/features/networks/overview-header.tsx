@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import { notFound } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -25,6 +25,7 @@ import {
 } from "@/features/networks/use-guarded-edit";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -46,8 +47,7 @@ export function OverviewHeader({
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
-	const router = useRouter();
+	const followRename = useFollowRename();
 	const { project, name } = network;
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
@@ -103,7 +103,12 @@ export function OverviewHeader({
 			renamed,
 		);
 		setTyped(undefined);
-		await followRename(renamed.name);
+		const overview = "/projects/$project/networks/$name" as const;
+		await followRename(
+			{ to: overview, params: { project, name } },
+			{ to: overview, params: { project, name: renamed.name } },
+			() => onRenamed?.(renamed.name),
+		);
 		removePath(queryClient, networkPath);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
@@ -115,27 +120,6 @@ export function OverviewHeader({
 			getListRunsQueryKey({ project, network: renamed.name }),
 		])
 			void queryClient.invalidateQueries({ queryKey });
-	};
-
-	// The person may have moved on while the rename was saved, as a click on another
-	// tab does; within the network they move with it, anywhere else they stay.
-	const followRename = async (to: string) => {
-		const overview = "/projects/$project/networks/$name" as const;
-		const oldPath = router.buildLocation({
-			to: overview,
-			params: { project, name },
-		}).pathname;
-		const { pathname, searchStr, hash } = router.state.location;
-		if (pathname !== oldPath && !pathname.startsWith(`${oldPath}/`)) return;
-		onRenamed?.(to);
-		const newPath = router.buildLocation({
-			to: overview,
-			params: { project, name: to },
-		}).pathname;
-		await navigate({
-			href: `${newPath}${pathname.slice(oldPath.length)}${searchStr}${hash && `#${hash}`}`,
-			replace: true,
-		});
 	};
 
 	const describe = async (text: string) => {

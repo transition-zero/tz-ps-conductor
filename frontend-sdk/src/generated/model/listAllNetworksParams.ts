@@ -68,5 +68,16 @@ export type ListAllNetworksParams = {
    * @minimum 0
    */
   offset?: PageOffsetParameter;
+  /**
+   * `name` is the network's name in any case, then the project; `project` is the
+   * project's name in any case, then the name; `updated_at` is when the current
+   * version was recorded.
+   * A leading `-` reverses the first key only.
+   */
   sort?: ListAllNetworksSort;
+  /**
+   * Part of a network's name, in any case, every character literal. Trimmed; blank
+   * means no search. Applied before paging, so `total` counts the matches.
+   */
+  search?: string;
 };

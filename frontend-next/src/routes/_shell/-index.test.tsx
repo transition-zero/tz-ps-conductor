@@ -1,14 +1,20 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListAllNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
@@ -444,9 +450,29 @@ test("networks list as the server orders them, even after a header click, each w
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
-	expect(
-		(await section("Networks")).queryByRole("link", { name: "View all" }),
-	).toBeNull();
+});
+
+test("the Networks section's View all opens every network with the Networks tab lit", async () => {
+	// Arrange
+	server.use(getListAllNetworksMockHandler(page([network("base")])));
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const tab = screen.getByRole("link", { name: "Networks" });
+	expect(tab).not.toHaveAttribute("aria-current");
+
+	// Act
+	await userEvent.click(
+		(await section("Networks")).getByRole("link", { name: "View all" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
+	expect(screen.getByRole("link", { name: "Networks" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+		"aria-current",
+	);
 });
 
 test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {
@@ -523,7 +549,12 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	served.latest = run("first", "succeeded", 1);
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
-	served.networks = [network("solving", { unfinished_run_status: "running" })];
+	served.networks = [
+		network("solving", {
+			status: "succeeded",
+			unfinished_run_status: "running",
+		}),
+	];
 	served.latest = run("second", "running", 0);
 
 	// Act
@@ -730,4 +761,270 @@ test("a project with no networks shows Projects, not the first visit", async () 
 	expect(
 		screen.queryByRole("heading", { name: "Build your first network" }),
 	).toBeNull();
+});
+
+function serveQuickLook(
+	read: () => Network = () =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: "base",
+			framework: "pypsa",
+			description: "Great Britain in 20 zones.",
+			status: "not_run",
+			updated_at: minutesAgo(5),
+			timesteps: ["2019-01-01T00:00:00", "2019-01-01T01:00:00"],
+			component_counts: { buses: 3, lines: 2, generators: 1 },
+		}),
+) {
+	server.use(
+		getListAllNetworksMockHandler(page([network("base")])),
+		getGetNetworkMockHandler(read),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getListFrameworkComponentTypesMockHandler({
+			items: ["buses", "lines", "generators"].map((token) => ({
+				url_token: token,
+				component_type: token,
+				field_count: 1,
+				display: { glyph: "generic", rank: 0, visibility: "always" },
+			})),
+		}),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v1",
+			weightings: { objective: [1, 1] },
+		}),
+		getGetCapabilitiesMockHandler(),
+	);
+}
+
+function problem(status: number, detail: string) {
+	return HttpResponse.json(
+		{ status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+async function quickLookFromInfo() {
+	const networks = await section("Networks");
+	await userEvent.click(
+		await networks.findByRole("button", { name: "Quick look at base" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Quick look" }));
+}
+
+test("the ⓘ on a row opens Quick look over Home with the network's name, description, components and facts", async () => {
+	// Arrange
+	serveQuickLook();
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const drawer = await quickLookFromInfo();
+
+	// Assert
+	expect(drawer.getByText("base")).toBeVisible();
+	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
+	expect(await drawer.findByRole("link", { name: /^Buses/ })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/base/components/buses",
+	);
+	const facts = within(drawer.getByRole("list", { name: "Facts" }));
+	expect(facts.getByRole("link", { name: /^Project/ })).toHaveAttribute(
+		"href",
+		"/projects/gb",
+	);
+	expect(facts.getByRole("button", { name: /^Snapshots/ })).toBeVisible();
+	expect(facts.getByText("Last solve")).toBeVisible();
+	expect(facts.getByText("Last updated")).toBeVisible();
+	expect(router.history.location.pathname).toBe("/");
+});
+
+test("Quick look in a row's ⋯ opens the same drawer, and Escape closes it with focus back on the ⋯", async () => {
+	// Arrange
+	serveQuickLook();
+	await renderWithRouter({ initialLocation: "/" });
+	const networks = await section("Networks");
+	const actions = await networks.findByRole("button", {
+		name: "Actions for base",
+	});
+	await userEvent.click(actions);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Quick look" }),
+	);
+	const drawer = within(
+		await screen.findByRole("dialog", { name: "Quick look" }),
+	);
+	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(actions).toHaveFocus();
+});
+
+test("Snapshots in Quick look opens Edit time axis for that network", async () => {
+	// Arrange
+	serveQuickLook();
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+
+	// Act
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	).toBeVisible();
+});
+
+test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {
+	// Arrange
+	serveQuickLook();
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+
+	// Act
+	await userEvent.click(drawer.getByRole("button", { name: "Make a copy" }));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Make a copy" }),
+	);
+	expect(await dialog.findByLabelText("Name")).toHaveValue("base · copy");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("Open in Quick look goes to the network, and Open map to its map", async () => {
+	// Arrange
+	serveQuickLook();
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	expect(drawer.getByRole("link", { name: "Open map" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/base/map",
+	);
+
+	// Act
+	await userEvent.click(drawer.getByRole("link", { name: "Open" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/gb/networks/base"),
+	);
+});
+
+test("Quick look on a network that no longer exists says so, with only Close", async () => {
+	// Arrange
+	serveQuickLook(() => {
+		throw problem(404, "No such network.");
+	});
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const drawer = await quickLookFromInfo();
+
+	// Assert
+	expect(
+		await drawer.findByText("This network no longer exists."),
+	).toBeVisible();
+	expect(drawer.queryByRole("link")).not.toBeInTheDocument();
+	expect(
+		drawer.getAllByRole("button").map((button) => button.textContent),
+	).toEqual(["", "Close"]);
+});
+
+test("Quick look whose read fails shows the server's detail and tries again", async () => {
+	// Arrange
+	let fail = true;
+	serveQuickLook(() => {
+		if (fail) throw problem(500, "The store is down.");
+		return getGetNetworkResponseMock({
+			project: "gb",
+			name: "base",
+			framework: "pypsa",
+			description: "Great Britain in 20 zones.",
+		});
+	});
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	expect(await drawer.findByText("The store is down.")).toBeVisible();
+	fail = false;
+
+	// Act
+	await userEvent.click(drawer.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
+});
+
+test("Clicking Buses in Quick look goes to the network's buses and closes it", async () => {
+	// Arrange
+	serveQuickLook();
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+
+	// Act
+	await userEvent.click(await drawer.findByRole("link", { name: /^Buses/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/gb/networks/base/components/buses",
+		),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Quick look" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("A Ctrl-click on a link in Quick look leaves it open", async () => {
+	// Arrange
+	serveQuickLook();
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	const buses = await drawer.findByRole("link", { name: /^Buses/ });
+
+	// Act
+	const user = userEvent.setup();
+	await user.keyboard("{Control>}");
+	await user.click(buses);
+	await user.keyboard("{/Control}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Quick look" })).toHaveAttribute(
+		"data-open",
+	);
+});
+
+test("Quick look whose weightings answer 404 says the network is gone and stays on Home", async () => {
+	// Arrange
+	serveQuickLook();
+	server.use(
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			throw problem(404, "No such network.");
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const drawer = await quickLookFromInfo();
+
+	// Assert
+	expect(
+		await drawer.findByText("This network no longer exists."),
+	).toBeVisible();
+	expect(router.history.location.pathname).toBe("/");
+	expect(screen.getByRole("region", { name: "Networks" })).toBeVisible();
 });
