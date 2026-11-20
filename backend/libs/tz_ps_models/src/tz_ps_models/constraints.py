@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from tz_ps_expressions import AttributeKind, ConstraintSyntaxError, parse_constraint
 
+from tz_ps_models.expressions import AttributeKind, ProblemSeverity
 from tz_ps_models.types import NamedModel, StorableText
 
 
@@ -17,11 +16,6 @@ class CustomConstraint(NamedModel):
 
     expression: Annotated[StorableText, Field(min_length=1)]
     description: StorableText = ""
-
-
-class ProblemSeverity(StrEnum):
-    ERROR = "error"
-    WARNING = "warning"
 
 
 @dataclass(frozen=True)
@@ -98,17 +92,3 @@ def validate_distinct_constraint_names(names: Iterable[str]) -> None:
     repeated = sorted({name for name in held if counts[name.lower()] > 1})
     if repeated:
         raise ValueError(f"constraint names are not unique: {repeated}")
-
-
-def list_syntax_problems(constraints: Sequence[CustomConstraint]) -> list[ConstraintProblem]:
-    problems = []
-    for index, constraint in enumerate(constraints):
-        try:
-            parse_constraint(constraint.expression)
-        except ConstraintSyntaxError as refusal:
-            problems.append(
-                ConstraintProblem(
-                    index, constraint.name, refusal.message, refusal.position, refusal.end
-                )
-            )
-    return problems

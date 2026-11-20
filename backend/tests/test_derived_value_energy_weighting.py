@@ -26,7 +26,7 @@ class _WeightedFramework(StubFramework):
     def energy_weighting_name(self) -> str | None:
         return self._energy_weighting_name
 
-    def find_value_lookup(self, network: NetworkModel) -> MagicMock:
+    def find_value_lookup(self, network: NetworkModel | None) -> MagicMock:
         return MagicMock()
 
 

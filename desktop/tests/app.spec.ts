@@ -135,6 +135,9 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
+		// Off: the backend writes a demo project into an empty storage root, which costs
+		// each launch two network saves these tests do not read.
+		TZ_PS_CONDUCTOR_SEED: "0",
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;

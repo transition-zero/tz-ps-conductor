@@ -44,6 +44,19 @@ Feature: Exporting a network version to a file
     Then the API answers 410
     And the problem is a "export-file-gone"
 
+  Scenario: An export says whether its file is still there
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    And network "iberia" of "acme" is imported from "example_3.nc"
+    When network "iberia" of "acme" is exported in format "pypsa-netcdf"
+    And the export is polled until it ends
+    Then the export reads that its file is there
+    When the export's file is downloaded
+    Then the API answers 200
+    When the export is fetched
+    Then the export reads "succeeded" for network "iberia" of "acme" in format "pypsa-netcdf"
+    And the export reads that its file is gone
+
   Scenario Outline: The file stays after a download that breaks
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

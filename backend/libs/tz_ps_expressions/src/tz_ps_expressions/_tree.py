@@ -8,22 +8,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from tz_ps_models.expressions import Quantity, Reference, Selection
+
 
 class Sense(StrEnum):
     EQUAL = "=="
     LESS_EQUAL = "<="
-    GREATER_EQUAL = ">="
-
-
-class FilterOperator(StrEnum):
-    EQUAL = "="
-    NOT_EQUAL = "!="
-    IN = "in"
-    NOT_IN = "not in"
-    LIKE = "like"
-    LESS = "<"
-    LESS_EQUAL = "<="
-    GREATER = ">"
     GREATER_EQUAL = ">="
 
 
@@ -46,73 +36,6 @@ class Comparator(StrEnum):
 class LogicalOperator(StrEnum):
     AND = "and"
     OR = "or"
-
-
-@dataclass(frozen=True)
-class Filter:
-    """``key = value`` and the other single-value operators hold one value; ``key in (…)``
-    and ``key not in (…)`` hold each, in the order written. ``step`` is the attribute read
-    on the component ``key`` names, as in ``bus.carrier``. The name shorthand,
-    ``Type["a"]`` or ``Type["a", "b"]``, is a ``name`` filter with ``=`` or ``in``.
-    ``position`` is where the key starts."""
-
-    key: str
-    values: tuple[str, ...]
-    position: int
-    operator: FilterOperator = FilterOperator.EQUAL
-    step: str | None = None
-    end: int = field(kw_only=True)
-
-
-@dataclass(frozen=True)
-class Quantity:
-    """``component_type[filters].attribute``, or ``component_type[filters].step.attribute``
-    one step through a reference. The names are opaque here: the framework decides what
-    each, and each filter key, means. ``position`` is where the reference starts and
-    ``end`` is where that ends; each other position is where its name starts."""
-
-    component_type: str
-    filters: tuple[Filter, ...]
-    attribute: str
-    position: int
-    component_type_position: int
-    attribute_position: int
-    step: str | None = None
-    step_position: int | None = None
-    end: int = field(kw_only=True)
-
-    @property
-    def name(self) -> str:
-        steps = (self.component_type, self.step, self.attribute)
-        return ".".join(step for step in steps if step is not None)
-
-    @property
-    def component_type_end(self) -> int:
-        return self.component_type_position + len(self.component_type)
-
-    @property
-    def attribute_end(self) -> int:
-        return self.attribute_position + len(self.attribute)
-
-    @property
-    def step_end(self) -> int | None:
-        if self.step is None or self.step_position is None:
-            return None
-        return self.step_position + len(self.step)
-
-
-@dataclass(frozen=True)
-class Selection:
-    """``component_type[filters]`` with no attribute, which only a measure takes."""
-
-    component_type: str
-    filters: tuple[Filter, ...]
-    position: int
-    end: int = field(kw_only=True)
-
-    @property
-    def component_type_end(self) -> int:
-        return self.position + len(self.component_type)
 
 
 @dataclass(frozen=True)
@@ -217,7 +140,7 @@ class ParsedConstraint:
         return self.sense_position + len(self.sense)
 
 
-def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quantity | Selection]:
+def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Reference]:
     """Every quantity and selection, in the order written."""
     if not isinstance(parsed, ParsedConstraint):
         yield from _iterate_references(parsed)
@@ -226,7 +149,7 @@ def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quanti
         yield from _iterate_references(side)
 
 
-def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
+def _iterate_references(node: Expression) -> Iterator[Reference]:
     match node:
         case Quantity() | Selection():
             yield node
