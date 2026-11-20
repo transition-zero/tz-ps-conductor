@@ -27,7 +27,6 @@ function drawing() {
 const Drawing = createContext(drawing());
 
 function createDouble() {
-	// The zoom MapLibre reports, as fitted when the map is built.
 	const camera = { zoom: 0 };
 	const instance = {
 		getZoom: () => camera.zoom,
@@ -51,7 +50,6 @@ function createDouble() {
 			easeTo: vi.fn(),
 			getZoom: () => camera.zoom,
 			getLayer: (id: string) => mapDouble.layers.get(id),
-			// What MapLibre has drawn under a point, which a test sets.
 			queryRenderedFeatures: vi.fn(
 				(_point: unknown, _options: unknown): unknown[] => [],
 			),

@@ -373,7 +373,6 @@ export function MapView({
 					}}
 					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 					onClick={(event) => {
-						// Not event.features, which can hold the last feature hovered.
 						const ref = map.current;
 						if (ref === null) return;
 						const query = (layers: string[]) => {
@@ -546,7 +545,7 @@ export function MapView({
 	);
 }
 
-export function MapViewBar({
+function MapViewBar({
 	project,
 	name,
 	container,

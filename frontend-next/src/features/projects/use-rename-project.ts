@@ -13,7 +13,11 @@ export function useRenameProject() {
 	const updateProject = useUpdateProject();
 	const refresh = useRefreshLists();
 
-	return async (from: string, to: string) => {
+	return async (
+		from: string,
+		to: string,
+		onFollow?: (name: string) => void,
+	) => {
 		let renamed: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
 		try {
 			renamed = await updateProject.mutateAsync({
@@ -29,6 +33,7 @@ export function useRenameProject() {
 		await followRename(
 			{ to: page, params: { project: from } },
 			{ to: page, params: { project: renamed.name } },
+			() => onFollow?.(renamed.name),
 		);
 		removePath(queryClient, getGetProjectQueryKey(from)[0]);
 		void refresh();
