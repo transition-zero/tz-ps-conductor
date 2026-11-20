@@ -27,11 +27,12 @@ _HOURS = 8_760
 _SMALL_NETWORK_COUNT = 19
 
 _MEASURED_DELETE_SHARE_OF_THE_SAVE = 0.00334
-"""The highest of three runs on Linux, which measured 0.00287 to 0.00334."""
+"""The highest of three runs on Linux, which measured 0.00287 to 0.00334, each from one save
+and one delete rather than the fastest of three."""
 
 _MEASURED_SHARE_OF_A_DELETE_OF_THE_ROWS = 0.035
 """The lowest of three runs of a delete that removed the rows in the request, which measured
-0.035 to 0.043."""
+0.035 to 0.043, each from one save and one delete rather than the fastest of three."""
 
 _DELETE_SHARE_OF_THE_SAVE = 0.015
 """Wide, because a few milliseconds of noise move the share. Raise it only with a new
@@ -79,7 +80,9 @@ def test_a_project_delete_takes_a_small_share_of_the_time_its_series_took_to_sav
     warehouse: Warehouse,
 ) -> None:
     # Arrange
-    save_seconds = min(_save_networks(warehouse, project) for project in _PROJECTS)
+    save_seconds = min(
+        _create_project_and_time_large_save(warehouse, project) for project in _PROJECTS
+    )
 
     # Act
     delete_seconds = min(
@@ -94,8 +97,7 @@ def test_a_project_delete_takes_a_small_share_of_the_time_its_series_took_to_sav
     )
 
 
-def _save_networks(warehouse: Warehouse, project: str) -> float:
-    """Answers the seconds the large network's save took."""
+def _create_project_and_time_large_save(warehouse: Warehouse, project: str) -> float:
     warehouse.projects.create(ProjectModel(name=project))
     for index in range(_SMALL_NETWORK_COUNT):
         warehouse.networks.add(_build_network(project, f"small_{index}", 2), "create network")
