@@ -13,6 +13,7 @@ from contextlib import ExitStack
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_http.app import build_app
@@ -43,10 +44,18 @@ def build_client(
 ) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
+    app = build_overridden_app(overrides, allowed_origins)
+    return stack.enter_context(TestClient(app, raise_server_exceptions=False))
+
+
+def build_overridden_app(
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
+    allowed_origins: Sequence[str] = (),
+) -> FastAPI:
     app = build_app(allowed_origins=allowed_origins)
     for dependency, replacement in (overrides or {}).items():
         app.dependency_overrides[dependency] = replacement
-    return stack.enter_context(TestClient(app, raise_server_exceptions=False))
+    return app
 
 
 def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]) -> None:

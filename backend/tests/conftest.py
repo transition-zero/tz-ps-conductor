@@ -96,8 +96,9 @@ def _deselect_the_unversioned_examples(config: pytest.Config, items: list[pytest
 
 def _is_an_unversioned_example(item: pytest.Item) -> bool:
     callspec = getattr(item, "callspec", None)
-    example = callspec.params.get("_pytest_bdd_example", {}) if callspec else {}
-    return bool(example.get("backend") == "unversioned")
+    params = callspec.params if callspec else {}
+    example = params.get("_pytest_bdd_example", {})
+    return "unversioned" in (example.get("backend"), params.get("backend"))
 
 
 def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
