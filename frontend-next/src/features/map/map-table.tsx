@@ -75,15 +75,16 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	return (
-		<button
-			type="button"
-			className="truncate font-medium hover:underline"
+		<Button
+			variant="link"
+			size="xs"
+			className="max-w-full px-0"
 			onClick={() =>
 				actions.onFly({ type: actions.type, name: data.name }, data)
 			}
 		>
-			{data.name}
-		</button>
+			<span className="truncate">{data.name}</span>
+		</Button>
 	);
 }
 
