@@ -220,8 +220,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run("uv", [...install, "--no-deps", ...built]);
 	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 
-	// 4. DuckDB's postgres extension, which the backend loads from the bundle, and never
-	// installs there: the bundle is read-only (an AppImage) or signed (macOS).
+	// 4. DuckDB's postgres extension, into the folder the backend loads it from
 	run(python, [
 		"-I",
 		"-c",
