@@ -143,7 +143,7 @@ def test_a_default_config_file_that_is_not_json_is_refused(
 
     err = capsys.readouterr().err
     assert exit_info.value.code == 2
-    assert str(path) in err
+    assert repr(str(path)) in err
     assert ENV_VAR not in err
     assert ENV_VAR not in os.environ
 

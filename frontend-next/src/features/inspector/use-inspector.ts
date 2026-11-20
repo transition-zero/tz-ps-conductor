@@ -14,10 +14,14 @@ export type InspectorTarget = {
 
 export const useInspector = create<{
 	target: InspectorTarget | null;
+	shown: InspectorTarget | null;
 	open: (target: InspectorTarget) => void;
 	close: () => void;
+	closed: () => void;
 }>((set) => ({
 	target: null,
-	open: (target) => set({ target }),
+	shown: null,
+	open: (target) => set({ target, shown: target }),
 	close: () => set({ target: null }),
+	closed: () => set((state) => (state.target === null ? { shown: null } : {})),
 }));

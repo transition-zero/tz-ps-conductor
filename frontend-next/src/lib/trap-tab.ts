@@ -5,7 +5,9 @@ const FOCUSABLE =
 
 export function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-		(element) => element.tabIndex >= 0,
+		(element) =>
+			element.tabIndex >= 0 &&
+			!element.hasAttribute("data-base-ui-focus-guard"),
 	);
 	const first = all[0];
 	const last = all.at(-1);
