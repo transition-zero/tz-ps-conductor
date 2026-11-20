@@ -439,7 +439,7 @@ test("Back restores the previous selection, and the inspector follows it", async
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 });
 
-test("a link to a selection draws it selected, and leaving the map closes the inspector for good", async () => {
+test("a link to a selection draws it selected, and leaving the map closes the inspector until the map is back", async () => {
 	// Arrange
 	const { router } = await openMap(`${NETWORK}/map?selected=lines/n-c`);
 
@@ -465,6 +465,12 @@ test("a link to a selection draws it selected, and leaving the map closes the in
 	expect(
 		screen.getByRole("button", { name: "Zoom in" }).parentElement,
 	).toHaveClass("end-3");
+
+	// Act
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
 });
 
 test("a selected generator draws its marker selected, not its bus", async () => {
@@ -832,9 +838,50 @@ test("the menu opens inside Full view", async () => {
 	).toContainElement(await screen.findByRole("menu"));
 });
 
-test("clicking the drawn selection with no inspector open opens it, keeping the selection", async () => {
+test("loading a link to a selection opens its inspector once the map has loaded", async () => {
 	// Arrange
 	const { router } = await openMap(`${NETWORK}/map?selected=buses/North`);
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+
+	// Act
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
+	expect(named("buses", "North")?.properties.selected).toBe(true);
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	expect(router.history.length).toBe(1);
+});
+
+test("a tiles Retry does not open an inspector the user left closed", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/map?selected=buses/North`);
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	act(() => fireMapEvent("onLoad", {}));
+	const panel = await inspector("North");
+	await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+});
+
+test("clicking the drawn selection with no inspector open opens it, keeping the selection", async () => {
+	// Arrange
+	const { router } = await openMap();
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
+	);
+	const entries = router.history.length;
 
 	// Act
 	click("buses", named("buses", "North"));
@@ -842,7 +889,7 @@ test("clicking the drawn selection with no inspector open opens it, keeping the 
 	// Assert
 	expect(await inspector("North")).toBeVisible();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
-	expect(router.history.length).toBe(1);
+	expect(router.history.length).toBe(entries);
 });
 
 test("when the network moves on, an open inspector reads the new version, and says when its component has gone", async () => {

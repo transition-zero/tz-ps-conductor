@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useSearch } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
@@ -16,6 +16,7 @@ import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
+import { parseSelected } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -116,10 +117,18 @@ export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
 	const shown = useInspector((state) => state.shown);
 	const closed = useInspector((state) => state.closed);
-	if (shown === null) return null;
+	const { selected } = useSearch({ strict: false });
+	const picked = parseSelected(selected);
+	const [kept, setKept] = useState(picked);
+	if (
+		picked !== null &&
+		(picked.type !== kept?.type || picked.name !== kept.name)
+	)
+		setKept(picked);
+	if (shown === null || kept === null) return null;
 	return createPortal(
 		<Drawer
-			open={target !== null}
+			open={target !== null && picked !== null}
 			modal={false}
 			disablePointerDismissal
 			swipeDirection="right"
@@ -139,8 +148,8 @@ export function ComponentInspector() {
 				className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
 			>
 				<ComponentInspectorPanel
-					key={`${shown.type}/${shown.component}`}
-					target={shown}
+					key={`${kept.type}/${kept.name}`}
+					target={{ ...shown, type: kept.type, component: kept.name }}
 				/>
 			</DrawerContent>
 		</Drawer>,
@@ -148,7 +157,11 @@ export function ComponentInspector() {
 	);
 }
 
-function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
+function ComponentInspectorPanel({
+	target,
+}: {
+	target: InspectorTarget & { type: string; component: string };
+}) {
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const rows = useQuery({

@@ -5,8 +5,6 @@ export type InspectorTarget = {
 	name: string;
 	version: string;
 	pinned?: string;
-	type: string;
-	component: string;
 	container: HTMLElement;
 	returnFocus: HTMLElement;
 	onClose: () => void;

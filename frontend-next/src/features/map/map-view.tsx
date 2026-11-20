@@ -350,8 +350,6 @@ export function MapView({
 				name,
 				version,
 				pinned,
-				type: next.type,
-				component: next.name,
 				container: pane.current,
 				returnFocus: section.current ?? pane.current,
 				onClose: () => {
@@ -558,17 +556,18 @@ export function MapView({
 									picked.hit.properties,
 								);
 								if (next === null) return;
-								const open = useInspector.getState().target;
 								const inspected =
-									open?.project === project &&
-									open.name === name &&
-									open.type === next.type &&
-									open.component === next.name;
+									useInspector.getState().target?.container === pane.current;
 								if (`${next.type}/${next.name}` === selected && inspected)
 									onSelect(undefined);
 								else inspect(next);
 							}}
-							onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
+							onLoad={() => {
+								const linked = parseSelected(selected);
+								if (basemap.attempt === 0 && !basemap.loaded && linked)
+									inspect(linked);
+								setBasemap((was) => ({ ...was, loaded: true }));
+							}}
 							onError={(event) => {
 								if (event.error?.name === "GPUInitializationError") {
 									setNoWebGL(true);
