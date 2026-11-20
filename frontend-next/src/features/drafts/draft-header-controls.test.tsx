@@ -5,6 +5,7 @@ import {
 	draftKey,
 	draftsSettled,
 	forgetLoadedDrafts,
+	readDraft,
 	updateDraft,
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -517,4 +518,196 @@ test("an earlier version shows no draft and no draft controls", async () => {
 	).not.toHaveTextContent("Draft");
 	expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("Discard asks again when another tab adds a change it has not shown", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const theirs = [update("g1", "p_nom", 10, 20), update("g2", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The draft has changed.",
+	);
+	expect(
+		within(dialog).getByRole("list", { name: "Changes to discard" }),
+	).toHaveTextContent("p_nom: 5 → 6");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	await expectChip(/^V3$/);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
+test("Undo after a refused edit and another tab's write keeps both", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const stop = abortIndexedDbCommits();
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+	stop();
+	const theirs = [update("g1", "p_nom", null, 30), update("g3", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await expectChip("V3 · Draft · 2 changes");
+	expect(readDraft("gb", "zonal")?.entries.map((entry) => entry.name)).toEqual([
+		"g1",
+		"g2",
+	]);
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+});
+
+test("after a refused Discard the last edit can still be undone", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const stop = abortIndexedDbCommits();
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	await within(dialog).findByRole("alert");
+	stop();
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Keep editing" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard the draft?" }),
+		).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await expectChip(/^V3$/);
+});
+
+test("the draft's Discard is reached from the version filter by keyboard", async () => {
+	// Arrange
+	arrange({
+		versions: [
+			{
+				version_id: "v7",
+				version_number: 3,
+				title: "Edit 3",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			},
+		],
+	});
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await chip());
+	const filter = await screen.findByRole("searchbox", {
+		name: "Filter versions",
+	});
+
+	// Act
+	await userEvent.type(filter, "nothing matches");
+	expect(screen.getByRole("menu")).toHaveTextContent(
+		"Draft · 1 unsaved change",
+	);
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Discard the draft?" }),
+	).toBeVisible();
+});
+
+test("⌘Z does nothing while the Discard dialog is open", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	fireEvent.keyDown(dialog, { key: "z", metaKey: true });
+	await act(() => Promise.resolve());
+
+	// Assert
+	expect(
+		within(dialog).getByRole("list", { name: "Changes to discard" }),
+	).toHaveTextContent("p_nom");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Keep editing" }),
+	);
+	await expectChip("V3 · Draft · 1 change");
+});
+
+test("Discard asks again when an edit lands before it is stored", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	fireEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The draft has changed.",
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", null, 30), update("g2", "p_nom", null, 40)],
+	});
 });

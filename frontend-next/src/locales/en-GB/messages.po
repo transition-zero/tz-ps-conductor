@@ -2598,6 +2598,10 @@ msgstr "The component types could not be read."
 msgid "The draft could not be discarded. It is still in this browser."
 msgstr "The draft could not be discarded. It is still in this browser."
 
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The draft has changed. Check the changes, then discard again."
+msgstr "The draft has changed. Check the changes, then discard again."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."

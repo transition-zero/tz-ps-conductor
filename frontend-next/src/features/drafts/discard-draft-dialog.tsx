@@ -1,10 +1,15 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
-import { discardDraft } from "@/features/drafts/store";
+import {
+	discardDraft,
+	draftRevision,
+	subscribeDrafts,
+	type WriteOutcome,
+} from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -62,14 +67,17 @@ function DiscardDraftDialogBody({
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
-	const [failed, setFailed] = useState(false);
+	const [outcome, setOutcome] = useState<WriteOutcome>();
 	const record = useDraftRecord(project, name);
+	const revision = useSyncExternalStore(subscribeDrafts, () =>
+		draftRevision(project, name),
+	);
 	const entries = record?.entries ?? [];
 	const series = changedSeries(seriesPart(record));
-	const lost = plural(changeCount(record), {
+	const lost = t`${plural(changeCount(record), {
 		one: `Your # change to ${name} is lost.`,
 		other: `Your # changes to ${name} are lost.`,
-	});
+	})}`;
 	const shown = (value: unknown) =>
 		value === null || value === undefined || value === ""
 			? t`empty`
@@ -94,10 +102,10 @@ function DiscardDraftDialogBody({
 	};
 	const discard = async () => {
 		onDiscardingChange(true);
-		const stored = await discardDraft(project, name);
+		const settled = await discardDraft(project, name, revision);
 		onDiscardingChange(false);
-		setFailed(!stored);
-		if (!stored) return;
+		setOutcome(settled);
+		if (settled !== "stored") return;
 		onDone();
 		toast.add({ title: t`Draft discarded`, type: "success" });
 	};
@@ -143,12 +151,14 @@ function DiscardDraftDialogBody({
 					</ul>
 				)}
 			</ScrollArea>
-			{failed && (
+			{outcome !== undefined && outcome !== "stored" && (
 				<p
 					role="alert"
 					className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 				>
-					{t`The draft could not be discarded. It is still in this browser.`}
+					{outcome === "changed"
+						? t`The draft has changed. Check the changes, then discard again.`
+						: t`The draft could not be discarded. It is still in this browser.`}
 				</p>
 			)}
 			<DialogFooter>
@@ -168,7 +178,7 @@ function DiscardDraftDialogBody({
 					disabled={discarding}
 					onClick={() => void discard()}
 				>
-					{failed ? t`Try again` : t`Discard changes`}
+					{outcome === "refused" ? t`Try again` : t`Discard changes`}
 				</Button>
 			</DialogFooter>
 		</>

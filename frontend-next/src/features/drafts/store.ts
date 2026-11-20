@@ -14,9 +14,9 @@ import {
 import { toast } from "@/ui/toast";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
-// past localStorage's few megabytes. The database, its version and its stores are
-// `frontend/`'s, which opens the same database: at a lower version its open fails,
-// and it reads `series-drafts` and `meta` without creating them at this version.
+// past localStorage's few megabytes. The database's name, version and stores must
+// stay `frontend/`'s, so a draft carries over once the two apps share an origin:
+// `frontend/` reads `series-drafts` and `meta` without creating them at this version.
 const DATABASE = "conductor";
 const VERSION = 4;
 export const DRAFT_STORE = "drafts";
@@ -55,7 +55,7 @@ let generation = 0;
 // Writes that wait for the stored draft to be read before they join the queue.
 const waiting = new Set<Promise<unknown>>();
 // Every write not yet stored or refused; leaving the page asks first while one is.
-const unsettled = new Set<Promise<boolean>>();
+const unsettled = new Set<Promise<unknown>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -224,16 +224,24 @@ function setStamp(key: string, stamp: string | undefined) {
 	}
 }
 
-// A write `shownWhenStored` leaves the draft as it was on screen until it settles, so
-// nothing shows a change a reload would undo. With `next` null the write lands only
-// over this tab's own last write; over any other it writes nothing and shows the
-// stored record.
+export type WriteOutcome = "stored" | "refused" | "changed";
+
+interface WriteOptions {
+	// Leaves the draft as it was on screen until the write settles, so nothing shows a
+	// change a reload would undo.
+	shownWhenStored?: boolean;
+	// Lands only over this tab's own last write and, when given, at this revision.
+	// Otherwise it writes nothing and resolves to "changed".
+	onlyOverOwn?: boolean;
+	revision?: number;
+}
+
 function store(
 	key: string,
 	record: DraftRecord | undefined,
-	next: Change | null,
-	shownWhenStored: boolean,
-): Promise<boolean> {
+	next: Change,
+	{ shownWhenStored = false, onlyOverOwn = false, revision }: WriteOptions,
+): Promise<WriteOutcome> {
 	const held = loaded.get(key)?.record;
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
@@ -254,30 +262,38 @@ function store(
 				store.put({ ...written, stamp }, key);
 			}
 		};
+		const refuse = (stored: unknown) => {
+			found = { record: stored };
+			if (!unstored.has(key)) behind.add(key);
+		};
 		const merge = () => {
 			const read = store.get(key);
 			read.onsuccess = () => {
 				const theirs = stampOf(read.result);
 				// `frontend/`'s migration stores a record with no stamp.
-				if (
-					!unstored.has(key) &&
-					(behind.has(key) ||
-						theirs !== stamps.get(key) ||
-						(theirs === undefined &&
-							read.result !== undefined &&
-							held === undefined))
-				) {
+				const moved =
+					behind.has(key) ||
+					theirs !== stamps.get(key) ||
+					(theirs === undefined &&
+						read.result !== undefined &&
+						held === undefined);
+				if (onlyOverOwn && moved) {
+					refuse(read.result);
+					return;
+				}
+				if (!unstored.has(key) && moved) {
 					behind.add(key);
-					if (next === null) {
-						found = { record: read.result };
-						return;
-					}
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
 				}
 				put();
 			};
 			return read;
 		};
+		if (revision !== undefined && revisions.get(key) !== revision) {
+			const read = store.get(key);
+			read.onsuccess = () => refuse(read.result);
+			return read;
+		}
 		const resting = stamps.get(key);
 		if (resting === undefined || behind.has(key) || unstored.has(key)) {
 			return merge();
@@ -295,18 +311,25 @@ function store(
 		return holding;
 	});
 	return saved.then(
-		() => {
+		(): WriteOutcome => {
 			if (found !== undefined) {
 				if (writes.get(key) === count) {
-					behind.delete(key);
-					setStamp(key, stampOf(found.record));
-					loaded.set(key, {
-						record: isDraftRecord(found.record) ? found.record : undefined,
-					});
+					if (unstored.has(key) && !shownWhenStored) {
+						// Edits the browser refused live only here; the stored record stays
+						// the other tab's.
+						loaded.set(key, { record: held });
+					} else {
+						behind.delete(key);
+						unstored.delete(key);
+						setStamp(key, stampOf(found.record));
+						loaded.set(key, {
+							record: isDraftRecord(found.record) ? found.record : undefined,
+						});
+					}
 					bump(key);
 					notify();
 				}
-				return false;
+				return "changed";
 			}
 			unstored.delete(key);
 			setStamp(key, written === undefined ? undefined : stamp);
@@ -317,34 +340,29 @@ function store(
 				notify();
 			}
 			listen().postMessage(key);
-			return true;
+			return "stored";
 		},
-		() => {
+		(): WriteOutcome => {
 			// The stored record is as it was, so the draft on screen stays; the caller
 			// reports the failure, and the generic warning would say the opposite.
-			if (shownWhenStored) return false;
+			if (shownWhenStored) return "refused";
 			unstored.add(key);
 			warnUnstored();
-			return false;
+			return "refused";
 		},
 	);
 }
 
 // A write before the stored draft has been read waits for it, so it cannot drop it.
-// Resolves once the write has settled, to whether it was stored.
+// Resolves once the write has settled.
 function change(
 	key: string,
 	next: Change,
-	{ shownWhenStored = false, onlyOverOwn = false } = {},
-): Promise<boolean> {
+	options: WriteOptions = {},
+): Promise<WriteOutcome> {
 	const apply = () => {
-		bump(key);
-		return store(
-			key,
-			next(loaded.get(key)?.record),
-			onlyOverOwn ? null : next,
-			shownWhenStored,
-		);
+		if (!options.shownWhenStored) bump(key);
+		return store(key, next(loaded.get(key)?.record), next, options);
 	};
 	if (loaded.has(key)) {
 		return holdUnload(apply());
@@ -361,7 +379,7 @@ function askBeforeUnload(event: BeforeUnloadEvent) {
 	event.returnValue = "";
 }
 
-function holdUnload(write: Promise<boolean>): Promise<boolean> {
+function holdUnload<T>(write: Promise<T>): Promise<T> {
 	if (unsettled.size === 0) {
 		window.addEventListener("beforeunload", askBeforeUnload);
 	}
@@ -460,13 +478,17 @@ export function updateDraft(
 	);
 }
 
-// Resolves once the emptied draft is stored, or refused, to whether it was stored.
+// Deletes the draft only as it stood at `revision`, the one its confirmation showed.
+// Over a draft that has changed since, it deletes nothing and shows the stored draft.
 export function discardDraft(
 	project: string,
 	network: string,
-): Promise<boolean> {
+	revision: number,
+): Promise<WriteOutcome> {
 	return change(draftKey(project, network), () => undefined, {
 		shownWhenStored: true,
+		onlyOverOwn: true,
+		revision,
 	});
 }
 
@@ -476,7 +498,8 @@ export const draftRevision = (project: string, network: string): number =>
 	revisions.get(draftKey(project, network)) ?? 0;
 
 // Writes `draft` only while the stored record is this tab's last write. Over another
-// tab's write it writes nothing and shows that write, moving the revision on.
+// tab's write it writes nothing and moves the revision on; it shows that write unless
+// this tab holds edits the browser refused, which it keeps.
 export function restoreDraft(
 	project: string,
 	network: string,

@@ -1,5 +1,5 @@
 import { waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { editField, emptyDraft } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -14,6 +14,7 @@ import {
 } from "@/features/drafts/store";
 import "@/i18n";
 import {
+	indexedDbReads,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -186,4 +187,119 @@ test("a draft over the cap of values warns once", async () => {
 			}),
 		],
 	]);
+});
+
+test("a write after this tab's own reads no stored record", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const before = indexedDbReads();
+
+	// Act
+	writeDraft("p", "n", editField(edited, G2, "p_nom", 6, undefined));
+	await draftsSettled();
+
+	// Assert
+	expect(indexedDbReads()).toBe(before);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			expect.objectContaining({ name: "g1" }),
+			expect.objectContaining({ name: "g2" }),
+		],
+	});
+});
+
+test("a component edit leaves a series part on another base where it rests", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+		seriesBaseVersion: "v6",
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+
+	// Assert
+	expect(readDraftRecord("p", "n")?.seriesBaseVersion).toBe("v6");
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		baseVersion: "v7",
+		seriesBaseVersion: "v6",
+		series: SERIES,
+	});
+});
+
+test("a write is announced to other tabs while nothing here subscribes", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	other.onmessage = (event) => heard.push(event.data);
+
+	// Act
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+
+	// Assert
+	await waitFor(() => expect(heard).toContain("p/n"));
+});
+
+test("a draft another tab writes while nothing here subscribes is shown once a page subscribes again", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	subscribeDrafts(() => {})();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	tellThisTab();
+
+	// Act
+	const unsubscribe = subscribeDrafts(() => {});
+	onTestFinished(unsubscribe);
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+});
+
+test("a created component's series follow its rename and leave with its create", async () => {
+	// Arrange
+	const body = { bus: "b1" };
+	const created = {
+		op: "create" as const,
+		type: "generators",
+		name: "New wind",
+		body,
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [created],
+		series: { generators: { p_max_pu: { "New wind": { "0": "0.4" } } } },
+	});
+	await loadDraft("p", "n");
+	const held = readDraft("p", "n");
+	const entry = held?.entries[0];
+	if (held === undefined || entry === undefined) throw new Error("no draft");
+
+	// Act
+	writeDraft("p", "n", { ...held, entries: [{ ...entry, name: "Wind 2" }] });
+	const renamed = readDraftRecord("p", "n")?.series;
+	writeDraft("p", "n", undefined);
+
+	// Assert
+	expect(renamed).toEqual({
+		generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } },
+	});
+	expect(readDraftRecord("p", "n")).toBeUndefined();
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
 });

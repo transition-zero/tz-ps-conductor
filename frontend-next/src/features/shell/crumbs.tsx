@@ -73,7 +73,7 @@ function Switcher({
 	query: { value: string; onValueChange: (value: string) => void };
 	// Starts the reads the menu will show, before it opens.
 	onIntent?: () => void;
-	// Above the list, outside the search's filter.
+	// At the top of the list, kept while the search filters it.
 	lead?: ReactNode;
 	// Mounted only while the menu is open, so its reads wait for the menu.
 	children?: ReactNode;
@@ -105,8 +105,8 @@ function Switcher({
 							/>
 						</div>
 					)}
-					{lead}
 					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
+						{lead}
 						{children !== undefined && (
 							<>
 								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
@@ -459,13 +459,13 @@ function DraftBlock({
 	count: number;
 }) {
 	const { t } = useLingui();
-	const title = plural(count, {
+	const title = t`${plural(count, {
 		one: "Draft · # unsaved change",
 		other: "Draft · # unsaved changes",
-	});
+	})}`;
 	return (
 		<>
-			<div className="mt-1.5 rounded-lg bg-background p-1">
+			<div className="rounded-lg bg-background p-1">
 				<div className="flex min-h-9 items-center gap-2.5 px-2 text-sm font-medium text-foreground">
 					<span
 						aria-hidden
@@ -488,7 +488,7 @@ function DraftBlock({
 					</DropdownMenuItem>
 				</div>
 			</div>
-			<DropdownMenuSeparator className="-mx-2" />
+			<DropdownMenuSeparator className="-mx-2 mb-1.5" />
 		</>
 	);
 }
@@ -519,7 +519,7 @@ export function VersionBadge({
 	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = i18n.number(number);
 	const count = readOnly === null ? changeCount(draft) : 0;
-	const changes = plural(count, { one: "# change", other: "# changes" });
+	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
 	const short = count >= 1000 ? t`${compact} changes` : changes;
