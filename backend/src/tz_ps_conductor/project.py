@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -38,6 +39,7 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
+    MapDescription,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -99,7 +101,7 @@ from tz_ps_conductor.expression_checks import (
     validate_derived_values,
 )
 from tz_ps_conductor.network import Network
-from tz_ps_conductor.network_map import NetworkMap, build_network_map, get_map_description
+from tz_ps_conductor.network_map import NetworkMap, build_network_map
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -386,18 +388,15 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
-    def read_network_map(self, name: str, *, version_id: VersionId | None = None) -> NetworkMap:
+    def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
         """An attribute held as a series answers the series' mean. Raises what
-        ``get_network`` raises, and what ``get_map_description`` raises."""
-        key = NetworkKey(project=self.name, name=name)
-        networks = self._warehouse.networks
-        record = networks.get_record(key, version_id=version_id)
+        ``get_network`` raises."""
+        key = record.key
         framework_name = record.framework_name
-        description = get_map_description(name, framework_name)
-        document = networks.get_document(
+        document = self._warehouse.networks.get_document(
             key,
             version_id=record.version.version_id,
-            components=description.build_column_selection(),
+            components=ColumnSelection(description.layers),
         )
         spellings = ComponentTypeSpellings.build_for_framework(framework_name)
         means: dict[SeriesIdentity, float | None] = {}

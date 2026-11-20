@@ -2619,12 +2619,12 @@ def get_network_map(
 ) -> schemas.NetworkMap | Response:
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=version)
-    get_map_description(name, record.framework_name)
+    description = get_map_description(name, record.framework_name)
     version_id = record.version.version_id
     etag = _build_etag(version_id)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    network_map = holder.read_network_map(name, version_id=version_id)
+    network_map = holder.read_network_map(record, description)
     response.headers.update(_build_validators(etag))
     return schemas.NetworkMap.model_validate(
         {"version_id": network_map.version_id, **network_map.sections}

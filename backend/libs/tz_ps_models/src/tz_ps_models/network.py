@@ -1488,7 +1488,7 @@ def build_column_document(
                 {
                     field: value
                     for field, value in component.items()
-                    if field in _KEY_FIELDS or found.is_attribute_selected(field)
+                    if field in ComponentKey._fields or found.is_attribute_selected(field)
                 }
             )
     kept.sort(key=lambda component: ComponentKey(component["name"], component["component_type"]))
@@ -1498,9 +1498,6 @@ def build_column_document(
         if found is not None and found.is_attribute_selected(str(parameter["attribute"])):
             parameters.append(parameter)
     return {**document, "components": kept, "parameters": parameters}, len(kept)
-
-
-_KEY_FIELDS = ("name", "component_type")
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
