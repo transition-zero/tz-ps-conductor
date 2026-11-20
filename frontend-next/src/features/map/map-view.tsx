@@ -9,7 +9,6 @@ import {
 	type MapRef,
 	type Point,
 } from "@vis.gl/react-maplibre";
-import type { PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
@@ -25,7 +24,6 @@ import {
 	FIT_MAX_ZOOM,
 	MAP_FONT,
 	MAP_MIN_PX,
-	MAP_TYPES,
 	MAX_ZOOM,
 	type MapKind,
 	type MapType,
@@ -33,15 +31,20 @@ import {
 	TABLE_MAX,
 	TABLE_PX,
 } from "@/features/map/constants";
-import { clusterIndex, drawZoom, holds } from "@/features/map/draw-zoom";
+import { clusterIndex, drawZoom } from "@/features/map/draw-zoom";
+import { MapControls, MapControlsZoom } from "@/features/map/map-controls";
 import { MapFilterChip } from "@/features/map/map-filter-chip";
+import {
+	CLICKABLE,
+	INTERACTIVE,
+	pickAt,
+	readHits,
+} from "@/features/map/map-hits";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
-import { MapLegend } from "@/features/map/map-legend";
 import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
 import { MapTable } from "@/features/map/map-table";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import {
-	atBuses,
 	type drawNetwork,
 	selectedBuses,
 	selectionOf,
@@ -52,7 +55,7 @@ import {
 	type Selection,
 	tableAt,
 } from "@/features/map/selection";
-import { ShowOnMap } from "@/features/map/show-on-map";
+import { useBusFilter } from "@/features/map/use-bus-filter";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { useMapTable } from "@/features/map/use-map-table";
 import { fitPadding, settleTable } from "@/features/map/utils";
@@ -68,19 +71,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
-import {
-	LocateFixedIcon,
-	Maximize2Icon,
-	Minimize2Icon,
-	MinusIcon,
-	PlusIcon,
-} from "@/ui/icons";
+import { Minimize2Icon } from "@/ui/icons";
 import {
 	ResizableHandle,
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@/ui/resizable";
-import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const mapLib = import("maplibre-gl").then((lib) => {
 	lib.setWorkerUrl(workerUrl);
@@ -104,106 +100,6 @@ function readInk(): MapInk {
 		store: value("type-store"),
 		selected: value("ring"),
 	};
-}
-
-const BANDS = new Set([
-	"link-hits",
-	"branch-hits",
-	"merged-hits",
-	"branch-selection",
-	"link-selection",
-]);
-const POINTS = new Set(["buses", "bus-dots", "markers"]);
-const HOVER_AS = new Map([
-	["link-lines", "link-hits"],
-	["branch-lines", "branch-hits"],
-	["merged-lines", "merged-hits"],
-	["transformer-symbols", "branch-hits"],
-	["link-arrows", "link-hits"],
-	["marker-counts", "markers"],
-	["bus-dot-labels", "bus-dots"],
-	["branch-selection", "branch-hits"],
-	["branch-selected", "branch-hits"],
-	["link-selection", "link-hits"],
-	["link-selected", "link-hits"],
-	["transformer-symbols-selected", "branch-hits"],
-	["link-arrows-selected", "link-hits"],
-	["bus-dots-kept", "bus-dots"],
-	["bus-dot-labels-kept", "bus-dots"],
-	["bus-kept", "buses"],
-	["bus-selection", "buses"],
-	["markers-kept", "markers"],
-	["marker-counts-kept", "markers"],
-]);
-const ABOVE_BUBBLES = new Set([
-	"branch-selection",
-	"branch-selected",
-	"link-selection",
-	"link-selected",
-	"transformer-symbols-selected",
-	"link-arrows-selected",
-	"bus-dots-kept",
-	"bus-dot-labels-kept",
-	"bus-kept",
-	"bus-selection",
-	"markers-kept",
-	"marker-counts-kept",
-]);
-const INTERACTIVE = [
-	"bubbles",
-	"markers",
-	"buses",
-	"bus-dots",
-	...HOVER_AS.keys(),
-	...BANDS,
-];
-const CLICKABLE = new Set([
-	"bubbles",
-	"buses",
-	"bus-dots",
-	"markers",
-	"branch-hits",
-	"link-hits",
-]);
-
-type Hit = {
-	above: boolean;
-	band: boolean;
-	layer: string;
-	properties: Record<string, unknown>;
-	feature: MapGeoJSONFeature;
-};
-
-function topHit(hits: Hit[]) {
-	return (
-		hits.find(({ layer }) => POINTS.has(layer)) ??
-		hits.find(({ band }) => !band) ??
-		hits[0]
-	);
-}
-
-function readHits(
-	drawn: ReturnType<typeof drawZoom>,
-	features: MapGeoJSONFeature[],
-	staleBubbles = false,
-) {
-	const hits = features
-		.map((feature) => ({
-			above: ABOVE_BUBBLES.has(feature.layer.id),
-			band: BANDS.has(feature.layer.id),
-			layer: HOVER_AS.get(feature.layer.id) ?? feature.layer.id,
-			properties: feature.properties,
-			feature,
-		}))
-		.filter(
-			(hit) =>
-				(staleBubbles && hit.layer === "bubbles") ||
-				holds(drawn, hit.layer, hit.properties),
-		);
-	const bubble = hits.find(({ layer }) => layer === "bubbles");
-	return bubble
-		? (topHit(hits.filter(({ above }) => above)) ?? bubble)
-		: topHit(hits);
 }
 
 export function MapView({
@@ -259,42 +155,10 @@ export function MapView({
 	const drawnZoom = index === null ? 0 : zoom;
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const [chosen, setChosen] = useState<{
-		bus: string;
-		at: string | undefined;
-	} | null>(null);
-	const setFilter = (bus: string | null) =>
-		setChosen(bus === null ? null : { bus, at: selected });
-	const bus = chosen?.bus ?? null;
-	const held = useMemo(
-		() => bus !== null && network.ports.buses.some(({ name }) => name === bus),
-		[network, bus],
-	);
-	const filtered = useMemo(
-		() =>
-			bus === null
-				? null
-				: new Map(
-						MAP_TYPES.map((each) => [
-							each,
-							atBuses(network, each, new Set([bus])),
-						]),
-					),
-		[network, bus],
-	);
-	if (chosen !== null && !held) setChosen(null);
-	else if (chosen !== null && chosen.at !== selected)
-		setChosen(
-			selection === null || filtered?.get(selection.type)?.has(selection.name)
-				? { ...chosen, at: selected }
-				: null,
-		);
-	const filterFade = useMemo(
-		() =>
-			bus === null
-				? null
-				: { lit: new Set([bus]), fade: DIM.filter, edges: true },
-		[bus],
+	const { bus, filtered, filterFade, setFilter } = useBusFilter(
+		network,
+		selected,
+		selection,
 	);
 	const tabFade = useMemo(
 		() =>
@@ -375,29 +239,6 @@ export function MapView({
 			controls?.removeEventListener("contextmenu", keepBrowserMenu);
 		};
 	}, []);
-	const pickAt = (
-		point: PointLike,
-	):
-		| { bubble: MapGeoJSONFeature }
-		| { hit: NonNullable<ReturnType<typeof readHits>> }
-		| { merged: true }
-		| null => {
-		const ref = map.current;
-		if (ref === null) return null;
-		const present = INTERACTIVE.filter((id) => ref.getLayer(id));
-		const hit =
-			present.length === 0
-				? undefined
-				: readHits(
-						drawn,
-						ref.queryRenderedFeatures(point, { layers: present }),
-						true,
-					);
-		if (hit === undefined) return null;
-		if (hit.layer === "bubbles") return { bubble: hit.feature };
-		if (hit.layer === "merged-hits") return { merged: true };
-		return { hit };
-	};
 	const spotOf = (hit: {
 		layer: string;
 		properties: Record<string, unknown>;
@@ -446,7 +287,10 @@ export function MapView({
 				: (event as MouseEvent | undefined);
 		if (point === undefined || rect === undefined) return null;
 		const at = { x: point.clientX, y: point.clientY };
-		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
+		const picked = pickAt(map.current, drawn, [
+			at.x - rect.left,
+			at.y - rect.top,
+		]);
 		if (picked === null || "merged" in picked) return null;
 		if ("bubble" in picked)
 			return {
@@ -696,7 +540,7 @@ export function MapView({
 									}}
 									onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 									onClick={(event) => {
-										const picked = pickAt(event.point);
+										const picked = pickAt(map.current, drawn, event.point);
 										if (picked === null) {
 											if (selected !== undefined) onSelect(undefined);
 											return;
@@ -783,51 +627,16 @@ export function MapView({
 								container={pane}
 							/>
 						)}
-						<div className="absolute start-3 top-3 z-10 flex gap-2">
-							<div className="rounded-xl border bg-card p-1 shadow-float">
-								<ToggleGroup
-									aria-label={t`Layout`}
-									className="h-10 rounded-lg"
-									value={[split ? "split" : "map"]}
-									onValueChange={([next]) => {
-										if (next !== undefined)
-											useMapLayout.setState({ split: next === "split" });
-									}}
-								>
-									<ToggleGroupItem value="map" title={t`Map only`}>
-										{t`Map`}
-									</ToggleGroupItem>
-									<ToggleGroupItem
-										value="split"
-										title={t`Map above, table below`}
-									>
-										{t`Split`}
-									</ToggleGroupItem>
-								</ToggleGroup>
-							</div>
-							<div className="flex gap-1 rounded-xl border bg-card p-1 shadow-float">
-								<ShowOnMap
-									hidden={kindsOff}
-									onHiddenChange={setKindsOff}
-									container={section}
-								/>
-								<MapLegend network={network} container={section} />
-								<TooltipButton
-									ref={trigger}
-									variant="ghost"
-									size="icon-lg"
-									label={full ? t`Exit full view` : t`Full view`}
-									aria-label={t`Full view`}
-									side="bottom"
-									container={section}
-									aria-hidden={full || undefined}
-									tabIndex={full ? -1 : undefined}
-									onClick={full ? exitFull : enterFull}
-								>
-									{full ? <Minimize2Icon /> : <Maximize2Icon />}
-								</TooltipButton>
-							</div>
-						</div>
+						<MapControls
+							network={network}
+							split={split}
+							full={full}
+							hidden={kindsOff}
+							trigger={trigger}
+							container={section}
+							onHiddenChange={setKindsOff}
+							onFull={full ? exitFull : enterFull}
+						/>
 						<div
 							className={cn(
 								"pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18",
@@ -878,49 +687,15 @@ export function MapView({
 								{chip}
 							</div>
 						)}
-						<div
-							className={cn(
-								"pointer-events-none absolute top-3 z-10 flex items-start gap-2 transition-all ease-out-quint motion-reduce:transition-none",
-								inspecting
-									? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30 @max-sm:hidden"
-									: "end-3 duration-400",
-							)}
-						>
-							<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
-								<TooltipButton
-									variant="ghost"
-									size="icon"
-									label={t`Zoom in`}
-									side="left"
-									container={section}
-									onClick={() => map.current?.zoomIn()}
-								>
-									<PlusIcon />
-								</TooltipButton>
-								<TooltipButton
-									variant="ghost"
-									size="icon"
-									label={t`Zoom out`}
-									side="left"
-									container={section}
-									onClick={() => map.current?.zoomOut()}
-								>
-									<MinusIcon />
-								</TooltipButton>
-								<TooltipButton
-									variant="ghost"
-									size="icon"
-									label={t`Fit to network`}
-									side="left"
-									container={section}
-									onClick={() =>
-										bounds && map.current?.fitBounds(bounds, fitOptions())
-									}
-								>
-									<LocateFixedIcon />
-								</TooltipButton>
-							</div>
-						</div>
+						<MapControlsZoom
+							inspecting={inspecting}
+							container={section}
+							onZoomIn={() => map.current?.zoomIn()}
+							onZoomOut={() => map.current?.zoomOut()}
+							onFit={() =>
+								bounds && map.current?.fitBounds(bounds, fitOptions())
+							}
+						/>
 					</div>
 				</ResizablePanel>
 				{split && (

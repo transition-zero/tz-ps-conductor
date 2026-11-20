@@ -1,0 +1,142 @@
+import { useLingui } from "@lingui/react/macro";
+import type { RefObject } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
+import type { MapKind } from "@/features/map/constants";
+import { MapLegend } from "@/features/map/map-legend";
+import type { Network } from "@/features/map/network";
+import { ShowOnMap } from "@/features/map/show-on-map";
+import { useMapLayout } from "@/features/map/use-map-layout";
+import { cn } from "@/lib/utils";
+import {
+	LocateFixedIcon,
+	Maximize2Icon,
+	Minimize2Icon,
+	MinusIcon,
+	PlusIcon,
+} from "@/ui/icons";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+
+export function MapControls({
+	network,
+	split,
+	full,
+	hidden,
+	trigger,
+	container,
+	onHiddenChange,
+	onFull,
+}: {
+	network: Network;
+	split: boolean;
+	full: boolean;
+	hidden: ReadonlySet<MapKind>;
+	trigger: RefObject<HTMLButtonElement | null>;
+	container: RefObject<HTMLElement | null>;
+	onHiddenChange: (hidden: ReadonlySet<MapKind>) => void;
+	onFull: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div className="absolute start-3 top-3 z-10 flex gap-2">
+			<div className="rounded-xl border bg-card p-1 shadow-float">
+				<ToggleGroup
+					aria-label={t`Layout`}
+					className="h-10 rounded-lg"
+					value={[split ? "split" : "map"]}
+					onValueChange={([next]) => {
+						if (next !== undefined)
+							useMapLayout.setState({ split: next === "split" });
+					}}
+				>
+					<ToggleGroupItem value="map" title={t`Map only`}>
+						{t`Map`}
+					</ToggleGroupItem>
+					<ToggleGroupItem value="split" title={t`Map above, table below`}>
+						{t`Split`}
+					</ToggleGroupItem>
+				</ToggleGroup>
+			</div>
+			<div className="flex gap-1 rounded-xl border bg-card p-1 shadow-float">
+				<ShowOnMap
+					hidden={hidden}
+					onHiddenChange={onHiddenChange}
+					container={container}
+				/>
+				<MapLegend network={network} container={container} />
+				<TooltipButton
+					ref={trigger}
+					variant="ghost"
+					size="icon-lg"
+					label={full ? t`Exit full view` : t`Full view`}
+					aria-label={t`Full view`}
+					side="bottom"
+					container={container}
+					aria-hidden={full || undefined}
+					tabIndex={full ? -1 : undefined}
+					onClick={onFull}
+				>
+					{full ? <Minimize2Icon /> : <Maximize2Icon />}
+				</TooltipButton>
+			</div>
+		</div>
+	);
+}
+
+export function MapControlsZoom({
+	inspecting,
+	container,
+	onZoomIn,
+	onZoomOut,
+	onFit,
+}: {
+	inspecting: boolean;
+	container: RefObject<HTMLElement | null>;
+	onZoomIn: () => void;
+	onZoomOut: () => void;
+	onFit: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div
+			className={cn(
+				"pointer-events-none absolute top-3 z-10 flex items-start gap-2 transition-all ease-out-quint motion-reduce:transition-none",
+				inspecting
+					? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30 @max-sm:hidden"
+					: "end-3 duration-400",
+			)}
+		>
+			<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+				<TooltipButton
+					variant="ghost"
+					size="icon"
+					label={t`Zoom in`}
+					side="left"
+					container={container}
+					onClick={onZoomIn}
+				>
+					<PlusIcon />
+				</TooltipButton>
+				<TooltipButton
+					variant="ghost"
+					size="icon"
+					label={t`Zoom out`}
+					side="left"
+					container={container}
+					onClick={onZoomOut}
+				>
+					<MinusIcon />
+				</TooltipButton>
+				<TooltipButton
+					variant="ghost"
+					size="icon"
+					label={t`Fit to network`}
+					side="left"
+					container={container}
+					onClick={onFit}
+				>
+					<LocateFixedIcon />
+				</TooltipButton>
+			</div>
+		</div>
+	);
+}

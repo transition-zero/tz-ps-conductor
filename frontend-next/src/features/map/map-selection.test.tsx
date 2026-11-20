@@ -15,6 +15,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
+import { ABOVE_BUBBLES } from "@/features/map/map-hits";
 import {
 	click,
 	type DrawnFeature,
@@ -1796,6 +1797,7 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 		"marker-ring",
 	];
 	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
+	expect(order.slice(top + 1)).toEqual([...ABOVE_BUBBLES, "marker-ring"]);
 	expect(
 		features("markers").find((f) => f.properties.selected)?.properties.kept,
 	).toBe(true);

@@ -18,6 +18,7 @@ import {
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/draw-zoom";
+import { LAYER } from "@/features/map/map-hits";
 
 export type MapInk = {
 	foreground: string;
@@ -197,7 +198,7 @@ export function MapLayers({
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
 				<Layer
-					id="merged-lines"
+					id={LAYER["merged-lines"]}
 					type="line"
 					layout={{ "line-cap": "round" }}
 					paint={{
@@ -207,14 +208,14 @@ export function MapLayers({
 					}}
 				/>
 				<Layer
-					id="merged-hits"
+					id={LAYER["merged-hits"]}
 					type="line"
 					paint={{ "line-opacity": 0, "line-width": HIT_PX }}
 				/>
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
-					id="branch-lines"
+					id={LAYER["branch-lines"]}
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
@@ -225,7 +226,7 @@ export function MapLayers({
 					}}
 				/>
 				<Layer
-					id="branch-hits"
+					id={LAYER["branch-hits"]}
 					type="line"
 					paint={{
 						"line-opacity": 0,
@@ -236,7 +237,7 @@ export function MapLayers({
 			</Source>
 			<Source id="links" type="geojson" data={drawn.links}>
 				<Layer
-					id="link-lines"
+					id={LAYER["link-lines"]}
 					type="line"
 					paint={{
 						"line-color": ink.link,
@@ -247,7 +248,7 @@ export function MapLayers({
 					}}
 				/>
 				<Layer
-					id="link-hits"
+					id={LAYER["link-hits"]}
 					type="line"
 					paint={{
 						"line-opacity": 0,
@@ -258,7 +259,7 @@ export function MapLayers({
 			</Source>
 			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
 				<Layer
-					id="transformer-symbols"
+					id={LAYER["transformer-symbols"]}
 					type="symbol"
 					filter={[
 						"all",
@@ -269,7 +270,7 @@ export function MapLayers({
 					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
-					id="link-arrows"
+					id={LAYER["link-arrows"]}
 					type="symbol"
 					filter={["all", ["==", ["get", "glyph"], "arrow"], NOT_SELECTED]}
 					layout={arrowLayout}
@@ -278,13 +279,13 @@ export function MapLayers({
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
 				<Layer
-					id="bus-dots"
+					id={LAYER["bus-dots"]}
 					type="circle"
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]], NOT_KEPT]}
 					paint={dotPaint}
 				/>
 				<Layer
-					id="bus-dot-labels"
+					id={LAYER["bus-dot-labels"]}
 					type="symbol"
 					filter={[
 						"all",
@@ -296,7 +297,7 @@ export function MapLayers({
 					paint={labelPaint}
 				/>
 				<Layer
-					id="buses"
+					id={LAYER.buses}
 					type="symbol"
 					filter={["all", ["get", "full"], NOT_KEPT]}
 					layout={busLayout}
@@ -305,14 +306,14 @@ export function MapLayers({
 			</Source>
 			<Source id="markers" type="geojson" data={drawn.markers}>
 				<Layer
-					id="markers"
+					id={LAYER.markers}
 					type="symbol"
 					filter={["!", ON_TOP]}
 					layout={markerLayout}
 					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
-					id="marker-counts"
+					id={LAYER["marker-counts"]}
 					type="symbol"
 					filter={["all", [">", ["get", "count"], 1], ["!", ON_TOP]]}
 					layout={countLayout}
@@ -321,7 +322,7 @@ export function MapLayers({
 			</Source>
 			<Source id="bubbles" type="geojson" data={drawn.bubbles}>
 				<Layer
-					id="bubbles"
+					id={LAYER.bubbles}
 					type="circle"
 					paint={{
 						"circle-radius": ["/", ["get", "size"], 2],
@@ -338,7 +339,7 @@ export function MapLayers({
 					}}
 				/>
 				<Layer
-					id="bubble-counts"
+					id={LAYER["bubble-counts"]}
 					type="symbol"
 					layout={{
 						"text-field": ["get", "label"],
@@ -352,7 +353,7 @@ export function MapLayers({
 			</Source>
 			<Layer
 				source="branches"
-				id="branch-selection"
+				id={LAYER["branch-selection"]}
 				type="line"
 				filter={SELECTED}
 				paint={{
@@ -363,7 +364,7 @@ export function MapLayers({
 				}}
 			/>
 			<Layer
-				id="branch-selected"
+				id={LAYER["branch-selected"]}
 				source="branches"
 				type="line"
 				filter={["any", SELECTED, hoveredBranch]}
@@ -377,7 +378,7 @@ export function MapLayers({
 			/>
 			<Layer
 				source="links"
-				id="link-selection"
+				id={LAYER["link-selection"]}
 				type="line"
 				filter={SELECTED}
 				paint={{
@@ -388,7 +389,7 @@ export function MapLayers({
 				}}
 			/>
 			<Layer
-				id="link-selected"
+				id={LAYER["link-selected"]}
 				source="links"
 				type="line"
 				filter={["any", SELECTED, hoveredLink]}
@@ -401,7 +402,7 @@ export function MapLayers({
 				}}
 			/>
 			<Layer
-				id="transformer-symbols-selected"
+				id={LAYER["transformer-symbols-selected"]}
 				source="branch-symbols"
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "transformer"], SELECTED]}
@@ -409,7 +410,7 @@ export function MapLayers({
 				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
-				id="link-arrows-selected"
+				id={LAYER["link-arrows-selected"]}
 				source="branch-symbols"
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "arrow"], SELECTED]}
@@ -417,14 +418,14 @@ export function MapLayers({
 				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
-				id="bus-dots-kept"
+				id={LAYER["bus-dots-kept"]}
 				source="buses"
 				type="circle"
 				filter={["all", ["get", "shown"], ["!", ["get", "full"]], KEPT]}
 				paint={dotPaint}
 			/>
 			<Layer
-				id="bus-dot-labels-kept"
+				id={LAYER["bus-dot-labels-kept"]}
 				source="buses"
 				type="symbol"
 				filter={[
@@ -437,7 +438,7 @@ export function MapLayers({
 				paint={labelPaint}
 			/>
 			<Layer
-				id="bus-kept"
+				id={LAYER["bus-kept"]}
 				source="buses"
 				type="symbol"
 				filter={["all", ["get", "full"], KEPT]}
@@ -446,7 +447,7 @@ export function MapLayers({
 			/>
 			<Layer
 				source="buses"
-				id="bus-selection"
+				id={LAYER["bus-selection"]}
 				type="circle"
 				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
 				paint={{
@@ -463,7 +464,7 @@ export function MapLayers({
 				}}
 			/>
 			<Layer
-				id="markers-kept"
+				id={LAYER["markers-kept"]}
 				source="markers"
 				type="symbol"
 				filter={ON_TOP}
@@ -471,7 +472,7 @@ export function MapLayers({
 				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
-				id="marker-counts-kept"
+				id={LAYER["marker-counts-kept"]}
 				source="markers"
 				type="symbol"
 				filter={["all", [">", ["get", "count"], 1], ON_TOP]}
@@ -479,7 +480,7 @@ export function MapLayers({
 				paint={countPaint}
 			/>
 			<Layer
-				id="marker-ring"
+				id={LAYER["marker-ring"]}
 				source="markers"
 				type="symbol"
 				filter={SELECTED}
