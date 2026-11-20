@@ -284,7 +284,6 @@ export function MapView({
 			controls?.removeEventListener("contextmenu", keepBrowserMenu);
 		};
 	}, []);
-	// Not event.features, which can hold the last feature hovered.
 	const pickAt = (
 		point: PointLike,
 	):
