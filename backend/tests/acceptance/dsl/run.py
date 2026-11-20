@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue
 
 from tests.acceptance.drivers.interfaces import (
+    CancelRefusal,
     ResultsRefusal,
     RunDriver,
     SeriesKey,
@@ -77,12 +78,25 @@ _SUBMISSION_REFUSALS: Mapping[str, SubmissionRefusal] = {
     "the project does not exist": "no project",
     "the network does not exist": "no network",
     "its key was used for another run": "key used",
+    "the version holds no results": "no results",
 }
 
 _RESULTS_REFUSALS: Mapping[str, ResultsRefusal] = {
     "the run has not succeeded": "not succeeded",
     "its method changes the inputs": "inputs changed",
+    "the run was cancelled": "cancelled",
 }
+
+_CANCEL_REFUSALS: Mapping[str, CancelRefusal] = {"the run has finished": "finished"}
+
+_PRECONDITIONS = {"the version holds no results": "has_results"}
+
+_NARROWINGS: Mapping[str, Mapping[str, str]] = {
+    "the generators": {"component_type": "Generator"},
+    "the links": {"component_type": "Link"},
+}
+
+_CARRIER = re.compile(r'carrier "(?P<carrier>[^"]+)"')
 
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
 _UNWEIGHTED = "every snapshot weighted 1"
@@ -241,6 +255,31 @@ class RunDsl:
     def cancel(self) -> None:
         self._driver.cancel()
 
+    def confirm_cancel_refused(self, reason: str) -> None:
+        self._driver.confirm_cancel_refused(_CANCEL_REFUSALS[reason])
+
+    def confirm_every_cancel_accepted(self) -> None:
+        self._driver.confirm_every_cancel_accepted()
+
+    def confirm_results_readable(self) -> None:
+        self._driver.confirm_results_readable()
+
+    def confirm_every_run_succeeded(self) -> None:
+        self._driver.confirm_every_run_succeeded()
+
+    def confirm_log_contains(self, text: str) -> None:
+        self._driver.confirm_log_contains(text)
+
+    def confirm_method_available(self, method: str) -> None:
+        project = self._root.project
+        self._driver.confirm_method_available(project.name, project.network_name, method)
+
+    def confirm_method_unavailable(self, method: str, reason: str) -> None:
+        project = self._root.project
+        self._driver.confirm_method_unavailable(
+            project.name, project.network_name, method, _PRECONDITIONS[reason]
+        )
+
     def confirm_succeeded(self) -> None:
         self._driver.confirm_succeeded()
 
@@ -327,6 +366,44 @@ class RunDsl:
         if values is None:
             raise ValueError(f"template {template!r} records no {measure} of {component}")
         self._driver.confirm_measure(measure, component_type, name, values)
+
+    def confirm_measure_groups(
+        self, measure: str, narrowing: str, keys: str, table: Sequence[Sequence[str]]
+    ) -> None:
+        """``narrowing`` and ``keys`` are the modeller's words, as ``the generators`` and
+        ``carrier and bus``. ``table`` names the keys and then the measure in its first
+        row, and each group's total over the run in each row after it."""
+        group_by = _parse_keys(keys)
+        groups = _parse_groups(measure, group_by, table)
+        self._driver.confirm_measure_groups(
+            measure,
+            _parse_narrowing(narrowing),
+            group_by,
+            {group: float(total) for group, total in groups.items()},
+        )
+
+    def confirm_measure_groups_in_each_snapshot(
+        self, measure: str, narrowing: str, keys: str, table: Sequence[Sequence[str]]
+    ) -> None:
+        """As ``confirm_measure_groups``, with each group's values in each snapshot written
+        as ``20, 20``."""
+        group_by = _parse_keys(keys)
+        groups = _parse_groups(measure, group_by, table)
+        self._driver.confirm_measure_groups_over_time(
+            measure,
+            _parse_narrowing(narrowing),
+            group_by,
+            {
+                group: [float(value) for value in values.split(",")]
+                for group, values in groups.items()
+            },
+        )
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        self._driver.confirm_measure_not_over_time(measure)
+
+    def confirm_results_name_run(self) -> None:
+        self._driver.confirm_results_name_run()
 
     def confirm_objective(self, objective: float) -> None:
         self._driver.confirm_objective_matches_reference(objective)
@@ -425,6 +502,28 @@ def _build_solve_params(options: Sequence[tuple[str, JsonValue]]) -> dict[str, J
             held = inner
         held[name] = value
     return params
+
+
+def _parse_keys(keys: str) -> tuple[str, ...]:
+    return tuple(keys.split(" and "))
+
+
+def _parse_narrowing(narrowing: str) -> Mapping[str, str]:
+    if narrowing in _NARROWINGS:
+        return _NARROWINGS[narrowing]
+    carrier = _CARRIER.fullmatch(narrowing)
+    if carrier is None:
+        raise ValueError(f"{narrowing!r} names no components a measure is narrowed to")
+    return {"carrier": carrier["carrier"]}
+
+
+def _parse_groups(
+    measure: str, group_by: Sequence[str], table: Sequence[Sequence[str]]
+) -> dict[tuple[str, ...], str]:
+    header, *rows = table
+    if list(header) != [*group_by, measure]:
+        raise ValueError(f"expected the columns {[*group_by, measure]}, found {list(header)}")
+    return {tuple(row[:-1]): row[-1] for row in rows}
 
 
 def _get_reference(template: str) -> Reference:

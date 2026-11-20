@@ -126,6 +126,22 @@ def _build_queueing_runner(run_store: DurableRunStore) -> Runner:
     )
 
 
+class _ExecutorThatStopsPartWayThroughThePublish:
+    """A submitted run starts at once and stops after it began to write its results."""
+
+    def __init__(self, runs: DurableRunStore) -> None:
+        self.runs = runs
+
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
+        self.runs.mark_running(job_id)
+        self.runs.mark_publishing(job_id)
+
+
 def _build_client_over(stack: ExitStack, runner: Runner) -> TestClient:
     return build_client(stack, {get_runner_dependency: lambda: runner})
 
@@ -465,3 +481,32 @@ def test_a_run_that_failed_before_runs_kept_their_times_still_reads(
     assert (run["started_at"], run["finished_at"]) == (None, None), run
     assert (run["failure_reason"], run["error"]) == ("infeasible", "no feasible dispatch"), run
     assert (run["objective"], run["solve_seconds"]) == (None, None), run
+
+
+def test_a_run_that_began_to_write_its_results_is_409_run_writing_results_and_reads_running(
+    run_store: DurableRunStore,
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    runner = Runner(
+        run_store=run_store,
+        networks=warehouse.networks,
+        projects=warehouse.projects,
+        executor=_ExecutorThatStopsPartWayThroughThePublish(run_store),
+        handover=HandoverSpace(
+            InMemoryObjectStore(), build_solved_network_writer(get_config(StorageConfig))
+        ),
+    )
+    with ExitStack() as stack:
+        client = _build_client_over(stack, runner)
+        store_dispatch_network(client)
+        run_id = _submit(client)
+
+        # Act
+        response = post(client, f"/api/runs/{run_id}/cancel")
+
+        # Assert
+        assert response.status_code == 409, response.text
+        assert response.headers["content-type"] == _PROBLEM_JSON
+        assert response.json()["type"] == "/problems/run-writing-results"
+        assert _read_run(client, run_id)["status"] == "running"

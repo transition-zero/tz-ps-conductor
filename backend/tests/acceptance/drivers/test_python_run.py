@@ -30,10 +30,15 @@ class _Project:
     """Answers each solve in turn: a run, or a refusal to raise."""
 
     def __init__(
-        self, answers: list[_Run | InvalidSnapshotWeightingsError], events: list[str]
+        self,
+        answers: list[_Run | InvalidSnapshotWeightingsError],
+        events: list[str],
+        groups: list[Any] | None = None,
     ) -> None:
         self._answers = answers
         self._events = events
+        self._groups = groups or []
+        self.read_run_ids: list[str | None] = []
 
     def get_network_record(self, network: str) -> Any:
         return SimpleNamespace(version=SimpleNamespace(version_id="v1"))
@@ -52,9 +57,16 @@ class _Project:
             raise answer
         return answer
 
-    def get_results(self, network: str) -> Any:
+    def get_results(self, network: str, *, run_id: str | None = None) -> Any:
         self._events.append("read")
-        return SimpleNamespace(find_component=lambda component_type, name: SimpleNamespace(p=[7.0]))
+        self.read_run_ids.append(run_id)
+        return SimpleNamespace(
+            version="v2",
+            find_component=lambda component_type, name: SimpleNamespace(p=[7.0]),
+        )
+
+    def read_run_values(self, network: str, query: Any, *, version_id: str) -> Any:
+        return SimpleNamespace(groups=self._groups)
 
 
 def _build_driver(solver_harness: Path, answering: _Project) -> PythonRunDriver:
@@ -147,6 +159,33 @@ def test_an_output_is_read_once_the_submitted_run_ends(tmp_path: Path) -> None:
 
     # Assert
     assert events == ["polled", "read"]
+
+
+def test_an_output_is_read_from_the_results_of_the_submitted_run(tmp_path: Path) -> None:
+    # Arrange
+    project = _Project([_Run([], "run-2")], [])
+    driver = _build_driver(tmp_path / "solver_harness", project)
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Act
+    driver.confirm_output("Generator", "gas", "p", [7.0])
+
+    # Assert
+    assert project.read_run_ids == ["run-2"]
+
+
+def test_a_group_missing_a_snapshot_fails_its_values_over_time(tmp_path: Path) -> None:
+    # Arrange
+    gap = SimpleNamespace(group=("gas",), values=[20.0, None, 20.0], total=40.0)
+    driver = _build_driver(tmp_path / "solver_harness", _Project([_Run([])], [], [gap]))
+    driver.submit("acme", "baseline", "PyPSA", {})
+
+    # Act
+    with pytest.raises(AssertionError) as failed:
+        driver.confirm_measure_groups_over_time("supply", {}, ["carrier"], {("gas",): [20.0, 20.0]})
+
+    # Assert
+    assert "None" in str(failed.value)
 
 
 def test_a_run_told_to_solve_until_cancelled_is_cancelled_once_its_solve_starts(

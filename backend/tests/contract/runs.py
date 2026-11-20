@@ -492,3 +492,158 @@ def test_a_run_paging_query_outside_its_bounds_is_422_validation_failed(
 
     # Assert
     _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "validation-failed")
+
+
+def _hold_solving(network: _Network, composer_server: ComposerServer, **submission: Any) -> str:
+    """A run the solver harness keeps solving until it is cancelled. The caller must cancel
+    it before the test ends."""
+    write_next_run_instruction(composer_server.solver_harness, SolveUntilCancelled())
+    run_id = _accept(network.submit(**submission))
+    wait_until(
+        lambda: is_run_instruction_claimed(composer_server.solver_harness, run_id),
+        f"the solver to start the run {run_id!r}",
+    )
+    return run_id
+
+
+def _assert_reads_cancelled(run: dict[str, Any]) -> None:
+    assert (run["status"], run["failure_reason"], run["error"]) == ("cancelled", None, None), run
+
+
+def test_a_cancel_of_a_running_run_answers_202_json_reading_cancelled(
+    network: _Network, composer_server: ComposerServer
+) -> None:
+    # Arrange
+    run_id = _hold_solving(network, composer_server)
+
+    # Act
+    response = network.client.post(f"/runs/{run_id}/cancel")
+    _wait_until_ended(network.client, run_id)
+
+    # Assert
+    assert response.status_code == httpx.codes.ACCEPTED, response.text
+    assert response.headers["content-type"] == "application/json"
+    assert response.json()["id"] == run_id
+    _assert_reads_cancelled(response.json())
+
+
+def test_a_second_cancel_answers_202_reading_cancelled(
+    network: _Network, composer_server: ComposerServer
+) -> None:
+    # Arrange
+    run_id = _hold_solving(network, composer_server)
+    first = network.client.post(f"/runs/{run_id}/cancel")
+    _wait_until_ended(network.client, run_id)
+
+    # Act
+    second = network.client.post(f"/runs/{run_id}/cancel")
+
+    # Assert
+    assert first.status_code == httpx.codes.ACCEPTED, first.text
+    assert second.status_code == httpx.codes.ACCEPTED, second.text
+    _assert_reads_cancelled(second.json())
+
+
+def test_the_results_of_a_cancelled_run_are_409_run_cancelled(
+    network: _Network, composer_server: ComposerServer
+) -> None:
+    # Arrange
+    run_id = _hold_solving(network, composer_server)
+    network.client.post(f"/runs/{run_id}/cancel")
+    _wait_until_ended(network.client, run_id)
+
+    # Act
+    response = network.client.get(f"/runs/{run_id}/results")
+
+    # Assert
+    _assert_problem(response, httpx.codes.CONFLICT, "run-cancelled")
+
+
+def test_a_cancel_of_a_finished_run_is_409_run_finished_and_its_results_stay_readable(
+    network: _Network,
+) -> None:
+    # Arrange
+    run_id = _solve(network)
+
+    # Act
+    response = network.client.post(f"/runs/{run_id}/cancel")
+
+    # Assert
+    _assert_problem(response, httpx.codes.CONFLICT, "run-finished")
+    results = network.client.get(f"/runs/{run_id}/results")
+    assert results.status_code == httpx.codes.OK, results.text
+
+
+def test_a_cancel_of_an_unknown_run_is_404_run_not_found(client: httpx.Client) -> None:
+    # Act
+    response = client.post("/runs/does-not-exist/cancel")
+
+    # Assert
+    _assert_problem(response, httpx.codes.NOT_FOUND, "run-not-found")
+
+
+def test_a_key_replayed_after_its_run_was_cancelled_answers_that_run_and_lists_one_run(
+    network: _Network, aliases: Aliases, composer_server: ComposerServer
+) -> None:
+    # Arrange
+    key = aliases.alias("nightly")
+    run_id = _hold_solving(network, composer_server, key=key)
+    network.client.post(f"/runs/{run_id}/cancel")
+    _wait_until_ended(network.client, run_id)
+
+    # Act
+    replay = network.submit(key=key)
+
+    # Assert
+    assert replay.status_code == httpx.codes.ACCEPTED, replay.text
+    assert replay.json()["id"] == run_id
+    _assert_reads_cancelled(replay.json())
+    assert [run["id"] for run in network.list_runs()["items"]] == [run_id]
+
+
+def test_a_method_that_needs_results_is_409_method_not_applicable_naming_it_and_lists_no_run(
+    network: _Network,
+) -> None:
+    # Act
+    response = network.submit({"method": "fix_optimal_dispatch"})
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.CONFLICT, "method-not-applicable")
+    assert (problem["method"], problem["reason"]) == ("fix_optimal_dispatch", "has_results")
+    assert network.list_runs()["items"] == []
+
+
+@pytest.mark.parametrize("is_solved", [False, True], ids=["unsolved", "solved"])
+def test_the_methods_of_a_network_name_its_latest_version_and_say_which_can_run(
+    network: _Network, is_solved: bool
+) -> None:
+    # Arrange
+    if is_solved:
+        _solve(network)
+    latest = network.client.get(network.path).json()["version_id"]
+
+    # Act
+    response = network.client.get(f"{network.path}/methods")
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    assert response.headers["content-type"] == "application/json"
+    assert response.headers["etag"] == f'"{latest}"'
+    body = response.json()
+    assert body["version_id"] == latest
+    methods = {method["name"]: method for method in body["items"]}
+    assert all(method["detail"] for method in methods.values()), methods
+    assert (methods["optimize"]["is_available"], methods["optimize"]["reason"]) == (True, None)
+    fix = methods["fix_optimal_dispatch"]
+    expected = (True, None) if is_solved else (False, "has_results")
+    assert (fix["is_available"], fix["reason"]) == expected, fix
+
+
+def test_the_methods_of_a_network_that_is_not_stored_are_404_network_not_found(
+    network: _Network,
+) -> None:
+    # Act
+    response = network.client.get(f"/projects/{network.project}/networks/absent/methods")
+
+    # Assert
+    _assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
