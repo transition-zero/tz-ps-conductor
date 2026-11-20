@@ -419,6 +419,27 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	expect(mapDouble.mounts).toBe(mounts);
 });
 
+test("the map's icon buttons name themselves in a tooltip, inside Full view too", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+
+	// Act
+	await userEvent.hover(
+		within(dialog).getByRole("button", { name: "Zoom in" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByText("Zoom in")).toBeVisible();
+	expect(
+		within(dialog).getByRole("button", { name: "Zoom in" }),
+	).not.toHaveAttribute("title");
+});
+
 test("the map names its own controls through the app's translations", async () => {
 	// Arrange
 	serveMap(AURELIA);

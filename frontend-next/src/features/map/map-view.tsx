@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
@@ -235,18 +236,20 @@ export function MapView({
 					<MapLayers drawn={drawn} ink={readInk()} />
 				</MapLibre>
 				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
-					<Button
+					<TooltipButton
 						ref={trigger}
 						variant="ghost"
 						size="icon-lg"
+						label={full ? t`Exit full view` : t`Full view`}
 						aria-label={t`Full view`}
-						title={full ? t`Exit full view` : t`Full view`}
+						side="right"
+						container={section}
 						aria-hidden={full || undefined}
 						tabIndex={full ? -1 : undefined}
 						onClick={full ? exitFull : enterFull}
 					>
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
-					</Button>
+					</TooltipButton>
 				</div>
 				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
 					<p role="status" className="sr-only">
@@ -282,35 +285,38 @@ export function MapView({
 					)}
 				</div>
 				<div className="absolute end-3 top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
-					<Button
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Zoom in`}
-						title={t`Zoom in`}
+						label={t`Zoom in`}
+						side="left"
+						container={section}
 						onClick={() => map.current?.zoomIn()}
 					>
 						<PlusIcon />
-					</Button>
-					<Button
+					</TooltipButton>
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Zoom out`}
-						title={t`Zoom out`}
+						label={t`Zoom out`}
+						side="left"
+						container={section}
 						onClick={() => map.current?.zoomOut()}
 					>
 						<MinusIcon />
-					</Button>
-					<Button
+					</TooltipButton>
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Fit to network`}
-						title={t`Fit to network`}
+						label={t`Fit to network`}
+						side="left"
+						container={section}
 						onClick={() =>
 							bounds && map.current?.fitBounds(bounds, fitOptions())
 						}
 					>
 						<LocateFixedIcon />
-					</Button>
+					</TooltipButton>
 				</div>
 			</div>
 		</section>
@@ -354,10 +360,17 @@ function MapViewBar({
 				</span>
 				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
 			</div>
-			<Button variant="ghost" title={t`Exit full view (Esc)`} onClick={onExit}>
+			<TooltipButton
+				variant="ghost"
+				label={t`Exit full view (Esc)`}
+				aria-label={undefined}
+				side="bottom"
+				container={container}
+				onClick={onExit}
+			>
 				<Minimize2Icon />
 				{t`Exit full view`}
-			</Button>
+			</TooltipButton>
 		</div>
 	);
 }
