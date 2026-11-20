@@ -33,7 +33,7 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
 import { placeLink } from "@/features/shell/place-link";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -196,13 +196,10 @@ export function MapTable({
 		...getGetFrameworkComponentTypeQueryOptions("pypsa", type),
 		enabled: open,
 	});
-	const inspected = useInspector((state) =>
-		state.target?.project === project &&
-		state.target.name === name &&
-		state.target.type === type
-			? state.target.component
-			: null,
+	const inspecting = useInspector(
+		(state) => state.target?.project === project && state.target.name === name,
 	);
+	const inspected = inspecting ? picked : null;
 	const none: Record<MapType, string> = {
 		buses: t`No buses yet.`,
 		lines: t`No lines yet.`,
@@ -298,7 +295,7 @@ export function MapTable({
 							? value
 								? yes
 								: no
-							: shown(value, numeric) || "—",
+							: shown(value, { numeric, unit: field.unit }) || "—",
 					cellClass: (row) =>
 						unset(row) ? "italic text-foreground-faint" : undefined,
 				};
@@ -314,7 +311,14 @@ export function MapTable({
 				: (items ?? []).filter((item) => rowsAt.has(item.name)),
 		[items, rowsAt],
 	);
-	if (isApiNotFound(rows.error)) throw notFound();
+	if (
+		isApiNotFound(rows.error) &&
+		!(
+			pinned === undefined &&
+			problemOf(rows.error)?.type === "/problems/version-not-found"
+		)
+	)
+		throw notFound();
 	const error = rows.error ?? description.error;
 	const loading = rows.data === undefined || description.data === undefined;
 
