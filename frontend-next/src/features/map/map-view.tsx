@@ -801,9 +801,6 @@ export function MapView({
 							id="table-pane"
 							panelRef={table}
 							defaultSize={height}
-							onResize={(_, __, before) => {
-								if (before === undefined) table.current?.resize(height);
-							}}
 							minSize={TABLE_PX.min}
 							maxSize={TABLE_MAX}
 							className="flex flex-col"
