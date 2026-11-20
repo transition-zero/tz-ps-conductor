@@ -53,8 +53,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.acceptance.drivers.interfaces import (
+        CellDimension,
+        ConstraintNumbers,
+        ConstraintRow,
         DerivedValueCells,
         DerivedValueEntry,
+        GlobalConstraintNumbers,
         SeriesKey,
         VersionFinding,
     )
@@ -412,6 +416,30 @@ class HttpRunDriver(HttpDriver):
 
     def confirm_constraint_without_cells(self, name: str) -> None:
         constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        constraint_results.confirm_numbers(self._get_results()["constraints"], constraints)
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        constraint_results.confirm_numbers(self._get_results()["global_constraints"], constraints)
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        constraint_results.confirm_cells(self._find_constraint(name), dimensions, rows)
+
+    def confirm_saved_version_invalid(self) -> None:
+        run = self._get_run()
+        response = self._send(
+            "GET", self._network_path, params={"version": run["output_version_id"]}
+        )
+        expect(response, httpx.codes.OK)
+        saved = response.json()
+        if (saved["status"], saved["metadata"]) != ("invalid", {}):
+            raise AssertionError(
+                f"expected the version the run saved to be invalid, with no metadata, found "
+                f"{saved['status']!r} with {saved['metadata']}"
+            )
 
     def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
         return constraint_results.find_constraint(self._get_results()["constraints"], name)
@@ -786,6 +814,8 @@ class HttpRunDriver(HttpDriver):
     def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
         outputs = self._get_results()["outputs"]
         values = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(name)
+        if isinstance(values, int | float):
+            return [float(values)]
         if not isinstance(values, list):
             raise AssertionError(
                 f"expected {component_type} {name!r} to report a series of {attribute!r}, "

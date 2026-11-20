@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -497,6 +498,153 @@ _COMMITTABLE_LINK = BuiltTemplate(
 )
 
 
+_TWO_SNAPSHOT_EXPANSION = replace(SINGLE_SNAPSHOT_EXPANSION, snapshots=2, reference=Reference())
+
+# The expansion network over 3 snapshots, with wind at 100 MW and a p_max_pu of 0 at the
+# 2nd snapshot, so PyPSA makes no variable for its p there.
+_EXPANSION_WITH_WIND = replace(
+    SINGLE_SNAPSHOT_EXPANSION,
+    snapshots=3,
+    components=(
+        *SINGLE_SNAPSHOT_EXPANSION.components,
+        TemplateComponent(
+            "Generator", "wind", {"bus": "zone_1", "p_nom": 100.0, "p_max_pu": [1.0, 0.0, 0.5]}
+        ),
+    ),
+    reference=Reference(),
+)
+
+# The expansion network with its generator of carrier "gas", and GlobalConstraints holding
+# the capacity of that carrier at least 40 MW and at most 1000 MW.
+_GAS_CARRIER_EXPANSION = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=1,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent("Carrier", "gas", {}),
+        _update(SINGLE_SNAPSHOT_EXPANSION.components[1], carrier="gas"),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
+        TemplateComponent(
+            "GlobalConstraint",
+            "gas_min",
+            {
+                "type": "tech_capacity_expansion_limit",
+                "carrier_attribute": "gas",
+                "sense": ">=",
+                "constant": 40.0,
+            },
+        ),
+        TemplateComponent(
+            "GlobalConstraint",
+            "gas_max",
+            {
+                "type": "tech_capacity_expansion_limit",
+                "carrier_attribute": "gas",
+                "sense": "<=",
+                "constant": 1000.0,
+            },
+        ),
+    ),
+)
+
+# Two 100 MW generators serve a 50 MW load. Generator h's p_set holds no value at the 2nd
+# snapshot, which only a constraint reading it notices.
+_TWO_GENERATOR = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=2,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "b", {}),
+        TemplateComponent("Generator", "g", {"bus": "b", "p_nom": 100.0, "marginal_cost": 1.0}),
+        TemplateComponent(
+            "Generator",
+            "h",
+            {"bus": "b", "p_nom": 100.0, "marginal_cost": 2.0, "p_set": [10.0, math.nan]},
+        ),
+        TemplateComponent("Load", "l", {"bus": "b", "p_set": 50.0}),
+    ),
+)
+
+_IBERIAN_WIND_PROFILE = [
+    round(0.55 + 0.35 * math.cos(hour / 24 * 2 * math.pi), 2) for hour in range(24)
+]
+
+
+def _build_iberian_generator(
+    name: str, bus: str, carrier: str, **values: object
+) -> TemplateComponent:
+    return TemplateComponent("Generator", name, {"bus": bus, "carrier": carrier, **values})
+
+
+def _build_iberian(gas_emissions: float | None) -> BuiltTemplate:
+    """The frontend journeys' seed: Spain, Portugal and France over a day, with a primary
+    energy limit that only gas, which is never dispatched, can count against."""
+    gas: dict[str, object] = {} if gas_emissions is None else {"co2_emissions": gas_emissions}
+    carriers = ("AC", "DC", "gas", "wind", "solar", "hydro", "nuclear", "coal")
+    return BuiltTemplate(
+        framework="PyPSA",
+        snapshots=24,
+        spacing_hours=1,
+        components=(
+            *(
+                TemplateComponent("Carrier", carrier, gas if carrier == "gas" else {})
+                for carrier in carriers
+            ),
+            *(
+                TemplateComponent("Bus", bus, {"v_nom": 400.0, "carrier": "AC"})
+                for bus in ("ES", "PT", "FR")
+            ),
+            _build_iberian_generator(
+                "es-wind",
+                "ES",
+                "wind",
+                p_nom=30_000.0,
+                marginal_cost=0.0,
+                p_max_pu=_IBERIAN_WIND_PROFILE,
+            ),
+            _build_iberian_generator("es-solar", "ES", "solar", p_nom=25_000.0),
+            _build_iberian_generator("es-gas", "ES", "gas", p_nom=26_000.0, marginal_cost=70.0),
+            _build_iberian_generator(
+                "es-nuclear", "ES", "nuclear", p_nom=7_100.0, marginal_cost=10.0
+            ),
+            _build_iberian_generator("es-hydro", "ES", "hydro"),
+            _build_iberian_generator("es-coal", "ES", "coal"),
+            _build_iberian_generator("pt-wind", "PT", "wind", p_nom=5_600.0),
+            _build_iberian_generator("pt-solar", "PT", "solar"),
+            _build_iberian_generator("pt-hydro", "PT", "hydro", p_nom=7_200.0),
+            _build_iberian_generator("pt-gas", "PT", "gas"),
+            _build_iberian_generator(
+                "fr-nuclear", "FR", "nuclear", p_nom=61_000.0, marginal_cost=12.0
+            ),
+            _build_iberian_generator("fr-gas", "FR", "gas"),
+            TemplateComponent("Load", "es-load", {"bus": "ES", "p_set": 30_000.0}),
+            TemplateComponent("Load", "pt-load", {"bus": "PT", "p_set": 6_000.0}),
+            TemplateComponent("Load", "fr-load", {"bus": "FR"}),
+            TemplateComponent(
+                "Line",
+                "es-pt",
+                {"bus0": "ES", "bus1": "PT", "x": 0.1, "r": 0.01, "s_nom": 3_000.0},
+            ),
+            TemplateComponent(
+                "Link",
+                "es-fr",
+                {"bus0": "ES", "bus1": "FR", "bus2": "PT", "carrier": "DC", "p_nom": 2_800.0},
+            ),
+            TemplateComponent(
+                "GlobalConstraint",
+                "co2_limit",
+                {
+                    "type": "primary_energy",
+                    "carrier_attribute": "co2_emissions",
+                    "sense": "<=",
+                    "constant": 1_000_000.0,
+                },
+            ),
+        ),
+    )
+
+
 def _build_three_node(gas_built: float | None = None) -> BuiltTemplate:
     components = []
     for body in build_three_node_components():
@@ -526,6 +674,12 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     "commitment": _COMMITMENT,
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
+    "two-snapshot expansion": _TWO_SNAPSHOT_EXPANSION,
+    "expansion with wind": _EXPANSION_WITH_WIND,
+    "gas-carrier expansion": _GAS_CARRIER_EXPANSION,
+    "two-generator": _TWO_GENERATOR,
+    "Iberian": _build_iberian(gas_emissions=0.2),
+    "Iberian without emissions": _build_iberian(gas_emissions=None),
     "two-bus": _TWO_BUS,
     "three-node": _build_three_node(),
     "three-node with gas built": _build_three_node(gas_built=10.0),

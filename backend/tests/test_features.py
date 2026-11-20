@@ -28,7 +28,6 @@ from tests.steps.network_timesteps import *  # noqa: F401, F403
 from tests.steps.network_version_comparisons import *  # noqa: F401, F403
 from tests.steps.network_version_restores import *  # noqa: F401, F403
 from tests.steps.network_versions import *  # noqa: F401, F403
-from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.read_revalidation import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403

@@ -199,6 +199,34 @@ class DerivedValueCells:
     rows: Mapping[str | None, Sequence[float]]
 
 
+@dataclass(frozen=True)
+class ConstraintNumbers:
+    """A single-row constraint's result. None for a number the result holds none of."""
+
+    name: str
+    value: float | None
+    slack: float | None
+    dual: float | None
+    binding: bool
+
+
+@dataclass(frozen=True)
+class GlobalConstraintNumbers(ConstraintNumbers):
+    is_applied: bool
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class ConstraintRow:
+    """One row of a constraint's result by cell. ``component`` is its type and name, or None
+    where the constraint has no component dimension. ``values`` holds its value at each
+    snapshot, None for a gap, or is None where the constraint does not keep time."""
+
+    component: tuple[str, str] | None
+    total: float
+    values: tuple[float | None, ...] | None
+
+
 PreviewMode = Literal["derived", "constraint"]
 """What a preview reads as: a derived value reads inputs and outputs, a constraint inputs
 only."""
@@ -1564,6 +1592,27 @@ class RunDriver(Protocol):
         ...
 
     def confirm_constraint_without_cells(self, name: str) -> None: ...
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        """Waits until the run ends. The run reports exactly ``constraints``, in order."""
+        ...
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        """Waits until the run ends. The run reports exactly ``constraints``, in order."""
+        ...
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        """Waits until the run ends. Each of the constraint's ``value``, ``slack``, ``dual``
+        and ``binding`` is by cell over ``dimensions``, and holds only the row ``rows``
+        gives it."""
+        ...
+
+    def confirm_saved_version_invalid(self) -> None:
+        """Waits until the run ends. The version the run saved is invalid and holds no
+        metadata."""
+        ...
 
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""

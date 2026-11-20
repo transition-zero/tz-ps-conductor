@@ -101,8 +101,12 @@ if TYPE_CHECKING:
     from tz_ps_runner import SolveRun
 
     from tests.acceptance.drivers.interfaces import (
+        CellDimension,
+        ConstraintNumbers,
+        ConstraintRow,
         DerivedValueCells,
         DerivedValueEntry,
+        GlobalConstraintNumbers,
         SeriesKey,
         VersionFinding,
     )
@@ -501,6 +505,35 @@ class PythonRunDriver:
 
     def confirm_constraint_without_cells(self, name: str) -> None:
         constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def confirm_constraints(self, constraints: Sequence[ConstraintNumbers]) -> None:
+        held = self._get_run().get_result().constraints
+        constraint_results.confirm_numbers(
+            [result.model_dump(mode="json") for result in held], constraints
+        )
+
+    def confirm_global_constraints(self, constraints: Sequence[GlobalConstraintNumbers]) -> None:
+        held = self._get_run().get_result().global_constraints
+        constraint_results.confirm_numbers(
+            [result.model_dump(mode="json") for result in held], constraints
+        )
+
+    def confirm_constraint_cells(
+        self, name: str, dimensions: tuple[CellDimension, ...], rows: Mapping[str, ConstraintRow]
+    ) -> None:
+        constraint_results.confirm_cells(self._find_constraint(name), dimensions, rows)
+
+    def confirm_saved_version_invalid(self) -> None:
+        run = self._get_run()
+        version_id = run.runner.get_run(run.run_id).output_version_id
+        if version_id is None:
+            raise AssertionError(f"expected run {run.run_id!r} to save a version, found none")
+        saved = self._get_project().get_network_record(self._network, version_id=version_id)
+        if saved.version.status is not NetworkStatus.INVALID or saved.metadata:
+            raise AssertionError(
+                f"expected the version the run saved to be invalid, with no metadata, found "
+                f"{saved.version.status} with {saved.metadata}"
+            )
 
     def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
         """In the shape the results route answers, so both drivers check one shape."""
@@ -1026,7 +1059,12 @@ def _has_ended(run: SolveRun) -> bool:
 
 def _read_series(network: Network, component_type: str, name: str, attribute: str) -> list[float]:
     component = network.find_component(component_type, name)
-    values = None if component is None else getattr(component, attribute)
+    values = None if component is None else getattr(component, attribute, None)
+    if values is None and component is not None:
+        # A solve writes an output the model declares no field for, such as p_nom_opt, as a
+        # parameter.
+        parameter = component.find_parameter(attribute)
+        values = None if parameter is None else parameter.values
     if values is None:
         raise AssertionError(f"expected {component_type} {name!r} to report {attribute!r}")
     return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]

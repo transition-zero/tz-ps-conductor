@@ -9,8 +9,12 @@ from pydantic import JsonValue
 
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
+    CellDimension,
+    ConstraintNumbers,
+    ConstraintRow,
     DerivedValueCells,
     ExpressionProblem,
+    GlobalConstraintNumbers,
     ResultsRefusal,
     RunDriver,
     SeriesKey,
@@ -101,11 +105,25 @@ _CANCEL_REFUSALS: Mapping[str, CancelRefusal] = {"the run has finished": "finish
 
 _PRECONDITIONS = {"the version holds no results": "has_results"}
 
-_FAILURE_REASONS = {"infeasible": "infeasible", "a solver error": "solver_error"}
+_FAILURE_REASONS = {
+    "infeasible": "infeasible",
+    "a solver error": "solver_error",
+    "invalid": "invalid",
+}
 
 _LOG_SOURCES = {"the solver": "solver", "PyPSA": "pypsa", "Composer": "composer"}
 
 _WARNINGS = {"the power flow did not converge": "pf-not-converged"}
+
+_FLAGS = {"yes": True, "no": False}
+
+_CONSTRAINT_RESULTS = ("value", "slack", "dual", "binding")
+
+_CELLS_BY: Mapping[str, tuple[CellDimension, ...]] = {
+    "generator": ("components",),
+    "snapshot": ("time",),
+    "generator and snapshot": ("components", "time"),
+}
 
 _NARROWINGS: Mapping[str, Mapping[str, str]] = {
     "the generators": {"component_type": "Generator"},
@@ -403,6 +421,91 @@ class RunDsl:
     def confirm_constraint_without_cells(self, name: str) -> None:
         self._driver.confirm_constraint_without_cells(name)
 
+    def confirm_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        """``table`` names its columns in its first row: ``name``, ``value``, ``slack``,
+        ``dual`` and ``binding``, which is ``yes`` or ``no``."""
+        self._driver.confirm_constraints(
+            [
+                ConstraintNumbers(
+                    row["name"],
+                    _parse_number(row["value"]),
+                    _parse_number(row["slack"]),
+                    _parse_number(row["dual"]),
+                    _FLAGS[row["binding"]],
+                )
+                for row in _parse_rows(table)
+            ]
+        )
+
+    def confirm_global_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        """As ``confirm_constraints``, with ``applied``, ``yes`` or ``no``, and ``detail``,
+        empty where there is none. An empty number is one the result holds none of."""
+        self._driver.confirm_global_constraints(
+            [
+                GlobalConstraintNumbers(
+                    row["name"],
+                    _parse_number(row["value"]),
+                    _parse_number(row["slack"]),
+                    _parse_number(row["dual"]),
+                    _FLAGS[row["binding"]],
+                    _FLAGS[row["applied"]],
+                    row["detail"] or None,
+                )
+                for row in _parse_rows(table)
+            ]
+        )
+
+    def confirm_no_constraints(self) -> None:
+        self._driver.confirm_constraints([])
+
+    def confirm_no_global_constraints(self) -> None:
+        self._driver.confirm_global_constraints([])
+
+    def confirm_constraint_cells(self, name: str, by: str, table: Sequence[Sequence[str]]) -> None:
+        """``by`` is the modeller's words, as ``generator and snapshot``. ``table`` names its
+        columns in its first row: ``result``, then ``generator`` where the constraint has a
+        row per generator, then ``total``, then a column for each snapshot where it keeps
+        time. An empty snapshot cell is a gap."""
+        dimensions = _CELLS_BY[by]
+        header, *rows = table
+        rows_by_result = {row[0]: dict(zip(header, row, strict=True)) for row in rows}
+        if sorted(rows_by_result) != sorted(_CONSTRAINT_RESULTS):
+            raise ValueError(f"expected a row for each of {_CONSTRAINT_RESULTS}, found {table}")
+        snapshots = header[3:] if "components" in dimensions else header[2:]
+        self._driver.confirm_constraint_cells(
+            name,
+            dimensions,
+            {
+                result: ConstraintRow(
+                    ("Generator", row["generator"]) if "components" in dimensions else None,
+                    float(row["total"]),
+                    tuple(_parse_number(row[snapshot]) for snapshot in snapshots)
+                    if "time" in dimensions
+                    else None,
+                )
+                for result, row in rows_by_result.items()
+            },
+        )
+
+    def confirm_constraint_component_value(
+        self, name: str, component: str, value: float, slack: float
+    ) -> None:
+        held = _parse_component(component)
+        self._driver.confirm_constraint_cells(
+            name,
+            ("components",),
+            {
+                "value": ConstraintRow(held, value, None),
+                "slack": ConstraintRow(held, slack, None),
+            },
+        )
+
+    def confirm_saved_version_invalid(self) -> None:
+        self._driver.confirm_saved_version_invalid()
+
+    def confirm_built(self, component: str, capacity: float) -> None:
+        self._driver.confirm_output(*_parse_component(component), "p_nom_opt", [capacity])
+
     def confirm_share(self, supply: str, demand: str, share: float, weighting: str) -> None:
         self._driver.confirm_share(
             _OUTPUTS[supply], _OUTPUTS[demand], self._read_weights(weighting), share
@@ -637,6 +740,16 @@ def _build_solve_params(options: Sequence[tuple[str, JsonValue]]) -> dict[str, J
             held = inner
         held[name] = value
     return params
+
+
+def _parse_rows(table: Sequence[Sequence[str]]) -> list[dict[str, str]]:
+    header, *rows = table
+    return [dict(zip(header, row, strict=True)) for row in rows]
+
+
+def _parse_number(written: str) -> float | None:
+    """An empty cell is no number."""
+    return None if written == "" else float(written)
 
 
 def _parse_line_count(count: str) -> int | None:
