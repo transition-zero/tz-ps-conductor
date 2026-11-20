@@ -13,6 +13,8 @@ import {
 	BRANCH_PX,
 	BUS_PX,
 	GLYPH_PX,
+	MAP_FONT,
+	MAP_FONT_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
 	PARALLEL_GAP_PX,
@@ -476,6 +478,7 @@ export function quietBasemap(
 ): StyleSpecification {
 	return {
 		...style,
+		"font-faces": { ...style["font-faces"], [MAP_FONT]: MAP_FONT_FACES },
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {
 			const from = "source-layer" in layer ? layer["source-layer"] : undefined;
 			if (layer.type === "background")

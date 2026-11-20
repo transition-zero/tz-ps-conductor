@@ -4,7 +4,11 @@ import type {
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
 import { describe, expect, test } from "vitest";
-import { BASEMAP_INK } from "@/features/map/constants";
+import {
+	BASEMAP_INK,
+	MAP_FONT,
+	MAP_FONT_FACES,
+} from "@/features/map/constants";
 import { drawNetwork, isPlausible, quietBasemap } from "@/features/map/utils";
 import { networkMap } from "@/test/network-map";
 
@@ -728,6 +732,20 @@ describe("quietBasemap", () => {
 		expect(layer("park")).toBeUndefined();
 		expect(layer("landuse_residential")).toBeUndefined();
 		expect(layer("building")).toBeDefined();
+	});
+
+	test("declares Figtree for the map's own text", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
+
+		// Assert
+		expect(quiet["font-faces"]?.[MAP_FONT]).toEqual(MAP_FONT_FACES);
+		expect(
+			MAP_FONT_FACES.map((face) => face.url.split("/").at(-1)?.split("?")[0]),
+		).toEqual([
+			"figtree-latin-wght-normal.woff2",
+			"figtree-latin-ext-wght-normal.woff2",
+		]);
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {

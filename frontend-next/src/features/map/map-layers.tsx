@@ -4,6 +4,7 @@ import {
 	BADGE_TEXT_PX,
 	BUS_PX,
 	GLYPH_PX,
+	MAP_FONT,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawNetwork } from "@/features/map/utils";
@@ -20,7 +21,7 @@ export type MapInk = {
 	store: string;
 };
 
-const FONT = ["Noto Sans Bold"];
+const FONT = [MAP_FONT, "Noto Sans Bold"];
 
 export function MapLayers({
 	drawn,

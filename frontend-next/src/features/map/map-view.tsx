@@ -16,6 +16,7 @@ import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
+	MAP_FONT,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
@@ -183,6 +184,11 @@ export function MapView({
 									: "light"
 							],
 						)
+					}
+					transformRequest={(url, type) =>
+						type === "Glyphs"
+							? { url: url.replace(`${MAP_FONT},`, "") }
+							: undefined
 					}
 					locale={{
 						"Map.Title": t`Map`,

@@ -7,12 +7,14 @@ import {
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import type { ResourceType } from "maplibre-gl";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
+	MAP_FONT,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { MapPage } from "@/features/map/map-page";
@@ -426,6 +428,30 @@ test("the plain background drawn after a basemap failure stays the same style ac
 
 	// Assert
 	expect(mapDouble.props?.mapStyle).toBe(fallback);
+});
+
+test("the map's own text is set in Figtree, falling back to the style's glyphs", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	const texts = [...mapDouble.layers.values()].flatMap((layer) => {
+		const layout = (layer as { layout?: Record<string, unknown> }).layout;
+		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
+	});
+	const glyphs = mapDouble.props?.transformRequest?.(
+		`https://example.test/fonts/${MAP_FONT},Noto Sans Bold/0-255.pbf`,
+		"Glyphs" as ResourceType,
+	);
+
+	// Assert
+	expect(texts.length).toBeGreaterThan(0);
+	for (const font of texts) expect(font).toEqual([MAP_FONT, "Noto Sans Bold"]);
+	expect(glyphs).toEqual({
+		url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf",
+	});
 });
 
 test("a bus's image is named for its halo, so a change of theme draws it again", async () => {
