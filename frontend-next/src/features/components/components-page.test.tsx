@@ -1,9 +1,17 @@
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { componentRowsQueryOptions } from "@/features/components/components-page";
-import { arrange, CALLIOPE, GENERIC, NETWORK, PYPSA } from "@/test/components";
+import {
+	arrange,
+	BRANCHES,
+	CALLIOPE,
+	GENERIC,
+	NETWORK,
+	PYPSA,
+	type,
+} from "@/test/components";
 import {
 	act,
 	renderWithRouter,
@@ -13,6 +21,14 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+const G1 = {
+	version_id: "v7",
+	items: [{ component_type: "Generator", name: "G1" }],
+	total: 1,
+	limit: null,
+	offset: 0,
+};
 
 beforeEach(() => {
 	arrange();
@@ -32,7 +48,7 @@ function nestedUnder(label: string) {
 	const item = typeList()
 		.getByRole("link", { name: new RegExp(`^${label}\\s*\\d`) })
 		.closest("li");
-	const nested = item && within(item).queryByRole("list");
+	const [nested] = item ? within(item).queryAllByRole("list") : [];
 	return nested
 		? within(nested)
 				.getAllByRole("link")
@@ -152,6 +168,67 @@ test("Advanced fields lists every type, a standard-type table indented after its
 		typeList().getByRole("button", { name: "Advanced fields" }),
 	).toHaveAttribute("aria-expanded", "false");
 	expect(typeList().queryByRole("link", { name: /^Shapes/ })).toBeNull();
+});
+
+test("a type nested two levels deep is listed under its parent, and /components lands on it when it is all the network holds", async () => {
+	// Arrange
+	arrange({
+		types: [
+			...PYPSA,
+			type(
+				"conductor_types",
+				"ConductorType",
+				BRANCHES,
+				145,
+				"on_expand",
+				"line_types",
+			),
+		],
+		counts: { conductor_types: 3 },
+	});
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components`,
+	});
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Conductor types" });
+	expect(router.state.location.pathname).toBe(
+		`${NETWORK}/components/conductor_types`,
+	);
+	expect(nestedUnder("Lines")).toEqual(["Line types0", "Conductor types3"]);
+	expect(nestedUnder("Line types")).toEqual(["Conductor types3"]);
+});
+
+test("a type two levels deep opened from the URL brings every ancestor into the list", async () => {
+	// Arrange
+	arrange({
+		types: [
+			...PYPSA,
+			type(
+				"winding_types",
+				"WindingType",
+				BRANCHES,
+				155,
+				"on_expand",
+				"transformer_types",
+			),
+		],
+		counts: { buses: 1 },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/winding_types`,
+	});
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Winding types" });
+	expect(nestedUnder("Transformers")).toEqual([
+		"Transformer types0",
+		"Winding types0",
+	]);
 });
 
 test("a standard-type table opened from the URL is listed under its parent, though the network holds none of that parent", async () => {
@@ -409,9 +486,10 @@ test("a type the framework does not have shows Page not found inside the shell",
 test("while the rows load, the card names the type and its count over skeleton rows", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			delay("infinite"),
-		),
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answered");
+		}),
 	);
 
 	// Act
@@ -434,25 +512,20 @@ test("a read that failed says so in the card, and Try again reads it again", asy
 	// Arrange
 	let answer = 503;
 	server.use(
-		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			answer === 503
-				? HttpResponse.json(
-						{
-							type: "about:blank",
-							title: "Unavailable",
-							status: 503,
-							detail: "The store did not answer.",
-						},
-						{ status: 503 },
-					)
-				: HttpResponse.json({
-						version_id: "v7",
-						items: [{ component_type: "Generator", name: "G1" }],
-						total: 1,
-						limit: null,
-						offset: 0,
-					}),
-		),
+		getListComponentsMockHandler(() => {
+			if (answer === 503) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "The store did not answer.",
+					},
+					{ status: 503 },
+				);
+			}
+			return G1;
+		}),
 	);
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
@@ -480,20 +553,15 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 	// Arrange
 	let answer = 200;
 	server.use(
-		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			answer === 503
-				? HttpResponse.json(
-						{ title: "Unavailable", status: 503, detail: "Gone." },
-						{ status: 503 },
-					)
-				: HttpResponse.json({
-						version_id: "v7",
-						items: [{ component_type: "Generator", name: "G1" }],
-						total: 1,
-						limit: null,
-						offset: 0,
-					}),
-		),
+		getListComponentsMockHandler(() => {
+			if (answer === 503) {
+				throw HttpResponse.json(
+					{ title: "Unavailable", status: 503, detail: "Gone." },
+					{ status: 503 },
+				);
+			}
+			return G1;
+		}),
 	);
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
