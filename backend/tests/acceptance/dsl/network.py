@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 from tests.acceptance.drivers.interfaces import (
     CellDimension,
     ComparedChange,
+    ConstraintEntry,
     DerivedValueCells,
     DerivedValueChange,
     DerivedValueEntry,
     ExpressionProblem,
     NetworkDriver,
     PreviewMode,
+    QuantityCount,
     SliceRefusal,
     VersionChoice,
     Weighting,
@@ -35,10 +37,17 @@ _COMPONENT_TYPE_BY_WORD = {
     "buses": "Bus",
     "generator": "Generator",
     "generators": "Generator",
+    "global": "Global",
     "link": "Link",
     "load": "Load",
     "loads": "Load",
+    "node": "Node",
+    "nodes": "Node",
     "process": "Process",
+    "tech": "Tech",
+    "techs": "Tech",
+    "tech node": "TechNode",
+    "tech nodes": "TechNode",
 }
 _NO_COMPONENTS = "no components"
 _TAKEN = "the name is taken"
@@ -129,6 +138,56 @@ class NetworkDsl:
 
     def list_constraint_names(self) -> list[str]:
         return list(self._constraint_names)
+
+    def has_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        constraints = parse_constraints(table)
+        self._driver.has_constraints(constraints)
+        self._constraint_names = [held.name for held in constraints]
+
+    def set_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.set_constraints(parse_constraints(table))
+
+    def set_constraint(self, name: str, expression: str, title: str) -> None:
+        self._driver.set_constraints([ConstraintEntry(name, expression)], title)
+
+    def remove_constraints(self) -> None:
+        self._driver.set_constraints([])
+
+    def make_with_constraints(self, framework: str, table: Sequence[Sequence[str]]) -> None:
+        self._driver.make_with_constraints(
+            self._root.project.name,
+            self._root.project.network_name,
+            framework,
+            parse_constraints(table),
+        )
+
+    def confirm_constraints(
+        self, table: Sequence[Sequence[str]], version: str | None = None
+    ) -> None:
+        self._driver.confirm_constraints(
+            parse_constraints(table), None if version is None else _VERSIONS[version]
+        )
+
+    def confirm_no_constraints(self) -> None:
+        self._driver.confirm_constraints([], None)
+
+    def confirm_not_made(self) -> None:
+        self._driver.confirm_not_listed(self._root.project.name, self._root.project.network_name)
+
+    def confirm_constraint_refused(self, name: str, position: int, end: int, message: str) -> None:
+        self._driver.confirm_constraint_refused(
+            name, ExpressionProblem("error", message, position, end)
+        )
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        self._driver.confirm_constraints_refused_as_repeated(name)
+
+    def confirm_constraint_compared(self, name: str, change: str) -> None:
+        self._driver.confirm_constraint_compared(name, _DERIVED_VALUE_CHANGES[change])
+
+    def confirm_constraint_changed(self, name: str, fields: str) -> None:
+        """``fields`` is as ``description from "old" to "new" and expression from ...``."""
+        self._driver.confirm_constraint_changed(name, parse_changed_fields(fields))
 
     def set_alternating_timestep_weights(self, first: float, second: float) -> None:
         self._driver.set_series(
@@ -257,6 +316,36 @@ class NetworkDsl:
 
     def confirm_derived_values_refused_as_repeated(self, name: str) -> None:
         self._driver.confirm_derived_values_refused_as_repeated(name)
+
+    def check_constraints(self, table: Sequence[Sequence[str]]) -> None:
+        self._driver.check_constraints(parse_constraints(table))
+
+    def check_constraint(self, name: str, expression: str) -> None:
+        self._driver.check_constraints([ConstraintEntry(name, expression)])
+
+    def confirm_check_counted(self, name: str, table: Sequence[Sequence[str]]) -> None:
+        """``table`` names its columns ``quantity``, ``position``, ``variables`` and
+        ``constants``."""
+        header, *rows = table
+        if list(header) != ["quantity", "position", "variables", "constants"]:
+            raise ValueError(
+                f"a count table names quantity, position, variables and constants, not {header}"
+            )
+        counts = [
+            QuantityCount(quantity, int(position), int(variables), int(constants))
+            for quantity, position, variables, constants in rows
+        ]
+        self._driver.confirm_check_counted(name, counts)
+
+    def confirm_check_counted_one(
+        self, name: str, quantity: str, position: int, variables: int, constants: int
+    ) -> None:
+        self._driver.confirm_check_counted(
+            name, [QuantityCount(quantity, position, variables, constants)]
+        )
+
+    def confirm_check_counted_nothing(self, name: str) -> None:
+        self._driver.confirm_check_counted(name, [])
 
     def confirm_check_found(self, name: str, position: int, end: int, message: str) -> None:
         self._driver.confirm_check_found(name, [ExpressionProblem("error", message, position, end)])
@@ -645,11 +734,36 @@ def parse_cell_rows(listed: str) -> dict[str | None, list[float]]:
     return rows
 
 
+def parse_constraints(table: Sequence[Sequence[str]]) -> list[ConstraintEntry]:
+    """``table`` names its columns in its first row: ``name`` and ``expression``, and
+    ``description`` where the scenario sets it."""
+    header, *rows = table
+    return [ConstraintEntry(**dict(zip(header, row, strict=True))) for row in rows]
+
+
 def parse_derived_values(table: Sequence[Sequence[str]]) -> list[DerivedValueEntry]:
     """``table`` names its columns in its first row: ``name`` and ``expression``, and
     ``unit`` and ``description`` where the scenario sets them."""
     header, *rows = table
     return [DerivedValueEntry(**dict(zip(header, row, strict=True))) for row in rows]
+
+
+_CHANGED_FIELD = re.compile(r'(?P<field>\w+) from "(?P<before>.*?)" to "(?P<after>.*?)"(?=$| and )')
+
+
+def parse_changed_fields(text: str) -> list[tuple[str, str, str]]:
+    parsed = []
+    position = 0
+    while True:
+        match = _CHANGED_FIELD.match(text, position)
+        if match is None:
+            raise ValueError(
+                f"{text[position:]!r} is not a field changed from one value to another"
+            )
+        parsed.append((match["field"], match["before"], match["after"]))
+        if match.end() == len(text):
+            return parsed
+        position = match.end() + len(" and ")
 
 
 def _parse_value(text: str) -> float | None:
@@ -662,6 +776,6 @@ def _parse_counts(text: str) -> dict[str, int]:
         return {}
     counts: dict[str, int] = {}
     for part in text.replace(" and ", ", ").split(", "):
-        count, word = part.split(" ")
+        count, word = part.split(" ", 1)
         counts[_COMPONENT_TYPE_BY_WORD[word]] = int(count)
     return counts
