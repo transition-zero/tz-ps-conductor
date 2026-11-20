@@ -8,6 +8,8 @@ export interface EditScope {
 	project: string;
 	name: string;
 	framework: string;
+	// The url token of the type the grid shows.
+	type: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];

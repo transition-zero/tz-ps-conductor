@@ -5,16 +5,13 @@ import { referenceTargets } from "@/features/components/utils";
 import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 
-// Chooses when it opens, from the scope the column does not hold: a reference whose
-// types the framework lists picks a name, and any other field, such as one whose type
-// a sibling field names, takes typed text.
+// Chosen as it opens, so the grid's columns need not read the scope's types: a
+// reference with no type to list, such as one whose type another field names, is typed.
 export function FieldEditor(props: DataGridEditorProps<DraftRow>) {
 	const { fields, tokens } = useEditScope();
 	const field = fields.find((each) => each.name === props.colId);
-	return field !== undefined &&
-		referenceTargets(field.references, tokens).length > 0 ? (
-		<ReferenceEditor {...props} />
-	) : (
-		<ValueEditor {...props} />
-	);
+	const picks =
+		field !== undefined &&
+		referenceTargets(field.references, tokens).length > 0;
+	return picks ? <ReferenceEditor {...props} /> : <ValueEditor {...props} />;
 }

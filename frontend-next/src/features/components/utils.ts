@@ -347,24 +347,29 @@ export type OutputValues = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
-// The outputs by component then attribute, and the lengths of the longer ones by
-// attribute then component, leaving out the components in `skip`.
-export function outputsBeside(
+// The outputs by component then attribute, leaving out the components in `skip`.
+export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
-): { values: OutputValues; series: TypeSeries } {
+): OutputValues {
 	const values: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
+	return values;
+}
+
+// The lengths of the longer outputs by attribute then component.
+export function outputSeriesOf(
+	outputs: ComponentOutputs | undefined,
+): TypeSeries {
 	const series: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
-		if (skip.has(name)) continue;
 		for (const [attribute, length] of Object.entries(held)) {
 			series[attribute] = { ...series[attribute], [name]: length };
 		}
 	}
-	return { values, series };
+	return series;
 }
 
 export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {

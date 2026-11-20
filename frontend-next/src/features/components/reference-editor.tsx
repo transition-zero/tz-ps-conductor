@@ -57,7 +57,9 @@ export function ReferenceEditor({
 	const failed = reads.filter(
 		(read) => read.data === undefined && read.isError,
 	);
-	const loaded = reads.every((read) => read.data !== undefined);
+	const pending = reads.some(
+		(read) => read.data === undefined && !read.isError,
+	);
 	const components = targets
 		.flatMap((target, index) =>
 			overlayRows(
@@ -110,7 +112,7 @@ export function ReferenceEditor({
 					className="h-8 w-full"
 				/>
 				<ComboboxContent className={editorPortalClass}>
-					{failed.length > 0 ? (
+					{failed.length > 0 && (
 						<ReadFailed
 							error={failed[0]?.error}
 							onRetry={() => {
@@ -118,19 +120,21 @@ export function ReferenceEditor({
 							}}
 							className="p-3"
 						/>
-					) : (
-						<>
-							<ComboboxEmpty>
-								{loaded ? t`No name matches.` : t`Loading…`}
-							</ComboboxEmpty>
-							<ComboboxList>
-								{(each: Choice) => (
-									<ComboboxItem key={each.name ?? ""} value={each}>
-										{each.label}
-									</ComboboxItem>
-								)}
-							</ComboboxList>
-						</>
+					)}
+					{!pending && failed.length === 0 && (
+						<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
+					)}
+					<ComboboxList>
+						{(each: Choice) => (
+							<ComboboxItem key={each.name ?? ""} value={each}>
+								{each.label}
+							</ComboboxItem>
+						)}
+					</ComboboxList>
+					{pending && (
+						<p className="py-2 text-center text-muted-foreground text-sm">
+							{t`Loading…`}
+						</p>
 					)}
 				</ComboboxContent>
 			</Combobox>

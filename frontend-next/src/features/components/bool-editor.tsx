@@ -1,12 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import type { DraftRow } from "@/features/drafts/draft";
+import { type DraftRow, findEntry } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import { EraserIcon } from "@/ui/icons";
 import { Switch } from "@/ui/switch";
 
-// Each flip is an edit of its own; Enter closes the editor rather than flipping.
+// Each flip is an edit of its own; Enter on the switch closes the editor rather than
+// flipping. The value is the draft's, not the row's, which the grid hands over once.
 export function BoolEditor({
 	row,
 	colId,
@@ -14,21 +16,27 @@ export function BoolEditor({
 	cell,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
-	const { fields, edit } = useEditScope();
+	const { project, name, type, fields, edit } = useEditScope();
+	const draft = useDraft(project, name);
 	const field = fields.find((each) => each.name === colId);
-	const own = row.body[colId];
-	const [value, setValue] = useState(typeof own === "boolean" ? own : null);
+	const entry =
+		draft === undefined ? undefined : findEntry(draft, { type, name: row.key });
+	const own =
+		entry?.op === "create"
+			? entry.body[colId]
+			: entry?.op === "update" && colId in entry.patch
+				? entry.patch[colId]
+				: row.saved?.[colId];
+	const value = typeof own === "boolean" ? own : null;
 	const control = useRef<HTMLElement>(null);
+	const reset = useRef<HTMLButtonElement>(null);
 
 	useLayoutEffect(() => {
 		control.current?.focus();
 	}, []);
 
 	if (field === undefined) return null;
-	const set = (next: boolean | null) => {
-		setValue(next);
-		edit(row, field.name, next);
-	};
+	const set = (next: boolean | null) => edit(row, field.name, next);
 	const label = field.display_name;
 	const component = row.key;
 
@@ -36,11 +44,22 @@ export function BoolEditor({
 		<div
 			style={{ width: cell.width, height: Math.max(cell.height, 32) }}
 			className="flex items-center gap-1.5 bg-background px-2"
+			// Capture, ahead of the grid, which would end the edit on Enter and move to
+			// the next cell on Tab.
 			onKeyDownCapture={(event) => {
-				if (event.key !== "Enter") return;
+				const onReset = event.target === reset.current;
+				const inside =
+					event.key === "Tab" &&
+					reset.current !== null &&
+					event.shiftKey === onReset;
+				if (event.key !== "Enter" && !inside) return;
 				event.preventDefault();
 				event.stopPropagation();
-				close();
+				if (inside) (onReset ? control.current : reset.current)?.focus();
+				else if (onReset) {
+					control.current?.focus();
+					set(null);
+				} else close();
 			}}
 		>
 			<Switch
@@ -51,6 +70,7 @@ export function BoolEditor({
 			/>
 			{value !== null && field.required !== true && (
 				<button
+					ref={reset}
 					type="button"
 					aria-label={t`Reset to default`}
 					title={t`Reset to default`}

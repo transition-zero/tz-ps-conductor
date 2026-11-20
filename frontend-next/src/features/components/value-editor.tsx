@@ -18,6 +18,7 @@ export function ValueEditor({
 	if (field === undefined) return null;
 	const value = row.body[colId];
 	const fallback = field.default;
+	const shownDefault = String(fallback);
 	return (
 		<TextCellEditor
 			label={field.display_name}
@@ -26,7 +27,7 @@ export function ValueEditor({
 			placeholder={
 				fallback === null || fallback === "" || fallback === "NaN"
 					? undefined
-					: t`default ${String(fallback)}`
+					: t`default ${shownDefault}`
 			}
 			numeric={field.value_type === "float" || field.value_type === "int"}
 			cell={cell}

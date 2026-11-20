@@ -420,7 +420,15 @@ export function updateDraft(
 	baseVersion: string,
 	edit: (draft: Draft) => Draft,
 ): void {
-	change(draftKey(project, network), (current) =>
+	const key = draftKey(project, network);
+	const held = loaded.get(key);
+	if (held !== undefined) {
+		const prev =
+			componentPart(held.record) ??
+			emptyDraft(held.record?.baseVersion ?? baseVersion);
+		if (edit(prev) === prev) return;
+	}
+	change(key, (current) =>
 		withComponents(
 			current,
 			edit(

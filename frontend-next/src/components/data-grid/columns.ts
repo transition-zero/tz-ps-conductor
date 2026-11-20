@@ -62,6 +62,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Space on the cell, not editing; true when it handled the key.
 	onSpace?: (row: TRow) => boolean;
+	// Delete or Backspace on the cell, not editing; true when it handled the key.
+	onClear?: (row: TRow) => boolean;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header.
@@ -136,6 +138,7 @@ export function toColDef<TRow>(
 		editable,
 		editor,
 		onSpace,
+		onClear,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -161,23 +164,28 @@ export function toColDef<TRow>(
 					cellEditorParams: { editor },
 					cellEditorPopup: true,
 				}),
-		...(editor === undefined && onSpace === undefined
+		...(editor === undefined && onSpace === undefined && onClear === undefined
 			? {}
 			: {
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
-						// A control inside the cell takes its own Space.
+						// A control inside the cell takes its own keys.
 						const onCell =
 							event.target instanceof HTMLElement &&
 							event.target.classList.contains("ag-cell");
+						const handler =
+							event.key === " "
+								? onSpace
+								: event.key === "Delete" || event.key === "Backspace"
+									? onClear
+									: undefined;
 						if (
-							onSpace === undefined ||
-							event.key !== " " ||
+							handler === undefined ||
 							event.type !== "keydown" ||
 							data === undefined ||
 							!onCell ||
-							!onSpace(data)
+							!handler(data)
 						) {
 							return false;
 						}

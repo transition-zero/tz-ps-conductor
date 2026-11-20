@@ -6,7 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -87,6 +87,24 @@ const LINES = [
 	{ component_type: "Line", name: "L2", type: STANDARD },
 ] as ComponentBody[];
 
+const SHAPE_FIELDS: FieldDescription[] = [
+	{
+		...field("idx", { value_type: "string", rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: [],
+			type_from_field: "component",
+			component_type: null,
+			strength: null,
+			also_catalogue: false,
+		},
+	},
+];
+
+const SHAPES = [
+	{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1" },
+] as ComponentBody[];
+
 const LINE_TYPES = [
 	{ component_type: "LineType", name: "Own type" },
 ] as ComponentBody[];
@@ -116,12 +134,13 @@ const SOLVED: ComponentOutputs = {
 
 function setUp(outputs?: ComponentOutputs) {
 	arrange({
-		fields: { generators: FIELDS, lines: LINE_FIELDS },
+		fields: { generators: FIELDS, lines: LINE_FIELDS, shapes: SHAPE_FIELDS },
 		rows: {
 			generators: GENERATORS,
 			buses: BUSES,
 			lines: LINES,
 			line_types: LINE_TYPES,
+			shapes: SHAPES,
 		},
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
 		...(outputs && { outputs: { generators: outputs } }),
@@ -218,6 +237,9 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 		screen.getByRole("navigation", { name: "Component types" }),
 	);
 	expect(list.getByTitle("1 edited in your draft")).toHaveTextContent("1");
+	expect(
+		list.getByRole("link", { name: /1 edited in your draft/ }),
+	).toBeVisible();
 });
 
 test("a value that does not parse stays in the editor with the reason", async () => {
@@ -780,4 +802,234 @@ test("a reference whose names cannot be read says so, and tries again", async ()
 	// Assert
 	expect(failed).toHaveTextContent("Names are unavailable.");
 	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+});
+
+test("an edit to the value a cell already holds records no step for Undo", async () => {
+	// Arrange
+	await open();
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("a true/false editor on a solved row stays open as it flips", async () => {
+	// Arrange
+	setUp({ ...SOLVED, series: { "Z1 gas": { p: 24 } } });
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await stored();
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: SWITCH }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
+		],
+	});
+	expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked();
+});
+
+test("a reference whose type another field names is typed in", async () => {
+	// Arrange
+	await open(`${NETWORK}/components/shapes`, "S1");
+
+	// Act
+	await editCell("S1", "idx", "Idx", "Z3");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z3" },
+				before: { idx: "Z1" },
+			},
+		],
+	});
+});
+
+test.each(["Delete", "Backspace"])(
+	"%s on a drafted cell reverts it, and a later edit survives",
+	async (key) => {
+		// Arrange
+		await open();
+		await editCell("Z1 gas", "carrier", "Carrier", "coal");
+		await editCell("Z2 wind", "carrier", "Carrier", "wind");
+		await userEvent.click(cell("Z1 gas", "carrier"));
+
+		// Act
+		await userEvent.keyboard(`{${key}}`);
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [update("Z2 wind", { carrier: "wind" }, { carrier: null })],
+		});
+		await waitFor(() => expect(marked("Z1 gas", "carrier")).toBe(false));
+		expect(screen.queryByRole("textbox", { name: "Carrier" })).toBeNull();
+	},
+);
+
+test("the open switch shows the value Undo takes it back to", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await stored();
+
+	// Act
+	await userEvent.keyboard("{Meta>}z{/Meta}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked(),
+	);
+});
+
+const WIND_SWITCH = "P nom extendable of Z2 wind";
+
+test("Tab moves from the switch to Reset to default, where Enter resets", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	expect(
+		screen.getByRole("button", { name: "Reset to default" }),
+	).toHaveFocus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
+		],
+	});
+	const control = screen.getByRole("switch", { name: WIND_SWITCH });
+	await waitFor(() => expect(control).not.toBeChecked());
+	expect(control).toHaveFocus();
+});
+
+test("Enter on the switch closes the editor without a flip", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a catalogue that cannot be read still offers the network's own types and the reset", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkStandardTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "about:blank",
+					title: "Unavailable",
+					status: 503,
+					detail: "The catalogue is unavailable.",
+				},
+				{ status: 503 },
+			);
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L1", "type"));
+	expect(
+		await screen.findByRole("alert", {}, { timeout: 5000 }),
+	).toHaveTextContent("The catalogue is unavailable.");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Own type" }),
+	);
+	await waitFor(() => expect(cell("L1", "type")).toHaveTextContent("Own type"));
+	await userEvent.dblClick(cell("L2", "type"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L1",
+				patch: { type: "Own type" },
+				before: { type: null },
+			},
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
+test("an edit to the value a cell already holds tells no other tab", async () => {
+	// Arrange
+	const heard: unknown[] = [];
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => otherTab.close());
+	otherTab.onmessage = (event) => heard.push(event.data);
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
+	await stored();
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await stored();
+
+	// Assert
+	await waitFor(() => expect(heard.length).toBeGreaterThan(0));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(heard).toEqual([KEY]);
+});
+
+test("Export counts the components the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [{ op: "create", type: "generators", name: "Z3 solar", body: {} }],
+		series: {},
+	});
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z3 solar", "name"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+	// Assert
+	expect(await screen.findByText("All 3 rows")).toBeVisible();
 });

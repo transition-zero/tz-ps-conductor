@@ -34,7 +34,8 @@ import {
 	inDeclaredOrder,
 	loadRenameScope,
 	outputKeysOf,
-	outputsBeside,
+	outputSeriesOf,
+	outputValuesBeside,
 	readOnlyNames,
 	type TypeSeries,
 	withOutputs,
@@ -46,7 +47,6 @@ import {
 	overlayRows,
 	renameComponent,
 	revertField,
-	sameValue,
 } from "@/features/drafts/draft";
 import { readDraft, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -218,9 +218,13 @@ export function ComponentsPageCard({
 		[description.data, items, series],
 	);
 	const solved = rows.data?.outputs?.status === "succeeded";
-	const outputs = useMemo(
-		() => outputsBeside(rows.data?.outputs, drafted),
+	const outputValues = useMemo(
+		() => outputValuesBeside(rows.data?.outputs, drafted),
 		[rows.data?.outputs, drafted],
+	);
+	const outputSeries = useMemo(
+		() => outputSeriesOf(rows.data?.outputs),
+		[rows.data?.outputs],
 	);
 	const withResults = useMemo(
 		() =>
@@ -238,13 +242,10 @@ export function ComponentsPageCard({
 		solved,
 	);
 	const shownFields = resultsShown ? withResults : fields;
-	// Kept while its contents are: a new object rebuilds the grid's columns, which
-	// closes an open editor, and every draft write makes one.
-	const shownSeries = useRef<TypeSeries>(NO_SERIES);
-	const nextSeries = { ...outputs.series, ...series };
-	if (!sameValue(shownSeries.current, nextSeries)) {
-		shownSeries.current = nextSeries;
-	}
+	const shownSeries = useMemo(
+		() => ({ ...outputSeries, ...series }),
+		[outputSeries, series],
+	);
 	const listed = useMemo(
 		() =>
 			description.data === undefined
@@ -312,6 +313,7 @@ export function ComponentsPageCard({
 			project,
 			name,
 			framework,
+			type,
 			tokens,
 			fields: shownFields,
 			edit: (row, field, value) =>
@@ -377,15 +379,15 @@ export function ComponentsPageCard({
 		queryClient,
 		t,
 	]);
-	const shownRows = shown ?? items.length;
+	const shownRows = shown ?? draftRows.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
-		const narrowed = shownRows < items.length;
+		const narrowed = shownRows < draftRows.length;
 		grid.current?.exportCsv({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
-		const of = i18n.number(items.length);
+		const of = i18n.number(draftRows.length);
 		const count = i18n.number(shownRows);
 		toast.add({
 			title: plural(shownRows, {
@@ -486,7 +488,7 @@ export function ComponentsPageCard({
 					<span aria-hidden className="h-5 w-px bg-border" />
 					<ExportMenu
 						shown={shownRows}
-						total={items.length}
+						total={draftRows.length}
 						shownColumns={
 							shownFields.filter((each) => visible.has(each.name)).length
 						}
@@ -525,9 +527,9 @@ export function ComponentsPageCard({
 					fields={shownFields}
 					visible={visible}
 					rows={draftRows}
-					series={shownSeries.current}
+					series={shownSeries}
 					editing={editing}
-					outputs={outputs.values}
+					outputs={outputValues}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}
 					onShownChange={setShown}

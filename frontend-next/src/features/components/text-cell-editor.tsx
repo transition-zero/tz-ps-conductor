@@ -34,7 +34,9 @@ export function TextCellEditor<T>({
 	// Read on unmount, which a click elsewhere causes without a blur.
 	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ check, onCommit });
-	latest.current = { check, onCommit };
+	useLayoutEffect(() => {
+		latest.current = { check, onCommit };
+	}, [check, onCommit]);
 
 	useLayoutEffect(() => {
 		const element = input.current;
