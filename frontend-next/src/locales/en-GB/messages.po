@@ -1953,6 +1953,10 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/components/results-banner.tsx
+msgid "Open v{solvedNumber}"
+msgstr "Open v{solvedNumber}"
+
 #: src/features/components/use-group-labels.ts
 msgid "Operation"
 msgstr "Operation"
@@ -2171,9 +2175,14 @@ msgstr "Restore v{from}?"
 msgid "restored from {from}"
 msgstr "restored from {from}"
 
+#: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
 msgid "Results"
 msgstr "Results"
+
+#: src/features/components/results-banner.tsx
+msgid "Results are for v{solvedNumber}, the last version solved. v{currentNumber} has not been solved."
+msgstr "Results are for v{solvedNumber}, the last version solved. v{currentNumber} has not been solved."
 
 #: src/features/projects/projects-page.tsx
 msgid "Retry"

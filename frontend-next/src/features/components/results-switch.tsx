@@ -1,0 +1,22 @@
+import { useLingui } from "@lingui/react/macro";
+import { useId } from "react";
+import { Label } from "@/ui/label";
+import { Switch } from "@/ui/switch";
+
+export interface ResultsSwitchProps {
+	shown: boolean;
+	onChange: (shown: boolean) => void;
+}
+
+export function ResultsSwitch({ shown, onChange }: ResultsSwitchProps) {
+	const { t } = useLingui();
+	const id = useId();
+	return (
+		<div className="flex shrink-0 items-center gap-2">
+			<Switch id={id} checked={shown} onCheckedChange={onChange} />
+			<Label htmlFor={id} className="cursor-pointer font-normal">
+				{t`Results`}
+			</Label>
+		</div>
+	);
+}

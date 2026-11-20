@@ -13,7 +13,11 @@ import {
 	type DataGridHandle,
 } from "@/components/data-grid";
 import { useGroupLabels } from "@/features/components/use-group-labels";
-import { isSet, type TypeSeries } from "@/features/components/utils";
+import {
+	isSet,
+	type OutputValues,
+	type TypeSeries,
+} from "@/features/components/utils";
 
 export interface ComponentGridProps {
 	label: string;
@@ -21,6 +25,7 @@ export interface ComponentGridProps {
 	visible: ReadonlySet<string>;
 	rows: ComponentBody[];
 	series: TypeSeries;
+	outputs: OutputValues;
 	quickFilter: string;
 	noRows: ReactNode;
 	onShownChange: (count: number) => void;
@@ -91,6 +96,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
+	outputs,
 	quickFilter,
 	noRows,
 	onShownChange,
@@ -98,6 +104,23 @@ export function ComponentGrid({
 }: ComponentGridProps) {
 	const { t } = useLingui();
 	const labels = useGroupLabels();
+	// An output reads the solve beside the row, and is never its field's default.
+	const shownFields = useMemo(
+		() =>
+			fields.map((each) =>
+				each.is_output ? { ...each, default: null } : each,
+			),
+		[fields],
+	);
+	const shownRows = useMemo(
+		() =>
+			rows.map((row) =>
+				outputs[row.name] === undefined
+					? row
+					: { ...row, ...outputs[row.name] },
+			),
+		[rows, outputs],
+	);
 	const columns = useMemo(() => {
 		const fieldColumn = (
 			field: FieldDescription,
@@ -124,9 +147,10 @@ export function ComponentGrid({
 			numeric: isNumeric(field),
 			hide: !visible.has(field.name),
 			width: columnWidth(field, series),
+			...(field.is_output && { cellClass: "text-foreground-secondary" }),
 		});
 		const groups: DataGridColumnGroup<ComponentBody>[] = [];
-		for (const field of fields) {
+		for (const field of shownFields) {
 			const key = field.group ?? "other";
 			const last = groups.at(-1);
 			if (last?.groupId === key) last.children.push(fieldColumn(field));
@@ -158,7 +182,7 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [fields, visible, series, labels, t]);
+	}, [shownFields, visible, series, labels, t]);
 
 	return (
 		<DataGrid<ComponentBody>
@@ -167,7 +191,7 @@ export function ComponentGrid({
 			look="sheet"
 			framed={false}
 			columns={columns}
-			rows={rows}
+			rows={shownRows}
 			rowId={rowId}
 			quickFilter={quickFilter}
 			onShownChange={onShownChange}

@@ -13,15 +13,21 @@ import type { DataGridHandle } from "@/components/data-grid";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
+import { ResultsBanner } from "@/features/components/results-banner";
+import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useResultsShown } from "@/features/components/use-results-shown";
 import {
 	defaultColumns,
 	gridFields,
 	inDeclaredOrder,
+	outputKeysOf,
+	outputsBeside,
 	readOnlyNames,
 	singular,
 	type TypeSeries,
+	withOutputs,
 } from "@/features/components/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
@@ -39,12 +45,10 @@ export function componentRowsQueryOptions(
 	type: string,
 	version?: string,
 ) {
-	return getListComponentsQueryOptions(
-		project,
-		name,
-		type,
-		version === undefined ? undefined : { version },
-	);
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
@@ -67,6 +71,7 @@ export function componentSeriesQueryOptions(
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
+const NO_SKIP: ReadonlySet<string> = new Set();
 
 export function ComponentsPage({
 	project,
@@ -126,16 +131,47 @@ export function ComponentsPage({
 				: gridFields(description.data, items, series),
 		[description.data, items, series],
 	);
+	const solved = rows.data?.outputs?.status === "succeeded";
+	const outputs = useMemo(
+		() => outputsBeside(rows.data?.outputs, NO_SKIP),
+		[rows.data?.outputs],
+	);
+	const withResults = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: withOutputs(
+						description.data,
+						fields,
+						outputKeysOf(rows.data?.outputs),
+					),
+		[description.data, fields, rows.data?.outputs],
+	);
+	const [resultsShown, showResults] = useResultsShown(
+		`${project}/${name}/${version ?? ""}/${type}`,
+		solved,
+	);
+	const shownFields = resultsShown ? withResults : fields;
+	const shownSeries = useMemo(
+		() => ({ ...outputs.series, ...series }),
+		[outputs.series, series],
+	);
 	const listed = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: inDeclaredOrder(description.data, fields),
-		[description.data, fields],
+				: inDeclaredOrder(description.data, shownFields),
+		[description.data, shownFields],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, items, series),
-		[fields, items, series],
+		() =>
+			new Set([
+				...defaultColumns(fields, items, series),
+				...withResults
+					.filter((each) => each.is_output && each.default_rank !== null)
+					.map((each) => each.name),
+			]),
+		[fields, withResults, items, series],
 	);
 	const pinned = useMemo(
 		() =>
@@ -249,6 +285,9 @@ export function ComponentsPage({
 							)}
 						</div>
 						<div className="flex shrink-0 items-center gap-3">
+							{withResults.length > fields.length && (
+								<ResultsSwitch shown={resultsShown} onChange={showResults} />
+							)}
 							<ColumnChooser
 								fields={listed}
 								visible={visible}
@@ -260,14 +299,23 @@ export function ComponentsPage({
 								shown={shownRows}
 								total={items.length}
 								shownColumns={
-									fields.filter((each) => visible.has(each.name)).length
+									shownFields.filter((each) => visible.has(each.name)).length
 								}
-								allColumns={fields.length}
+								allColumns={shownFields.length}
 								disabled={!loaded}
 								onExport={exportCsv}
 							/>
 						</div>
 					</div>
+					{version === undefined && loaded && (
+						<ResultsBanner
+							project={project}
+							name={name}
+							type={type}
+							current={network.data?.version_id}
+							solved={solved}
+						/>
+					)}
 					{error ? (
 						<ReadFailed
 							title={t`The ${lower} could not be read`}
@@ -285,10 +333,11 @@ export function ComponentsPage({
 						<ComponentGrid
 							ref={grid}
 							label={label}
-							fields={fields}
+							fields={shownFields}
 							visible={visible}
 							rows={filtered}
-							series={series}
+							series={shownSeries}
+							outputs={outputs.values}
 							quickFilter={quickFilter}
 							onShownChange={setShown}
 							noRows={

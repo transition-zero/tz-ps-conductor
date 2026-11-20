@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import {
 	type ComponentBody,
+	type ComponentOutputs,
 	type ComponentTypeDescription,
 	type ComponentTypeSummary,
 	type FieldDescription,
@@ -272,4 +273,99 @@ export function inDeclaredOrder(
 		);
 	};
 	return [...fields].sort((a, b) => place(a) - place(b));
+}
+
+// component name -> attribute -> value
+export type OutputValues = Readonly<
+	Record<string, Readonly<Record<string, number>>>
+>;
+
+// The outputs by component then attribute, and the lengths of the longer ones by
+// attribute then component, leaving out the components in `skip`.
+export function outputsBeside(
+	outputs: ComponentOutputs | undefined,
+	skip: ReadonlySet<string>,
+): { values: OutputValues; series: TypeSeries } {
+	const values: Record<string, Record<string, number>> = {};
+	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
+		if (!skip.has(name)) values[name] = held;
+	}
+	const series: Record<string, Record<string, number>> = {};
+	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
+		if (skip.has(name)) continue;
+		for (const [attribute, length] of Object.entries(held)) {
+			series[attribute] = { ...series[attribute], [name]: length };
+		}
+	}
+	return { values, series };
+}
+
+export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
+	return [
+		...Object.values(outputs?.values ?? {}).flatMap(Object.keys),
+		...Object.values(outputs?.series ?? {}).flatMap(Object.keys),
+	];
+}
+
+// `inputs` from `gridFields` with the type's outputs among them: each output, then the
+// members of its port family that `keys` names, straight after the input it pairs
+// with and that input's members; an output with no such input last in its group.
+export function withOutputs(
+	description: ComponentTypeDescription,
+	inputs: readonly FieldDescription[],
+	keys: readonly string[],
+): FieldDescription[] {
+	const rank = (each: FieldDescription) =>
+		each.default_rank ?? Number.POSITIVE_INFINITY;
+	const outputs = description.fields
+		.filter((each) => each.is_output)
+		.sort((a, b) => rank(a) - rank(b));
+	const runOf = (output: FieldDescription) => {
+		const family = description.port_families.find(
+			(each) => !each.input && each.base === output.name,
+		);
+		if (family === undefined) return [output];
+		const pattern = new RegExp(family.pattern);
+		return [
+			output,
+			...[...new Set(keys)]
+				.filter((key) => pattern.test(key))
+				.map((key) => ({ key, suffix: memberSuffix(family.name, key) }))
+				.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
+				.map(({ key, suffix }) => ({
+					...memberField(output, key, suffix),
+					references: family.references,
+				})),
+		];
+	};
+	const named = new Set(inputs.map((each) => each.name));
+	const paired = new Map<string, FieldDescription[]>();
+	const loose: FieldDescription[][] = [];
+	for (const output of outputs) {
+		const input = output.paired_input;
+		if (input !== null && named.has(input)) {
+			paired.set(input, [...(paired.get(input) ?? []), ...runOf(output)]);
+		} else {
+			loose.push(runOf(output));
+		}
+	}
+	const families = description.port_families.map((family) => ({
+		pattern: new RegExp(family.pattern),
+		base: family.base,
+	}));
+	const owner = (each: FieldDescription) =>
+		description.fields.some((one) => one.name === each.name)
+			? each.name
+			: families.find(({ pattern }) => pattern.test(each.name))?.base;
+	const placed = inputs.flatMap((each, index) => {
+		const next = inputs[index + 1];
+		const ends = next === undefined || owner(next) !== owner(each);
+		return ends ? [each, ...(paired.get(owner(each) ?? "") ?? [])] : [each];
+	});
+	for (const run of loose) {
+		const group = run[0]?.group;
+		const last = placed.map((each) => each.group).lastIndexOf(group ?? null);
+		placed.splice(last < 0 ? placed.length : last + 1, 0, ...run);
+	}
+	return placed;
 }

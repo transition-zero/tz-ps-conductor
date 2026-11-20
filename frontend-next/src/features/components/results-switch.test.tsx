@@ -1,0 +1,175 @@
+import type {
+	ComponentBody,
+	ComponentOutputs,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { arrange, field, NETWORK } from "@/test/components";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 2 }),
+	field("p_nom_opt", {
+		group: "capacity",
+		unit: "MW",
+		default: 0,
+		rank: 1,
+		pairedInput: "p_nom",
+	}),
+	field("p_nom_max", { group: "capacity", unit: "MW", rank: 3 }),
+	field("p_max_pu", { group: "operation", default: 1, rank: 4 }),
+	field("p", {
+		group: "operation",
+		unit: "MW",
+		rank: 2,
+		pairedInput: null,
+	}),
+];
+
+const ROWS = [
+	{ component_type: "Generator", name: "Z1 wind", bus: "Z1", p_nom: 1200 },
+	{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 850 },
+] as ComponentBody[];
+
+const SOLVED: ComponentOutputs = {
+	status: "succeeded",
+	values: { "Z1 wind": { p_nom_opt: 1842.6 }, "Z1 gas": { p_nom_opt: 850 } },
+	series: { "Z1 wind": { p: 24 }, "Z1 gas": { p: 24 } },
+};
+
+function leafColumns() {
+	return screen
+		.getAllByRole("columnheader")
+		.map((header) => header.getAttribute("col-id") ?? "")
+		.filter((id) => !id.startsWith("group:"));
+}
+
+function cell(row: string, column: string) {
+	return screen.getByTestId(gridTestId.cell(row, column));
+}
+
+async function open(outputs?: ComponentOutputs) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		...(outputs && { outputs: { generators: outputs } }),
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 wind", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
+beforeEach(() => {
+	localStorage.clear();
+});
+
+test("a solved version shows each output beside the input it pairs with, under Results on", async () => {
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus",
+		"p_nom",
+		"p_nom_opt",
+		"p_nom_max",
+		"p_max_pu",
+		"p",
+	]);
+	expect(cell("Z1 wind", "p_nom_opt")).toHaveTextContent("1,842.6");
+	expect(cell("Z1 wind", "p")).toHaveTextContent("Series · 24 steps");
+});
+
+test("turning Results off hides the outputs", async () => {
+	// Arrange
+	await open(SOLVED);
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			"name",
+			"bus",
+			"p_nom",
+			"p_nom_max",
+			"p_max_pu",
+		]),
+	);
+});
+
+test("a version no solve wrote starts with Results off, and on shows its outputs empty", async () => {
+	// Arrange
+	await open();
+	const results = screen.getByRole("switch", { name: "Results" });
+	expect(results).not.toBeChecked();
+	expect(leafColumns()).not.toContain("p_nom_opt");
+
+	// Act
+	await userEvent.click(results);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	expect(cell("Z1 wind", "p_nom_opt")).toHaveTextContent("—");
+});
+
+test("a type with no output fields has no Results switch", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS.filter((each) => !each.is_output) },
+		rows: { generators: ROWS },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 wind", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
+});
+
+test("Columns lists the outputs only while Results is on, and a choice made without them keeps them", async () => {
+	// Arrange
+	await open(SOLVED);
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	expect(
+		columns.queryByRole("checkbox", { name: "Show P nom opt" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show P nom max" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	expect(leafColumns()).not.toContain("p_nom_max");
+});
