@@ -10,6 +10,14 @@ from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
 from tz_ps_runner import Runner
 
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
+from tz_ps_conductor.seed import SEED_ENV_VAR
+
+
+@pytest.fixture(autouse=True)
+def no_demo_data_is_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every client here starts the app, whose start-up writes the demo project into an
+    empty storage root."""
+    monkeypatch.setenv(SEED_ENV_VAR, "0")
 
 
 @pytest.fixture

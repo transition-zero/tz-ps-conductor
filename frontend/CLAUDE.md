@@ -208,6 +208,7 @@ them is a review finding. Paths are under `src/`.
 | --- | --- | --- |
 | A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
+| A description's text box, three lines tall before it scrolls | `DescriptionTextarea` | `features/forms/description-textarea` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label; `detail` replaces the chosen file's size | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
@@ -253,7 +254,8 @@ them is a review finding. Paths are under `src/`.
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A field's description in a popover from a help button beside its label or in its column header; its backtick and tilde marks as code and subscript | `HelpPopover`, `DescriptionText` | `features/forms/help` |
+| A component type's fields with their descriptions, the one query for them in `features/components` | `componentTypeQueryOptions` | `features/components/component-type` |
 | A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
 | A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |

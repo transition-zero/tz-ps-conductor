@@ -95,6 +95,11 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_conductor.expression_checks import (
+    remove_refused_constraints,
+    validate_constraints,
+    validate_derived_values,
+)
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_conductor.network_file_formats import (
     get_importable_format,
@@ -273,6 +278,7 @@ class Network:
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network, name=name)
+        remove_refused_constraints(inner_model)
         return cls._build_around(inner_model)
 
     @classmethod
@@ -356,8 +362,8 @@ class Network:
         """
         self._model.validate_values()
         self._model.validate_snapshot_weightings()
-        self._model.validate_constraints()
-        self._model.validate_derived_values()
+        validate_constraints(self._model)
+        validate_derived_values(self._model)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
