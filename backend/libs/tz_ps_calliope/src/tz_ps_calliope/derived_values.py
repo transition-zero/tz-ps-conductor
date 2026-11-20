@@ -10,34 +10,22 @@ check refuses such an attribute.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cache
 from typing import Final
 
-from tz_ps_expressions import (
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel, ProblemSeverity
+from tz_ps_models.expressions import (
     AttributeFacts,
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    Expression,
+    ExpressionProblem,
     Filter,
     FilterOperator,
     Quantity,
+    Reference,
     Selection,
-    build_derived_shape,
-    iterate_references,
-    parse_derived_value,
-)
-from tz_ps_models import (
-    ComponentModel,
-    ComponentType,
-    ConstraintProblem,
-    DerivedValue,
-    NetworkModel,
-    ProblemSeverity,
 )
 from tz_ps_models.parameter import ParameterType, ReferenceKind, SeriesSupport
 
-from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import (
     AttributeNameError,
     parse_attribute_name,
@@ -64,9 +52,6 @@ _COMPARISONS: Final = frozenset(
     }
 )
 
-_Finding = tuple[str, int, int, ProblemSeverity]
-"""A message, the position and end it marks, and its severity."""
-
 
 @cache
 def _list_component_types() -> Mapping[str, ComponentType]:
@@ -85,13 +70,26 @@ def _find_target(parameter_type: ParameterType) -> str | None:
 
 
 class ValueLookup:
-    """A ``tz_ps_expressions.ValueLookup`` over a Calliope network: each component's
-    ``techs`` and ``nodes`` are where Conductor places it, as Calliope's results are."""
+    """What a derived value's check and calculation read of Calliope's registry and of one
+    network: each component's ``techs`` and ``nodes`` are where Conductor places it, as
+    Calliope's results are. ``None`` as the network reads the registry alone."""
 
-    def __init__(self, network: NetworkModel) -> None:
+    def __init__(self, network: NetworkModel | None) -> None:
+        self._network = network
         self._by_type: defaultdict[str, dict[str, ComponentModel]] = defaultdict(dict)
-        for component in network.components:
+        for component in () if network is None else network.components:
             self._by_type[component.component_type][component.name] = component
+
+    def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        return _list_name_errors(self._network, reference)
+
+    def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        if self.list_matches(reference):
+            return []
+        message = _build_unmatched_message(self, reference)
+        return [
+            ExpressionProblem(message, reference.position, reference.end, ProblemSeverity.WARNING)
+        ]
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         declared = _list_component_types().get(component_type)
@@ -107,16 +105,16 @@ class ValueLookup:
         )
 
     def has_network(self) -> bool:
-        return True
+        return self._network is not None
 
-    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+    def list_matches(self, reference: Reference) -> list[str]:
         return sorted(
             name
-            for name, component in self._by_type[quantity.component_type].items()
+            for name, component in self._by_type[reference.component_type].items()
             if component.metadata.get("active") is not False
             and all(
                 any(is_admitted(label, wanted) for label in self._list_labels(component, wanted))
-                for wanted in quantity.filters
+                for wanted in reference.filters
             )
         )
 
@@ -162,60 +160,17 @@ def _as_label(value: object) -> str | None:
     return None if value is None else str(value)
 
 
-def list_derived_problems(
-    network: NetworkModel, derived_values: Sequence[DerivedValue]
-) -> list[ConstraintProblem]:
-    problems: list[ConstraintProblem] = []
-    for index, held in enumerate(derived_values):
-        try:
-            expression = parse_derived_value(held.expression)
-        except ConstraintSyntaxError as refusal:
-            problems.append(
-                ConstraintProblem(index, held.name, refusal.message, refusal.position, refusal.end)
-            )
-            continue
-        problems += [
-            ConstraintProblem(index, held.name, message, position, end, severity)
-            for message, position, end, severity in _list_form_problems(network, expression)
-        ]
-    return problems
-
-
-def _list_form_problems(network: NetworkModel, expression: Expression) -> list[_Finding]:
-    """Errors in names and filters first; then the first kind or shape refusal; then the
-    selections that match nothing."""
-    references = list(iterate_references(expression))
-    errors = [error for found in references for error in _list_name_errors(network, found)]
-    if errors:
-        return errors
-    lookup = ValueLookup(network)
-    try:
-        build_derived_shape(expression, lookup, FRAMEWORK_NAME)
-    except ConstraintCheckError as refusal:
-        return [(refusal.message, refusal.position, refusal.end, ProblemSeverity.ERROR)]
-    return [
-        (
-            _build_unmatched_message(lookup, found),
-            found.position,
-            found.end,
-            ProblemSeverity.WARNING,
-        )
-        for found in references
-        if not lookup.list_matches(found)
-    ]
-
-
-def _list_name_errors(network: NetworkModel, found: Quantity | Selection) -> list[_Finding]:
+def _list_name_errors(network: NetworkModel | None, found: Reference) -> list[ExpressionProblem]:
     if found.component_type not in _list_component_types():
         message = f"Calliope has no component type `{found.component_type}`."
-        return [(message, found.position, found.component_type_end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, found.position, found.component_type_end)]
     errors = [error for wanted in found.filters for error in _list_filter_errors(found, wanted)]
     if isinstance(found, Quantity):
         errors += _list_labelled_errors(network, found)
     return errors
 
 
-def _list_filter_errors(found: Quantity | Selection, wanted: Filter) -> list[_Finding]:
+def _list_filter_errors(found: Reference, wanted: Filter) -> list[ExpressionProblem]:
     keys = _FILTER_KEYS.get(found.component_type, (NAME_KEY,))
     if wanted.key not in keys or wanted.step is not None:
         taken = ", ".join(f"`{key}`" for key in keys)
@@ -223,14 +178,14 @@ def _list_filter_errors(found: Quantity | Selection, wanted: Filter) -> list[_Fi
             f"A derived value can filter {found.component_type} by {taken} only, "
             f"not by `{wanted.key}`."
         )
-        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
     if wanted.operator in _COMPARISONS:
         message = f"`{wanted.key}` is text, so it can't be compared with `{wanted.operator}`."
-        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
     return []
 
 
-def _list_labelled_errors(network: NetworkModel, found: Quantity) -> list[_Finding]:
+def _list_labelled_errors(network: NetworkModel | None, found: Quantity) -> list[ExpressionProblem]:
     entry = load_registry().entries.get(found.attribute)
     if entry is None or entry.kind in (EntryKind.LOOKUP, EntryKind.SETTING):
         return []
@@ -246,12 +201,14 @@ def _list_labelled_errors(network: NetworkModel, found: Quantity) -> list[_Findi
         f"`{found.component_type}.{found.attribute}` is held for each of its "
         f"{' and '.join(labelled)}, which a derived value can't read yet."
     )
-    return [(message, found.attribute_position, found.attribute_end, ProblemSeverity.ERROR)]
+    return [ExpressionProblem(message, found.attribute_position, found.attribute_end)]
 
 
-def _list_held_dimensions(network: NetworkModel, found: Quantity) -> list[str]:
+def _list_held_dimensions(network: NetworkModel | None, found: Quantity) -> list[str]:
     """The registry gives an input no dimensions, so they are read off the names the
     network holds it under, a TechNode's with its Tech's, which it inherits."""
+    if network is None:
+        return []
     types = {found.component_type}
     if found.component_type == TECH_NODE:
         types.add(TECH)
@@ -269,7 +226,7 @@ def _list_held_dimensions(network: NetworkModel, found: Quantity) -> list[str]:
     return sort_dimensions(held)
 
 
-def _build_unmatched_message(lookup: ValueLookup, found: Quantity | Selection) -> str:
+def _build_unmatched_message(lookup: ValueLookup, found: Reference) -> str:
     if not lookup.list_matches(Selection(found.component_type, (), found.position, end=found.end)):
         return f"The network holds no {found.component_type}."
     return f"No {found.component_type} matches all of these filters."

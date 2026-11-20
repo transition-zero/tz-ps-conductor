@@ -35,7 +35,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -57,6 +56,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
