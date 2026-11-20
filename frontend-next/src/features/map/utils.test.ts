@@ -1234,3 +1234,34 @@ describe("fading", () => {
 		expect(both.merged.features.map((f) => f.properties.fade)).toEqual([1]);
 	});
 });
+
+test("a marker fades by its own components' buses, not its spot's", () => {
+	// Arrange
+	const network = drawNetwork(
+		networkMap({
+			buses: [
+				{ name: "Electricity", x: 1, y: 50 },
+				{ name: "Heat", x: 1, y: 50 },
+			],
+			generators: [
+				{ name: "g", bus: "Electricity", carrier: "wind", p_nom: 5 },
+			],
+			loads: [{ name: "l", bus: "Heat", p_set: 3 }],
+		}),
+		FORMAT,
+	);
+
+	// Act
+	const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
+		lit: new Set(["Electricity"]),
+		fade: 0.35,
+		edges: false,
+	});
+
+	// Assert
+	expect(
+		Object.fromEntries(
+			drawn.markers.features.map((f) => [f.properties.type, f.properties.fade]),
+		),
+	).toEqual({ generator: 1, load: 0.35 });
+});

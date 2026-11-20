@@ -139,7 +139,7 @@ export function MapTable({
 	open,
 	type,
 	picked,
-	shown: only,
+	rowsAt,
 	filter,
 	chip,
 	container,
@@ -157,7 +157,7 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
-	shown: ReadonlySet<string> | null;
+	rowsAt: ReadonlySet<string> | null;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
@@ -308,10 +308,10 @@ export function MapTable({
 	);
 	const listed = useMemo(
 		() =>
-			only === null
+			rowsAt === null
 				? (items ?? [])
-				: (items ?? []).filter((item) => only.has(item.name)),
-		[items, only],
+				: (items ?? []).filter((item) => rowsAt.has(item.name)),
+		[items, rowsAt],
 	);
 	if (isApiNotFound(rows.error)) throw notFound();
 	const error = rows.error ?? description.error;
@@ -348,8 +348,17 @@ export function MapTable({
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
-				<div className="ms-auto flex shrink-0 items-center gap-1 ps-2">
-					{open && chip}
+				{open && chip && (
+					<div className="ms-auto flex min-w-24 max-w-66 shrink-4 ps-2">
+						{chip}
+					</div>
+				)}
+				<div
+					className={cn(
+						"flex shrink-0 items-center gap-1",
+						open && chip ? "ps-1" : "ms-auto ps-2",
+					)}
+				>
 					{open ? (
 						<>
 							{fields.length > 0 && (
@@ -430,7 +439,7 @@ export function MapTable({
 										</div>
 									) : (
 										<p className="px-4 py-6 text-center text-sm text-muted-foreground">
-											{(only !== null && noneAt[type]) || none[type]}
+											{(rowsAt !== null && noneAt[type]) || none[type]}
 										</p>
 									)
 								}

@@ -15,6 +15,7 @@ import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/g
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { beforeEach, expect, test } from "vitest";
 import { watchScroll } from "@/components/data-grid/testing";
+import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
@@ -959,21 +960,32 @@ test("Clear from the keyboard leaves focus on the map", async () => {
 	);
 });
 
+const FADE = ["get", "fade"];
+
+function readsFade(value: unknown): boolean {
+	if (!Array.isArray(value)) return false;
+	return (
+		(value.length === 2 && value[0] === FADE[0] && value[1] === FADE[1]) ||
+		value.some(readsFade)
+	);
+}
+
 test("every layer that draws takes its feature's fade, the selection's too", async () => {
 	// Act
 	await openMap();
 
 	// Assert
-	const blind = [...mapDouble.layers]
-		.filter(([id]) => !id.endsWith("-hits"))
-		.filter(
-			([, layer]) =>
-				!JSON.stringify((layer as { paint?: unknown }).paint ?? {}).includes(
-					'["get","fade"]',
-				),
-		)
-		.map(([id]) => id);
-	expect(blind).toEqual([]);
+	for (const [id, layer] of mapDouble.layers) {
+		if (id.endsWith("-hits")) continue;
+		const paint = ((layer as { paint?: Record<string, unknown> }).paint ??
+			{}) as Record<string, unknown>;
+		const opacities = Object.entries(paint).filter(([key]) =>
+			key.endsWith("-opacity"),
+		);
+		expect(opacities.length, id).toBeGreaterThan(0);
+		for (const [key, value] of opacities)
+			expect(value === 0 || readsFade(value), `${id} ${key}`).toBe(true);
+	}
 });
 
 test("a filter on a bus the next version drops is gone", async () => {
@@ -1042,4 +1054,97 @@ test("an empty tab under the filter names the bus", async () => {
 
 	// Assert
 	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
+});
+
+test("Select bus outside the filter clears it", async () => {
+	// Arrange
+	await openMap();
+	await showNorthInTable();
+	rightClick("buses", named("buses", "Capital"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Select bus",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("North bus")).not.toBeInTheDocument(),
+	);
+	expect(fadeOf("buses", "Capital")).toBe(1);
+});
+
+test("Back to a selection outside the filter clears it", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "Capital"));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
+	);
+	await act(() => useInspector.getState().close());
+	await showNorthInTable();
+	click("buses", named("buses", "North"));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/North" }),
+	);
+	expect(chipOf().getByText("North bus")).toBeInTheDocument();
+
+	// Act
+	await act(() => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
+	);
+	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
+});
+
+test("a filter dropped with its bus does not come back with it", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return version === "v3"
+				? {
+						...networkMap({
+							buses: [
+								{ name: "Capital", x: 11, y: 51 },
+								{ name: "South", x: 11.5, y: 48 },
+							],
+						}),
+						version_id: "v3",
+					}
+				: { ...MAP, version_id: version ?? "v2" };
+		}),
+	);
+	const { queryClient } = await openMap();
+	await showNorthInTable();
+	const moveTo = async (version: string) => {
+		current = version;
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+	};
+
+	// Act
+	await moveTo("v3");
+	await waitFor(() => expect(tab(/^Buses/)).toHaveTextContent("Buses2"));
+	await moveTo("v4");
+
+	// Assert
+	await waitFor(() => expect(tab(/^Buses/)).toHaveTextContent("Buses3"));
+	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
+	expect(fadeOf("buses", "Capital")).toBe(1);
 });

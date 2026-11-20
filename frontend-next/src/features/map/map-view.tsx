@@ -224,11 +224,23 @@ export function MapView({
 	);
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const [chosen, setFilter] = useState<string | null>(null);
-	const filter =
-		chosen !== null && network.ports.buses.some(({ name }) => name === chosen)
-			? chosen
-			: null;
+	const [chosen, setChosen] = useState<{
+		bus: string;
+		at: string | undefined;
+	} | null>(null);
+	const setFilter = (bus: string | null) =>
+		setChosen(bus === null ? null : { bus, at: selected });
+	if (chosen !== null) {
+		const held = network.ports.buses.some(({ name }) => name === chosen.bus);
+		const inside =
+			selection === null ||
+			atBuses(network, selection.type, new Set([chosen.bus])).has(
+				selection.name,
+			);
+		if (!held || (chosen.at !== selected && !inside)) setChosen(null);
+		else if (chosen.at !== selected) setChosen({ ...chosen, at: selected });
+	}
+	const filter = chosen?.bus ?? null;
 	const fade = useMemo(
 		() =>
 			filter !== null
@@ -462,7 +474,7 @@ export function MapView({
 	const mapTable = (open: boolean) => (
 		<MapTable
 			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
-			shown={filtered?.get(type) ?? null}
+			rowsAt={filtered?.get(type) ?? null}
 			filter={filter}
 			chip={chip}
 			project={project}
@@ -776,14 +788,14 @@ export function MapView({
 						</div>
 						<div
 							className={cn(
-								"absolute top-3 z-10 flex items-start gap-2",
+								"pointer-events-none absolute top-3 z-10 flex items-start gap-2",
 								inspecting
 									? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
 									: "end-3",
 							)}
 						>
-							{chip}
-							<div className="flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+							<div className="flex max-w-64 min-w-0">{chip}</div>
+							<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
 								<Button
 									variant="ghost"
 									size="icon"

@@ -1023,7 +1023,13 @@ export function drawZoom(
 					...marker,
 					properties: {
 						...marker.properties,
-						fade: spotFade(network.spotById.get(marker.properties.bus)),
+						fade:
+							faded === null ||
+							network.members
+								.get(marker.properties.id)
+								?.members.some(({ bus }) => faded.lit.has(bus))
+								? 1
+								: faded.fade,
 						selected:
 							network.members
 								.get(marker.properties.id)

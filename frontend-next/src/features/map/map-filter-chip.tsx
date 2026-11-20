@@ -15,9 +15,9 @@ export function MapFilterChip({
 	const label = t`${bus} bus`;
 	return (
 		<span
-			className={cn(PILL, "max-w-64 min-w-0 gap-1 ps-3.5 pe-1.5 font-medium")}
+			className={cn(PILL, "max-w-full min-w-0 gap-1 ps-3.5 pe-1.5 font-medium")}
 		>
-			<span className="truncate" title={label}>
+			<span className="min-w-0 truncate" title={label}>
 				{label}
 			</span>
 			<Button
