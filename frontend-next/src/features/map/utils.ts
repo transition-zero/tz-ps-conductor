@@ -121,16 +121,18 @@ export function followSelection(
 
 export function revealSelection(selected: string | undefined) {
 	const next = parseSelected(selected);
-	if (next === null) return;
 	const { type, grid } = useMapTable.getState();
-	const shown = type === next.type && grid?.scrollToRow(next.name);
-	useMapTable.setState({ type: next.type, reveal: shown ? null : next.name });
+	const here = next !== null && type === next.type;
+	grid?.selectRow(here ? next.name : null);
+	if (next === null || (here && grid?.scrollToRow(next.name)))
+		useMapTable.setState({ reveal: null });
+	else useMapTable.setState({ type: next.type, reveal: next });
 }
 
 export function settleTable(px: number) {
 	return px < TABLE_PX.close
 		? { split: false, height: TABLE_PX.default }
-		: { height: px };
+		: { height: Math.round(px) };
 }
 
 // The design's padding, shrunk in a pane too small to hold it.

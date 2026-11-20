@@ -964,8 +964,11 @@ test("Tab from the inspector's last control stays inside Full view", async () =>
 	await userEvent.tab();
 
 	// Assert
-	expect(document.activeElement).not.toBe(last);
-	expect(dialog).toContainElement(document.activeElement as HTMLElement);
+	expect(document.activeElement).toBe(
+		within(
+			within(dialog).getByRole("group", { name: "Component types" }),
+		).getByRole("button", { name: /^Buses/ }),
+	);
 });
 
 test("a selected generator at a crowded bus draws that bus in full, with its marker", async () => {

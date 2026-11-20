@@ -27,11 +27,18 @@ export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
 	scrollToRow: (id: string) => boolean;
+	selectRow: (id: string | null) => void;
 }
 
 const ROW_SELECTION = {
 	mode: "multiRow",
 	selectAll: "currentPage",
+	enableClickSelection: false,
+} as const;
+
+const ONE_ROW = {
+	mode: "singleRow",
+	checkboxes: false,
 	enableClickSelection: false,
 } as const;
 
@@ -57,12 +64,25 @@ interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	onSelectionChange?: (rows: TRow[]) => void;
+	selectedRowId?: string | null;
 	scrollTo?: string | null;
 	onScrolledTo?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
 const COMPACT = { row: 34, header: 36 };
+
+function show<TRow>(api: GridApi<TRow>, id: string) {
+	const node = api.getRowNode(id);
+	if (node) api.ensureNodeVisible(node);
+	return node !== undefined;
+}
+
+function choose<TRow>(api: GridApi<TRow>, id: string | null) {
+	const node = id === null ? undefined : api.getRowNode(id);
+	if (node) node.setSelected(true, true);
+	else api.deselectAll();
+}
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
@@ -87,40 +107,44 @@ export function DataGrid<TRow>({
 	sort,
 	onSortChange,
 	onSelectionChange,
+	selectedRowId,
 	scrollTo,
 	onScrolledTo,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
-	const show = (api: GridApi<TRow>, id: string) => {
-		const node = api.getRowNode(id);
-		if (node) api.ensureNodeVisible(node);
-		return node !== undefined;
-	};
 	const arrived = (api: GridApi<TRow>) => {
-		if (scrollTo === undefined || scrollTo === null) return;
-		show(api, scrollTo);
-		onScrolledTo?.();
+		if (selectedRowId !== undefined) choose(api, selectedRowId);
+		if (scrollTo !== undefined && scrollTo !== null && show(api, scrollTo))
+			onScrolledTo?.();
 	};
-	useImperativeHandle(ref, () => ({
-		deselectAll: () => grid.current?.api?.deselectAll(),
-		focus: () => {
-			const api = grid.current?.api;
-			const [column] = api?.getAllDisplayedColumns() ?? [];
-			const last = (api?.getDisplayedRowCount() ?? 0) - 1;
-			if (!api || !column || last < 0) return;
-			const at = api.getFocusedCell();
-			api.setFocusedCell(
-				Math.min(at?.rowIndex ?? 0, last),
-				at?.column ?? column,
-			);
-		},
-		scrollToRow: (id) => {
-			const api = grid.current?.api;
-			return api ? show(api, id) : false;
-		},
-	}));
+	useImperativeHandle(
+		ref,
+		() => ({
+			deselectAll: () => grid.current?.api?.deselectAll(),
+			focus: () => {
+				const api = grid.current?.api;
+				const [column] = api?.getAllDisplayedColumns() ?? [];
+				const last = (api?.getDisplayedRowCount() ?? 0) - 1;
+				if (!api || !column || last < 0) return;
+				const at = api.getFocusedCell();
+				api.setFocusedCell(
+					Math.min(at?.rowIndex ?? 0, last),
+					at?.column ?? column,
+				);
+			},
+			scrollToRow: (id) => {
+				const api = grid.current?.api;
+				return api ? show(api, id) : false;
+			},
+			selectRow: (id) => {
+				const api = grid.current?.api;
+				if (api) choose(api, id);
+			},
+		}),
+		[],
+	);
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
 	// at mount and this follows a later label.
@@ -195,7 +219,13 @@ export function DataGrid<TRow>({
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
-				rowSelection={onSelectionChange && ROW_SELECTION}
+				rowSelection={
+					onSelectionChange
+						? ROW_SELECTION
+						: selectedRowId === undefined
+							? undefined
+							: ONE_ROW
+				}
 				onFirstDataRendered={({ api }) => arrived(api)}
 				onRowDataUpdated={({ api }) => {
 					if (onSelectionChange) api.deselectAll();
