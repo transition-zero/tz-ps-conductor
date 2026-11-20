@@ -2823,6 +2823,10 @@ msgstr "Time axis saved"
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Time series"
+msgstr "Time series"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"

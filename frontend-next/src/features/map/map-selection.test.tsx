@@ -9,6 +9,7 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -157,6 +158,10 @@ function serveMap(map: NetworkMap) {
 beforeEach(() => {
 	listed = [];
 	server.use(
+		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			series: {},
+		})),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
 				name: String(params.name),
@@ -324,6 +329,28 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	expect(router.state.location.search).toEqual({
 		selected: "generators/big wind",
 	});
+});
+
+test("a field held as a time series shows a Time series badge in place of its static value", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: { buses: { v_nom: { North: 8760 } } },
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+	expect(panel.queryByRole("textbox", { name: /Nominal voltage/ })).toBeNull();
+	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
 test("every field is read-only and there is no Delete", async () => {

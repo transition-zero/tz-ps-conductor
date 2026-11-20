@@ -8,6 +8,7 @@ import {
 	type ComponentTypeDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -174,6 +175,15 @@ function ComponentInspectorPanel({
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
+	const series = useQuery({
+		...getGetNetworkSeriesIndexQueryOptions(target.project, target.name, {
+			version: target.version,
+			type: [target.type],
+			component: [target.component],
+		}),
+		staleTime: "static",
+	});
+	const held = series.data?.series[target.type] ?? {};
 	const [all, setAll] = useState(false);
 	const typeNames: Record<string, string> = {
 		buses: t`Bus`,
@@ -230,7 +240,7 @@ function ComponentInspectorPanel({
 		)
 	)
 		throw notFound();
-	const error = rows.error ?? description.error;
+	const error = rows.error ?? description.error ?? series.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed = body && description.data ? rowsOf(description.data, body) : [];
 	const rest = listed.filter((row) => !row.usual).length;
@@ -244,10 +254,15 @@ function ComponentInspectorPanel({
 				onRetry={() => {
 					if (rows.error) void rows.refetch();
 					if (description.error) void description.refetch();
+					if (series.error) void series.refetch();
 				}}
 			/>
 		);
-	else if (rows.data === undefined || description.data === undefined)
+	else if (
+		rows.data === undefined ||
+		description.data === undefined ||
+		series.data === undefined
+	)
 		content = (
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
@@ -293,6 +308,7 @@ function ComponentInspectorPanel({
 										key={row.name}
 										row={row}
 										shown={shown}
+										series={held[row.name]?.[target.component] !== undefined}
 									/>
 								))}
 							</CollapsibleContent>
@@ -364,9 +380,11 @@ function ComponentInspectorPanel({
 function ComponentInspectorField({
 	row,
 	shown,
+	series,
 }: {
 	row: Row;
 	shown: (value: unknown, row: Row) => string;
+	series: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -378,6 +396,13 @@ function ComponentInspectorField({
 			<span className="truncate text-xs text-foreground-faint">{row.name}</span>
 		</span>
 	);
+	if (series)
+		return (
+			<div className="flex items-center justify-between gap-3 py-2">
+				{label}
+				<Badge variant="secondary">{t`Time series`}</Badge>
+			</div>
+		);
 	if (row.bool)
 		return (
 			<div className="flex items-center justify-between gap-3 py-2">
