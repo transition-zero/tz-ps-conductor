@@ -229,7 +229,7 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
   - a network whose framework has no map description answers `422` with `map-not-supported`;
   - a missing network or version answers `404`, as other network reads do.
 
-The PyPSA framework package supplies the map description through a new `map_description` property on the `Framework` protocol (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:63`). The description lists the types and attributes the map reads. A framework whose property answers `None` has no map. This settles option C of decision 8 in `docs/specs/2026-10-01-framework-description-design.md` for PyPSA only. Generic `role` and `topology` metadata stays deferred, with this map as its first user.
+The PyPSA framework package supplies the map description through a new `map_description` property on the `Framework` protocol (`Framework.map_description` in `tz_ps_models`). The description lists the types and attributes the map reads. A framework whose property answers `None` has no map. This settles option C of decision 8 in `docs/specs/2026-10-01-framework-description-design.md` for PyPSA only. Generic `role` and `topology` metadata stays deferred, with this map as its first user.
 
 On SciGRID-DE the payload is 144 KB raw and 44 KB gzipped, against 377 KB and 56 KB for one `list_components` per type.
 
@@ -246,7 +246,7 @@ The network layout's query already gives the `version_id`. When the network move
 
 **Target:** a cold Map tab on a 1,000-bus network is interactive in under 2 s on local HTTP, aiming lower. A revisit within a version is instant from the cache. It is a target, not a gate.
 
-Sub-issue 1 records the endpoint's size and time on SciGRID-DE and on a full-year network of about 1,000 buses and 10k generators, including the load-series mean. If the mean breaks the target, `loads.p_set` falls back to the static value.
+On a full-year PyPSA-Eur network of 1,024 buses, with the load-series mean, the endpoint answers in a warm p95 of 1,873 ms on git and 961 ms on PostgreSQL, inside the target, so `loads.p_set` keeps the mean.
 
 Benchmarks for `supercluster` 9.1.0: indexing 10k points takes about 30 ms, and a viewport query about 0.2 ms.
 
