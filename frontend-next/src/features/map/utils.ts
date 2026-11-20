@@ -164,6 +164,7 @@ type BranchSymbol = {
 	rotate: number;
 	offsetXInIconUnits: number;
 	offsetYInIconUnits: number;
+	fade: number;
 };
 
 const MAX_LATITUDE = 85.051129;
@@ -182,6 +183,7 @@ function branchSymbol(
 	from: Position,
 	to: Position,
 	offsetInPixels: number,
+	fade: number,
 ): Feature<Point, BranchSymbol> {
 	const [x0, y0] = project(from);
 	const [x1, y1] = project(to);
@@ -214,6 +216,7 @@ function branchSymbol(
 			rotate: glyph === "arrow" ? (angle * 180) / Math.PI : 0,
 			offsetXInIconUnits,
 			offsetYInIconUnits,
+			fade,
 		},
 	);
 }
@@ -697,8 +700,9 @@ export function drawZoom(
 		faded === null || spot?.names.some((name) => faded.lit.has(name))
 			? 1
 			: faded.fade;
+	const dimIf = (dim: boolean) => (faded?.edges && dim ? faded.fade : 1);
 	const edgeFade = (spots: (Spot | undefined)[]) =>
-		faded?.edges && spots.some((spot) => spotFade(spot) !== 1) ? faded.fade : 1;
+		dimIf(spots.some((spot) => spotFade(spot) !== 1));
 	const endFade = new Map<string, number>();
 	const picked = (type: string, name: string) =>
 		selected?.type === type && selected.name === name;
@@ -865,10 +869,6 @@ export function drawZoom(
 			selected: picked(`${branch.type}s`, branch.name),
 			fade,
 		};
-		const withFade = (symbol: Feature<Point, BranchSymbol>) => ({
-			...symbol,
-			properties: { ...symbol.properties, fade },
-		});
 		if (branch.type === "link") {
 			links.push(
 				feature(
@@ -886,14 +886,13 @@ export function drawZoom(
 			);
 			for (const leg of real)
 				symbols.push(
-					withFade(
-						branchSymbol(
-							"arrow",
-							branch.name,
-							leg.from.at,
-							leg.to.at,
-							branch.offset,
-						),
+					branchSymbol(
+						"arrow",
+						branch.name,
+						leg.from.at,
+						leg.to.at,
+						branch.offset,
+						fade,
 					),
 				);
 			continue;
@@ -914,9 +913,7 @@ export function drawZoom(
 			full.has(first.to.id)
 		)
 			symbols.push(
-				withFade(
-					branchSymbol("transformer", branch.name, ...ends, branch.offset),
-				),
+				branchSymbol("transformer", branch.name, ...ends, branch.offset, fade),
 			);
 	}
 
@@ -938,11 +935,9 @@ export function drawZoom(
 				transformerCapacity: by.transformers.capacity,
 				links: by.links.count,
 				linkCapacity: by.links.capacity,
-				fade:
-					faded?.edges &&
-					(endFade.get(ends[0].key) !== 1 || endFade.get(ends[1].key) !== 1)
-						? faded.fade
-						: 1,
+				fade: dimIf(
+					endFade.get(ends[0].key) !== 1 || endFade.get(ends[1].key) !== 1,
+				),
 				width:
 					maxMerged > 0
 						? MERGED_PX.min +
@@ -987,25 +982,22 @@ export function drawZoom(
 					({ properties }) =>
 						full.has(properties.bus) && !hidden.has(`${properties.type}s`),
 				)
-				.map((marker) => ({
-					...marker,
-					properties: {
-						...marker.properties,
-						fade:
-							faded === null ||
-							network.members
-								.get(marker.properties.id)
-								?.members.some(({ bus }) => faded.lit.has(bus))
-								? 1
-								: faded.fade,
-						selected:
-							network.members
-								.get(marker.properties.id)
-								?.members.some(({ name }) =>
-									picked(`${marker.properties.type}s`, name),
-								) ?? false,
-					},
-				})),
+				.map((marker) => {
+					const held = network.members.get(marker.properties.id)?.members ?? [];
+					return {
+						...marker,
+						properties: {
+							...marker.properties,
+							fade:
+								faded === null || held.some(({ bus }) => faded.lit.has(bus))
+									? 1
+									: faded.fade,
+							selected: held.some(({ name }) =>
+								picked(`${marker.properties.type}s`, name),
+							),
+						},
+					};
+				}),
 		),
 	};
 }
