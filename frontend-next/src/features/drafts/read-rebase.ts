@@ -13,9 +13,13 @@ import {
 	changedSeries,
 	sameAxis,
 } from "@/features/drafts/series-draft";
-import { isClientError } from "@/lib/errors";
+import { isApiNotFound, isClientError } from "@/lib/errors";
 
 type Place = { project: string; name: string };
+
+// The rows read again after a version retired under the read: on storage that keeps
+// one version, a newer save retires the one just read.
+const READS = 3;
 
 // Whether the time axis moved under the series part's base. A base the server no
 // longer holds, as on storage that keeps one version, counts as moved unless the
@@ -55,20 +59,14 @@ async function readSeriesAt(
 	};
 }
 
-// Reads the network and every type the draft touches afresh, so the grids show the
-// version the draft is re-applied on.
+// Reads the network afresh, then every type the draft touches at that version, so the
+// plan never pairs one version's rows with another's.
 export async function readRebase(
 	queryClient: QueryClient,
 	place: Place,
 	record: DraftRecord,
 ): Promise<Rebase> {
 	const { project, name } = place;
-	const network = await queryClient.fetchQuery({
-		...getGetNetworkQueryOptions(project, name),
-		staleTime: 0,
-	});
-	const target = network.version_id ?? record.baseVersion;
-	const timesteps = network.timesteps ?? [];
 	const types = [
 		...new Set([
 			...record.entries.map((entry) => entry.type),
@@ -76,20 +74,31 @@ export async function readRebase(
 			...Object.keys(record.values ?? {}),
 		]),
 	];
-	const pages = await Promise.all(
-		types.map(async (type): Promise<[string, ComponentBody[]]> => {
-			const page = await queryClient.fetchQuery({
-				...componentRowsQueryOptions(project, name, type),
-				staleTime: 0,
+	for (let read = 1; ; read += 1) {
+		const network = await queryClient.fetchQuery({
+			...getGetNetworkQueryOptions(project, name),
+			staleTime: 0,
+		});
+		const target = network.version_id ?? record.baseVersion;
+		const timesteps = network.timesteps ?? [];
+		try {
+			const pages = await Promise.all(
+				types.map(async (type): Promise<[string, ComponentBody[]]> => {
+					const page = await queryClient.fetchQuery(
+						componentRowsQueryOptions(project, name, type, target),
+					);
+					return [type, page.items];
+				}),
+			);
+			const series = await readSeriesAt(queryClient, place, record, timesteps);
+			return planRebase(record, {
+				target,
+				axis: axisFingerprint(timesteps),
+				components: new Map(pages),
+				...(series === undefined ? {} : { series }),
 			});
-			return [type, page.items];
-		}),
-	);
-	const series = await readSeriesAt(queryClient, place, record, timesteps);
-	return planRebase(record, {
-		target,
-		axis: axisFingerprint(timesteps),
-		components: new Map(pages),
-		...(series === undefined ? {} : { series }),
-	});
+		} catch (error) {
+			if (read >= READS || !isApiNotFound(error)) throw error;
+		}
+	}
 }

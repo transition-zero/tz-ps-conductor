@@ -32,6 +32,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -1411,4 +1413,71 @@ test("the tab bar's menu on an earlier version offers Make a copy… and Export 
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
 		["Make a copy…", "Export netCDF"],
 	);
+});
+
+const DRAFT = {
+	baseVersion: "v2",
+	entries: [
+		{
+			op: "update",
+			type: "generators",
+			name: "g1",
+			patch: { p_nom: 20 },
+			before: { p_nom: 10 },
+		},
+	],
+	series: {},
+};
+
+test("renaming moves the network's draft to the new name, on the version it was drafted on", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Stale draft" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
+	).toBeUndefined();
+});
+
+test("a draft already held under the new name is kept, the renamed network's draft stays where it was, and the person is told", async () => {
+	// Arrange
+	const theirs = { ...DRAFT, baseVersion: "v9" };
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("gb", "zonal-2030"),
+		theirs,
+	);
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"zonal-2030 already had a draft in this browser, so the draft made on zonal was not moved.",
+		),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toMatchObject({ baseVersion: "v9" });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
+	).toMatchObject({ baseVersion: "v2" });
 });

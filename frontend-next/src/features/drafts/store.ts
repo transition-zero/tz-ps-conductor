@@ -454,24 +454,69 @@ export function clearSaved(
 	);
 }
 
-// Writes `to` only over `from`, the record a Re-apply was planned on. Resolves to
-// whether it replaced it: another tab's edit since then is kept instead.
+// Writes `to` only over `from`, the record a Re-apply was planned on. Another tab's
+// edit since then is kept instead ("changed"). A write the browser refuses leaves
+// `from` in place, here as well as stored.
 export async function replaceDraft(
 	project: string,
 	network: string,
 	from: DraftRecord,
 	to: DraftRecord | undefined,
-): Promise<boolean> {
+): Promise<"stored" | "changed" | "refused"> {
+	const key = draftKey(project, network);
 	let replaced = false;
-	await change(
-		draftKey(project, network),
+	const stored = await change(
+		key,
 		(current) => {
 			replaced = current === from;
 			return replaced ? to : current;
 		},
 		true,
 	);
-	return replaced;
+	if (!replaced) return "changed";
+	if (stored) return "stored";
+	if (loaded.get(key)?.record === to) {
+		loaded.set(key, { record: from });
+		notify();
+	}
+	return "refused";
+}
+
+// Moves a network's draft, both parts on the versions they were drafted on, to its
+// new name. A draft the new name already holds is kept ("kept"), and the old name's
+// then stays put.
+export async function moveDraft(
+	project: string,
+	from: string,
+	to: string,
+): Promise<"moved" | "kept" | "none"> {
+	const source = draftKey(project, from);
+	const target = draftKey(project, to);
+	await Promise.all([load(source), load(target)]);
+	const moving = loaded.get(source)?.record;
+	if (moving === undefined) return "none";
+	if (loaded.get(target)?.record !== undefined) return "kept";
+	// Another tab can store a draft under the new name before this write lands; the
+	// change then runs again on it, so whether the draft moved is known only after.
+	let moved = false;
+	const stored = await change(
+		target,
+		(current) => {
+			moved = current === undefined;
+			return current ?? moving;
+		},
+		true,
+	);
+	if (!moved) return "kept";
+	if (stored) {
+		// A record other than the one moved is another tab's edit, and stays.
+		await change(
+			source,
+			(current) => (current === moving ? undefined : current),
+			true,
+		);
+	}
+	return "moved";
 }
 
 function restsOnParent(record: DraftRecord | undefined, parent: string) {

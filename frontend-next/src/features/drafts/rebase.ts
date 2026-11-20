@@ -87,8 +87,10 @@ export interface Rebase {
 	series: SeriesItem[];
 }
 
-// By `entryId` of each item's entry, the items the user chose to drop.
-export type Drops = ReadonlySet<string>;
+export type Choice = "drop" | "keep-name";
+
+// By `entryId` of each item's entry.
+export type Choices = ReadonlyMap<string, Choice>;
 
 function carried(entry: DraftEntry): RebaseItem {
 	return { entry, outcome: "carried", conflicts: [] };
@@ -229,50 +231,74 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 }
 
 // An item that cannot land on the target until it is dropped.
-export const mustDrop = (item: RebaseItem) =>
+// An item that cannot land on the target as it is.
+export const needsChoice = (item: RebaseItem) =>
 	item.gone === true || item.taken !== undefined;
 
-export function unresolved(rebase: Rebase, drops: Drops): number {
-	return rebase.items.filter(
-		(item) => mustDrop(item) && !drops.has(entryId(item.entry)),
-	).length;
-}
+// A rename onto a name the target holds can keep the old name, and its other fields.
+export const canKeepName = (item: RebaseItem) =>
+	item.taken !== undefined && item.entry.op === "update" && !item.gone;
 
-function seriesDropped(item: SeriesItem, drops: Drops): boolean {
+function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
 	return (
-		item.outcome === "dropped" ||
-		item.gone === true ||
-		(item.create !== undefined && drops.has(entryId(item.create)))
+		!needsChoice(item) ||
+		choice === "drop" ||
+		(choice === "keep-name" && canKeepName(item))
 	);
 }
 
-function onTarget(item: RebaseItem): DraftEntry {
+export function unresolved(rebase: Rebase, choices: Choices): number {
+	return rebase.items.filter(
+		(item) => !resolved(item, choices.get(entryId(item.entry))),
+	).length;
+}
+
+function seriesDropped(item: SeriesItem, choices: Choices): boolean {
+	return (
+		item.outcome === "dropped" ||
+		item.gone === true ||
+		(item.create !== undefined && choices.get(entryId(item.create)) === "drop")
+	);
+}
+
+function onTarget(item: RebaseItem, choice: Choice | undefined) {
 	const { entry } = item;
-	if (entry.op !== "update" || item.conflicts.length === 0) {
+	if (entry.op !== "update") {
 		return entry;
 	}
+	const patch = { ...entry.patch };
 	const before = { ...entry.before };
 	for (const conflict of item.conflicts) {
 		before[conflict.field] = conflict.theirs;
 	}
-	return { ...entry, before };
+	if (choice === "keep-name") {
+		delete patch.name;
+		delete before.name;
+	}
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...entry, patch, before };
 }
 
 // The whole draft on the target. A created component's series follow its create
-// through a drop chosen here.
+// through a drop chosen here. An item left unresolved is left out.
 export function applyRebase(
 	record: DraftRecord,
 	rebase: Rebase,
-	drops: Drops,
+	choices: Choices,
 ): DraftRecord | undefined {
-	const entries = rebase.items
-		.filter(
-			(item) =>
-				item.outcome !== "dropped" &&
-				!mustDrop(item) &&
-				!drops.has(entryId(item.entry)),
-		)
-		.map(onTarget);
+	const entries = rebase.items.flatMap((item) => {
+		const choice = choices.get(entryId(item.entry));
+		if (
+			item.outcome === "dropped" ||
+			choice === "drop" ||
+			!resolved(item, choice)
+		) {
+			return [];
+		}
+		const entry = onTarget(item, choice);
+		return entry === undefined ? [] : [entry];
+	});
 	let series: SeriesDraft = {
 		baseVersion: rebase.target,
 		baseAxis: rebase.axis,
@@ -280,7 +306,7 @@ export function applyRebase(
 		...(record.values === undefined ? {} : { values: record.values }),
 	};
 	for (const item of rebase.series) {
-		if (seriesDropped(item, drops)) {
+		if (seriesDropped(item, choices)) {
 			series = withoutSeries(series, item.key);
 		}
 	}

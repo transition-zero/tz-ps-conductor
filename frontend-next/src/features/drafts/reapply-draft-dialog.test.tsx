@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
 	ComponentBody,
@@ -10,12 +11,17 @@ import {
 	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -162,24 +168,22 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
 });
 
-test("Save is blocked while the draft is stale: Save and solve and ⌘S open Re-apply", async () => {
+test("Save is blocked while the draft is stale: neither Save and solve nor Solve shows, and ⌘S opens Re-apply", async () => {
 	// Arrange
 	current = "v8";
 	storeDraft([RAISE_Z1]);
 	await open();
 	await band();
+	expect(screen.queryByRole("button", { name: "Save and solve" })).toBeNull();
+	expect(
+		screen.queryByRole("button", { name: "More ways to save" }),
+	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	fireEvent.keyDown(window, { key: "s", metaKey: true });
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", {
-		name: "Re-apply your changes on v4",
-	});
-	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
-	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	fireEvent.keyDown(window, { key: "s", metaKey: true });
 	expect(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
 	).toBeVisible();
@@ -187,6 +191,56 @@ test("Save is blocked while the draft is stale: Save and solve and ⌘S open Re-
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
 	expect(batches).toEqual([]);
+});
+
+test("the Save dialog cannot send a draft the network has moved on from", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	const { queryClient } = await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	const title = save.getByRole("textbox", { name: "Title" });
+
+	// Act
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await band();
+	fireEvent.submit(title);
+
+	// Assert
+	await waitFor(() =>
+		expect(save.getByRole("button", { name: /^Save v/ })).toBeDisabled(),
+	);
+	expect(batches).toEqual([]);
+});
+
+test("another tab's version shows the draft stale once this tab is back in focus", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	await open();
+	await screen.findByRole("button", {
+		name: /^Version 3, draft with 1 change/,
+	});
+
+	// Act
+	current = "v8";
+	act(() => {
+		window.dispatchEvent(new Event("visibilitychange"));
+	});
+
+	// Assert
+	expect(await band()).toBeVisible();
 });
 
 test("Re-apply replays the draft on the new version, yours winning a clash, and Save then sends the rebased batch", async () => {
@@ -212,9 +266,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	).toBeVisible();
 	expect(changes.getByText("already so in v4")).toBeVisible();
 	expect(changes.getByText("no longer in v4")).toBeVisible();
-	expect(
-		dialog.getByText("1 field was also changed in v4. Yours replaces it."),
-	).toBeVisible();
+	expect(dialog.queryByText(/field was also changed/)).toBeNull();
 	const reapply = dialog.getByRole("button", { name: "Re-apply on v4" });
 	expect(reapply).toBeDisabled();
 
@@ -229,6 +281,9 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 		).toBeNull(),
 	);
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(
+		screen.getByText("Z1 gas.p_nom was also changed in v4; yours wins."),
+	).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 	expect(
 		await screen.findByRole("button", {
@@ -355,7 +410,7 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	current = "v8";
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
-		entries: [RAISE_Z1],
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 })],
 		series: SERIES,
 	});
 	await open();
@@ -372,6 +427,7 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 
 	// Assert
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(screen.getByText("No clashes.")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v8",
 		series: SERIES,
@@ -392,18 +448,49 @@ async function reapply() {
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
 }
 
+const [A, B, D] = [
+	"2026-01-01T00:00:00Z",
+	"2026-01-01T01:00:00Z",
+	"2026-01-01T03:00:00Z",
+];
+
+// The network's time axis now, and at v7, or a 404 there.
+function axes(atBase: string[] | null, now: string[]) {
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7" && atBase === null) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/version-not-found",
+						title: "Not found",
+						status: 404,
+						detail: "No such version.",
+					},
+					{ status: 404 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? current,
+				status: "not_run",
+				timesteps: version === "v7" ? (atBase ?? []) : now,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+}
+
 test("Re-apply leaves out the series edits once the time axis has changed", async () => {
 	// Arrange
 	current = "v8";
+	axes([A, B, D], [A, D]);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [RAISE_Z1],
 		series: SERIES,
-		seriesBaseAxis: {
-			count: 3,
-			first: "2026-01-01T00:00:00Z",
-			last: "2026-01-01T02:00:00Z",
-		},
 	});
 
 	// Act
@@ -435,4 +522,198 @@ test("Re-apply leaves out the series edits of a component the new version no lon
 	expect(await stored()).toEqual(
 		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
 	);
+});
+async function openReapply() {
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+	);
+}
+
+test("Re-apply plans against the rows of the version it re-applies on, not a later one", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	server.use(
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			const items =
+				version === null
+					? [{ ...AT_V8[0], p_nom: 2000 } as ComponentBody]
+					: AT_V8;
+			return {
+				version_id: version ?? "v9",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(
+		changes.getByText("p_nom: 1,600 → 2,000 · v4 has 1,800"),
+	).toBeVisible();
+});
+
+test("a read that failed offers Try again, which reads the version again", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let fail = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			fail
+				? HttpResponse.json(
+						{
+							type: "/problems/storage",
+							title: "Down",
+							status: 503,
+							detail: "Storage is down.",
+						},
+						{ status: 503 },
+					)
+				: undefined,
+		),
+	);
+	await open();
+	fail = true;
+	const dialog = await openReapply();
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("Storage is down.")).toBeVisible();
+
+	// Act
+	fail = false;
+	await userEvent.click(alert.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	).toBeVisible();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("until the version numbers are read, the dialog names the new version in words", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	server.use(
+		getGetNetworkVersionMockHandler(async () => {
+			await delay("infinite");
+			return {} as never;
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await act(() =>
+		useReapplyDraft.getState().open({ project: "gb", name: "zonal" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", {
+			name: "Re-apply your changes on the new version",
+		}),
+	).toBeVisible();
+});
+
+test("a rename onto a name the new version uses can keep the old name and the other fields", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([
+		update(
+			"Z1 gas",
+			{ name: "Z2 wind", p_nom: 2000 },
+			{ name: "Z1 gas", p_nom: 1800 },
+		),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("Z2 wind is taken in v4")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of Z1 gas" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			baseVersion: "v8",
+			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 })],
+		}),
+	);
+});
+
+test("a Re-apply the browser will not store keeps the draft as it was and the dialog open", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	refuseIndexedDbWrites(true);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	expect(
+		screen.getByRole("dialog", { name: "Re-apply your changes on v4" }),
+	).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await band()).toBeVisible();
+	refuseIndexedDbWrites(false);
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a save that lands never shows the draft stale on its way", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	await open();
+	let seen = false;
+	const watch = new MutationObserver(() => {
+		if (document.querySelector('[aria-label="Stale draft"]')) seen = true;
+	});
+	watch.observe(document.body, { childList: true, subtree: true });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+
+	// Act
+	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await screen.findByRole("button", { name: /^Version 1, open versions/ });
+	expect(await stored()).toBeUndefined();
+	watch.disconnect();
+	expect(seen).toBe(false);
 });

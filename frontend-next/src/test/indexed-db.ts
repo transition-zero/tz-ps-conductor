@@ -17,6 +17,12 @@ const realTimeout = globalThis.setTimeout.bind(globalThis);
 const databases = new Map<string, Named>();
 // A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
+// While set, a transaction that writes aborts, as on a full disk.
+let refusing = false;
+
+export function refuseIndexedDbWrites(refuse: boolean): void {
+	refusing = refuse;
+}
 
 interface FakeRequest<T> {
 	result: T;
@@ -31,6 +37,7 @@ interface FakeTransaction {
 	oncomplete: (() => void) | null;
 	onabort: (() => void) | null;
 	onerror: (() => void) | null;
+	error: DOMException | null;
 }
 
 function request<T>(
@@ -49,7 +56,11 @@ function request<T>(
 		pending.onsuccess?.();
 		transaction.pending -= 1;
 		if (transaction.pending === 0) {
-			realTimeout(() => transaction.oncomplete?.());
+			realTimeout(() =>
+				transaction.error === null
+					? transaction.oncomplete?.()
+					: transaction.onabort?.(),
+			);
 		}
 	});
 	return pending;
@@ -72,8 +83,13 @@ function objectStore(named: Named, transaction: FakeTransaction, name: string) {
 		throw new DOMException(`No store ${name}`, "NotFoundError");
 	}
 	const begun = epoch;
-	const write = (act: () => void) => () => {
-		if (begun === epoch) act();
+	const write = (act: () => void) => {
+		if (refusing) {
+			transaction.error = new DOMException("Full", "QuotaExceededError");
+		}
+		return () => {
+			if (begun === epoch && transaction.error === null) act();
+		};
 	};
 	return {
 		...indexing(named, name),
@@ -132,6 +148,7 @@ function connect(named: Named) {
 				oncomplete: null,
 				onabort: null,
 				onerror: null,
+				error: null,
 				objectStore: (name: string) => objectStore(named, transaction, name),
 			};
 			return transaction;
@@ -199,6 +216,7 @@ export function installIndexedDb(): void {
 
 export function clearIndexedDb(): void {
 	epoch += 1;
+	refusing = false;
 	for (const { stores } of databases.values()) {
 		for (const store of stores.values()) {
 			store.clear();

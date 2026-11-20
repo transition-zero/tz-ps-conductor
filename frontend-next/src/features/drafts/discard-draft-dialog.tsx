@@ -5,6 +5,7 @@ import { DraftChangeList } from "@/features/drafts/draft-change-list";
 import { discardDraft } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -56,8 +57,9 @@ function DiscardDraftDialogBody({
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
-	const entries = useDraftRecord(project, name)?.entries ?? [];
-	const changes = plural(entries.length, {
+	const record = useDraftRecord(project, name);
+	const entries = record?.entries ?? [];
+	const changes = plural(changeCount(record), {
 		one: "# change",
 		other: "# changes",
 	});

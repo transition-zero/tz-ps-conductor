@@ -18,6 +18,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -611,7 +612,7 @@ export function VersionBadge({
 						project={project}
 						name={name}
 						number={shown}
-						count={count}
+						count={stale ? changeCount(draft) : count}
 						staleOn={
 							!stale
 								? undefined

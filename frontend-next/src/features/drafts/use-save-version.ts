@@ -14,6 +14,9 @@ export const useSaveVersion = create<{
 	network: (Network & { solve: boolean }) | null;
 	refused: Readonly<Record<string, readonly BatchRefusal[]>>;
 	focus: CellTarget | null;
+	// The draft key of a save in flight, which its own new version does not make stale.
+	saving: string | null;
+	setSaving: (key: string | null) => void;
 	open: (network: Network, solve: boolean) => void;
 	close: () => void;
 	refuse: (key: string, refusals: readonly BatchRefusal[]) => void;
@@ -29,6 +32,8 @@ export const useSaveVersion = create<{
 	network: null,
 	refused: {},
 	focus: null,
+	saving: null,
+	setSaving: (saving) => set({ saving }),
 	open: (network, solve) => set({ network: { ...network, solve } }),
 	close: () => set({ network: null }),
 	refuse: (key, refusals) =>
