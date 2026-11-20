@@ -279,6 +279,26 @@ def test_a_component_type_is_described_with_the_facts_its_parameter_types_hold(
 
 
 @pytest.mark.parametrize(
+    ("url_token", "display"),
+    [
+        ("buses", {"glyph": "node", "rank": 10, "visibility": "always"}),
+        ("stores", {"glyph": "store", "rank": 80, "visibility": "when_present"}),
+        ("line_types", {"glyph": "standard_type", "rank": 140, "visibility": "on_expand"}),
+    ],
+)
+def test_a_component_type_is_listed_and_read_with_how_a_client_draws_and_lists_it(
+    client: httpx.Client, url_token: str, display: dict[str, Any]
+) -> None:
+    # Act
+    items = _read(client, f"{_PYPSA}/component-types").json()["items"]
+    body = _read(client, f"{_PYPSA}/component-types/{url_token}").json()
+
+    # Assert
+    listed = next(item for item in items if item["url_token"] == url_token)
+    assert (listed["display"], body["display"]) == (display, display)
+
+
+@pytest.mark.parametrize(
     ("url_token", "component_type"), [("links", "Link"), ("processes", "Process")]
 )
 def test_a_multi_port_type_lists_the_port_families_its_framework_declares(
@@ -404,3 +424,18 @@ def test_the_calliope_component_types_are_listed_in_url_token_order_with_their_t
         ("TechNode", "tech_nodes"),
         ("Tech", "techs"),
     ]
+
+
+def test_the_calliope_nodes_techs_and_tech_nodes_are_always_listed_and_its_globals_on_expand(
+    client: httpx.Client,
+) -> None:
+    # Act
+    items = _read(client, "/frameworks/calliope/component-types").json()["items"]
+
+    # Assert
+    assert {item["url_token"]: item["display"] for item in items} == {
+        "nodes": {"glyph": "node", "rank": 10, "visibility": "always"},
+        "techs": {"glyph": "technology", "rank": 20, "visibility": "always"},
+        "tech_nodes": {"glyph": "technology", "rank": 30, "visibility": "always"},
+        "globals": {"glyph": "constraint", "rank": 40, "visibility": "on_expand"},
+    }
