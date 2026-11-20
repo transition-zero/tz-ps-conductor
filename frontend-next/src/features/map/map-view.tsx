@@ -19,13 +19,16 @@ import {
 	BASEMAP_FALLBACK,
 	BASEMAP_STYLE,
 	BUBBLE_ZOOM_STEPS,
+	DIM,
 	FIT_MAX_ZOOM,
+	MAP_TYPES,
 	MAX_ZOOM,
 	type MapKind,
 	type MapType,
 	TABLE_MAX,
 	TABLE_PX,
 } from "@/features/map/constants";
+import { MapFilterChip } from "@/features/map/map-filter-chip";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import { MapLegend } from "@/features/map/map-legend";
 import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
@@ -34,6 +37,7 @@ import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import {
+	atBuses,
 	clusterIndex,
 	drawGlyph,
 	type drawNetwork,
@@ -219,9 +223,25 @@ export function MapView({
 		() => clusterIndex(network, selectedBuses(network, selection)),
 		[network, selection],
 	);
+	const split = useMapLayout((state) => state.split);
+	const [type, setType] = useState<MapType>("buses");
+	const [filter, setFilter] = useState<string | null>(null);
+	const fade = useMemo(
+		() =>
+			filter !== null
+				? { lit: new Set([filter]), fade: DIM.filter, edges: true }
+				: split && type !== "buses"
+					? {
+							lit: new Set(network.ports[type].flatMap(({ buses }) => buses)),
+							fade: DIM.tab,
+							edges: false,
+						}
+					: null,
+		[network, filter, split, type],
+	);
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff, selection),
-		[network, zoom, index, kindsOff, selection],
+		() => drawZoom(network, zoom, index, kindsOff, selection, fade),
+		[network, zoom, index, kindsOff, selection, fade],
 	);
 	const openInspector = useInspector((state) => state.open);
 	const [menu, setMenu] = useState<{
@@ -377,11 +397,24 @@ export function MapView({
 		);
 		return selection && { at, kind: "component", selection };
 	};
-	const split = useMapLayout((state) => state.split);
 	const height = useMapLayout((state) => state.height);
 	const table = useRef<PanelImperativeHandle | null>(null);
 	const grid = useRef<DataGridHandle | null>(null);
-	const [type, setType] = useState<MapType>("buses");
+	const filtered = useMemo(
+		() =>
+			filter === null
+				? null
+				: new Map(
+						MAP_TYPES.map((each) => [
+							each,
+							atBuses(network, each, new Set([filter])),
+						]),
+					),
+		[network, filter],
+	);
+	const chip = filter !== null && (
+		<MapFilterChip bus={filter} onClear={() => setFilter(null)} />
+	);
 	const showType = (next: MapType) => {
 		setType(next);
 		useMapLayout.setState({ split: true });
@@ -407,7 +440,9 @@ export function MapView({
 	};
 	const mapTable = (open: boolean) => (
 		<MapTable
-			counts={network.counts}
+			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
+			shown={filtered?.get(type) ?? null}
+			chip={chip}
 			project={project}
 			name={name}
 			version={version}
@@ -626,6 +661,10 @@ export function MapView({
 								name={name}
 								version={pinned}
 								onInspect={inspect}
+								onShowInTable={(bus) => {
+									setFilter(bus);
+									useMapLayout.setState({ split: true });
+								}}
 								onSelect={(next) => {
 									useInspector.getState().close();
 									onSelect(`${next.type}/${next.name}`);
@@ -713,41 +752,44 @@ export function MapView({
 						</div>
 						<div
 							className={cn(
-								"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float",
+								"absolute top-3 z-10 flex items-start gap-2",
 								inspecting
 									? "end-99 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
 									: "end-3",
 							)}
 						>
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={t`Zoom in`}
-								title={t`Zoom in`}
-								onClick={() => map.current?.zoomIn()}
-							>
-								<PlusIcon />
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={t`Zoom out`}
-								title={t`Zoom out`}
-								onClick={() => map.current?.zoomOut()}
-							>
-								<MinusIcon />
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={t`Fit to network`}
-								title={t`Fit to network`}
-								onClick={() =>
-									bounds && map.current?.fitBounds(bounds, fitOptions())
-								}
-							>
-								<LocateFixedIcon />
-							</Button>
+							{chip}
+							<div className="flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t`Zoom in`}
+									title={t`Zoom in`}
+									onClick={() => map.current?.zoomIn()}
+								>
+									<PlusIcon />
+								</Button>
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t`Zoom out`}
+									title={t`Zoom out`}
+									onClick={() => map.current?.zoomOut()}
+								>
+									<MinusIcon />
+								</Button>
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t`Fit to network`}
+									title={t`Fit to network`}
+									onClick={() =>
+										bounds && map.current?.fitBounds(bounds, fitOptions())
+									}
+								>
+									<LocateFixedIcon />
+								</Button>
+							</div>
 						</div>
 					</div>
 				</ResizablePanel>

@@ -32,6 +32,7 @@ export type MapInk = {
 };
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
+const FADE: ExpressionSpecification = ["get", "fade"];
 
 const FONT = ["Noto Sans Bold"];
 
@@ -81,7 +82,7 @@ export function MapLayers({
 					layout={{ "line-cap": "round" }}
 					paint={{
 						"line-color": ink.muted,
-						"line-opacity": 0.4,
+						"line-opacity": ["*", 0.4, FADE],
 						"line-width": ["get", "width"],
 					}}
 				/>
@@ -98,7 +99,7 @@ export function MapLayers({
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
 						"line-color": ["case", SELECTED, ink.selected, ink.foreground],
-						"line-opacity": ["case", SELECTED, 1, 0.32],
+						"line-opacity": ["case", SELECTED, 1, ["*", 0.32, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 					}}
@@ -119,7 +120,7 @@ export function MapLayers({
 					type="line"
 					paint={{
 						"line-color": ["case", SELECTED, ink.selected, ink.link],
-						"line-opacity": ["case", SELECTED, 1, 0.65],
+						"line-opacity": ["case", SELECTED, 1, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offset"],
 						"line-dasharray": [3, 2.5],
@@ -148,6 +149,7 @@ export function MapLayers({
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
 					}}
+					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
 					id="link-arrows"
@@ -162,7 +164,7 @@ export function MapLayers({
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
 					}}
-					paint={{ "icon-opacity": 0.65 }}
+					paint={{ "icon-opacity": ["*", 0.65, FADE] }}
 				/>
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
@@ -172,6 +174,8 @@ export function MapLayers({
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
 					paint={{
 						"circle-radius": DOT_PX / 2,
+						"circle-opacity": FADE,
+						"circle-stroke-opacity": FADE,
 						"circle-color": ink.muted,
 						"circle-stroke-color": ink.halo,
 						"circle-stroke-width": DOT_PX * 0.175,
@@ -192,6 +196,7 @@ export function MapLayers({
 						"text-color": ink.foreground,
 						"text-halo-color": ink.halo,
 						"text-halo-width": 1.5,
+						"text-opacity": FADE,
 					}}
 				/>
 				<Layer
@@ -211,7 +216,8 @@ export function MapLayers({
 						"text-optional": true,
 					}}
 					paint={{
-						"icon-opacity": ["case", ["get", "shown"], 1, 0],
+						"icon-opacity": ["case", ["get", "shown"], FADE, 0],
+						"text-opacity": FADE,
 						"text-color": ink.foreground,
 						"text-halo-color": ink.halo,
 						"text-halo-width": 1.5,
@@ -219,7 +225,12 @@ export function MapLayers({
 				/>
 			</Source>
 			<Source id="markers" type="geojson" data={drawn.markers}>
-				<Layer id="markers" type="symbol" layout={markerLayout} />
+				<Layer
+					id="markers"
+					type="symbol"
+					layout={markerLayout}
+					paint={{ "icon-opacity": FADE }}
+				/>
 				<Layer
 					id="marker-counts"
 					type="symbol"
@@ -236,6 +247,7 @@ export function MapLayers({
 						"text-color": ink.halo,
 						"text-halo-color": ink.foreground,
 						"text-halo-width": 2.2,
+						"text-opacity": FADE,
 					}}
 				/>
 			</Source>
@@ -245,6 +257,8 @@ export function MapLayers({
 					type="circle"
 					paint={{
 						"circle-radius": ["/", ["get", "size"], 2],
+						"circle-opacity": FADE,
+						"circle-stroke-opacity": FADE,
 						"circle-color": ink.halo,
 						"circle-stroke-color": ink.border,
 						"circle-stroke-width": 1,
@@ -260,7 +274,7 @@ export function MapLayers({
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
 					}}
-					paint={{ "text-color": ink.foreground }}
+					paint={{ "text-color": ink.foreground, "text-opacity": FADE }}
 				/>
 			</Source>
 			<Layer

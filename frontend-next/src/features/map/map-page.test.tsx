@@ -1084,6 +1084,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		shown: true,
 		kept: false,
 		selected: false,
+		fade: 1,
 	});
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
@@ -2563,7 +2564,7 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",
 		["get", "shown"],
-		1,
+		["get", "fade"],
 		0,
 	]);
 });

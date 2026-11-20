@@ -11,7 +11,12 @@ import {
 	ContextMenuItem,
 	ContextMenuLabel,
 } from "@/ui/context-menu";
-import { ExternalLinkIcon, PanelRightIcon, ScanIcon } from "@/ui/icons";
+import {
+	ExternalLinkIcon,
+	ListFilterIcon,
+	PanelRightIcon,
+	ScanIcon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type MapMenuTarget = { at: { x: number; y: number } } & (
@@ -28,6 +33,7 @@ export function MapMenu({
 	name,
 	version,
 	onInspect,
+	onShowInTable,
 	onSelect,
 }: {
 	menu: MapMenuTarget | null;
@@ -37,6 +43,7 @@ export function MapMenu({
 	name: string;
 	version?: string;
 	onInspect: (selection: Selection) => void;
+	onShowInTable: (bus: string) => void;
 	onSelect: (selection: Selection) => void;
 }) {
 	const { t } = useLingui();
@@ -91,6 +98,14 @@ export function MapMenu({
 								<ComponentGlyph glyph={MAP_TYPE_GLYPH[menu.selection.type]} />
 								{select[menu.selection.type]}
 							</ContextMenuItem>
+							{menu.selection.type === "buses" && (
+								<ContextMenuItem
+									onClick={() => onShowInTable(menu.selection.name)}
+								>
+									<ListFilterIcon />
+									{t`Show in table`}
+								</ContextMenuItem>
+							)}
 							<ContextMenuItem
 								render={
 									<Link

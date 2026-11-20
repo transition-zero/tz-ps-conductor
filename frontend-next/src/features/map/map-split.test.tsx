@@ -20,6 +20,7 @@ import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { networkMap } from "@/test/network-map";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -178,6 +179,20 @@ function click(layer: string, feature: DrawnFeature | undefined) {
 		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
 	});
 }
+
+function rightClick(layer: string, feature: DrawnFeature | undefined) {
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
+		feature && (options as { layers: string[] }).layers.includes(layer)
+			? [{ ...feature, layer: { id: layer } }]
+			: [],
+	);
+	fireEvent.contextMenu(screen.getByTestId("map"), {
+		clientX: 200,
+		clientY: 200,
+	});
+}
+
+const fadeOf = (id: string, name: string) => named(id, name)?.properties.fade;
 
 async function openMap(path = `${NETWORK}/map`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
@@ -435,4 +450,121 @@ test("Split chosen in an earlier visit opens as Split", async () => {
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
+});
+
+test("choosing a tab dims buses with none of that type", async () => {
+	// Arrange
+	await openSplit();
+	expect(fadeOf("buses", "South")).toBe(1);
+
+	// Act
+	await userEvent.click(tab(/^Generators/));
+
+	// Assert
+	expect(fadeOf("buses", "North")).toBe(1);
+	expect(fadeOf("buses", "South")).toBeLessThan(1);
+	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
+	expect(fadeOf("branches", "n-c")).toBe(1);
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+
+	// Assert
+	expect(fadeOf("buses", "Capital")).toBe(1);
+	expect(fadeOf("buses", "South")).toBeLessThan(1);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
+
+	// Assert
+	expect(fadeOf("buses", "South")).toBe(1);
+});
+
+test("Show in table opens Split filtered to the bus, narrowing every tab and dimming the rest of the map", async () => {
+	// Arrange
+	await openMap();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+
+	// Assert
+	expect(
+		within(types())
+			.getAllByRole("button")
+			.map((each) => each.textContent),
+	).toEqual([
+		"Buses1",
+		"Lines1",
+		"Links0",
+		"Transformers0",
+		"Generators1",
+		"Loads0",
+		"Storage units0",
+		"Stores0",
+	]);
+	expect(screen.getAllByText("North bus")).toHaveLength(2);
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	expect(await within(grid).findByText("North")).toBeInTheDocument();
+	expect(within(grid).queryByText("Capital")).not.toBeInTheDocument();
+	expect(fadeOf("buses", "North")).toBe(1);
+	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
+	expect(fadeOf("branches", "n-c")).toBeLessThan(1);
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+
+	// Assert
+	expect(await row("Lines", "n-c")).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("grid", { name: "Lines" })).queryByText("l00"),
+	).not.toBeInTheDocument();
+});
+
+test("Clear removes the filter from every tab and the map", async () => {
+	// Arrange
+	await openMap();
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+	await screen.findByRole("grid", { name: "Buses" });
+
+	// Act
+	await userEvent.click(
+		within(screen.getByRole("region", { name: "Component table" })).getByRole(
+			"button",
+			{ name: "Clear filter" },
+		),
+	);
+
+	// Assert
+	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
+	expect(tab(/^Buses/)).toHaveTextContent("Buses3");
+	expect(fadeOf("buses", "Capital")).toBe(1);
+	expect(
+		await within(screen.getByRole("grid", { name: "Buses" })).findByText(
+			"Capital",
+		),
+	).toBeInTheDocument();
+});
+
+test("a line's menu has no Show in table", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	rightClick("branch-lines", named("branches", "n-c"));
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Show in table" }),
+	).not.toBeInTheDocument();
 });

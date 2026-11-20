@@ -2,6 +2,7 @@ import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
 import { CLUSTER_MAX_ZOOM, MAX_ZOOM, TABLE_PX } from "@/features/map/constants";
 import {
+	atBuses,
 	clusterIndex,
 	drawNetwork,
 	drawZoom,
@@ -925,6 +926,7 @@ describe("clustering", () => {
 				shown: false,
 				kept: false,
 				selected: false,
+				fade: 1,
 			},
 		]);
 	});
@@ -1099,5 +1101,136 @@ describe("settleTable", () => {
 	test("a table let go at or above the closing height keeps its height", () => {
 		expect(settleTable(TABLE_PX.close)).toEqual({ height: TABLE_PX.close });
 		expect(settleTable(412)).toEqual({ height: 412 });
+	});
+});
+
+describe("atBuses", () => {
+	const network = drawNetwork(
+		networkMap({
+			buses: [
+				{ name: "A", x: 1, y: 1 },
+				{ name: "B", x: 2, y: 2 },
+				{ name: "C", x: 3, y: 3 },
+				{ name: "D", x: 0, y: 0 },
+			],
+			lines: [
+				{ name: "a-b", bus0: "A", bus1: "B" },
+				{ name: "b-c", bus0: "B", bus1: "C" },
+			],
+			links: [{ name: "fan", bus0: "B", bus1: "A", bus2: "C" }],
+			generators: [
+				{ name: "at c", bus: "C" },
+				{ name: "at d", bus: "D" },
+			],
+		}),
+		FORMAT,
+	);
+
+	test("a branch counts when any of its ports is at the buses, including a link's extra ports", () => {
+		const at = new Set(["C"]);
+		expect(atBuses(network, "lines", at)).toEqual(new Set(["b-c"]));
+		expect(atBuses(network, "links", at)).toEqual(new Set(["fan"]));
+		expect(atBuses(network, "generators", at)).toEqual(new Set(["at c"]));
+		expect(atBuses(network, "buses", at)).toEqual(new Set(["C"]));
+	});
+
+	test("a bus without coordinates still counts", () => {
+		expect(atBuses(network, "generators", new Set(["D"]))).toEqual(
+			new Set(["at d"]),
+		);
+	});
+});
+
+describe("fading", () => {
+	const fadesOf = (
+		features: { properties: { name?: unknown; fade: number } }[],
+	) =>
+		Object.fromEntries(
+			features.map((f) => [f.properties.name, f.properties.fade]),
+		);
+
+	test("only buses fade when edges are left alone, and a marker follows its bus", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [
+					{ name: "A", x: 1, y: 50 },
+					{ name: "B", x: 2, y: 51 },
+				],
+				lines: [{ name: "a-b", bus0: "A", bus1: "B" }],
+				generators: [{ name: "g", bus: "B", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+
+		// Act
+		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
+			lit: new Set(["A"]),
+			fade: 0.35,
+			edges: false,
+		});
+
+		// Assert
+		expect(fadesOf(drawn.buses.features)).toEqual({ A: 1, B: 0.35 });
+		expect(fadesOf(drawn.branches.features)).toEqual({ "a-b": 1 });
+		expect(drawn.markers.features.map((f) => f.properties.fade)).toEqual([
+			0.35,
+		]);
+	});
+
+	test("with edges, a branch fades unless every end is lit", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [
+					{ name: "A", x: 1, y: 50 },
+					{ name: "B", x: 2, y: 51 },
+					{ name: "C", x: 3, y: 52 },
+				],
+				lines: [
+					{ name: "a-b", bus0: "A", bus1: "B" },
+					{ name: "b-c", bus0: "B", bus1: "C" },
+				],
+			}),
+			FORMAT,
+		);
+
+		// Act
+		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
+			lit: new Set(["A", "B"]),
+			fade: 0.15,
+			edges: true,
+		});
+
+		// Assert
+		expect(fadesOf(drawn.branches.features)).toEqual({ "a-b": 1, "b-c": 0.15 });
+	});
+
+	test("a bubble stays lit while it holds a lit bus, and a merged line while both its ends are lit", () => {
+		// Arrange
+		const buses = [
+			...grid("w", 40, 0.001, [6, 50]),
+			...grid("e", 40, 0.001, [12, 50]),
+		];
+		const lines = [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 }];
+		const network = drawNetwork(networkMap({ buses, lines }), FORMAT);
+		const index = clusterIndex(network, NONE);
+		const at = (lit: string[]) =>
+			drawZoom(network, 5, index, new Set(), null, {
+				lit: new Set(lit),
+				fade: 0.15,
+				edges: true,
+			});
+
+		// Act
+		const one = at(["w001"]);
+		const both = at(["w001", "e002"]);
+
+		// Assert
+		expect(one.bubbles.features.map((f) => f.properties.fade).sort()).toEqual([
+			0.15, 1,
+		]);
+		expect(one.merged.features.map((f) => f.properties.fade)).toEqual([0.15]);
+		expect(both.merged.features.map((f) => f.properties.fade)).toEqual([1]);
 	});
 });

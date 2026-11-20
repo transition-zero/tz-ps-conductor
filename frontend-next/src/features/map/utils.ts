@@ -254,6 +254,16 @@ function addMix(sum: Map<string, number>, more: Map<string, number>) {
 		sum.set(carrier, (sum.get(carrier) ?? 0) + mw);
 }
 
+function portsOf(names: string[], columns: unknown[][]) {
+	return names.map((name, i) => ({
+		name,
+		buses: columns.flatMap((column) => {
+			const bus = column[i];
+			return typeof bus === "string" ? [bus] : [];
+		}),
+	}));
+}
+
 export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	const spots = new Map<string, Spot>();
 	const spotOf = new Map<string, Spot>();
@@ -551,6 +561,25 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		details,
 		carriers,
 		legend,
+		ports: {
+			buses: portsOf(map.buses.name, [map.buses.name]),
+			lines: portsOf(map.lines.name, [map.lines.bus0, map.lines.bus1]),
+			transformers: portsOf(map.transformers.name, [
+				map.transformers.bus0,
+				map.transformers.bus1,
+			]),
+			links: portsOf(map.links.name, [
+				map.links.bus0,
+				...ports.map((key) => {
+					const column = map.links[key];
+					return Array.isArray(column) ? column : [];
+				}),
+			]),
+			generators: portsOf(generators.name, [generators.bus]),
+			loads: portsOf(loads.name, [loads.bus]),
+			storage_units: portsOf(storage_units.name, [storage_units.bus]),
+			stores: portsOf(stores.name, [stores.bus]),
+		} satisfies Record<MapType, { name: string; buses: string[] }[]>,
 		counts: {
 			buses: map.buses.name.length,
 			lines: map.lines.name.length,
@@ -592,6 +621,20 @@ export function selectionOf(
 	if (layer === "link-hits") return { type: "links", name };
 	return null;
 }
+
+export function atBuses(
+	network: Network,
+	type: MapType,
+	buses: ReadonlySet<string>,
+) {
+	return new Set(
+		network.ports[type]
+			.filter((each) => each.buses.some((bus) => buses.has(bus)))
+			.map((each) => each.name),
+	);
+}
+
+export type Fade = { lit: ReadonlySet<string>; fade: number; edges: boolean };
 
 export function selectedBuses(network: Network, selected: Selection | null) {
 	if (selected === null) return new Set<string>();
@@ -644,6 +687,7 @@ type Bubble = {
 	label: string;
 	size: number;
 	expansion: number;
+	fade: number;
 };
 
 type End = { key: string; at: Position };
@@ -656,8 +700,16 @@ export function drawZoom(
 	index: ReturnType<typeof clusterIndex>,
 	hidden: ReadonlySet<MapKind> = new Set(),
 	selected: Selection | null = null,
+	faded: Fade | null = null,
 ) {
 	const level = Math.floor(zoom);
+	const spotFade = (spot: Spot | undefined) =>
+		faded === null || spot?.names.some((name) => faded.lit.has(name))
+			? 1
+			: faded.fade;
+	const edgeFade = (spots: (Spot | undefined)[]) =>
+		faded?.edges && spots.some((spot) => spotFade(spot) !== 1) ? faded.fade : 1;
+	const endFade = new Map<string, number>();
 	const picked = (type: string, name: string) =>
 		selected?.type === type && selected.name === name;
 	drawings += 1;
@@ -671,11 +723,15 @@ export function drawZoom(
 		if (!("cluster" in properties) || index === null) continue;
 		const at = point.geometry.coordinates as Position;
 		const end = { key: `bubble ${properties.cluster_id}`, at };
+		let fade = faded?.fade ?? 1;
 		for (const leaf of index.getLeaves(
 			properties.cluster_id,
 			Number.POSITIVE_INFINITY,
-		))
+		)) {
 			gathered.set(leaf.properties.id, end);
+			if (spotFade(network.spotById.get(leaf.properties.id)) === 1) fade = 1;
+		}
+		endFade.set(end.key, fade);
 		bubbles.push(
 			feature(
 				{ type: "Point", coordinates: at },
@@ -687,6 +743,7 @@ export function drawZoom(
 					label: network.format.count(properties.buses),
 					size: 0,
 					expansion: index.getClusterExpansionZoom(properties.cluster_id),
+					fade,
 				},
 			),
 		);
@@ -749,8 +806,14 @@ export function drawZoom(
 	);
 
 	// 3. Branches between lone spots as themselves; the rest merged between their ends
-	const endOf = (spot: Spot): End =>
-		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
+	const endOf = (spot: Spot): End => {
+		const end = gathered.get(spot.id) ?? {
+			key: `bus ${spot.id}`,
+			at: spot.at,
+		};
+		if (!endFade.has(end.key)) endFade.set(end.key, spotFade(spot));
+		return end;
+	};
 	const lines: Feature<
 		LineString,
 		{
@@ -759,13 +822,20 @@ export function drawZoom(
 			width: number;
 			offset: number;
 			selected: boolean;
+			fade: number;
 		}
 	>[] = [];
 	const links: Feature<
 		LineString | MultiLineString,
-		{ name: string; width: number; offset: number; selected: boolean }
+		{
+			name: string;
+			width: number;
+			offset: number;
+			selected: boolean;
+			fade: number;
+		}
 	>[] = [];
-	const symbols: Feature<Point, BranchSymbol>[] = [];
+	const symbols: Feature<Point, BranchSymbol & { fade: number }>[] = [];
 	type Tally = Record<
 		"lines" | "transformers" | "links",
 		{ count: number; capacity: number }
@@ -812,12 +882,18 @@ export function drawZoom(
 		}
 		const [first] = real;
 		if (first === undefined || off) continue;
+		const fade = edgeFade(branch.legs.flatMap(({ from, to }) => [from, to]));
 		const properties = {
 			name: branch.name,
 			width: branch.width,
 			offset: branch.offset,
 			selected: picked(`${branch.type}s`, branch.name),
+			fade,
 		};
+		const faded = (symbol: Feature<Point, BranchSymbol>) => ({
+			...symbol,
+			properties: { ...symbol.properties, fade },
+		});
 		if (branch.type === "link") {
 			links.push(
 				feature(
@@ -835,12 +911,14 @@ export function drawZoom(
 			);
 			for (const leg of real)
 				symbols.push(
-					branchSymbol(
-						"arrow",
-						branch.name,
-						leg.from.at,
-						leg.to.at,
-						branch.offset,
+					faded(
+						branchSymbol(
+							"arrow",
+							branch.name,
+							leg.from.at,
+							leg.to.at,
+							branch.offset,
+						),
 					),
 				);
 			continue;
@@ -861,7 +939,7 @@ export function drawZoom(
 			full.has(first.to.id)
 		)
 			symbols.push(
-				branchSymbol("transformer", branch.name, ...ends, branch.offset),
+				faded(branchSymbol("transformer", branch.name, ...ends, branch.offset)),
 			);
 	}
 
@@ -883,6 +961,11 @@ export function drawZoom(
 				transformerCapacity: by.transformers.capacity,
 				links: by.links.count,
 				linkCapacity: by.links.capacity,
+				fade:
+					faded?.edges &&
+					(endFade.get(ends[0].key) !== 1 || endFade.get(ends[1].key) !== 1)
+						? faded.fade
+						: 1,
 				width:
 					maxMerged > 0
 						? MERGED_PX.min +
@@ -908,6 +991,7 @@ export function drawZoom(
 						kept: spot.names.some((name) => keep.has(name)),
 						selected:
 							selected?.type === "buses" && spot.names.includes(selected.name),
+						fade: spotFade(spot),
 					},
 				),
 			),
@@ -926,6 +1010,7 @@ export function drawZoom(
 					...marker,
 					properties: {
 						...marker.properties,
+						fade: spotFade(network.spotById.get(marker.properties.bus)),
 						selected:
 							network.members
 								.get(marker.properties.id)

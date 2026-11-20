@@ -458,7 +458,8 @@ test("a link to a selection draws it selected, and leaving the map closes the in
 	// Assert
 	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
 	expect(
-		screen.getByRole("button", { name: "Zoom in" }).parentElement,
+		screen.getByRole("button", { name: "Zoom in" }).parentElement
+			?.parentElement,
 	).toHaveClass("end-3");
 });
 
@@ -638,7 +639,7 @@ const items = (menu: HTMLElement) =>
 		.getAllByRole("menuitem")
 		.map((item) => item.textContent);
 
-test("right-clicking a bus offers Open in inspector, Select bus and Open row in Components", async () => {
+test("right-clicking a bus offers Open in inspector, Select bus, Show in table and Open row in Components", async () => {
 	// Arrange
 	await openMap();
 
@@ -651,6 +652,7 @@ test("right-clicking a bus offers Open in inspector, Select bus and Open row in 
 	expect(items(menu)).toEqual([
 		"Open in inspector",
 		"Select bus",
+		"Show in table",
 		"Open row in Components",
 	]);
 	expect(

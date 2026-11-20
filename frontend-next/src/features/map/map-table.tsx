@@ -4,7 +4,13 @@ import { Link, notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { createContext, type RefObject, useContext, useMemo } from "react";
+import {
+	createContext,
+	type ReactNode,
+	type RefObject,
+	useContext,
+	useMemo,
+} from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -107,7 +113,7 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 }
 
 export function MapTable({
-	counts,
+	count,
 	project,
 	name,
 	version,
@@ -115,6 +121,8 @@ export function MapTable({
 	open,
 	type,
 	picked,
+	shown: only,
+	chip,
 	grid,
 	container,
 	onType,
@@ -123,7 +131,7 @@ export function MapTable({
 	onFly,
 	onInspect,
 }: {
-	counts: Record<MapType, number>;
+	count: (type: MapType) => number;
 	project: string;
 	name: string;
 	version: string;
@@ -131,6 +139,8 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
+	shown: ReadonlySet<string> | null;
+	chip: ReactNode;
 	grid: RefObject<DataGridHandle | null>;
 	container: RefObject<HTMLElement | null>;
 	onType: (type: MapType) => void;
@@ -175,6 +185,16 @@ export function MapTable({
 		loads: t`No loads yet.`,
 		storage_units: t`No storage units yet.`,
 		stores: t`No stores yet.`,
+	};
+	const noneAt: Record<MapType, string> = {
+		buses: t`No buses at the filtered buses.`,
+		lines: t`No lines at the filtered buses.`,
+		links: t`No links at the filtered buses.`,
+		transformers: t`No transformers at the filtered buses.`,
+		generators: t`No generators at the filtered buses.`,
+		loads: t`No loads at the filtered buses.`,
+		storage_units: t`No storage units at the filtered buses.`,
+		stores: t`No stores at the filtered buses.`,
 	};
 	const yes = t`True`;
 	const no = t`False`;
@@ -229,6 +249,14 @@ export function MapTable({
 		() => ({ type, inspected, container, onFly, onInspect }),
 		[type, inspected, container, onFly, onInspect],
 	);
+	const items = rows.data?.items;
+	const listed = useMemo(
+		() =>
+			only === null
+				? (items ?? [])
+				: (items ?? []).filter((item) => only.has(item.name)),
+		[items, only],
+	);
 	if (isApiNotFound(rows.error)) throw notFound();
 	const error = rows.error ?? description.error;
 	const loading = rows.data === undefined || description.data === undefined;
@@ -259,12 +287,13 @@ export function MapTable({
 							<ComponentGlyph glyph={MAP_TYPE_GLYPH[each]} className="size-3" />
 							{label[each]}
 							<span className="text-xs text-foreground-faint tabular-nums">
-								{i18n.number(counts[each])}
+								{i18n.number(count(each))}
 							</span>
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
 				<div className="ms-auto flex shrink-0 items-center gap-1 ps-2">
+					{open && chip}
 					{open ? (
 						<>
 							<Link
@@ -320,7 +349,7 @@ export function MapTable({
 								className="rounded-none border-0"
 								compact
 								columns={columns}
-								rows={loading ? [] : (rows.data?.items ?? [])}
+								rows={listed}
 								rowId={rowName}
 								rowClasses={rowClasses}
 								empty={
@@ -332,7 +361,7 @@ export function MapTable({
 										</div>
 									) : (
 										<p className="px-4 py-6 text-center text-sm text-muted-foreground">
-											{none[type]}
+											{only === null ? none[type] : noneAt[type]}
 										</p>
 									)
 								}
