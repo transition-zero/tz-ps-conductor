@@ -91,7 +91,17 @@ const HOVER_AS = new Map([
 	["link-arrows", "link-hits"],
 	["marker-counts", "markers"],
 	["bus-dot-labels", "bus-dots"],
+	["branch-selected", "branch-hits"],
+	["link-selected", "link-hits"],
+	["bus-selection", "buses"],
+	["markers-selected", "markers"],
 ]);
+const ON_TOP = [
+	"branch-selected",
+	"link-selected",
+	"bus-selection",
+	"markers-selected",
+];
 const INTERACTIVE = [
 	"bubbles",
 	"markers",
@@ -171,11 +181,9 @@ export function MapView({
 	const pointer = useRef<Point | null>(null);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const keep = [...selectedBuses(network, selection)].sort().join("\u0000");
 	const index = useMemo(
-		() =>
-			clusterIndex(network, new Set(keep === "" ? [] : keep.split("\u0000"))),
-		[network, keep],
+		() => clusterIndex(network, selectedBuses(network, selection)),
+		[network, selection],
 	);
 	const drawn = useMemo(
 		() => drawZoom(network, zoom, index, kindsOff, selection),
@@ -232,20 +240,23 @@ export function MapView({
 	):
 		| { bubble: MapGeoJSONFeature }
 		| { hit: NonNullable<ReturnType<typeof readHits>> }
+		| { merged: true }
 		| null => {
 		const ref = map.current;
 		if (ref === null) return null;
-		const [bubble] = ref.getLayer("bubbles")
-			? ref.queryRenderedFeatures(point, { layers: ["bubbles"] })
-			: [];
+		const query = (layers: string[]) => {
+			const present = layers.filter((id) => ref.getLayer(id));
+			return present.length === 0
+				? []
+				: ref.queryRenderedFeatures(point, { layers: present });
+		};
+		const top = readHits(network, drawn, query(ON_TOP));
+		if (top) return { hit: top };
+		const [bubble] = query(["bubbles"]);
 		if (bubble) return { bubble };
-		const hit = readHits(
-			network,
-			drawn,
-			ref.queryRenderedFeatures(point, {
-				layers: SELECTABLE.filter((id) => ref.getLayer(id)),
-			}),
-		);
+		if (readHits(network, drawn, query(["merged-hits"])))
+			return { merged: true };
+		const hit = readHits(network, drawn, query(SELECTABLE));
 		return hit ? { hit } : null;
 	};
 	const spotOf = (hit: {
@@ -293,7 +304,7 @@ export function MapView({
 		if (!(event instanceof MouseEvent) || rect === undefined) return null;
 		const at = { x: event.clientX, y: event.clientY };
 		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
-		if (picked === null) return null;
+		if (picked === null || "merged" in picked) return null;
 		if ("bubble" in picked)
 			return {
 				at,
@@ -417,6 +428,7 @@ export function MapView({
 									if (selected !== undefined) onSelect(undefined);
 									return;
 								}
+								if ("merged" in picked) return;
 								if ("bubble" in picked) {
 									zoomInto(picked.bubble);
 									return;

@@ -1,5 +1,8 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
-import type { ExpressionSpecification } from "maplibre-gl";
+import type {
+	ExpressionSpecification,
+	SymbolLayerSpecification,
+} from "maplibre-gl";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -41,6 +44,34 @@ export function MapLayers({
 }) {
 	const fill = (glyph: string, color: string) =>
 		`${glyph}|${color}|fill|${ink.halo}`;
+	const markerLayout: SymbolLayerSpecification["layout"] = {
+		"icon-image": [
+			"concat",
+			["get", "glyph"],
+			"|",
+			[
+				"coalesce",
+				["get", "color"],
+				[
+					"match",
+					["get", "glyph"],
+					"generator",
+					ink.generator,
+					"load",
+					ink.load,
+					["case", ["get", "outline"], ink.store, ink.storageUnit],
+				],
+			],
+			"|",
+			["case", ["get", "outline"], "outline", "fill"],
+			"|",
+			["case", SELECTED, ink.selected, ink.halo],
+		],
+		"icon-size": ["/", ["get", "size"], GLYPH_PX],
+		"icon-offset": ["get", "offset"],
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	};
 	return (
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
@@ -61,17 +92,6 @@ export function MapLayers({
 				/>
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
-				<Layer
-					id="branch-selection"
-					type="line"
-					filter={SELECTED}
-					paint={{
-						"line-color": ink.selected,
-						"line-opacity": 0.2,
-						"line-width": ["+", ["get", "width"], 2 * RING_PX],
-						"line-offset": ["get", "offset"],
-					}}
-				/>
 				<Layer
 					id="branch-lines"
 					type="line"
@@ -94,17 +114,6 @@ export function MapLayers({
 				/>
 			</Source>
 			<Source id="links" type="geojson" data={drawn.links} promoteId="name">
-				<Layer
-					id="link-selection"
-					type="line"
-					filter={SELECTED}
-					paint={{
-						"line-color": ink.selected,
-						"line-opacity": 0.2,
-						"line-width": ["+", ["get", "width"], 2 * RING_PX],
-						"line-offset": ["get", "offset"],
-					}}
-				/>
 				<Layer
 					id="link-lines"
 					type="line"
@@ -158,22 +167,6 @@ export function MapLayers({
 			</Source>
 			<Source id="buses" type="geojson" data={drawn.buses}>
 				<Layer
-					id="bus-selection"
-					type="circle"
-					filter={["all", ["get", "shown"], SELECTED]}
-					paint={{
-						"circle-radius": [
-							"case",
-							["get", "full"],
-							BUS_PX / 2 + RING_PX,
-							DOT_PX / 2 + RING_PX,
-						],
-						"circle-opacity": 0,
-						"circle-stroke-color": ink.selected,
-						"circle-stroke-width": 2,
-					}}
-				/>
-				<Layer
 					id="bus-dots"
 					type="circle"
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
@@ -226,38 +219,7 @@ export function MapLayers({
 				/>
 			</Source>
 			<Source id="markers" type="geojson" data={drawn.markers}>
-				<Layer
-					id="markers"
-					type="symbol"
-					layout={{
-						"icon-image": [
-							"concat",
-							["get", "glyph"],
-							"|",
-							[
-								"coalesce",
-								["get", "color"],
-								[
-									"match",
-									["get", "glyph"],
-									"generator",
-									ink.generator,
-									"load",
-									ink.load,
-									["case", ["get", "outline"], ink.store, ink.storageUnit],
-								],
-							],
-							"|",
-							["case", ["get", "outline"], "outline", "fill"],
-							"|",
-							["case", SELECTED, ink.selected, ink.halo],
-						],
-						"icon-size": ["/", ["get", "size"], GLYPH_PX],
-						"icon-offset": ["get", "offset"],
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
-				/>
+				<Layer id="markers" type="symbol" layout={markerLayout} />
 				<Layer
 					id="marker-counts"
 					type="symbol"
@@ -301,6 +263,78 @@ export function MapLayers({
 					paint={{ "text-color": ink.foreground }}
 				/>
 			</Source>
+			<Layer
+				source="branches"
+				id="branch-selection"
+				type="line"
+				filter={SELECTED}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": 0.2,
+					"line-width": ["+", ["get", "width"], 2 * RING_PX],
+					"line-offset": ["get", "offset"],
+				}}
+			/>
+			<Layer
+				id="branch-selected"
+				source="branches"
+				type="line"
+				filter={SELECTED}
+				layout={{ "line-cap": "round", "line-join": "round" }}
+				paint={{
+					"line-color": ink.selected,
+					"line-width": ["get", "width"],
+					"line-offset": ["get", "offset"],
+				}}
+			/>
+			<Layer
+				source="links"
+				id="link-selection"
+				type="line"
+				filter={SELECTED}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": 0.2,
+					"line-width": ["+", ["get", "width"], 2 * RING_PX],
+					"line-offset": ["get", "offset"],
+				}}
+			/>
+			<Layer
+				id="link-selected"
+				source="links"
+				type="line"
+				filter={SELECTED}
+				paint={{
+					"line-color": ink.selected,
+					"line-width": ["get", "width"],
+					"line-offset": ["get", "offset"],
+					"line-dasharray": [3, 2.5],
+				}}
+			/>
+			<Layer
+				source="buses"
+				id="bus-selection"
+				type="circle"
+				filter={["all", ["get", "shown"], SELECTED]}
+				paint={{
+					"circle-radius": [
+						"case",
+						["get", "full"],
+						BUS_PX / 2 + RING_PX,
+						DOT_PX / 2 + RING_PX,
+					],
+					"circle-opacity": 0,
+					"circle-stroke-color": ink.selected,
+					"circle-stroke-width": 2,
+				}}
+			/>
+			<Layer
+				id="markers-selected"
+				source="markers"
+				type="symbol"
+				filter={SELECTED}
+				layout={markerLayout}
+			/>
 		</>
 	);
 }

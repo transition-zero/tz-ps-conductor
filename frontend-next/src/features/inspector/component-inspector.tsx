@@ -8,7 +8,6 @@ import {
 	type FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +15,7 @@ import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
+import { useNetworkMap } from "@/features/map/use-network-map";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound } from "@/lib/errors";
@@ -40,6 +40,7 @@ type Row = {
 	label: string;
 	unit: string | null;
 	bool: boolean;
+	numeric: boolean;
 	value: unknown;
 	fallback: unknown;
 	group: ParameterGroup | null;
@@ -65,6 +66,7 @@ function rowsOf(fields: FieldDescription[], body: ComponentBody): Row[] {
 			label: field.display_name,
 			unit: field.unit,
 			bool: field.value_type === "bool",
+			numeric: field.value_type === "float" || field.value_type === "int",
 			value: body[field.name],
 			fallback: field.default,
 			group: field.group,
@@ -80,6 +82,7 @@ function rowsOf(fields: FieldDescription[], body: ComponentBody): Row[] {
 				label: key,
 				unit: null,
 				bool: typeof body[key] === "boolean",
+				numeric: typeof body[key] === "number",
 				value: body[key],
 				fallback: null,
 				group: null,
@@ -107,19 +110,17 @@ export function ComponentInspectorPanel({
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const network = useQuery({
-		...getGetNetworkQueryOptions(target.project, target.name),
-		enabled: target.version === undefined,
-	});
-	const version = target.version ?? network.data?.version_id ?? undefined;
+	const { network, map } = useNetworkMap(
+		target.project,
+		target.name,
+		target.version,
+	);
+	const version = map.data?.version_id;
 	const rows = useQuery({
-		...getListComponentsQueryOptions(
-			target.project,
-			target.name,
-			target.type,
-			version === undefined ? undefined : { version },
-		),
-		enabled: target.version !== undefined || network.data !== undefined,
+		...getListComponentsQueryOptions(target.project, target.name, target.type, {
+			version,
+		}),
+		enabled: version !== undefined,
 	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
@@ -155,11 +156,14 @@ export function ComponentInspectorPanel({
 		spores: t`SPORES`,
 		results: t`Results`,
 	};
-	const shown = (value: unknown) => {
+	const shown = (value: unknown, numeric: boolean) => {
 		if (!isSet(value)) return "";
 		if (typeof value === "number")
 			return i18n.number(value, { maximumSignificantDigits: 15 });
-		if (value === "Infinity" || value === "-Infinity" || value === "NaN")
+		if (
+			numeric &&
+			(value === "Infinity" || value === "-Infinity" || value === "NaN")
+		)
 			return i18n.number(Number(value));
 		if (typeof value === "object")
 			return t`Curve · ${plural(Object.keys(value as object).length, {
@@ -169,9 +173,13 @@ export function ComponentInspectorPanel({
 		return String(value);
 	};
 
-	if (isApiNotFound(rows.error) || isApiNotFound(network.error))
+	if (
+		isApiNotFound(rows.error) ||
+		isApiNotFound(network.error) ||
+		isApiNotFound(map.error)
+	)
 		throw notFound();
-	const error = rows.error ?? network.error ?? description.error;
+	const error = rows.error ?? network.error ?? map.error ?? description.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed =
 		body && description.data ? rowsOf(description.data.fields, body) : [];
@@ -186,6 +194,7 @@ export function ComponentInspectorPanel({
 				onRetry={() => {
 					if (rows.error) void rows.refetch();
 					if (network.error) void network.refetch();
+					if (map.error) void map.refetch();
 					if (description.error) void description.refetch();
 				}}
 			/>
@@ -323,7 +332,7 @@ export function ComponentInspectorField({
 	shown,
 }: {
 	row: Row;
-	shown: (value: unknown) => string;
+	shown: (value: unknown, numeric: boolean) => string;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -355,8 +364,10 @@ export function ComponentInspectorField({
 				<InputGroupInput
 					id={id}
 					readOnly
-					value={shown(row.value)}
-					placeholder={isSet(row.fallback) ? shown(row.fallback) : t`none`}
+					value={shown(row.value, row.numeric)}
+					placeholder={
+						isSet(row.fallback) ? shown(row.fallback, row.numeric) : t`none`
+					}
 				/>
 				{row.unit && (
 					<InputGroupAddon align="inline-end">
