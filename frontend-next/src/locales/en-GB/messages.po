@@ -2646,6 +2646,10 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/features/map/map-view.tsx
+msgid "This device can't draw the map"
+msgstr "This device can't draw the map"
+
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
@@ -2745,6 +2749,10 @@ msgstr "Try again"
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."
+
+#: src/features/map/map-view.tsx
+msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
+msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"

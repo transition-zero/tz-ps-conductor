@@ -17,12 +17,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
+	MAP_FONT,
 	MAX_ZOOM,
 	type MapKind,
 } from "@/features/map/constants";
@@ -48,6 +50,7 @@ import tzIcon from "@/features/shell/tz-icon.svg";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import {
 	LocateFixedIcon,
 	Maximize2Icon,
@@ -69,13 +72,13 @@ function readInk(): MapInk {
 		halo: value("card"),
 		muted: value("muted-foreground"),
 		border: value("border-strong"),
-		bus: value("color-type-node"),
-		link: value("color-type-link"),
-		transformer: value("color-type-transformer"),
-		generator: value("color-type-generator"),
-		load: value("color-type-load"),
-		storageUnit: value("color-type-storage-unit"),
-		store: value("color-type-store"),
+		bus: value("type-node"),
+		link: value("type-link"),
+		transformer: value("type-transformer"),
+		generator: value("type-generator"),
+		load: value("type-load"),
+		storageUnit: value("type-storage-unit"),
+		store: value("type-store"),
 	};
 }
 
@@ -140,6 +143,7 @@ export function MapView({
 		failed: false,
 	});
 	const [full, setFull] = useState(false);
+	const [noWebGL, setNoWebGL] = useState(false);
 	const section = useRef<HTMLElement | null>(null);
 	const trigger = useRef<HTMLButtonElement | null>(null);
 	const enterFull = () => {
@@ -158,9 +162,10 @@ export function MapView({
 	const pointer = useRef<Point | null>(null);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
+	const drawnZoom = index === null ? 0 : zoom;
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff),
-		[network, zoom, index, kindsOff],
+		() => drawZoom(network, drawnZoom, index, kindsOff),
+		[network, drawnZoom, index, kindsOff],
 	);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
@@ -214,6 +219,17 @@ export function MapView({
 	const bounds = network.bounds ?? undefined;
 	const unplotted = network.hidden;
 
+	if (noWebGL)
+		return (
+			<Empty className="pb-24">
+				<EmptyHeader>
+					<EmptyTitle>{t`This device can't draw the map`}</EmptyTitle>
+					<EmptyDescription>
+						{t`Turn on hardware acceleration in your browser's settings, then reload the page.`}
+					</EmptyDescription>
+				</EmptyHeader>
+			</Empty>
+		);
 	return (
 		<section
 			ref={section}
@@ -260,6 +276,11 @@ export function MapView({
 									: "light"
 							],
 						)
+					}
+					transformRequest={(url, type) =>
+						type === "Glyphs"
+							? { url: url.replace(`${MAP_FONT},`, "") }
+							: undefined
 					}
 					locale={{
 						"Map.Title": t`Map`,
@@ -326,7 +347,11 @@ export function MapView({
 						});
 					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-					onError={() => {
+					onError={(event) => {
+						if (event.error?.name === "GPUInitializationError") {
+							setNoWebGL(true);
+							return;
+						}
 						if (basemap.loaded || basemap.failed) return;
 						if (section.current?.contains(document.activeElement))
 							section.current.focus();
@@ -350,18 +375,20 @@ export function MapView({
 						container={section}
 					/>
 					<MapLegend network={network} container={section} />
-					<Button
+					<TooltipButton
 						ref={trigger}
 						variant="ghost"
 						size="icon-lg"
+						label={full ? t`Exit full view` : t`Full view`}
 						aria-label={t`Full view`}
-						title={full ? t`Exit full view` : t`Full view`}
+						side="bottom"
+						container={section}
 						aria-hidden={full || undefined}
 						tabIndex={full ? -1 : undefined}
 						onClick={full ? exitFull : enterFull}
 					>
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
-					</Button>
+					</TooltipButton>
 				</div>
 				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
 					<p role="status" className="sr-only">
@@ -397,35 +424,38 @@ export function MapView({
 					)}
 				</div>
 				<div className="absolute end-3 top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
-					<Button
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Zoom in`}
-						title={t`Zoom in`}
+						label={t`Zoom in`}
+						side="left"
+						container={section}
 						onClick={() => map.current?.zoomIn()}
 					>
 						<PlusIcon />
-					</Button>
-					<Button
+					</TooltipButton>
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Zoom out`}
-						title={t`Zoom out`}
+						label={t`Zoom out`}
+						side="left"
+						container={section}
 						onClick={() => map.current?.zoomOut()}
 					>
 						<MinusIcon />
-					</Button>
-					<Button
+					</TooltipButton>
+					<TooltipButton
 						variant="ghost"
 						size="icon"
-						aria-label={t`Fit to network`}
-						title={t`Fit to network`}
+						label={t`Fit to network`}
+						side="left"
+						container={section}
 						onClick={() =>
 							bounds && map.current?.fitBounds(bounds, fitOptions())
 						}
 					>
 						<LocateFixedIcon />
-					</Button>
+					</TooltipButton>
 				</div>
 			</div>
 		</section>
@@ -469,10 +499,17 @@ function MapViewBar({
 				</span>
 				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
 			</div>
-			<Button variant="ghost" title={t`Exit full view (Esc)`} onClick={onExit}>
+			<TooltipButton
+				variant="ghost"
+				label={t`Exit full view (Esc)`}
+				aria-label={undefined}
+				side="bottom"
+				container={container}
+				onClick={onExit}
+			>
 				<Minimize2Icon />
 				{t`Exit full view`}
-			</Button>
+			</TooltipButton>
 		</div>
 	);
 }

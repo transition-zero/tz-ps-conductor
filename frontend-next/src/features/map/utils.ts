@@ -18,7 +18,10 @@ import {
 	CLUSTER_MAX_ZOOM,
 	CLUSTER_RADIUS_PX,
 	FULL_SPACING_PX,
+	GLYPH_HALO,
 	GLYPH_PX,
+	MAP_FONT,
+	MAP_FONT_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
 	type MapKind,
@@ -511,7 +514,7 @@ type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
 export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
-	if (network.buses <= SMALL_NETWORK_BUSES) return null;
+	if (network.buses + network.hidden <= SMALL_NETWORK_BUSES) return null;
 	return new Supercluster<SpotPoint, Gathered>({
 		radius: CLUSTER_RADIUS_PX,
 		maxZoom: CLUSTER_MAX_ZOOM,
@@ -555,7 +558,6 @@ export function drawZoom(
 	drawings += 1;
 	const drawing = drawings;
 
-	// 1. Bubbles, and the bubble each gathered spot is drawn in
 	const gathered = new Map<string, End>();
 	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
 	let maxMw = 0;
@@ -597,7 +599,6 @@ export function drawZoom(
 		);
 	}
 
-	// 2. Lone spots, in full when nothing else is within FULL_SPACING_PX on screen
 	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
 	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
 	const pixels = (at: Position): Position => {
@@ -620,7 +621,6 @@ export function drawZoom(
 			.map((spot) => spot.id),
 	);
 
-	// 3. Branches between lone spots as themselves; the rest merged between their ends
 	const endOf = (spot: Spot): End =>
 		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
 	const lines: Feature<
@@ -820,8 +820,17 @@ export function holds(
 	);
 }
 
+export function haloFor(pixel: Uint8ClampedArray) {
+	const [r = 0, g = 0, b = 0] = [...pixel.subarray(0, 3)].map((channel) => {
+		const c = channel / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	return luminance > GLYPH_HALO.switchAt ? GLYPH_HALO.dark : GLYPH_HALO.light;
+}
+
 export function drawGlyph(id: string) {
-	const [glyph = "", color = "", mode, halo = ""] = id.split("|");
+	const [glyph = "", color = "", mode] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
@@ -831,6 +840,10 @@ export function drawGlyph(id: string) {
 	canvas.height = box * ratio;
 	const context = canvas.getContext("2d");
 	if (context === null) return null;
+	context.fillStyle = color;
+	context.fillRect(0, 0, 1, 1);
+	const halo = haloFor(context.getImageData(0, 0, 1, 1).data);
+	context.clearRect(0, 0, 1, 1);
 	context.scale(ratio, ratio);
 	context.translate(3, 3);
 	context.scale(GLYPH_PX / 12, GLYPH_PX / 12);
@@ -864,6 +877,7 @@ export function quietBasemap(
 ): StyleSpecification {
 	return {
 		...style,
+		"font-faces": { ...style["font-faces"], [MAP_FONT]: MAP_FONT_FACES },
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {
 			const from = "source-layer" in layer ? layer["source-layer"] : undefined;
 			if (layer.type === "background")
