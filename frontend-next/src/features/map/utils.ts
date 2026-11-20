@@ -206,11 +206,6 @@ type BusDetail = {
 	mix: Map<string, number>;
 };
 
-function addMix(sum: Map<string, number>, more: Map<string, number>) {
-	for (const [carrier, mw] of more)
-		sum.set(carrier, (sum.get(carrier) ?? 0) + mw);
-}
-
 export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	const spots = new Map<string, Spot>();
 	const spotOf = new Map<string, Spot>();
@@ -610,7 +605,7 @@ export function drawZoom(
 	>;
 	const merged = new Map<
 		string,
-		{ ends: [End, End]; branches: Set<string>; capacity: number; by: Tally }
+		{ ends: [End, End]; branches: Set<string>; by: Tally }
 	>();
 	for (const branch of network.branches) {
 		const real: Leg[] = [];
@@ -627,7 +622,6 @@ export function drawZoom(
 			const line = merged.get(key) ?? {
 				ends,
 				branches: new Set<string>(),
-				capacity: 0,
 				by: {
 					lines: { count: 0, capacity: 0 },
 					transformers: { count: 0, capacity: 0 },
@@ -638,7 +632,6 @@ export function drawZoom(
 			if (!line.branches.has(id)) {
 				const capacity = Math.max(0, branch.capacity);
 				const tally = line.by[`${branch.type}s`];
-				line.capacity += capacity;
 				tally.count += 1;
 				tally.capacity += capacity;
 			}
@@ -699,10 +692,12 @@ export function drawZoom(
 			);
 	}
 
+	const total = (by: Tally) =>
+		by.lines.capacity + by.transformers.capacity + by.links.capacity;
 	let maxMerged = 0;
-	for (const { capacity } of merged.values())
-		maxMerged = Math.max(maxMerged, capacity);
-	const mergedLines = [...merged.values()].map(({ ends, capacity, by }) =>
+	for (const { by } of merged.values())
+		maxMerged = Math.max(maxMerged, total(by));
+	const mergedLines = [...merged.values()].map(({ ends, by }) =>
 		feature(
 			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
 			{
@@ -716,7 +711,7 @@ export function drawZoom(
 				width:
 					maxMerged > 0
 						? MERGED_PX.min +
-							(MERGED_PX.max - MERGED_PX.min) * Math.sqrt(capacity / maxMerged)
+							(MERGED_PX.max - MERGED_PX.min) * Math.sqrt(total(by) / maxMerged)
 						: MERGED_PX.min,
 			},
 		),
@@ -755,10 +750,9 @@ export function bubbleMix(
 ) {
 	const mix = new Map<string, number>();
 	for (const leaf of index?.getLeaves(id, Number.POSITIVE_INFINITY) ?? [])
-		for (const name of network.spotById.get(leaf.properties.id)?.names ?? []) {
-			const detail = network.details.get(name);
-			if (detail) addMix(mix, detail.mix);
-		}
+		for (const name of network.spotById.get(leaf.properties.id)?.names ?? [])
+			for (const [carrier, mw] of network.details.get(name)?.mix ?? [])
+				mix.set(carrier, (mix.get(carrier) ?? 0) + mw);
 	return mix;
 }
 
