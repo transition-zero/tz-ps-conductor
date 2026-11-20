@@ -8,10 +8,13 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { useInspector } from "@/features/inspector/use-inspector";
+import { HOVER_OPACITY } from "@/features/map/constants";
 import {
 	click,
 	type DrawnFeature,
@@ -231,6 +234,50 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	});
 });
 
+test("a field held as a time series shows a Time series badge in place of its static value", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: { buses: { v_nom: { North: 8760 } } },
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+	expect(panel.queryByRole("textbox", { name: /Nominal voltage/ })).toBeNull();
+	expect(panel.queryByDisplayValue("380")).toBeNull();
+});
+
+test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
+	// Arrange
+	await openMap();
+	const zoom = () =>
+		screen.getByRole("button", { name: "Zoom in", hidden: true }).parentElement
+			?.parentElement;
+	const closed = zoom()?.className;
+
+	// Act
+	click("buses", named("buses", "North"));
+	await inspector("North");
+
+	// Assert
+	expect(closed).not.toContain("@max-sm:hidden");
+	expect(zoom()).toHaveClass("@max-sm:hidden");
+	expect(
+		screen
+			.getByRole("complementary", { name: "North" })
+			.closest("[class*='@max-sm:w-auto']"),
+	).not.toBeNull();
+});
+
 test("every field is read-only and there is no Delete", async () => {
 	// Arrange
 	await openMap();
@@ -345,7 +392,7 @@ test("Back restores the previous selection, and the inspector follows it", async
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 });
 
-test("a link to a selection draws it selected, and leaving the map closes the inspector for good", async () => {
+test("a link to a selection draws it selected, and leaving the map closes the inspector until the map is back", async () => {
 	// Arrange
 	const { router } = await openMap(`${NETWORK}/map?selected=lines/n-c`);
 
@@ -372,6 +419,12 @@ test("a link to a selection draws it selected, and leaving the map closes the in
 		screen.getByRole("button", { name: "Zoom in" }).parentElement
 			?.parentElement,
 	).toHaveClass("end-3");
+
+	// Act
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
 });
 
 test("a selected generator draws its marker selected, not its bus", async () => {
@@ -695,7 +748,7 @@ test("right-clicking the empty map opens no menu", async () => {
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
-test("clicking buses at one spot lists them, and choosing one opens its inspector", async () => {
+test("clicking buses at one spot lists them, and each opens a submenu of that bus's actions", async () => {
 	// Arrange
 	const { router } = await openMap();
 
@@ -705,10 +758,68 @@ test("clicking buses at one spot lists them, and choosing one opens its inspecto
 	expect(within(menu).getByText("2 buses")).toBeVisible();
 	expect(items(menu)).toEqual(["Twin A", "Twin B"]);
 	await userEvent.click(within(menu).getByRole("menuitem", { name: "Twin B" }));
+	const actions = await waitFor(() => {
+		const [, sub] = screen.getAllByRole("menu");
+		if (sub === undefined) throw new Error("no submenu");
+		return sub;
+	});
+	expect(items(actions)).toEqual([
+		"Open in inspector",
+		"Select bus",
+		"Show in table",
+		"Open row in Components",
+	]);
+	await userEvent.click(
+		within(actions).getByRole("menuitem", { name: "Open in inspector" }),
+	);
 
 	// Assert
 	expect(await inspector("Twin B")).toBeVisible();
 	expect(router.state.location.search).toEqual({ selected: "buses/Twin B" });
+});
+
+test("a tap on a bus at a shared spot opens its submenu", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "Twin A"));
+	const menu = await screen.findByRole("menu");
+
+	// Act
+	await userEvent.pointer({
+		keys: "[TouchA]",
+		target: within(menu).getByRole("menuitem", { name: "Twin A" }),
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Open in inspector" }),
+	).toBeVisible();
+});
+
+test("a bus's submenu at a shared spot opens from the keyboard, and Select bus selects only", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "Twin A"));
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menu).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
+	const select = await screen.findByRole("menuitem", { name: "Select bus" });
+	await waitFor(() =>
+		expect(
+			screen.getByRole("menuitem", { name: "Open in inspector" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	expect(select).toHaveFocus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ selected: "buses/Twin B" }),
+	);
+	expect(screen.queryByRole("complementary", { name: "Twin B" })).toBeNull();
 });
 
 test("right-clicking buses at one spot lists them too", async () => {
@@ -736,9 +847,50 @@ test("the menu opens inside Full view", async () => {
 	).toContainElement(await screen.findByRole("menu"));
 });
 
-test("clicking the drawn selection with no inspector open opens it, keeping the selection", async () => {
+test("loading a link to a selection opens its inspector once the map has loaded", async () => {
 	// Arrange
 	const { router } = await openMap(`${NETWORK}/map?selected=buses/North`);
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+
+	// Act
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
+	expect(named("buses", "North")?.properties.selected).toBe(true);
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	expect(router.history.length).toBe(1);
+});
+
+test("a tiles Retry does not open an inspector the user left closed", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/map?selected=buses/North`);
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+	act(() => fireMapEvent("onLoad", {}));
+	const panel = await inspector("North");
+	await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
+});
+
+test("clicking the drawn selection with no inspector open opens it, keeping the selection", async () => {
+	// Arrange
+	const { router } = await openMap();
+	rightClick("buses", named("buses", "North"));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
+	);
+	const entries = router.history.length;
 
 	// Act
 	click("buses", named("buses", "North"));
@@ -746,7 +898,7 @@ test("clicking the drawn selection with no inspector open opens it, keeping the 
 	// Assert
 	expect(await inspector("North")).toBeVisible();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
-	expect(router.history.length).toBe(1);
+	expect(router.history.length).toBe(entries);
 });
 
 test("when the network moves on, an open inspector reads the new version, and says when its component has gone", async () => {
@@ -1522,7 +1674,7 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	const [bubble] = features("bubbles");
 	const marker = features("markers").find((f) => f.properties.selected);
 	const stack: [string, DrawnFeature | undefined][] = [
-		["markers-selected", marker],
+		["markers-kept", marker],
 		["bubbles", bubble],
 	];
 
@@ -1535,6 +1687,144 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 	expect(screen.getByRole("tooltip")).toHaveTextContent("g");
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 	expect(await inspector("g")).toBeVisible();
+});
+
+test("hovering a line, a link or a bus draws it in the selection layers, lighter than a selection", async () => {
+	// Arrange
+	await openMap();
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			filter: unknown;
+			paint: Record<string, unknown>;
+		};
+
+	// Act
+	await hoverStack([["branch-hits", named("branches", "n-c")]]);
+	const line = layer("branch-selected").filter;
+	await hoverStack([["link-hits", features("links")[0]]]);
+	const link = layer("link-selected").filter;
+	await hoverStack([["buses", named("buses", "North")]]);
+	const bus = layer("bus-selection").filter;
+	await hoverStack([]);
+
+	// Assert
+	expect(line).toEqual([
+		"any",
+		["get", "selected"],
+		["all", ["==", ["get", "name"], "n-c"], ["==", ["get", "type"], "line"]],
+	]);
+	expect(link).toEqual([
+		"any",
+		["get", "selected"],
+		["all", ["==", ["get", "name"], features("links")[0]?.properties.name]],
+	]);
+	expect(bus).toEqual([
+		"all",
+		["get", "shown"],
+		["any", ["get", "selected"], ["all", ["==", ["get", "name"], "North"]]],
+	]);
+	expect(layer("branch-selected").filter).toEqual([
+		"any",
+		["get", "selected"],
+		false,
+	]);
+	expect(layer("branch-selected").paint["line-opacity"]).toEqual([
+		"*",
+		["case", ["get", "selected"], 1, HOVER_OPACITY],
+		["get", "fade"],
+	]);
+});
+
+test("hovering a bubble rings it in the selection colour", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	serveMap(networkMap({ buses: DENSE_BUSES }));
+	await openMap(`${NETWORK}/map`);
+	const [bubble] = features("bubbles");
+	const stroke = () =>
+		(mapDouble.layers.get("bubbles") as { paint: Record<string, unknown> })
+			.paint["circle-stroke-color"] as unknown[];
+
+	// Act
+	await hoverStack([["bubbles", bubble]]);
+
+	// Assert
+	expect(stroke()[1]).toEqual([
+		"all",
+		["==", ["get", "id"], bubble?.properties.id],
+	]);
+
+	// Act
+	await hoverStack([]);
+
+	// Assert
+	expect(stroke()[1]).toBe(false);
+});
+
+test("the selection and its kept buses are drawn above the bubbles and their counts", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	serveMap(
+		networkMap({
+			buses: DENSE_BUSES,
+			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
+		}),
+	);
+	await openMap(`${NETWORK}/map?selected=generators/g`);
+
+	// Act
+	const order = [...mapDouble.layers.keys()];
+
+	// Assert
+	const top = Math.max(
+		order.indexOf("bubbles"),
+		order.indexOf("bubble-counts"),
+	);
+	const above = [
+		"branch-selection",
+		"branch-selected",
+		"link-selection",
+		"link-selected",
+		"transformer-symbols-selected",
+		"link-arrows-selected",
+		"bus-dots-kept",
+		"bus-dot-labels-kept",
+		"bus-kept",
+		"bus-selection",
+		"markers-kept",
+		"marker-counts-kept",
+		"marker-ring",
+	];
+	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
+	expect(
+		features("markers").find((f) => f.properties.selected)?.properties.kept,
+	).toBe(true);
+});
+
+test("a click on a kept bus where it overlaps a bubble picks the bus", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	serveMap(
+		networkMap({
+			buses: DENSE_BUSES,
+			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
+		}),
+	);
+	await openMap(`${NETWORK}/map?selected=generators/g`);
+	const [bubble] = features("bubbles");
+	const bus = features("buses").find((f) => f.properties.kept);
+	const stack: [string, DrawnFeature | undefined][] = [
+		["bus-kept", bus],
+		["bubbles", bubble],
+	];
+
+	// Act
+	underAll(stack);
+	clickAt();
+
+	// Assert
+	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
+	expect(await inspector("b055")).toBeVisible();
 });
 
 test("hover and click agree that a selected line's halo above a bubble wins", async () => {
@@ -1674,4 +1964,131 @@ test("an inspector's rows at a fixed version never go stale and are never droppe
 	});
 	expect(rows?.options).toHaveProperty("staleTime", "static");
 	expect(rows?.options).toHaveProperty("gcTime", Number.POSITIVE_INFINITY);
+});
+
+test("the inspector takes focus when it opens, not when the selection moves", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = await inspector("North");
+	await waitFor(() => expect(panel).toHaveFocus());
+	const map = screen.getByRole("region", { name: "Network map" });
+	act(() => map.focus());
+
+	// Act
+	click("branch-lines", named("branches", "n-c"));
+	await inspector("n-c");
+
+	// Assert
+	expect(map).toHaveFocus();
+});
+
+test("a year reads without a thousands separator", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [
+				field("build_year", {
+					display_name: "Build year",
+					unit: "year",
+					value_type: "int",
+				}),
+			],
+			display: { glyph: "node", rank: 0, visibility: "always" },
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler(() => ({
+			version_id: "v2",
+			items: [{ component_type: "Bus", name: "North", build_year: 2030 }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(await panel.findByRole("textbox", { name: /Build year/ })).toHaveValue(
+		"2030",
+	);
+});
+
+test("a version the warehouse no longer holds leaves the current map in place, with Try again in the panel", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/version-not-found",
+					title: "Version not found",
+					status: 404,
+				},
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			within(await inspector("North")).getByRole("button", {
+				name: "Try again",
+			}),
+		).toBeVisible(),
+	);
+	expect(
+		screen.queryByRole("heading", { name: "Page not found" }),
+	).not.toBeInTheDocument();
+});
+
+test("a refresh that leaves nothing to draw closes the inspector", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return version === "v3"
+				? { ...networkMap({ buses: [] }), version_id: "v3" }
+				: { ...SMALL, version_id: "v2" };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	await inspector("North");
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("This network has no buses")).toBeVisible();
+	expect(useInspector.getState().target).toBeNull();
 });

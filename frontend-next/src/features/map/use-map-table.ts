@@ -1,7 +1,13 @@
 import { create } from "zustand";
 import type { DataGridHandle } from "@/components/data-grid";
+import { useInspector } from "@/features/inspector/use-inspector";
 import type { MapType } from "@/features/map/constants";
-import { parseSelected, type Selection } from "@/features/map/utils";
+import {
+	followSelection,
+	parseSelected,
+	type Selection,
+	validateMapSearch,
+} from "@/features/map/utils";
 
 type MapTableState = {
 	type: MapType;
@@ -45,3 +51,25 @@ export function revealSelection(selected: string | undefined, at: string) {
 		useMapTable.setState({ reveal: null });
 	else useMapTable.setState({ type: next.type, reveal: { ...next, at } });
 }
+
+export const inspectorRoute = {
+	validateSearch: validateMapSearch,
+	onEnter: ({
+		params,
+		search,
+	}: {
+		params: { project: string; name: string; version?: string };
+		search: { selected?: string };
+	}) => enterSelection(search.selected, tableAt(params)),
+	onStay: ({
+		params,
+		search,
+	}: {
+		params: { project: string; name: string; version?: string };
+		search: { selected?: string };
+	}) => {
+		followSelection(params, search.selected);
+		revealSelection(search.selected, tableAt(params));
+	},
+	onLeave: () => useInspector.getState().close(),
+};

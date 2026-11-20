@@ -667,18 +667,21 @@ test("a tab chosen after a selection stays until the selection changes", async (
 	expect(tab(/^Generators/)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("choosing one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
+test("Select bus on one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
 	// Arrange
 	server.use(getGetNetworkMapMockHandler(TWINS));
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 	click("buses", named("buses", "Twin A"));
-
-	// Act
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Twin B",
 		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Select bus" }),
 	);
 
 	// Assert
@@ -776,21 +779,22 @@ test("a load clicked again after switching tabs by hand scrolls the Loads tab, n
 	// Arrange
 	await openSplit();
 	await row("Buses", "Capital");
-	const marker = (
-		mapDouble.sources.get("markers") as unknown as {
-			data: { features: DrawnFeature[] };
-		}
-	).data.features.find(
-		(f) => f.properties.bus === "Capital" && f.properties.type === "load",
-	);
-	click("markers", marker);
+	const marker = () =>
+		(
+			mapDouble.sources.get("markers") as unknown as {
+				data: { features: DrawnFeature[] };
+			}
+		).data.features.find(
+			(f) => f.properties.bus === "Capital" && f.properties.type === "load",
+		);
+	click("markers", marker());
 	await row("Loads", "Capital");
 	await userEvent.click(tab(/^Buses/));
 	await row("Buses", "Capital");
 	const scrolled = watchScroll();
 
 	// Act
-	click("markers", marker);
+	click("markers", marker());
 
 	// Assert
 	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
@@ -1031,7 +1035,7 @@ test("a faded selected marker and its kept bus are each drawn once", async () =>
 	expect(fadeOf("buses", "North")).toBeLessThan(1);
 	expect(marker?.properties.fade).toBeLessThan(1);
 	expect(drawsOf("markers", marker)).toEqual({
-		"icon-opacity": ["markers-selected"],
+		"icon-opacity": ["markers-kept"],
 	});
 	for (const ids of Object.values(drawsOf("buses", north)))
 		expect(ids).toHaveLength(1);

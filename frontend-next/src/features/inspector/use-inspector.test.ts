@@ -4,14 +4,12 @@ import {
 	useInspector,
 } from "@/features/inspector/use-inspector";
 
-function target(component: string): InspectorTarget {
+function target(name: string): InspectorTarget {
 	const element = document.createElement("div");
 	return {
 		project: "p",
-		name: "n",
+		name,
 		version: "v",
-		type: "buses",
-		component,
 		container: element,
 		returnFocus: element,
 		onClose: () => {},

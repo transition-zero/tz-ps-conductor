@@ -13,6 +13,7 @@ import type { PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { TooltipButton } from "@/components/tooltip-button";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
@@ -21,6 +22,7 @@ import {
 	BUBBLE_ZOOM_STEPS,
 	DIM,
 	FIT_MAX_ZOOM,
+	MAP_FONT,
 	MAP_MIN_PX,
 	MAP_TYPES,
 	MAX_ZOOM,
@@ -69,6 +71,7 @@ import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import {
 	LocateFixedIcon,
 	Maximize2Icon,
@@ -96,13 +99,13 @@ function readInk(): MapInk {
 		halo: value("card"),
 		muted: value("muted-foreground"),
 		border: value("border-strong"),
-		bus: value("color-type-node"),
-		link: value("color-type-link"),
-		transformer: value("color-type-transformer"),
-		generator: value("color-type-generator"),
-		load: value("color-type-load"),
-		storageUnit: value("color-type-storage-unit"),
-		store: value("color-type-store"),
+		bus: value("type-node"),
+		link: value("type-link"),
+		transformer: value("type-transformer"),
+		generator: value("type-generator"),
+		load: value("type-load"),
+		storageUnit: value("type-storage-unit"),
+		store: value("type-store"),
 		selected: value("ring"),
 	};
 }
@@ -127,18 +130,28 @@ const HOVER_AS = new Map([
 	["branch-selected", "branch-hits"],
 	["link-selection", "link-hits"],
 	["link-selected", "link-hits"],
+	["transformer-symbols-selected", "branch-hits"],
+	["link-arrows-selected", "link-hits"],
+	["bus-dots-kept", "bus-dots"],
+	["bus-dot-labels-kept", "bus-dots"],
 	["bus-kept", "buses"],
 	["bus-selection", "buses"],
-	["markers-selected", "markers"],
+	["markers-kept", "markers"],
+	["marker-counts-kept", "markers"],
 ]);
 const ABOVE_BUBBLES = new Set([
 	"branch-selection",
+	"branch-selected",
 	"link-selection",
+	"link-selected",
+	"transformer-symbols-selected",
+	"link-arrows-selected",
+	"bus-dots-kept",
+	"bus-dot-labels-kept",
 	"bus-kept",
 	"bus-selection",
-	"markers-selected",
-	"branch-selected",
-	"link-selected",
+	"markers-kept",
+	"marker-counts-kept",
 ]);
 const INTERACTIVE = [
 	"bubbles",
@@ -174,7 +187,6 @@ function topHit(hits: Hit[]) {
 }
 
 function readHits(
-	network: ReturnType<typeof drawNetwork>,
 	drawn: ReturnType<typeof drawZoom>,
 	features: MapGeoJSONFeature[],
 	staleBubbles = false,
@@ -190,7 +202,7 @@ function readHits(
 		.filter(
 			(hit) =>
 				(staleBubbles && hit.layer === "bubbles") ||
-				holds(network, drawn, hit.layer, hit.properties),
+				holds(drawn, hit.layer, hit.properties),
 		);
 	const bubble = hits.find(({ layer }) => layer === "bubbles");
 	return bubble
@@ -223,6 +235,7 @@ export function MapView({
 		failed: false,
 	});
 	const [full, setFull] = useState(false);
+	const [noWebGL, setNoWebGL] = useState(false);
 	const section = useRef<HTMLElement | null>(null);
 	const trigger = useRef<HTMLButtonElement | null>(null);
 	const enterFull = () => {
@@ -247,6 +260,7 @@ export function MapView({
 		[network, selection],
 	);
 	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
+	const drawnZoom = index === null ? 0 : zoom;
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
 	const [chosen, setChosen] = useState<{
@@ -299,8 +313,8 @@ export function MapView({
 	);
 	const fade = filterFade ?? tabFade;
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, kindsOff, selection, fade, keep),
-		[network, zoom, index, kindsOff, selection, fade, keep],
+		() => drawZoom(network, drawnZoom, index, kindsOff, selection, fade, keep),
+		[network, drawnZoom, index, kindsOff, selection, fade, keep],
 	);
 	const openInspector = useInspector((state) => state.open);
 	const [menu, setMenu] = useState<{
@@ -310,8 +324,17 @@ export function MapView({
 	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	const pane = useRef<HTMLDivElement | null>(null);
+	const attachPane = useCallback((element: HTMLDivElement | null) => {
+		pane.current = element;
+		if (element === null) return;
+		return () => {
+			pane.current = null;
+			const { target, close } = useInspector.getState();
+			if (target?.container === element) close();
+		};
+	}, []);
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
-		const hit = readHits(network, drawn, features);
+		const hit = readHits(drawn, features);
 		setHover(
 			hit === undefined
 				? null
@@ -370,7 +393,6 @@ export function MapView({
 			present.length === 0
 				? undefined
 				: readHits(
-						network,
 						drawn,
 						ref.queryRenderedFeatures(point, { layers: present }),
 						true,
@@ -410,8 +432,6 @@ export function MapView({
 				name,
 				version,
 				pinned,
-				type: next.type,
-				component: next.name,
 				container: pane.current,
 				returnFocus: section.current ?? pane.current,
 				onClose: () => {
@@ -524,6 +544,17 @@ export function MapView({
 	const bounds = network.bounds ?? undefined;
 	const unplotted = network.hidden;
 
+	if (noWebGL)
+		return (
+			<Empty className="pb-24">
+				<EmptyHeader>
+					<EmptyTitle>{t`This device can't draw the map`}</EmptyTitle>
+					<EmptyDescription>
+						{t`Turn on hardware acceleration in your browser's settings, then reload the page.`}
+					</EmptyDescription>
+				</EmptyHeader>
+			</Empty>
+		);
 	return (
 		<section
 			ref={section}
@@ -569,7 +600,7 @@ export function MapView({
 				}}
 			>
 				<ResizablePanel id="map-pane" minSize={MAP_MIN_PX} className="flex">
-					<div ref={pane} className="@container relative flex-1">
+					<div ref={attachPane} className="@container relative flex-1">
 						<ContextMenu
 							open={menu.open}
 							onOpenChange={(open, details) => {
@@ -606,6 +637,11 @@ export function MapView({
 													: "light"
 											],
 										)
+									}
+									transformRequest={(url, type) =>
+										type === "Glyphs"
+											? { url: url.replace(`${MAP_FONT},`, "") }
+											: undefined
 									}
 									locale={{
 										"Map.Title": t`Map`,
@@ -676,10 +712,8 @@ export function MapView({
 										}
 										const spot = spotOf(picked.hit);
 										if (spot && spot.names.length > 1) {
-											setMenu({
-												open: true,
-												target: menuAt(event.originalEvent),
-											});
+											const target = menuAt(event.originalEvent);
+											if (target) setMenu({ open: true, target });
 											return;
 										}
 										const next = selectionOf(
@@ -692,18 +726,24 @@ export function MapView({
 											pick(next);
 											return;
 										}
-										const open = useInspector.getState().target;
 										const inspected =
-											open?.project === project &&
-											open.name === name &&
-											open.type === next.type &&
-											open.component === next.name;
+											useInspector.getState().target?.container ===
+											pane.current;
 										if (`${next.type}/${next.name}` === selected && inspected)
 											onSelect(undefined);
 										else inspect(next);
 									}}
-									onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-									onError={() => {
+									onLoad={() => {
+										const linked = parseSelected(selected);
+										if (basemap.attempt === 0 && !basemap.loaded && linked)
+											inspect(linked);
+										setBasemap((was) => ({ ...was, loaded: true }));
+									}}
+									onError={(event) => {
+										if (event.error?.name === "GPUInitializationError") {
+											setNoWebGL(true);
+											return;
+										}
 										if (basemap.loaded || basemap.failed) return;
 										if (section.current?.contains(document.activeElement))
 											section.current.focus();
@@ -711,7 +751,7 @@ export function MapView({
 									}}
 								>
 									<AttributionControl position="bottom-left" compact />
-									<MapLayers drawn={drawn} ink={readInk()} />
+									<MapLayers drawn={drawn} ink={readInk()} hovered={live} />
 								</MapLibre>
 							</ContextMenuTrigger>
 							<MapMenu
@@ -732,10 +772,10 @@ export function MapView({
 									setFilter(bus);
 									useMapLayout.setState({ split: true });
 								}}
-								onPick={split ? pick : inspect}
 								onSelect={(next) => {
 									useInspector.getState().close();
-									onSelect(`${next.type}/${next.name}`);
+									if (split) pick(next);
+									else onSelect(`${next.type}/${next.name}`);
 								}}
 							/>
 						</ContextMenu>
@@ -776,18 +816,20 @@ export function MapView({
 									container={section}
 								/>
 								<MapLegend network={network} container={section} />
-								<Button
+								<TooltipButton
 									ref={trigger}
 									variant="ghost"
 									size="icon-lg"
+									label={full ? t`Exit full view` : t`Full view`}
 									aria-label={t`Full view`}
-									title={full ? t`Exit full view` : t`Full view`}
+									side="bottom"
+									container={section}
 									aria-hidden={full || undefined}
 									tabIndex={full ? -1 : undefined}
 									onClick={full ? exitFull : enterFull}
 								>
 									{full ? <Minimize2Icon /> : <Maximize2Icon />}
-								</Button>
+								</TooltipButton>
 							</div>
 						</div>
 						<div
@@ -844,40 +886,43 @@ export function MapView({
 							className={cn(
 								"pointer-events-none absolute top-3 z-10 flex items-start gap-2 transition-all ease-out-quint motion-reduce:transition-none",
 								inspecting
-									? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30"
+									? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30 @max-sm:hidden"
 									: "end-3 duration-400",
 							)}
 						>
 							<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
-								<Button
+								<TooltipButton
 									variant="ghost"
 									size="icon"
-									aria-label={t`Zoom in`}
-									title={t`Zoom in`}
+									label={t`Zoom in`}
+									side="left"
+									container={section}
 									onClick={() => map.current?.zoomIn()}
 								>
 									<PlusIcon />
-								</Button>
-								<Button
+								</TooltipButton>
+								<TooltipButton
 									variant="ghost"
 									size="icon"
-									aria-label={t`Zoom out`}
-									title={t`Zoom out`}
+									label={t`Zoom out`}
+									side="left"
+									container={section}
 									onClick={() => map.current?.zoomOut()}
 								>
 									<MinusIcon />
-								</Button>
-								<Button
+								</TooltipButton>
+								<TooltipButton
 									variant="ghost"
 									size="icon"
-									aria-label={t`Fit to network`}
-									title={t`Fit to network`}
+									label={t`Fit to network`}
+									side="left"
+									container={section}
 									onClick={() =>
 										bounds && map.current?.fitBounds(bounds, fitOptions())
 									}
 								>
 									<LocateFixedIcon />
-								</Button>
+								</TooltipButton>
 							</div>
 						</div>
 					</div>
@@ -950,10 +995,17 @@ function MapViewBar({
 				</span>
 				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
 			</div>
-			<Button variant="ghost" title={t`Exit full view (Esc)`} onClick={onExit}>
+			<TooltipButton
+				variant="ghost"
+				label={t`Exit full view (Esc)`}
+				aria-label={undefined}
+				side="bottom"
+				container={container}
+				onClick={onExit}
+			>
 				<Minimize2Icon />
 				{t`Exit full view`}
-			</Button>
+			</TooltipButton>
 		</div>
 	);
 }

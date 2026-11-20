@@ -5,12 +5,14 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import type { ResourceType } from "maplibre-gl";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
+	MAP_FONT,
 	MAX_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
@@ -323,6 +325,26 @@ test("a basemap that fails to load leaves the network on a plain background with
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
 
+test("a device without WebGL2 says it can't draw the map, with no Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const error = Object.assign(new Error("WebGL2 is required"), {
+		name: "GPUInitializationError",
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByText("This device can't draw the map")).toBeVisible();
+	expect(screen.getByText(/hardware acceleration/)).toBeVisible();
+	expect(screen.queryByTestId("map")).toBeNull();
+	expect(screen.queryByText("Map tiles didn't load")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 test("Retry mounts the basemap again", async () => {
 	// Arrange
 	serveMap(AURELIA);
@@ -380,6 +402,27 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	expect(mapDouble.mounts).toBe(mounts);
 });
 
+test("the map's icon buttons name themselves in a tooltip, inside Full view too", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+
+	// Act
+	await userEvent.hover(
+		within(dialog).getByRole("button", { name: "Zoom in" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByText("Zoom in")).toBeVisible();
+	expect(
+		within(dialog).getByRole("button", { name: "Zoom in" }),
+	).not.toHaveAttribute("title");
+});
+
 test("the map names its own controls through the app's translations", async () => {
 	// Arrange
 	serveMap(AURELIA);
@@ -411,13 +454,38 @@ test("the plain background drawn after a basemap failure stays the same style ac
 	expect(mapDouble.props?.mapStyle).toBe(fallback);
 });
 
-test("a bus's image is named for its halo, so a change of theme draws it again", async () => {
+test("the map's own text is set in Figtree, falling back to the style's glyphs", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	const texts = [...mapDouble.layers.values()].flatMap((layer) => {
+		const layout = (layer as { layout?: Record<string, unknown> }).layout;
+		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
+	});
+	const glyphs = mapDouble.props?.transformRequest?.(
+		`https://example.test/fonts/${MAP_FONT},Noto Sans Bold/0-255.pbf`,
+		"Glyphs" as ResourceType,
+	);
+
+	// Assert
+	expect(texts.length).toBeGreaterThan(0);
+	for (const font of texts) expect(font).toEqual([MAP_FONT, "Noto Sans Bold"]);
+	expect(glyphs).toEqual({
+		url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf",
+	});
+});
+
+test("a bus's image is named for its fill, so a change of theme draws it again", async () => {
 	// Arrange
 	const root = document.documentElement;
 	onTestFinished(() => {
-		root.style.removeProperty("--card");
+		root.style.removeProperty("--type-node");
+		root.classList.remove("dark");
 	});
-	root.style.setProperty("--card", "#ffffff");
+	root.style.setProperty("--type-node", "#475569");
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -428,13 +496,53 @@ test("a bus's image is named for its halo, so a change of theme draws it again",
 
 	// Act
 	await act(async () => {
-		root.style.setProperty("--card", "#1e1e1e");
+		root.style.setProperty("--type-node", "#94a3b8");
 		root.classList.add("dark");
 	});
 
 	// Assert
-	expect(light).toContain("#ffffff");
-	expect(busImage()).toContain("#1e1e1e");
+	expect(light).toBe("node|#475569|fill");
+	expect(busImage()).toBe("node|#94a3b8|fill");
+});
+
+test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
+	// Arrange
+	const image = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
+	const context = {
+		scale: vi.fn(),
+		translate: vi.fn(),
+		stroke: vi.fn(),
+		fill: vi.fn(),
+		fillRect: vi.fn(),
+		clearRect: vi.fn(),
+		getImageData: () => image,
+	};
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as unknown as CanvasRenderingContext2D,
+	);
+	vi.stubGlobal("Path2D", class {});
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
+		.calls[0]?.[0] as (id: string) => void;
+	const busImage = String(
+		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
+			.layout["icon-image"],
+	);
+
+	// Act
+	resolve(busImage);
+	resolve("no-such-glyph|#000|fill");
+
+	// Assert
+	expect(mapDouble.instance.addImage).toHaveBeenCalledTimes(1);
+	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(busImage, image, {
+		pixelRatio: 2,
+	});
 });
 
 test("a network read that fails offers Try again instead of a blank page", async () => {
@@ -502,23 +610,31 @@ test.each([
 	"Project gb, switch project",
 	"Network zonal, switch network",
 	"Version 1, open versions",
-])("the %s menu opens inside Full view", async (crumb) => {
-	// Arrange
-	serveMap(AURELIA);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Full view" }),
-	);
-	const view = screen.getByRole("dialog", { name: "Map, full view" });
+])(
+	"the %s menu opens inside Full view, and Esc closes only the menu",
+	async (crumb) => {
+		// Arrange
+		serveMap(AURELIA);
+		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Full view" }),
+		);
+		const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-	// Act
-	await userEvent.click(
-		await within(view).findByRole("button", { name: crumb }),
-	);
+		// Act
+		await userEvent.click(
+			await within(view).findByRole("button", { name: crumb }),
+		);
+		await within(view).findByRole("menu");
+		await userEvent.keyboard("{Escape}");
 
-	// Assert
-	expect(await within(view).findByRole("menu")).toBeVisible();
-});
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		expect(
+			screen.getByRole("dialog", { name: "Map, full view" }),
+		).toBeVisible();
+	},
+);
 
 test("Esc closes Full view after a click on its bar's text", async () => {
 	// Arrange
@@ -921,8 +1037,13 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
 	]);
-	expect(filter("buses")).toEqual(["get", "full"]);
+	expect(filter("buses")).toEqual([
+		"all",
+		["get", "full"],
+		["!", ["get", "kept"]],
+	]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
 	});
@@ -1050,16 +1171,18 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 	await screen.findByTestId("map");
 
 	// Assert
-	expect(features("buses").map((f) => f.properties)).toContainEqual({
-		name: "twin",
-		full: false,
-		buses: 2,
-		label: "2 buses",
-		shown: true,
-		kept: false,
-		selected: false,
-		fade: 1,
-	});
+	expect(features("buses").map((f) => f.properties)).toContainEqual(
+		expect.objectContaining({
+			name: "twin",
+			full: false,
+			buses: 2,
+			label: "2 buses",
+			shown: true,
+			kept: false,
+			selected: false,
+			fade: 1,
+		}),
+	);
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
 		layout: Record<string, unknown>;
@@ -1068,6 +1191,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		"all",
 		["!", ["get", "full"]],
 		[">", ["get", "buses"], 1],
+		["!", ["get", "kept"]],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
 	expect(labels.layout["text-variable-anchor"]).toEqual([
@@ -1164,6 +1288,28 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 		{ x: 10, y: 10 },
 		{ layers: expect.arrayContaining(["bubbles"]) },
 	);
+});
+
+test("a bubble redrawn under a still pointer gives up the cursor on the next move off it", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 1.5;
+	serveMap(GERMANY);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
+	await hover("bubbles", undefined, { x: 10, y: 10 });
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	act(() => {
+		fireMapEvent("onIdle", {});
+	});
+	const redrawn = mapDouble.props?.cursor;
+
+	// Act
+	await hover("bubbles", undefined, { x: 90, y: 90 });
+
+	// Assert
+	expect(redrawn).toBe("pointer");
+	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
 test("a pointer that has left the map takes no cursor from a later redraw", async () => {
@@ -2059,6 +2205,39 @@ test("in a short pane the tooltip is kept to the room on its side of the pointer
 	expect(room()).toBe("231px");
 });
 
+test("a tall tooltip opens on the side with more room in the window, kept to it", async () => {
+	// Arrange
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this === document.documentElement ? 800 : 320;
+		},
+	);
+	const card = (element: HTMLElement) =>
+		element.firstElementChild?.getAttribute("role") === "tooltip";
+	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return card(this) ? 150 : 0;
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return card(this) ? 300 : 0;
+		},
+	);
+	await openTips();
+
+	// Act
+	await hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
+
+	// Assert
+	expect(placed()[0]).toBe("bottom");
+	expect(room()).toBe("531px");
+});
+
 test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
 	// Arrange
 	await openTips();
@@ -2494,11 +2673,12 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
 	]);
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",
 		["get", "shown"],
-		["case", ["get", "kept"], 0, ["get", "fade"]],
+		["get", "fade"],
 		0,
 	]);
 });

@@ -306,10 +306,12 @@ def test_a_load_whose_stored_type_has_spaces_answers_its_mean(
 
         # Act
         response = get(client, _map_url())
+        series = get(client, f"{network_url()}/series?type=loads&attribute=p_set")
 
     # Assert
     assert response.status_code == 200, response.text
     assert response.json()["loads"]["p_set"] == [3.0]
+    assert series.json()["series"]["loads"]["p_set"] == {"demand": [2.0, 4.0]}
 
 
 def test_an_earlier_version_answers_its_own_map(client: TestClient) -> None:
@@ -331,3 +333,47 @@ def test_an_earlier_version_answers_its_own_map(client: TestClient) -> None:
     assert response.json()["version_id"] == first
     assert response.headers["ETag"] == f'"{first}"'
     assert response.json()["loads"]["p_set"] == [2.0]
+
+
+def _store_components(client: TestClient, *components: dict[str, Any]) -> None:
+    create_project(client)
+    create_network(client)
+    network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+    for component in components:
+        network.add_or_replace(ComponentModel(**component))
+    get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
+
+
+def test_a_coordinate_that_is_not_a_number_answers_null_and_keeps_the_rest(
+    client: TestClient,
+) -> None:
+    # Arrange
+    _store_components(
+        client,
+        {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1},
+        {"name": "south", "component_type": "Bus", "x": "bad", "y": 48.1},
+    )
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["buses"]["x"] == [9.5, None]
+
+
+def test_a_port_number_with_a_leading_zero_is_not_a_link_port(client: TestClient) -> None:
+    # Arrange
+    link = {"name": "dual", "component_type": "Link", "bus0": "elec", "bus1": "elec"}
+    _store_components(
+        client,
+        {"name": "elec", "component_type": "Bus"},
+        {**link, "bus2": "elec", "bus02": "elec"},
+    )
+
+    # Act
+    response = get(client, _map_url())
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert set(response.json()["links"]) == {"name", "bus0", "bus1", "bus2", "carrier", "p_nom"}

@@ -651,9 +651,12 @@ class ComponentPage(BaseModel):
     ] = None
 
 
-def _as_finite_or_none(value: object) -> object:
-    number = normalise_metadata_value(value)
-    return None if isinstance(number, float) and not math.isfinite(number) else number
+def _as_finite_or_none(value: object) -> float | None:
+    try:
+        number = float(normalise_metadata_value(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]

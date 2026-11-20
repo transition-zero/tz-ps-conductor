@@ -154,6 +154,7 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
+    _create_type_lookup_table(connection, read.staging.spellings)
     return connection.execute(_build_series_query(), [read.start, read.stop])
 
 
@@ -161,7 +162,6 @@ def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead)
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)
-    _create_type_lookup_table(connection, read.staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
 
 
@@ -228,7 +228,8 @@ def _build_series_query() -> str:
                ''
            ) || ']'
     FROM read_parquet('{SERIES_URL}') AS series
-    JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = lower(series.component_type)
+    JOIN {_TYPE_LOOKUP_TABLE} AS lookup
+        ON lookup.component_type = lower(trim(series.component_type))
     GROUP BY lookup.url_token, series.attribute, series.component_name
     ORDER BY lookup.url_token, series.attribute, series.component_name
     """

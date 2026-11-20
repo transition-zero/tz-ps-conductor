@@ -9,6 +9,7 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -124,6 +125,10 @@ export function serveNetwork(components?: {
 	if (components === undefined) return listed;
 	const { fields, rows, ports = {} } = components;
 	server.use(
+		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			series: {},
+		})),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 			component_type: String(params.type),
 			url_token: String(params.type),

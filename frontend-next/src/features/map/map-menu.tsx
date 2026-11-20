@@ -10,6 +10,9 @@ import {
 	ContextMenuGroup,
 	ContextMenuItem,
 	ContextMenuLabel,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 } from "@/ui/context-menu";
 import {
 	ExternalLinkIcon,
@@ -34,7 +37,6 @@ export function MapMenu({
 	pinned,
 	onInspect,
 	onShowInTable,
-	onPick,
 	onSelect,
 }: {
 	menu: MapMenuTarget | null;
@@ -45,7 +47,6 @@ export function MapMenu({
 	pinned?: string;
 	onInspect: (selection: Selection) => void;
 	onShowInTable: (bus: string) => void;
-	onPick: (selection: Selection) => void;
 	onSelect: (selection: Selection) => void;
 }) {
 	const { t } = useLingui();
@@ -65,6 +66,37 @@ export function MapMenu({
 		stores: t`Select store`,
 	};
 	const title = menu.kind === "component" ? menu.selection.name : menu.title;
+	const actions = (selection: Selection) => (
+		<>
+			<ContextMenuItem onClick={() => onInspect(selection)}>
+				<PanelRightIcon />
+				{t`Open in inspector`}
+			</ContextMenuItem>
+			<ContextMenuItem onClick={() => onSelect(selection)}>
+				<ComponentGlyph glyph={MAP_TYPE_GLYPH[selection.type]} />
+				{select[selection.type]}
+			</ContextMenuItem>
+			{selection.type === "buses" && (
+				<ContextMenuItem onClick={() => onShowInTable(selection.name)}>
+					<ListFilterIcon />
+					{t`Show in table`}
+				</ContextMenuItem>
+			)}
+			<ContextMenuItem
+				render={
+					<Link
+						{...placeLink(project, name, pinned ?? null, {
+							tab: "components",
+							type: selection.type,
+						})}
+					/>
+				}
+			>
+				<ExternalLinkIcon />
+				{t`Open row in Components`}
+			</ContextMenuItem>
+		</>
+	);
 	return (
 		<ContextMenuContent
 			anchor={anchor}
@@ -82,47 +114,17 @@ export function MapMenu({
 					)}
 					{menu.kind === "spot" &&
 						menu.names.map((bus) => (
-							<ContextMenuItem
-								key={bus}
-								onClick={() => onPick({ type: "buses", name: bus })}
-							>
-								<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
-								{bus}
-							</ContextMenuItem>
+							<ContextMenuSub key={bus}>
+								<ContextMenuSubTrigger>
+									<ComponentGlyph glyph={MAP_TYPE_GLYPH.buses} />
+									{bus}
+								</ContextMenuSubTrigger>
+								<ContextMenuSubContent container={container}>
+									{actions({ type: "buses", name: bus })}
+								</ContextMenuSubContent>
+							</ContextMenuSub>
 						))}
-					{menu.kind === "component" && (
-						<>
-							<ContextMenuItem onClick={() => onInspect(menu.selection)}>
-								<PanelRightIcon />
-								{t`Open in inspector`}
-							</ContextMenuItem>
-							<ContextMenuItem onClick={() => onSelect(menu.selection)}>
-								<ComponentGlyph glyph={MAP_TYPE_GLYPH[menu.selection.type]} />
-								{select[menu.selection.type]}
-							</ContextMenuItem>
-							{menu.selection.type === "buses" && (
-								<ContextMenuItem
-									onClick={() => onShowInTable(menu.selection.name)}
-								>
-									<ListFilterIcon />
-									{t`Show in table`}
-								</ContextMenuItem>
-							)}
-							<ContextMenuItem
-								render={
-									<Link
-										{...placeLink(project, name, pinned ?? null, {
-											tab: "components",
-											type: menu.selection.type,
-										})}
-									/>
-								}
-							>
-								<ExternalLinkIcon />
-								{t`Open row in Components`}
-							</ContextMenuItem>
-						</>
-					)}
+					{menu.kind === "component" && actions(menu.selection)}
 				</ScrollArea>
 			</ContextMenuGroup>
 		</ContextMenuContent>

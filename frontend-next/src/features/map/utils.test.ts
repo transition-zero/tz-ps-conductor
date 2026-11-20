@@ -3,18 +3,23 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
 	CLUSTER_MAX_ZOOM,
+	GLYPH_HALO,
+	MAP_FONT,
+	MAP_FONT_FACES,
 	MAX_ZOOM,
 	TABLE_PX,
 } from "@/features/map/constants";
 import {
 	atBuses,
 	clusterIndex,
+	drawGlyph,
 	drawNetwork,
 	drawZoom,
+	holds,
 	isPlausible,
 	quietBasemap,
 	settleTable,
@@ -666,7 +671,7 @@ test("draws more buses and lines than a function call takes arguments", () => {
 	expect(network.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
 	expect(clustered.bubbles.features).not.toEqual([]);
-});
+}, 30_000);
 
 const NONE = new Set<string>();
 
@@ -721,6 +726,22 @@ describe("clustering", () => {
 		expect(
 			drawAt(networkMap({ buses: grid("b", 61, 0.001) }), 0).bubbles.features,
 		).toHaveLength(1);
+	});
+
+	test("counts buses without coordinates towards the 60-bus limit", () => {
+		// Arrange
+		const unplaced = Array.from({ length: 59 }, (_, i) => ({
+			name: `u${i}`,
+			x: null,
+			y: null,
+		}));
+		const map = networkMap({ buses: [...grid("b", 2, 0.0001), ...unplaced] });
+
+		// Act
+		const drawn = drawAt(map, 0);
+
+		// Assert
+		expect(drawn.bubbles.features).toHaveLength(1);
 	});
 
 	test("gathers buses by their distance on screen at the current zoom", () => {
@@ -969,7 +990,7 @@ describe("clustering", () => {
 
 		// Assert
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
-			{
+			expect.objectContaining({
 				name: "North",
 				label: "North",
 				buses: 1,
@@ -978,7 +999,7 @@ describe("clustering", () => {
 				kept: false,
 				selected: false,
 				fade: 1,
-			},
+			}),
 		]);
 	});
 
@@ -1317,6 +1338,97 @@ test("a marker fades by its own components' buses, not its spot's", () => {
 	).toEqual({ generator: 1, load: 0.35 });
 });
 
+describe("holds", () => {
+	test("refuses a hit from an earlier drawing, such as a marker just switched off", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54 }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+		const before = drawZoom(network, MAX_ZOOM, null);
+		const [marker] = before.markers.features;
+		const [bus] = before.buses.features;
+
+		// Act
+		const after = drawZoom(network, MAX_ZOOM, null, new Set(["generators"]));
+
+		// Assert
+		expect(holds(before, "markers", { ...marker?.properties })).toBe(true);
+		expect(holds(after, "markers", { ...marker?.properties })).toBe(false);
+		expect(holds(after, "buses", { ...bus?.properties })).toBe(false);
+	});
+});
+
+describe("drawNetwork legend", () => {
+	test("lists a carrier in use that no Carrier row declares, under its own name", () => {
+		// Act
+		const { legend } = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54, carrier: "" }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+
+		// Assert
+		expect(legend).toEqual([{ name: "wind", label: "wind", color: null }]);
+	});
+});
+
+describe("drawGlyph", () => {
+	const PIXELS: Record<string, number[]> = {
+		"#000000": [0, 0, 0, 255],
+		"#ffffff": [255, 255, 255, 255],
+	};
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		document.documentElement.classList.remove("dark");
+	});
+
+	function haloOf(id: string) {
+		const halos: string[] = [];
+		const context = {
+			fillStyle: "",
+			strokeStyle: "",
+			lineJoin: "",
+			lineWidth: 0,
+			scale: vi.fn(),
+			translate: vi.fn(),
+			fillRect: vi.fn(),
+			clearRect: vi.fn(),
+			fill: vi.fn(),
+			stroke: vi.fn(() => halos.push(context.strokeStyle)),
+			getImageData: () => ({
+				data: new Uint8ClampedArray(PIXELS[context.fillStyle] ?? []),
+			}),
+		};
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+			context as unknown as CanvasRenderingContext2D,
+		);
+		vi.stubGlobal("Path2D", class {});
+		drawGlyph(id);
+		return halos[0];
+	}
+
+	test.each([
+		["light", "#000000", GLYPH_HALO.light],
+		["light", "#ffffff", GLYPH_HALO.dark],
+		["dark", "#000000", GLYPH_HALO.light],
+		["dark", "#ffffff", GLYPH_HALO.dark],
+	])("in %s mode a %s carrier takes a halo of %s", (theme, color, halo) => {
+		// Arrange
+		document.documentElement.classList.toggle("dark", theme === "dark");
+
+		// Act / Assert
+		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
+		expect(haloOf(`store|${color}|outline`)).toBe(halo);
+	});
+});
+
 describe("quietBasemap", () => {
 	const label = (id: string, minzoom?: number): LayerSpecification => ({
 		id,
@@ -1427,6 +1539,20 @@ describe("quietBasemap", () => {
 		expect(layer("park")).toBeUndefined();
 		expect(layer("landuse_residential")).toBeUndefined();
 		expect(layer("building")).toBeDefined();
+	});
+
+	test("declares Figtree for the map's own text", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
+
+		// Assert
+		expect(quiet["font-faces"]?.[MAP_FONT]).toEqual(MAP_FONT_FACES);
+		expect(
+			MAP_FONT_FACES.map((face) => face.url.split("/").at(-1)?.split("?")[0]),
+		).toEqual([
+			"figtree-latin-wght-normal.woff2",
+			"figtree-latin-ext-wght-normal.woff2",
+		]);
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {

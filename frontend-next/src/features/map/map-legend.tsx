@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
+import { TooltipButton } from "@/components/tooltip-button";
 import { LEGEND_CARRIERS, type MapKind } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import type { drawNetwork } from "@/features/map/utils";
@@ -153,11 +154,12 @@ export function MapLegend({
 		>
 			<PopoverTrigger
 				render={
-					<Button
+					<TooltipButton
 						variant="ghost"
 						size="icon-lg"
-						aria-label={t`Legend`}
-						title={t`Legend`}
+						label={t`Legend`}
+						side="bottom"
+						container={container}
 					/>
 				}
 			>

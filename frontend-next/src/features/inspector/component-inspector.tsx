@@ -1,16 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useSearch } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { TooltipButton } from "@/components/tooltip-button";
 import { GROUPS } from "@/features/inspector/constants";
 import { useGroupNames } from "@/features/inspector/use-group-names";
 import {
@@ -18,9 +20,10 @@ import {
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { useShownValue } from "@/features/inspector/use-shown-value";
+import { parseSelected } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -56,8 +59,8 @@ type Row = {
 
 const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 
-const focus = (element: HTMLElement | null) =>
-	element?.focus({ preventScroll: true });
+const focusPanel = (popup: HTMLElement | null) =>
+	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
 function isSet(value: unknown) {
 	return value !== undefined && value !== null;
@@ -117,10 +120,18 @@ export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
 	const shown = useInspector((state) => state.shown);
 	const closed = useInspector((state) => state.closed);
-	if (shown === null) return null;
+	const { selected } = useSearch({ strict: false });
+	const picked = parseSelected(selected);
+	const [kept, setKept] = useState(picked);
+	if (
+		picked !== null &&
+		(picked.type !== kept?.type || picked.name !== kept.name)
+	)
+		setKept(picked);
+	if (shown === null || kept === null) return null;
 	return createPortal(
 		<Drawer
-			open={target !== null}
+			open={target !== null && picked !== null}
 			modal={false}
 			disablePointerDismissal
 			swipeDirection="right"
@@ -132,6 +143,7 @@ export function ComponentInspector() {
 			}}
 		>
 			<DrawerContent
+				ref={focusPanel}
 				container={shown.container}
 				role="presentation"
 				initialFocus={false}
@@ -139,8 +151,8 @@ export function ComponentInspector() {
 				className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
 			>
 				<ComponentInspectorPanel
-					key={`${shown.type}/${shown.component}`}
-					target={shown}
+					key={`${kept.type}/${kept.name}`}
+					target={{ ...shown, type: kept.type, component: kept.name }}
 				/>
 			</DrawerContent>
 		</Drawer>,
@@ -148,10 +160,10 @@ export function ComponentInspector() {
 	);
 }
 
-export function ComponentInspectorPanel({
+function ComponentInspectorPanel({
 	target,
 }: {
-	target: InspectorTarget;
+	target: InspectorTarget & { type: string; component: string };
 }) {
 	const { t } = useLingui();
 	const title = useId();
@@ -165,6 +177,15 @@ export function ComponentInspectorPanel({
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
 	);
+	const series = useQuery({
+		...getGetNetworkSeriesIndexQueryOptions(target.project, target.name, {
+			version: target.version,
+			type: [target.type],
+			component: [target.component],
+		}),
+		staleTime: "static",
+	});
+	const held = series.data?.series[target.type] ?? {};
 	const [all, setAll] = useState(false);
 	const typeNames: Record<string, string> = {
 		buses: t`Bus`,
@@ -180,8 +201,15 @@ export function ComponentInspectorPanel({
 	const groupName = useGroupNames();
 	const shown = useShownValue();
 
-	if (isApiNotFound(rows.error)) throw notFound();
-	const error = rows.error ?? description.error;
+	if (
+		isApiNotFound(rows.error) &&
+		!(
+			target.pinned === undefined &&
+			problemOf(rows.error)?.type === "/problems/version-not-found"
+		)
+	)
+		throw notFound();
+	const error = rows.error ?? description.error ?? series.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed = body && description.data ? rowsOf(description.data, body) : [];
 	const rest = listed.filter((row) => !row.usual).length;
@@ -195,10 +223,15 @@ export function ComponentInspectorPanel({
 				onRetry={() => {
 					if (rows.error) void rows.refetch();
 					if (description.error) void description.refetch();
+					if (series.error) void series.refetch();
 				}}
 			/>
 		);
-	else if (rows.data === undefined || description.data === undefined)
+	else if (
+		rows.data === undefined ||
+		description.data === undefined ||
+		series.data === undefined
+	)
 		content = (
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
@@ -244,6 +277,7 @@ export function ComponentInspectorPanel({
 										key={row.name}
 										row={row}
 										shown={shown}
+										series={held[row.name]?.[target.component] !== undefined}
 									/>
 								))}
 							</CollapsibleContent>
@@ -270,7 +304,6 @@ export function ComponentInspectorPanel({
 
 	return (
 		<aside
-			ref={focus}
 			tabIndex={-1}
 			aria-labelledby={title}
 			onKeyDown={(event) => {
@@ -297,27 +330,30 @@ export function ComponentInspectorPanel({
 					</h2>
 					<Badge variant="secondary">{typeName}</Badge>
 				</div>
-				<Button
+				<TooltipButton
 					variant="ghost"
 					size="icon-sm"
-					aria-label={t`Close`}
-					title={t`Close`}
+					label={t`Close`}
+					side="left"
+					container={target.container}
 					onClick={target.onClose}
 				>
 					<XIcon />
-				</Button>
+				</TooltipButton>
 			</div>
 			<ScrollArea className="min-h-0 flex-1">{content}</ScrollArea>
 		</aside>
 	);
 }
 
-export function ComponentInspectorField({
+function ComponentInspectorField({
 	row,
 	shown,
+	series,
 }: {
 	row: Row;
-	shown: (value: unknown, numeric: boolean) => string;
+	shown: (value: unknown, row: Row) => string;
+	series: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -329,6 +365,13 @@ export function ComponentInspectorField({
 			<span className="truncate text-xs text-foreground-faint">{row.name}</span>
 		</span>
 	);
+	if (series)
+		return (
+			<div className="flex items-center justify-between gap-3 py-2">
+				{label}
+				<Badge variant="secondary">{t`Time series`}</Badge>
+			</div>
+		);
 	if (row.bool)
 		return (
 			<div className="flex items-center justify-between gap-3 py-2">
@@ -349,10 +392,8 @@ export function ComponentInspectorField({
 				<InputGroupInput
 					id={id}
 					readOnly
-					value={shown(row.value, row.numeric)}
-					placeholder={
-						isSet(row.fallback) ? shown(row.fallback, row.numeric) : t`none`
-					}
+					value={shown(row.value, row)}
+					placeholder={isSet(row.fallback) ? shown(row.fallback, row) : t`none`}
 				/>
 				{row.unit && (
 					<InputGroupAddon align="inline-end">

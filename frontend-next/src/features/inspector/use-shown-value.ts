@@ -5,10 +5,16 @@ import { useCallback } from "react";
 export function useShownValue() {
 	const { t, i18n } = useLingui();
 	return useCallback(
-		(value: unknown, numeric: boolean) => {
+		(
+			value: unknown,
+			{ numeric, unit }: { numeric: boolean; unit: string | null },
+		) => {
 			if (value === undefined || value === null) return "";
 			if (typeof value === "number")
-				return i18n.number(value, { maximumSignificantDigits: 15 });
+				return i18n.number(value, {
+					maximumSignificantDigits: 15,
+					useGrouping: unit !== "year",
+				});
 			if (
 				numeric &&
 				(value === "Infinity" || value === "-Infinity" || value === "NaN")

@@ -1,3 +1,6 @@
+import figtreeLatinExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2?url";
+import figtreeLatin from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url";
+
 export const BASEMAP_STYLE = {
 	light: "https://tiles.openfreemap.org/styles/positron",
 	dark: "https://tiles.openfreemap.org/styles/dark",
@@ -35,6 +38,54 @@ export const BASEMAP_LABELS: Record<string, "country" | "capital" | "city"> = {
 
 export const BASEMAP_DETAIL_MIN_ZOOM = 7;
 
+export const MAP_FONT = "Figtree";
+
+export const MAP_FONT_FACES = [
+	{
+		url: figtreeLatin,
+		"unicode-range": [
+			"U+0000-00FF",
+			"U+0131",
+			"U+0152-0153",
+			"U+02BB-02BC",
+			"U+02C6",
+			"U+02DA",
+			"U+02DC",
+			"U+0304",
+			"U+0308",
+			"U+0329",
+			"U+2000-206F",
+			"U+20AC",
+			"U+2122",
+			"U+2191",
+			"U+2193",
+			"U+2212",
+			"U+2215",
+			"U+FEFF",
+			"U+FFFD",
+		],
+	},
+	{
+		url: figtreeLatinExt,
+		"unicode-range": [
+			"U+0100-02BA",
+			"U+02BD-02C5",
+			"U+02C7-02CC",
+			"U+02CE-02D7",
+			"U+02DD-02FF",
+			"U+1D00-1DBF",
+			"U+1E00-1E9F",
+			"U+1EF2-1EFF",
+			"U+2020",
+			"U+20A0-20AB",
+			"U+20AD-20C0",
+			"U+2113",
+			"U+2C60-2C7F",
+			"U+A720-A7FF",
+		],
+	},
+];
+
 export const BASEMAP_FALLBACK = {
 	version: 8 as const,
 	sources: {},
@@ -43,6 +94,14 @@ export const BASEMAP_FALLBACK = {
 
 export const FIT_MAX_ZOOM = 8;
 export const MAX_ZOOM = 14;
+
+export const GLYPH_HALO = {
+	light: "#ffffff",
+	dark: "#1c1917",
+	switchAt: 0.2,
+};
+
+export const HOVER_OPACITY = 0.5;
 
 export const BUS_PX = 20;
 export const GLYPH_PX = 20;
