@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
@@ -74,7 +74,11 @@ function DiscardDraftDialogBody({
 	);
 	const entries = record?.entries ?? [];
 	const series = changedSeries(seriesPart(record));
-	const lost = t`${plural(changeCount(record), {
+	const count = changeCount(record);
+	useEffect(() => {
+		if (count === 0 && !discarding) onDone();
+	}, [count, discarding, onDone]);
+	const lost = t`${plural(count, {
 		one: `Your # change to ${name} is lost.`,
 		other: `Your # changes to ${name} are lost.`,
 	})}`;

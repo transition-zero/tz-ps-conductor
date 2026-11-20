@@ -255,16 +255,21 @@ function store(
 	let written = record;
 	let found: { record: unknown } | undefined;
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
+		const refuse = (stored: unknown) => {
+			found = { record: stored };
+			if (!unstored.has(key)) behind.add(key);
+		};
 		const put = () => {
-			if (written === undefined) {
+			// Checked here, after every read this write waits on, so a change made while
+			// it waits is not lost.
+			if (revision !== undefined && revisions.get(key) !== revision) {
+				const read = store.get(key);
+				read.onsuccess = () => refuse(read.result);
+			} else if (written === undefined) {
 				store.delete(key);
 			} else {
 				store.put({ ...written, stamp }, key);
 			}
-		};
-		const refuse = (stored: unknown) => {
-			found = { record: stored };
-			if (!unstored.has(key)) behind.add(key);
 		};
 		const merge = () => {
 			const read = store.get(key);
@@ -289,11 +294,6 @@ function store(
 			};
 			return read;
 		};
-		if (revision !== undefined && revisions.get(key) !== revision) {
-			const read = store.get(key);
-			read.onsuccess = () => refuse(read.result);
-			return read;
-		}
 		const resting = stamps.get(key);
 		if (resting === undefined || behind.has(key) || unstored.has(key)) {
 			return merge();
@@ -314,7 +314,7 @@ function store(
 		(): WriteOutcome => {
 			if (found !== undefined) {
 				if (writes.get(key) === count) {
-					if (unstored.has(key) && !shownWhenStored) {
+					if (unstored.has(key)) {
 						// Edits the browser refused live only here; the stored record stays
 						// the other tab's.
 						loaded.set(key, { record: held });
@@ -403,7 +403,8 @@ function onMessage(event: MessageEvent) {
 	void run<unknown>(DRAFT_STORE, "readonly", (store) => store.get(key))
 		.catch(() => undefined)
 		.then((value) => {
-			if (writes.get(key) !== before) {
+			// A write pending when the message came may have been refused since.
+			if (writes.get(key) !== before || unstored.has(key)) {
 				return;
 			}
 			behind.delete(key);

@@ -12,6 +12,7 @@ import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { arrange, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
+	holdIndexedDbReads,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -709,5 +710,94 @@ test("Discard asks again when an edit lands before it is stored", async () => {
 	);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
 		entries: [update("g1", "p_nom", null, 30), update("g2", "p_nom", null, 40)],
+	});
+});
+
+test("the Discard dialog closes when another tab empties the draft", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, undefined);
+	tellThisTab();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard the draft?" }),
+		).toBeNull(),
+	);
+	await expectChip(/^V3$/);
+});
+
+test("Discard over another tab's write keeps the edits held only here and asks again", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const stop = abortIndexedDbCommits();
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+	stop();
+	const theirs = [update("g1", "p_nom", null, 30), update("g3", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The draft has changed.",
+	);
+	expect(readDraft("gb", "zonal")?.entries.map((entry) => entry.name)).toEqual([
+		"g1",
+		"g2",
+	]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+});
+
+test("Discard asks again when an edit lands after it began but before it deletes", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const release = holdIndexedDbReads();
+	fireEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+	// Act
+	edit("g2", "p_nom", 40);
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The draft has changed.",
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", 10, 20), update("g2", "p_nom", null, 40)],
 	});
 });

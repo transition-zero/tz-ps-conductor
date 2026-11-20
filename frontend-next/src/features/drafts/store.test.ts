@@ -14,6 +14,8 @@ import {
 } from "@/features/drafts/store";
 import "@/i18n";
 import {
+	abortIndexedDbCommits,
+	holdIndexedDbWrites,
 	indexedDbReads,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
@@ -302,4 +304,28 @@ test("a created component's series follow its rename and leave with its create",
 	expect(readDraftRecord("p", "n")).toBeUndefined();
 	await draftsSettled();
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("another tab's draft heard while a write is pending does not replace the write the browser then refuses", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const stop = abortIndexedDbCommits();
+	const release = holdIndexedDbWrites();
+	writeDraft("p", "n", edited);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: editField(emptyDraft("v7"), G2, "p_nom", 6, undefined).entries,
+		series: {},
+		stamp: "another tab",
+	});
+	tellThisTab();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	release();
+	await draftsSettled();
+	stop();
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
 });

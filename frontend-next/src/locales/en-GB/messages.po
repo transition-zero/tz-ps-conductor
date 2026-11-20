@@ -60,11 +60,6 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
-#. placeholder {0}: changeCount(record)
-#: src/features/drafts/discard-draft-dialog.tsx
-msgid "{0, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
-msgstr "{0, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
-
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
@@ -218,6 +213,10 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
+msgstr "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "{count} fields: {listed}"
