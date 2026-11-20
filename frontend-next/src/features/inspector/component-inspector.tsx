@@ -58,7 +58,7 @@ function isSet(value: unknown) {
 
 function rowsOf(fields: FieldDescription[], body: ComponentBody): Row[] {
 	const inputs = fields.filter((field) => !field.is_output);
-	const known = new Set(inputs.map((field) => field.name));
+	const known = new Set(fields.map((field) => field.name));
 	return [
 		...inputs.map((field) => ({
 			name: field.name,
