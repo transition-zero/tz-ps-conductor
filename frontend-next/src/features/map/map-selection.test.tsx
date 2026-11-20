@@ -120,7 +120,13 @@ const FIELDS: Record<string, FieldDescription[]> = {
 const ROWS: Record<string, ComponentBody[]> = {
 	buses: [
 		{ component_type: "Bus", name: "Capital" },
-		{ component_type: "Bus", name: "North", v_nom: 380, x: 10 },
+		{
+			component_type: "Bus",
+			name: "North",
+			v_nom: 380,
+			x: 10,
+			marginal_price: 42,
+		},
 		{ component_type: "Bus", name: "South" },
 	],
 	lines: [
@@ -268,6 +274,7 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 		"AC",
 	);
 	expect(panel.queryByText("Marginal price")).toBeNull();
+	expect(panel.queryAllByText("marginal_price")).toEqual([]);
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	expect(listed.map((url) => url.searchParams.get("version"))).toEqual(["v2"]);
 });
