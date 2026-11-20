@@ -804,6 +804,61 @@ test("Paste writes where the selection was when it was clicked, though the clipb
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
 });
 
+test("Paste in the right-click menu writes the clipboard's cells from the cell clicked", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await navigator.clipboard.writeText("0.7\n0.8");
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell(1, "ES1-solar"),
+	});
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(2, "ES1-solar")).toHaveTextContent("0.8"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.7");
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+});
+
+test("a Paste whose clipboard answers after the grid has closed writes nothing", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	const { unmount } = await renderPage();
+	let answer = (_text: string) => {};
+	const answered = new Promise<string>((resolve) => {
+		answer = resolve;
+	});
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(answered);
+	await user.click(await cell(0, "ES1-solar"));
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+			"button",
+			{ name: "Paste" },
+		),
+	);
+
+	// Act
+	unmount();
+	answer("0.9");
+	await answered;
+	forgetLoadedDrafts();
+	await renderPage();
+
+	// Assert
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
+});
+
 test("Paste the browser refuses to read the clipboard for says to use the keyboard instead", async () => {
 	// Arrange
 	arrangeSeries();

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseCsv } from "./csv";
 import {
 	type FitChoices,
+	fitSeries,
 	fitSummary,
 	fitTable,
 	readAxis,
@@ -544,6 +545,76 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 
 		// Assert
 		expect(valuesOf(fit).values).toEqual([1, 2]);
+	});
+
+	test("a conflict among dates that match no label exactly is refused on a label axis", () => {
+		// Arrange
+		const table = parseCsv(
+			csv([
+				["2030-01-13", "1"],
+				["13/01/2030", "2"],
+				["01/14/2030", "3"],
+			]),
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(["2030-01-13", "2030-01-14", "2030-01-16"]),
+			HOLD,
+		);
+
+		// Assert
+		expect(fit).toEqual({
+			problem:
+				"Row 3's date 13/01/2030 puts the day first, but row 4's 01/14/2030 puts the month first.",
+		});
+	});
+
+	test("a first data row with no value is not taken for a second header row", () => {
+		// Arrange
+		const table = readSeriesTable(
+			"timestep,gas\n13/01/2030,\n01/14/2030,2\n01/15/2030,3",
+		);
+		if ("problem" in table) {
+			throw new Error(table.problem);
+		}
+
+		// Act
+		const fit = fitTable(
+			table,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-13T00:00", 3, 24)),
+			HOLD,
+		);
+
+		// Assert
+		expect(fit).toEqual({
+			problem: expect.stringContaining("puts the day first"),
+		});
+	});
+
+	test("another network's labels are read as ISO alone, whatever the browser's locale", () => {
+		// Arrange
+		vi.spyOn(navigator, "language", "get").mockReturnValue("en-GB");
+
+		// Act
+		const fit = fitSeries(
+			["01/02/2030", "02/01/2030"],
+			[1, 2],
+			readAxis(["2030-01-02T00:00", "2030-02-01T00:00"]),
+			HOLD,
+			"iberia",
+		);
+
+		// Assert
+		expect(fit).toEqual({
+			problem: "iberia's timestep 1 is not a date and time.",
+		});
 	});
 
 	test("a header naming a column with a date-shaped name is still the header", () => {

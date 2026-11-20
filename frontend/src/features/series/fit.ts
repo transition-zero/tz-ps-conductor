@@ -102,7 +102,7 @@ const DAY = 24 * HOUR;
 const LOCALE =
 	/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:\s*([AP])M)?)?$/i;
 
-export type DateOrder = "day" | "month";
+type DateOrder = "day" | "month";
 
 const EXAMPLE =
 	"Write times as 2030-01-01T00:00, 2030-01-01 00:00:00, 01/01/2030 00:00 or 2030-01-01T00:00+01:00.";
@@ -227,7 +227,7 @@ function browserDateOrder(): DateOrder {
 	return types.indexOf("day") < types.indexOf("month") ? "day" : "month";
 }
 
-/** Undefined when no time is in a locale's form. */
+// `order` is undefined when no time is in a locale's form.
 function readDateOrder(
 	body: readonly Point[],
 	time: number,
@@ -355,7 +355,8 @@ export function readSeriesTable(text: string): CsvRead {
 		second === undefined ||
 		third === undefined ||
 		!isHeader(first.cells, table.delimiter) ||
-		!isHeader(second.cells, table.delimiter)
+		!isHeader(second.cells, table.delimiter) ||
+		second.cells.some((text) => readsAsTime(unguardFormula(text.trim())))
 	) {
 		return table;
 	}
@@ -822,21 +823,26 @@ export function fitTable(
 			problem: `${source === undefined ? "The file" : "The source network"} holds no times.`,
 		};
 	}
-	const dateOrder = readDateOrder(body, time);
+	// Another network's labels are its own, not a spreadsheet's, so they are read as ISO.
+	const dateOrder =
+		source === undefined ? readDateOrder(body, time) : { order: undefined };
 	let layout: Layout | { problem: string };
 	if (axis.kind === "dated") {
 		layout =
 			"problem" in dateOrder
 				? dateOrder
 				: datedLayout(body, time, axis, choices, dateOrder.order, source);
+	} else if ("problem" in dateOrder) {
+		// A network's labels may themselves look like dates in both orders.
+		const labels = new Set(axis.labels);
+		layout = body.every(({ cells }) => {
+			const label = cell(cells, time);
+			return !LOCALE.test(label) || labels.has(label);
+		})
+			? labelLayout(body, time, axis, undefined)
+			: dateOrder;
 	} else {
-		// A network's labels may themselves look like dates, which match exactly.
-		layout = labelLayout(
-			body,
-			time,
-			axis,
-			"problem" in dateOrder ? undefined : dateOrder.order,
-		);
+		layout = labelLayout(body, time, axis, dateOrder.order);
 	}
 	if ("problem" in layout) {
 		return layout;

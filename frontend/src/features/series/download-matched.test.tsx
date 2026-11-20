@@ -371,7 +371,7 @@ test("the download after the save asks for the matched components under the name
 	]);
 });
 
-test("a generator the draft adds without a series is matched, saved first and given its template column", async () => {
+test("a generator the draft adds without a series is matched, saved first and asked for at the version the save made", async () => {
 	// Arrange
 	arrangeSet();
 	captureBatches();
@@ -404,6 +404,7 @@ test("a generator the draft adds without a series is matched, saved first and gi
 	await waitFor(() => expect(downloads).toHaveLength(1));
 
 	// Assert
+	expect(requests.map(({ body }) => body.version)).toEqual(["v-9"]);
 	expect(requests[0]?.body.components).toContain("new-pv");
 });
 

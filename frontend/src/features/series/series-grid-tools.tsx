@@ -80,7 +80,6 @@ export function RangeTools({
 }: {
 	range: CellRange | undefined;
 	grid: RefObject<DataGridHandle | null>;
-	// Left out for a read-only grid, which offers only Copy.
 	editing?: RangeEditing;
 }) {
 	const selected =

@@ -353,9 +353,24 @@ export function DataGrid<TRow>({
 		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
+	// A grid that closed, or stopped taking pastes, while the clipboard was read has none.
+	const latestOnPaste = useRef(onPaste);
+	useEffect(() => {
+		latestOnPaste.current = onPaste;
+	}, [onPaste]);
+	useEffect(
+		() => () => {
+			latestOnPaste.current = undefined;
+		},
+		[],
+	);
 	const pasteInto = (target: PasteTarget, text: string) => {
+		const paste = latestOnPaste.current;
+		if (paste === undefined) {
+			return;
+		}
 		const { cells, dropped } = pastedCells(text, target);
-		onPaste?.(cells);
+		paste(cells);
 		if (dropped > 0) {
 			toast(`${plural(dropped, "pasted cell")} past the grid's edge left out.`);
 		}

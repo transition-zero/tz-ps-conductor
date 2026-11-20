@@ -26,7 +26,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
@@ -282,6 +288,26 @@ test("an output of a version no solve wrote says so, rather than reading an olde
 	);
 	expect(new Set(reads.index)).toEqual(new Set(["v-11"]));
 	expect(reads.results).toEqual([]);
+});
+
+test("an output's right-click menu offers Copy and no Paste", async () => {
+	// Arrange
+	arrangeSolvedVersion();
+	const user = userEvent.setup();
+	await renderOutput();
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell(0, "ES1-solar"),
+	});
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(
+		menu.getByRole("menuitem", { name: /^Copy(⌘|Ctrl\+)C$/ }),
+	).toBeInTheDocument();
+	expect(menu.queryByRole("menuitem", { name: /^Paste/ })).toBeNull();
 });
 
 test("a paste into an output does nothing, and leaves no series draft behind", async () => {
