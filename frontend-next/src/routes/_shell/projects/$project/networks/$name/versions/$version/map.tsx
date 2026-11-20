@@ -5,6 +5,7 @@ import { useMapTable } from "@/features/map/use-map-table";
 import {
 	followSelection,
 	networkMapQueryOptions,
+	parseSelected,
 	revealSelection,
 	validateMapSearch,
 } from "@/features/map/utils";
@@ -14,8 +15,8 @@ export const Route = createFileRoute(
 )({
 	validateSearch: validateMapSearch,
 	onEnter: ({ search }) => {
-		useMapTable.setState({ type: "buses", reveal: null });
-		revealSelection(search.selected);
+		const reveal = parseSelected(search.selected);
+		useMapTable.setState({ type: reveal?.type ?? "buses", reveal });
 	},
 	onStay: ({ params, search }) => {
 		followSelection(params, search.selected);
