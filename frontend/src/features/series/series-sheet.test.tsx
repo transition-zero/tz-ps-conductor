@@ -115,7 +115,7 @@ test("an input series on the current version opens the editable panel, read at t
 	expect(sheet.queryByRole("link", { name: /in grid$/ })).toBeNull();
 });
 
-test("a paste into the sheet with no cell selected opens Load from CSV with the pasted rows", async () => {
+test("a paste into the sheet that misses a timestep opens Load from CSV with the pasted rows", async () => {
 	// Arrange
 	arrangeSeries();
 	serveSeries([0.5, 0.6, 0.7], LABELS);
@@ -124,9 +124,10 @@ test("a paste into the sheet with no cell selected opens Load from CSV with the 
 
 	// Act
 	await userEvent.paste(
-		["time\tpv", ...LABELS.map((label, index) => `${label}\t${index}`)].join(
-			"\n",
-		),
+		[
+			"time\tpv",
+			...LABELS.slice(0, 2).map((label, index) => `${label}\t${index}`),
+		].join("\n"),
 	);
 
 	// Assert
@@ -134,6 +135,53 @@ test("a paste into the sheet with no cell selected opens Load from CSV with the 
 	expect(
 		await dialog.findByRole("button", { name: "Load 3 values" }),
 	).toBeEnabled();
+});
+
+test("Copy all's rows pasted back into the sheet replace the series in the draft, with no dialog", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tp_max_pu",
+			...LABELS.map((label, index) => `${label}\t0.${index + 1}`),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 3 changed values into the draft."),
+	).toBeInTheDocument();
+	expect(
+		sheet.getByTestId(gridTestId.cell("2", "ES1-solar")),
+	).toHaveTextContent("0.3");
+	expect(sheet.getByTestId(gridTestId.cell("2", "ES1-solar"))).toHaveClass(
+		"font-semibold",
+	);
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
+});
+
+test("one pasted column with a value for every timestep replaces the series in the draft, with no dialog", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+
+	// Act
+	await userEvent.paste("0.1\n0.2\n0.3");
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 3 changed values into the draft."),
+	).toBeInTheDocument();
+	expect(
+		sheet.getByTestId(gridTestId.cell("0", "ES1-solar")),
+	).toHaveTextContent("0.1");
 });
 
 test("Copy all in the sheet copies every timestep's label beside its value", async () => {

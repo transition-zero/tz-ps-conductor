@@ -33,6 +33,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { toast } from "sonner";
 import { overlayRows } from "#/features/components/draft/draft";
 import {
 	editSeriesDraft,
@@ -84,7 +85,10 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
+import { readSeriesHeader } from "./csv";
+import { exactFit, readAxis, readSeriesTable } from "./fit";
 import { LoadSeriesDialog } from "./load-series-dialog";
+import { isTimedPaste, pastedEdits } from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -103,6 +107,7 @@ import {
 	fallbackOf,
 	invalidCells,
 	type SeriesCells,
+	withEdits,
 	withValues,
 } from "./series-draft";
 import { CellProblems, RangeTools } from "./series-grid-tools";
@@ -875,6 +880,58 @@ function SeriesSetBoard({
 			),
 		);
 	};
+	const axis = useMemo(
+		() => readAxis(network.timesteps ?? []),
+		[network.timesteps],
+	);
+	// Every column must name a component on the page, so nothing is matched by hand.
+	const pasteIntoDraft = (text: string) => {
+		const at = draft?.baseVersion ?? network.version_id;
+		const table = readSeriesTable(text);
+		const exact = "rows" in table ? exactFit(table, axis) : undefined;
+		const shown = new Set(components.map((body) => body.name));
+		const named = exact?.map((column) => ({
+			component:
+				column.header === undefined
+					? undefined
+					: readSeriesHeader(column.header).name,
+			values: column.values,
+		}));
+		if (
+			at == null ||
+			named === undefined ||
+			named.some(
+				({ component }) => component === undefined || !shown.has(component),
+			)
+		) {
+			return false;
+		}
+		const changed = named.flatMap(({ component = "", values }) => {
+			const held = read?.series[component] ?? drafted[component];
+			return pastedEdits(
+				component,
+				values,
+				held && withEditedValues(held, edits[component] ?? {}),
+			);
+		});
+		if (changed.length > 0) {
+			const base = {
+				version: at,
+				axis: axisFingerprint(network.timesteps ?? []),
+			};
+			history.undoable(() =>
+				editSeriesDraft(project, name, (current) =>
+					withEdits(current, base, type, attribute, changed),
+				),
+			);
+		}
+		toast(
+			changed.length === 0
+				? "The pasted values match the series."
+				: `Pasted ${plural(changed.length, "changed value")} into the draft.`,
+		);
+		return true;
+	};
 	const [adding, setAdding] = useState<ComponentBody>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
@@ -1040,6 +1097,7 @@ function SeriesSetBoard({
 								menuItems={menuItems}
 								{...(!readOnly && {
 									onPaste: write,
+									passPaste: isTimedPaste,
 									onCellRangeClear: clear,
 									onCellRangeFillDown: fillDown,
 									onUndo: history.undo,
@@ -1067,6 +1125,7 @@ function SeriesSetBoard({
 												held={held}
 												version={indexVersion}
 												pasteScope={board}
+												pasteIntoDraft={pasteIntoDraft}
 											/>
 										)}
 									</>

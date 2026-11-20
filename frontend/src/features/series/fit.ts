@@ -409,6 +409,81 @@ export function timeColumnOf(table: CsvTable): number {
 	return Math.max(found, 0);
 }
 
+// A lone numeric column holding one value per timestep, as a table keyed by the
+// network's own timesteps.
+export function byTimestep(
+	table: CsvTable,
+	labels: readonly string[],
+): CsvTable | undefined {
+	if (table.columns !== 1) {
+		return undefined;
+	}
+	const head = table.rows[0];
+	const headed = tableHeaders(table) !== undefined;
+	const body = headed ? table.rows.slice(1) : table.rows;
+	if (
+		body.length !== labels.length ||
+		body.some(
+			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
+		)
+	) {
+		return undefined;
+	}
+	const rows = body.map(({ row, cells }, index) => ({
+		row,
+		cells: [labels[index] ?? "", cells[0] ?? ""],
+	}));
+	return {
+		...table,
+		columns: 2,
+		rows:
+			headed && head !== undefined
+				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
+				: rows,
+	};
+}
+
+// A paste or file's value columns when each fits `axis` as it stands: every timestep
+// takes the table's own value at it, so there is nothing to choose, match or fill.
+export function exactFit(
+	table: CsvTable,
+	axis: TimeAxis,
+): FittedColumn[] | undefined {
+	const positional = byTimestep(table, axis.labels);
+	const parsed = positional ?? table;
+	const time = positional === undefined ? timeColumnOf(parsed) : 0;
+	const blank = blankColumns(parsed);
+	const values = Array.from(
+		{ length: parsed.columns },
+		(_, index) => index,
+	).filter((index) => index !== time && !blank.has(index));
+	if (values.length === 0) {
+		return undefined;
+	}
+	const fit = fitTable(parsed, { time, values }, axis, {
+		years: "calendar",
+		between: "line",
+		finer: "mean",
+	});
+	if ("problem" in fit) {
+		return undefined;
+	}
+	const columns = fit.columns.filter(
+		(column): column is FittedColumn => "values" in column,
+	);
+	return columns.length === fit.columns.length &&
+		columns.every((column) => isExactFit(fit, column))
+		? columns
+		: undefined;
+}
+
+export function holdsTimes(table: CsvTable): boolean {
+	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
+	return Array.from({ length: table.columns }, (_, index) =>
+		readsAsTime(cell(row?.cells ?? [], index)),
+	).some(Boolean);
+}
+
 function rowList(rows: readonly number[]): string {
 	const named = rows.slice(0, 5);
 	const more = rows.length - named.length;

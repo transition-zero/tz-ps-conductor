@@ -730,7 +730,7 @@ test("a refusal names the column it concerns", async () => {
 	).toBeInTheDocument();
 });
 
-test("a paste on the page with no cell selected opens Import a sheet with the pasted rows", async () => {
+test("a paste on the page that misses a timestep opens Import a sheet with the pasted rows", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -739,9 +739,10 @@ test("a paste on the page with no cell selected opens Import a sheet with the pa
 
 	// Act
 	await userEvent.paste(
-		["timestep\tES1-solar", ...LABELS.map((label) => `${label}\t0.4`)].join(
-			"\n",
-		),
+		[
+			"timestep\tES1-solar",
+			...LABELS.slice(0, 2).map((label) => `${label}\t0.4`),
+		].join("\n"),
 	);
 
 	// Assert
@@ -751,6 +752,54 @@ test("a paste on the page with no cell selected opens Import a sheet with the pa
 	expect(
 		await dialog.findByRole("button", { name: "Import 1 series" }),
 	).toBeEnabled();
+});
+
+test("a paste on the page that fits every timestep and names its components goes into the draft without a dialog", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar\tES1-ccgt",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}\t${index}`),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 6 changed values into the draft."),
+	).toBeInTheDocument();
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.6");
+	expect(await cell(2, "ES1-ccgt")).toHaveTextContent("2");
+	expect(screen.getByText("6 cells edited")).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a timestep table pasted on one focused cell replaces the series rather than writing from that cell", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(1, "ES1-solar"));
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}`),
+		].join("\n"),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5");
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.6");
 });
 
 test("a click on the chart moves the grid to that timestep", async () => {

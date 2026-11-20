@@ -118,6 +118,9 @@ interface DataGridProps<TRow> {
 	// from the range's top-left or the focused cell. The wrapper counts the cells past
 	// the grid's edge in a toast.
 	onPaste?: (cells: PastedCell[]) => void;
+	// True leaves a paste made on one cell, with no block selected, to the page, as a
+	// paste outside the grid is.
+	passPaste?: (text: string) => boolean;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
 	// Each change restores every column to the width its definition gives, which drops
@@ -317,6 +320,7 @@ export function DataGrid<TRow>({
 	onRowOpen,
 	onCellFocused,
 	onPaste,
+	passPaste,
 	onMeasured,
 	widthsReset,
 	cellRange = false,
@@ -570,9 +574,18 @@ export function DataGrid<TRow>({
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (target !== undefined && !typing) {
+					const text = event.clipboardData.getData("text/plain");
+					const block =
+						(target?.range?.rowIds.length ?? 0) *
+							(target?.range?.colIds.length ?? 0) >
+						1;
+					if (
+						target !== undefined &&
+						!typing &&
+						(block || passPaste?.(text) !== true)
+					) {
 						event.preventDefault();
-						pasteInto(target, event.clipboardData.getData("text/plain"));
+						pasteInto(target, text);
 					}
 				})
 			}

@@ -16,7 +16,7 @@ import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import { usePastedFile } from "./pasted-file";
+import { pastedFile, usePastedText } from "./pasted-file";
 import type { SeriesCells } from "./series-draft";
 import { outputTable } from "./track-series";
 
@@ -134,6 +134,7 @@ export function ImportSheetButton({
 	held,
 	version,
 	pasteScope,
+	pasteIntoDraft,
 }: {
 	network: Network;
 	type: string;
@@ -145,16 +146,20 @@ export function ImportSheetButton({
 	version: string;
 	// Where a paste no grid takes opens the dialog with the pasted rows.
 	pasteScope: RefObject<HTMLElement | null>;
+	// True where it wrote the paste into the draft; false leaves it to the dialog.
+	pasteIntoDraft: (text: string) => boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const [pasted, setPasted] = useState<File>();
-	usePastedFile(
+	usePastedText(
 		pasteScope,
 		(network.timesteps ?? []).length === 0
 			? undefined
-			: (file) => {
-					setPasted(file);
-					setOpen(true);
+			: (text) => {
+					if (!pasteIntoDraft(text)) {
+						setPasted(pastedFile(text));
+						setOpen(true);
+					}
 				},
 		true,
 	);

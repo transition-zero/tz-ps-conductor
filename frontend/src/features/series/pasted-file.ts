@@ -1,21 +1,46 @@
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { type RefObject, useEffect, useRef } from "react";
+import { holdsTimes, readSeriesTable } from "./fit";
+import type { CellEdit } from "./series-draft";
 
 export const PASTED_FILE_NAME = "clipboard.csv";
 
+export const pastedFile = (text: string) =>
+	new File([text], PASTED_FILE_NAME, { type: "text/csv" });
+
+// A paste with a column of times is a series to read whole, not cells to write from the
+// focused one.
+export function isTimedPaste(text: string): boolean {
+	const table = readSeriesTable(text);
+	return "rows" in table && holdsTimes(table);
+}
+
+// The cells where a pasted series differs from the values shown, as edits, so the
+// draft marks only what the paste changed.
+export function pastedEdits(
+	component: string,
+	pasted: readonly ExtendedFloat[],
+	shown: readonly ExtendedFloat[] | undefined,
+): CellEdit[] {
+	return pasted.flatMap((value, index) =>
+		shown?.[index] === value ? [] : [{ component, index, text: String(value) }],
+	);
+}
+
 /**
- * A paste no grid took, made with focus inside `scope`, or on the page itself where
- * `fromPage`, as a CSV file. A grid that takes a paste prevents its default, and a paste
+ * The text of a paste no grid took, made with focus inside `scope`, or on the page
+ * itself where `fromPage`. A grid that takes a paste prevents its default, and a paste
  * into a text field is the field's.
  */
-export function usePastedFile(
+export function usePastedText(
 	scope: RefObject<HTMLElement | null>,
-	onFile: ((file: File) => void) | undefined,
+	onText: ((text: string) => void) | undefined,
 	fromPage = false,
 ) {
-	const latest = useRef(onFile);
+	const latest = useRef(onText);
 	useEffect(() => {
-		latest.current = onFile;
-	}, [onFile]);
+		latest.current = onText;
+	}, [onText]);
 	useEffect(() => {
 		const listen = (event: ClipboardEvent) => {
 			const take = latest.current;
@@ -38,7 +63,7 @@ export function usePastedFile(
 				return;
 			}
 			event.preventDefault();
-			take(new File([text], PASTED_FILE_NAME, { type: "text/csv" }));
+			take(text);
 		};
 		document.addEventListener("paste", listen);
 		return () => document.removeEventListener("paste", listen);

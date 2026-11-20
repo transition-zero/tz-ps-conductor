@@ -70,8 +70,14 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
 import { seriesHeader, writeSeriesCsv } from "./csv";
+import { exactFit, readAxis, readSeriesTable } from "./fit";
 import { LoadSeriesDialog } from "./load-series-dialog";
-import { usePastedFile } from "./pasted-file";
+import {
+	isTimedPaste,
+	pastedEdits,
+	pastedFile,
+	usePastedText,
+} from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -308,15 +314,6 @@ function SeriesBoard({
 		cellCount > 0 && !created
 			? setUnsaved({ action, step: "ask" })
 			: proceed(action);
-	usePastedFile(
-		area,
-		readOnly
-			? undefined
-			: (file) => {
-					setPasted(file);
-					begin("load");
-				},
-	);
 	const baseVersion = draft?.baseVersion ?? network.version_id;
 	const base =
 		baseVersion == null
@@ -337,6 +334,35 @@ function SeriesBoard({
 			),
 		);
 	};
+	const axis = useMemo(() => readAxis(labels), [labels]);
+	usePastedText(
+		area,
+		readOnly
+			? undefined
+			: (text) => {
+					const table = readSeriesTable(text);
+					const [exact, ...more] =
+						("rows" in table && exactFit(table, axis)) || [];
+					if (exact !== undefined && more.length === 0 && base != null) {
+						const edits = pastedEdits(component, exact.values, shown);
+						if (edits.length > 0) {
+							editing.history.undoable(() =>
+								editSeriesDraft(network.project, network.name, (current) =>
+									withEdits(current, base, type, field.name, edits),
+								),
+							);
+						}
+						toast(
+							edits.length === 0
+								? "The pasted values match the series."
+								: `Pasted ${plural(edits.length, "changed value")} into the draft.`,
+						);
+						return;
+					}
+					setPasted(pastedFile(text));
+					begin("load");
+				},
+	);
 	const startFromStatic = () => {
 		if (base == null || column.fallback === undefined) {
 			return;
@@ -744,6 +770,7 @@ function SeriesEditor({
 						onCellRangeChange={setRange}
 						{...(!readOnly && {
 							onPaste: write,
+							passPaste: isTimedPaste,
 							onCellRangeClear: clear,
 							onCellRangeFillDown: fillDown,
 							onUndo: history.undo,

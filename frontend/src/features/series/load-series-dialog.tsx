@@ -25,9 +25,10 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, type CsvTable, readValue } from "./csv";
+import type { CsvRead } from "./csv";
 import {
 	type Between,
+	byTimestep,
 	type Finer,
 	type Fit,
 	type FittedColumn,
@@ -118,40 +119,6 @@ export function fileProblem(
 	return file.size > MAX_BYTES
 		? `The file is over 50 MB, the most ${action} takes.`
 		: undefined;
-}
-
-// A lone numeric column holding one value per timestep, as a table keyed by the
-// network's own timesteps.
-function byTimestep(
-	table: CsvTable,
-	labels: readonly string[],
-): CsvTable | undefined {
-	if (table.columns !== 1) {
-		return undefined;
-	}
-	const head = table.rows[0];
-	const headed = tableHeaders(table) !== undefined;
-	const body = headed ? table.rows.slice(1) : table.rows;
-	if (
-		body.length !== labels.length ||
-		body.some(
-			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
-		)
-	) {
-		return undefined;
-	}
-	const rows = body.map(({ row, cells }, index) => ({
-		row,
-		cells: [labels[index] ?? "", cells[0] ?? ""],
-	}));
-	return {
-		...table,
-		columns: 2,
-		rows:
-			headed && head !== undefined
-				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
-				: rows,
-	};
 }
 
 function shown(value: ExtendedFloat): string {
