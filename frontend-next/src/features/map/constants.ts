@@ -128,5 +128,6 @@ export const FULL_SPACING_PX = 64;
 export const DOT_PX = 10;
 export const BUBBLE_PX = { min: 22, max: 64 };
 export const BUBBLE_TEXT_PX = 12;
+export const BUBBLE_CHAR_PX = 7;
 export const MERGED_PX = { min: 1, max: 4 };
 export const BUBBLE_ZOOM_STEPS = 3;
