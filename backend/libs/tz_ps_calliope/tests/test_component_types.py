@@ -8,6 +8,7 @@ from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.component_types import DERIVED_INPUTS, NODE_ONLY_INPUTS, TECH_ONLY_INPUTS
 from tz_ps_calliope.registry import load_registry
 from tz_ps_models import ComponentType, SeriesSupport, TypeGlyph, TypeVisibility
+from tz_ps_testing.type_sections import list_section_problems
 
 
 def _types() -> dict[str, ComponentType]:
@@ -133,3 +134,11 @@ def test_a_family_pattern_matches_a_bracketed_member_in_full(
     ]
 
     assert matched == ([] if family is None else [family])
+
+
+def test_each_section_carries_one_rank_and_each_parent_sits_in_its_childs_section() -> None:
+    # Act
+    problems = list_section_problems(CalliopeFramework().component_types)
+
+    # Assert
+    assert problems == []
