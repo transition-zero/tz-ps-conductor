@@ -176,6 +176,13 @@ def _build_with_constraints(constraints: object) -> pypsa.Network:
     return network
 
 
+def _build_with_both_meta_keys() -> pypsa.Network:
+    network = _build_two_generators()
+    network.meta["conductor"] = {"constraints": [_CAP]}
+    network.meta["composer"] = {"constraints": [_SHARE]}
+    return network
+
+
 def _build_with_composer_list() -> pypsa.Network:
     network = _build_two_generators()
     network.meta["composer"] = [_CAP]
@@ -191,6 +198,7 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "labelled.nc": _build_labelled,
     "undeclared-column.nc": _build_undeclared_column,
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
+    "constraints-under-both-keys.nc": _build_with_both_meta_keys,
     "null-constraints.nc": lambda: _build_with_constraints(None),
     "composer-not-an-object.nc": _build_with_composer_list,
     "constraints-repeated-in-case.nc": lambda: _build_with_constraints(

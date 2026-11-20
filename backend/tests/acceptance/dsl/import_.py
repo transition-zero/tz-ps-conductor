@@ -50,6 +50,9 @@ _FILE_NAMES = {
         "names-the-same-once-stripped.nc"
     ),
     'carrying the constraints "cap" and "share" in its meta': "constraints-in-meta.nc",
+    'carrying "cap" under the conductor key and "share" under the composer key': (
+        "constraints-under-both-keys.nc"
+    ),
     'carrying the constraint "cap" and one naming a component type PyPSA lacks': (
         "one-bad-constraint.nc"
     ),
