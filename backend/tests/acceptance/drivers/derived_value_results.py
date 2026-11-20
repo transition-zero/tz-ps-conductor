@@ -69,6 +69,24 @@ def confirm_cells(found: CalculatedValue, expected: DerivedValueCells) -> None:
         )
 
 
+def confirm_row_total(found: CalculatedValue, component: str | None, total: float) -> None:
+    rows = [row for row in found.rows or () if row.component == component]
+    if len(rows) != 1 or not _match([rows[0].total], [total]):
+        raise AssertionError(
+            f"expected {found.name!r} to total {total!r} for {component!r}, found rows "
+            f"{found.rows} and the problem {found.problem}"
+        )
+
+
+def confirm_only_row_total(found: CalculatedValue, component: str | None, total: float) -> None:
+    rows = found.rows or ()
+    if len(rows) != 1 or rows[0].component != component or not _match([rows[0].total], [total]):
+        raise AssertionError(
+            f"expected {found.name!r} to work out to one row for {component!r} totalling "
+            f"{total!r}, found rows {found.rows} and the problem {found.problem}"
+        )
+
+
 def confirm_total(found: CalculatedValue, total: float) -> None:
     rows = found.rows or ()
     if len(rows) != 1 or not _match([rows[0].total], [total]):
@@ -95,3 +113,47 @@ def _match(found: Sequence[float | None], expected: Sequence[float]) -> bool:
         )
         for held, wanted in zip(found, expected, strict=True)
     )
+
+
+@dataclass(frozen=True)
+class ReadPreview:
+    """A reference's preview as a driver read it back. ``value`` is named for the
+    reference."""
+
+    matched: int
+    components: tuple[str, ...]
+    snapshots: tuple[str, ...]
+    value: CalculatedValue
+
+
+def get_preview(preview: ReadPreview | None) -> ReadPreview:
+    if preview is None:
+        raise AssertionError("expected a preview, found none")
+    return preview
+
+
+def confirm_preview_matched(preview: ReadPreview, count: int, names: Sequence[str]) -> None:
+    if (preview.matched, list(preview.components)) != (count, list(names)):
+        raise AssertionError(
+            f"expected the preview to match {count} components and show {list(names)}, found "
+            f"{preview.matched} and {list(preview.components)}"
+        )
+
+
+def confirm_preview_holds(preview: ReadPreview, cells: DerivedValueCells | None) -> None:
+    if cells is not None:
+        confirm_cells(preview.value, cells)
+    elif preview.value.rows is not None or preview.value.problem is not None:
+        raise AssertionError(
+            f"expected the preview to hold no value and no problem, found rows "
+            f"{preview.value.rows} and the problem {preview.value.problem}"
+        )
+    if preview.value.problem is not None:
+        raise AssertionError(f"expected the preview with no problem, found {preview.value.problem}")
+
+
+def confirm_preview_snapshots(preview: ReadPreview, snapshots: Sequence[str]) -> None:
+    if list(preview.snapshots) != list(snapshots):
+        raise AssertionError(
+            f"expected the preview to cover {list(snapshots)}, found {list(preview.snapshots)}"
+        )

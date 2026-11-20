@@ -16,15 +16,18 @@ from tz_ps_testing.solver_harness import (
     write_next_run_instruction,
 )
 
+from tests.acceptance.drivers import constraint_results
 from tests.acceptance.drivers.derived_value_results import (
-    CalculatedRow,
     CalculatedValue,
     confirm_cells,
+    confirm_only_row_total,
     confirm_problem,
+    confirm_row_total,
     confirm_total,
     find_calculated,
 )
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.http.network import parse_calculated
 from tests.acceptance.drivers.interfaces import (
     CancelRefusal,
     ExpressionProblem,
@@ -382,6 +385,34 @@ class HttpRunDriver(HttpDriver):
         if found is None or found["binding"] is not True:
             raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
 
+    def confirm_constraint_not_binding(self, name: str) -> None:
+        constraint_results.confirm_not_binding(self._find_constraint(name))
+
+    def confirm_constraint_dual(self, name: str) -> None:
+        constraint_results.confirm_dual(self._find_constraint(name))
+
+    def confirm_constraint_value(self, name: str, value: float, slack: float) -> None:
+        constraint_results.confirm_value(self._find_constraint(name), value, slack)
+
+    def confirm_constraint_slack_below(self, name: str, bound: float) -> None:
+        constraint_results.confirm_slack_below(self._find_constraint(name), bound)
+
+    def confirm_constraint_value_in_each_snapshot(
+        self, name: str, value: float, slack: float, snapshots: int
+    ) -> None:
+        constraint_results.confirm_value_in_each_snapshot(
+            self._find_constraint(name), value, slack, snapshots
+        )
+
+    def confirm_constraint_binding_in(self, name: str, binding: int, snapshots: int) -> None:
+        constraint_results.confirm_binding_in(self._find_constraint(name), binding, snapshots)
+
+    def confirm_constraint_without_cells(self, name: str) -> None:
+        constraint_results.confirm_without_cells(self._find_constraint(name))
+
+    def _find_constraint(self, name: str) -> constraint_results.ConstraintResult:
+        return constraint_results.find_constraint(self._get_results()["constraints"], name)
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         for bus, expected in prices.items():
             confirm_values(
@@ -470,7 +501,12 @@ class HttpRunDriver(HttpDriver):
         )
         expect(response, httpx.codes.OK)
         (answered,) = response.json()["measures"]
-        return {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        rows = {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
+        if len(rows) != len(answered["rows"]):
+            raise AssertionError(
+                f"expected {measure} to answer one row for each group, found {answered['rows']}"
+            )
+        return rows
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
@@ -523,13 +559,43 @@ class HttpRunDriver(HttpDriver):
         return self._calculation
 
     def _list_calculated(self) -> list[CalculatedValue]:
-        return [_parse_calculated(held) for held in self._get_calculation()["derived_values"]]
+        return [parse_calculated(held) for held in self._get_calculation()["derived_values"]]
 
     def confirm_calculated_cells(self, name: str, cells: DerivedValueCells) -> None:
         confirm_cells(find_calculated(self._list_calculated(), name), cells)
 
     def confirm_calculated_total(self, name: str, total: float) -> None:
         confirm_total(find_calculated(self._list_calculated(), name), total)
+
+    def confirm_calculated_is_output(
+        self, name: str, component: str, output: tuple[str, str, str]
+    ) -> None:
+        component_type, held_by, attribute = output
+        outputs = self._get_results()["outputs"]
+        value = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(held_by)
+        if not isinstance(value, int | float):
+            raise AssertionError(f"expected {output} to hold one number, found {value!r}")
+        confirm_row_total(find_calculated(self._list_calculated(), name), component, value)
+
+    def confirm_calculated_is_objective(self, name: str) -> None:
+        objective = self._get_results()["objective"]
+        confirm_only_row_total(find_calculated(self._list_calculated(), name), None, objective)
+
+    def confirm_measure_group_names(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: str,
+        groups: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> None:
+        rows = self._query_groups(measure, filters, [group_by], over_time=over_time)
+        found = sorted(str(group) for (group,) in rows)
+        if found != sorted(groups):
+            raise AssertionError(
+                f"expected {measure} by {group_by} to have groups {sorted(groups)}, found {found}"
+            )
 
     def confirm_calculated_unit(self, name: str, unit: str) -> None:
         found = find_calculated(self._list_calculated(), name).unit
@@ -905,35 +971,3 @@ def _confirm_problem(
             f"expected {expected}, a {status} {problem_type}, found {response.status_code}: "
             f"{problem}"
         )
-
-
-def _parse_calculated(held: Mapping[str, Any]) -> CalculatedValue:
-    problem = held["problem"]
-    value = held["value"]
-    return CalculatedValue(
-        name=held["name"],
-        unit=held["unit"],
-        dimensions=() if value is None else tuple(value["dimensions"]),
-        rows=None
-        if value is None
-        else tuple(
-            CalculatedRow(
-                component=row["component"],
-                total=_as_float(row["total"]),
-                values=None
-                if row["values"] is None
-                else tuple(_as_float(cell) for cell in row["values"]),
-            )
-            for row in value["rows"]
-        ),
-        problem=None
-        if problem is None
-        else ExpressionProblem(
-            problem["severity"], problem["message"], problem["position"], problem["end"]
-        ),
-    )
-
-
-def _as_float(value: float | str | None) -> float | None:
-    """A JSON body spells a number that is not finite as a string, as ``"NaN"``."""
-    return None if value is None else float(value)

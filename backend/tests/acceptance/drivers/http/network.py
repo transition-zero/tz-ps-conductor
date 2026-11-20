@@ -11,16 +11,29 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from tests.acceptance.drivers.compared_versions import ComparedVersions
+from tests.acceptance.drivers.derived_value_results import (
+    CalculatedRow,
+    CalculatedValue,
+    ReadPreview,
+    confirm_preview_holds,
+    confirm_preview_matched,
+    confirm_preview_snapshots,
+    confirm_problem,
+    get_preview,
+)
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.interfaces import ExpressionProblem, QuantityCount
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import (
         ComparedChange,
+        ConstraintEntry,
+        DerivedValueCells,
         DerivedValueChange,
         DerivedValueEntry,
-        ExpressionProblem,
         ListingOrder,
+        PreviewMode,
         SeriesKey,
         SliceRefusal,
         VersionChoice,
@@ -69,8 +82,11 @@ class HttpNetworkDriver(HttpDriver):
         self._copied_from: dict[str, str] | None = None
         self._read: dict[str, Any] | None = None
         self._noted: str | None = None
+        self._preview: ReadPreview | None = None
         self._check: dict[str, list[dict[str, Any]]] | None = None
         self._sent_derived_values: list[str] = []
+        self._sent_constraints: list[str] = []
+        self._counted: dict[str, list[QuantityCount]] | None = None
 
     def has_network(
         self,
@@ -232,6 +248,34 @@ class HttpNetworkDriver(HttpDriver):
         expect(response, httpx.codes.OK)
         self._check = {held["name"]: held["problems"] for held in response.json()["derived_values"]}
 
+    def preview(self, reference: str, mode: PreviewMode, limit: int) -> None:
+        self._start_action()
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/expressions:preview",
+            json={"mode": mode, "reference": reference, "limit": limit},
+        )
+        expect(response, httpx.codes.OK)
+        body = response.json()
+        self._preview = ReadPreview(
+            matched=body["matched"],
+            components=tuple(held["component"] for held in body["components"]),
+            snapshots=tuple(body["timesteps"]),
+            value=parse_calculated({**body, "name": reference, "unit": ""}),
+        )
+
+    def confirm_preview_matched(self, count: int, names: Sequence[str]) -> None:
+        confirm_preview_matched(get_preview(self._preview), count, names)
+
+    def confirm_preview_holds(self, cells: DerivedValueCells | None) -> None:
+        confirm_preview_holds(get_preview(self._preview), cells)
+
+    def confirm_preview_snapshots(self, snapshots: Sequence[str]) -> None:
+        confirm_preview_snapshots(get_preview(self._preview), snapshots)
+
+    def confirm_preview_refused(self, problem: ExpressionProblem) -> None:
+        confirm_problem(get_preview(self._preview).value, problem)
+
     def confirm_derived_values(self, derived_values: Sequence[DerivedValueEntry]) -> None:
         found = self._read_network(self._name)["derived_values"]
         expected = [asdict(entry) for entry in derived_values]
@@ -290,7 +334,7 @@ class HttpNetworkDriver(HttpDriver):
 
     def confirm_check_found(self, name: str, problems: Sequence[ExpressionProblem]) -> None:
         if self._check is None:
-            raise AssertionError("expected a check of derived values, found none")
+            raise AssertionError("expected a check, found none")
         found = self._check.get(name)
         expected = [asdict(problem) for problem in problems]
         if found != expected:
@@ -327,6 +371,144 @@ class HttpNetworkDriver(HttpDriver):
                 f"{self._sent_derived_values}"
             )
         return self._sent_derived_values.index(name)
+
+    def has_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        expect(self._write_constraints(constraints, None), httpx.codes.OK)
+
+    def set_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None = None
+    ) -> None:
+        self._start_action()
+        response = self._write_constraints(constraints, title)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.OK)
+
+    def make_with_constraints(
+        self, project: str, network: str, framework: str, constraints: Sequence[ConstraintEntry]
+    ) -> None:
+        self._project, self._name, self._framework = project, network, framework
+        self._refusal = None
+        self._sent_constraints = [entry.name for entry in constraints]
+        body = {
+            "name": network,
+            "framework": framework,
+            "timesteps": [],
+            "constraints": [asdict(entry) for entry in constraints],
+        }
+        response = self._send("POST", f"/projects/{project}/networks", json=body)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
+        expect(response, httpx.codes.CREATED)
+
+    def confirm_constraints(
+        self, constraints: Sequence[ConstraintEntry], version: VersionChoice | None
+    ) -> None:
+        params = {} if version is None else {"version": self._choose_version(version)}
+        response = self._send("GET", self._network_path(), params=params)
+        expect(response, httpx.codes.OK)
+        found = response.json()["constraints"]
+        expected = [asdict(entry) for entry in constraints]
+        if found != expected:
+            raise AssertionError(f"expected the constraints {expected}, found {found}")
+
+    def confirm_constraint_refused(self, name: str, problem: ExpressionProblem) -> None:
+        # A refused write lists errors only, and the problem document carries no severity,
+        # so an expected warning could only pass here by mistake.
+        if problem.severity != "error":
+            raise AssertionError(
+                f"expected constraint {name!r} refused with {problem}, but a refusal "
+                "lists errors only"
+            )
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("invalid-constraints",),
+            f"constraint {name!r} is refused",
+        )
+        if name not in self._sent_constraints:
+            raise AssertionError(
+                f"expected {name!r} among the constraints sent, found {self._sent_constraints}"
+            )
+        location = f"body.constraints.{self._sent_constraints.index(name)}.expression"
+        found = [
+            (error.get("message", ""), error.get("position"), error.get("end"))
+            for error in refusal.get("errors", [])
+            if error.get("location") == location
+        ]
+        expected = (problem.message, problem.position, problem.end)
+        if [_match_problem(held, expected) for held in found] != [True]:
+            raise AssertionError(
+                f"expected constraint {name!r} refused with {expected}, found {found}"
+            )
+
+    def confirm_constraints_refused_as_repeated(self, name: str) -> None:
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            ("validation-failed",),
+            f"two constraints share the name {name!r}",
+        )
+        messages = [error["message"] for error in refusal.get("errors", [])]
+        if not any(
+            "constraint names are not unique" in message.casefold()
+            and name.casefold() in message.casefold()
+            for message in messages
+        ):
+            raise AssertionError(
+                f"expected a refusal naming the repeated name {name!r}, found {messages}"
+            )
+
+    def check_constraints(self, constraints: Sequence[ConstraintEntry]) -> None:
+        self._start_action()
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/constraints:check",
+            json={"constraints": [asdict(entry) for entry in constraints]},
+        )
+        expect(response, httpx.codes.OK)
+        checked = response.json()["constraints"]
+        self._check = {held["name"]: held["problems"] for held in checked}
+        self._counted = {
+            held["name"]: [
+                QuantityCount(
+                    count["quantity"], count["position"], count["variables"], count["constants"]
+                )
+                for count in held["quantities"]
+            ]
+            for held in checked
+        }
+
+    def confirm_check_counted(self, name: str, counts: Sequence[QuantityCount]) -> None:
+        if self._counted is None:
+            raise AssertionError("expected a check of constraints, found none")
+        found = self._counted.get(name)
+        if found != list(counts):
+            raise AssertionError(
+                f"expected the check to count {list(counts)} for {name!r}, found {found}"
+            )
+
+    def confirm_constraint_compared(self, name: str, change: DerivedValueChange) -> None:
+        self._get_compared().confirm_constraint(name, change)
+
+    def confirm_constraint_changed(
+        self, name: str, fields: Sequence[tuple[str, object, object]]
+    ) -> None:
+        self._get_compared().confirm_constraint_changed(name, fields)
+
+    def _write_constraints(
+        self, constraints: Sequence[ConstraintEntry], title: str | None
+    ) -> httpx.Response:
+        self._sent_constraints = [entry.name for entry in constraints]
+        body: dict[str, object] = {"constraints": [asdict(entry) for entry in constraints]}
+        if title is not None:
+            body["title"] = title
+        return self._send(
+            "PUT",
+            f"{self._network_path()}/constraints",
+            json=body,
+            headers=self._expect_version_read(),
+        )
 
     def compare(self, from_version: VersionChoice, to_version: VersionChoice) -> None:
         self._start_action()
@@ -656,7 +838,16 @@ class HttpNetworkDriver(HttpDriver):
             timesteps=(_summarise(timesteps["from"]), _summarise(timesteps["to"])),
             description_changed=compared["description"]["changed"],
             description=(compared["description"]["from"], compared["description"]["to"]),
-            constraints_changed=any(compared["constraints"].values()),
+            constraints_added=frozenset(held["name"] for held in compared["constraints"]["added"]),
+            constraints_removed=frozenset(
+                held["name"] for held in compared["constraints"]["removed"]
+            ),
+            constraints_changed={
+                held["name"]: tuple(
+                    (field["field"], field["from"], field["to"]) for field in held["fields"]
+                )
+                for held in compared["constraints"]["changed"]
+            },
             derived_values_added=frozenset(
                 held["name"] for held in compared["derived_values"]["added"]
             ),
@@ -1139,3 +1330,35 @@ def _describe(summary: Mapping[str, Any]) -> str:
     if summary["other_snapshots"]:
         parts.append(f"other values on {summary['other_snapshots']} snapshots")
     return ", ".join(parts)
+
+
+def parse_calculated(held: Mapping[str, Any]) -> CalculatedValue:
+    problem = held["problem"]
+    value = held["value"]
+    return CalculatedValue(
+        name=held["name"],
+        unit=held["unit"],
+        dimensions=() if value is None else tuple(value["dimensions"]),
+        rows=None
+        if value is None
+        else tuple(
+            CalculatedRow(
+                component=row["component"],
+                total=_as_float(row["total"]),
+                values=None
+                if row["values"] is None
+                else tuple(_as_float(cell) for cell in row["values"]),
+            )
+            for row in value["rows"]
+        ),
+        problem=None
+        if problem is None
+        else ExpressionProblem(
+            problem["severity"], problem["message"], problem["position"], problem["end"]
+        ),
+    )
+
+
+def _as_float(value: float | str | None) -> float | None:
+    """A JSON body spells a number that is not finite as a string, as ``"NaN"``."""
+    return None if value is None else float(value)

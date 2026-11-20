@@ -22,7 +22,7 @@ from tz_ps_models import (
 
 import tz_ps_composer.network as network_module
 import tz_ps_composer.network_imports as network_imports_module
-from tests.steps.network_file_uploads import read_upload
+from tests.support.network_files import read_upload
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
