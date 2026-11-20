@@ -67,6 +67,3 @@ test_a_persnapshot_measure_is_that_snapshots_contribution_to_the_total[supply-ge
 test_a_persnapshot_measure_is_that_snapshots_contribution_to_the_total[withdrawal-load "demand"]
 test_a_persnapshot_measure_is_that_snapshots_contribution_to_the_total[opex-generator "gas"]
 test_a_persnapshot_measure_is_that_snapshots_contribution_to_the_total[revenue-generator "gas"]
-
-## PostgreSQL gives a network created again the version ids of the deleted one (#1412)
-test_a_list_revalidated_after_its_network_was_deleted_and_created_again_answers_the_new_networks_components_on_a_backend_warehouse[versioned]
