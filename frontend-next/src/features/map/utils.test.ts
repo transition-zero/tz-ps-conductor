@@ -13,6 +13,7 @@ import {
 	clusterIndex,
 	drawNetwork,
 	drawZoom,
+	holds,
 	isPlausible,
 	quietBasemap,
 } from "@/features/map/utils";
@@ -966,7 +967,13 @@ describe("clustering", () => {
 
 		// Assert
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
-			{ name: "North", label: "North", buses: 1, full: true, shown: false },
+			expect.objectContaining({
+				name: "North",
+				label: "North",
+				buses: 1,
+				full: true,
+				shown: false,
+			}),
 		]);
 	});
 
@@ -1126,6 +1133,30 @@ describe("clustering", () => {
 			"selected",
 		]);
 		expect(drawn.bubbles.features.map((f) => f.properties.buses)).toEqual([68]);
+	});
+});
+
+describe("holds", () => {
+	test("refuses a hit from an earlier drawing, such as a marker just switched off", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54 }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+		const before = drawZoom(network, MAX_ZOOM, null);
+		const [marker] = before.markers.features;
+		const [bus] = before.buses.features;
+
+		// Act
+		const after = drawZoom(network, MAX_ZOOM, null, new Set(["generators"]));
+
+		// Assert
+		expect(holds(before, "markers", { ...marker?.properties })).toBe(true);
+		expect(holds(after, "markers", { ...marker?.properties })).toBe(false);
+		expect(holds(after, "buses", { ...bus?.properties })).toBe(false);
 	});
 });
 

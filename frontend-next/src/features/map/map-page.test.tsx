@@ -1073,13 +1073,15 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 	await screen.findByTestId("map");
 
 	// Assert
-	expect(features("buses").map((f) => f.properties)).toContainEqual({
-		name: "twin",
-		full: false,
-		buses: 2,
-		label: "2 buses",
-		shown: true,
-	});
+	expect(features("buses").map((f) => f.properties)).toContainEqual(
+		expect.objectContaining({
+			name: "twin",
+			full: false,
+			buses: 2,
+			label: "2 buses",
+			shown: true,
+		}),
+	);
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
 		filter: unknown;
 		layout: Record<string, unknown>;

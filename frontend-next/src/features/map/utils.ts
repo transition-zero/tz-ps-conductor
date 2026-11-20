@@ -760,10 +760,14 @@ export function drawZoom(
 		);
 	});
 
+	const stamped = <G, P>(features: Feature<G, P>[]) =>
+		collection(
+			features.map((f) => feature(f.geometry, { ...f.properties, drawing })),
+		);
 	return {
 		drawing,
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
-		buses: collection(
+		buses: stamped(
 			lone.map((spot) =>
 				feature(
 					{ type: "Point" as const, coordinates: spot.at },
@@ -777,11 +781,11 @@ export function drawZoom(
 				),
 			),
 		),
-		branches: collection(lines),
-		links: collection(links),
-		symbols: collection(symbols),
+		branches: stamped(lines),
+		links: stamped(links),
+		symbols: stamped(symbols),
 		merged: collection(mergedLines),
-		markers: collection(
+		markers: stamped(
 			network.markers.filter(
 				({ properties }) =>
 					full.has(properties.bus) && !hidden.has(`${properties.type}s`),
@@ -804,21 +808,14 @@ export function bubbleMix(
 }
 
 export function holds(
-	network: Network,
 	drawn: ReturnType<typeof drawZoom>,
 	layer: string,
 	properties: Record<string, unknown>,
 ) {
-	const name = String(properties.name ?? "");
-	if (layer === "buses" || layer === "bus-dots")
-		return properties.shown !== false && network.spotById.has(name);
-	if (layer === "markers") return network.members.has(String(properties.id));
-	if (layer === "branch-hits")
-		return network.branchOf.has(`${properties.type} ${name}`);
-	if (layer === "link-hits") return network.branchOf.has(`link ${name}`);
-	if (layer === "bubbles" || layer === "merged-hits")
-		return properties.drawing === drawn.drawing;
-	return true;
+	if (properties.drawing !== drawn.drawing) return false;
+	return (
+		!(layer === "buses" || layer === "bus-dots") || properties.shown !== false
+	);
 }
 
 export function drawGlyph(id: string) {

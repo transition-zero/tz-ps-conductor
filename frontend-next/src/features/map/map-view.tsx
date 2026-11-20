@@ -171,7 +171,7 @@ export function MapView({
 				layer: HOVER_AS.get(layer.id) ?? layer.id,
 				properties,
 			}))
-			.filter((hit) => holds(network, drawn, hit.layer, hit.properties));
+			.filter((hit) => holds(drawn, hit.layer, hit.properties));
 		const hit = hits.find(({ band }) => !band) ?? hits[0];
 		setHover(
 			hit === undefined
@@ -281,8 +281,9 @@ export function MapView({
 					interactiveLayerIds={INTERACTIVE}
 					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
 					onMouseMove={(event) => {
-						pointer.current = event.point;
-						if (event.originalEvent.buttons !== 0) setHover(null);
+						const dragging = event.originalEvent.buttons !== 0;
+						pointer.current = dragging ? null : event.point;
+						if (dragging) setHover(null);
 						else hoverAt(event.point, event.features ?? []);
 					}}
 					onMouseDown={() => setHover(null)}
