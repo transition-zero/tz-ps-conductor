@@ -14,8 +14,6 @@ import {
 } from "react";
 import { vi } from "vitest";
 
-// Stands in for @vis.gl/react-maplibre, which needs WebGL. It records what the page
-// asks the map to draw and lets a test fire the map's events.
 function drawing() {
 	return {
 		sources: new globalThis.Map<string, SourceProps>(),
@@ -23,7 +21,6 @@ function drawing() {
 	};
 }
 
-// What the mounted map draws, so a remounted map's layers never mix with its predecessor's.
 const Drawing = createContext(drawing());
 
 function createDouble() {
@@ -38,7 +35,6 @@ function createDouble() {
 	};
 	return {
 		props: undefined as MapProps | undefined,
-		// The props the mounted map was built with, as MapLibre reads initialViewState.
 		built: undefined as MapProps | undefined,
 		mounts: 0,
 		camera,
@@ -104,10 +100,23 @@ function MapDouble({
 
 export { MapDouble as Map };
 
+function assertScalarProperties(props: SourceProps) {
+	const data = (props as { data?: unknown }).data as
+		| { features?: { properties?: Record<string, unknown> }[] }
+		| undefined;
+	for (const feature of data?.features ?? [])
+		for (const [key, value] of Object.entries(feature.properties ?? {}))
+			if (value !== null && typeof value === "object")
+				throw new Error(
+					`Source ${String(props.id)} gives property ${key} a ${Array.isArray(value) ? "array" : "object"}, which MapLibre's GeoJSON source turns into a string.`,
+				);
+}
+
 export function Source({
 	children,
 	...props
 }: SourceProps & { children?: ReactNode }) {
+	assertScalarProperties(props);
 	useContext(Drawing).sources.set(String(props.id), props);
 	return <>{children}</>;
 }

@@ -58,7 +58,7 @@ export function MapLayers({
 						"line-color": ink.foreground,
 						"line-opacity": 0.32,
 						"line-width": ["get", "width"],
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>
@@ -70,7 +70,7 @@ export function MapLayers({
 						"line-color": ink.link,
 						"line-opacity": 0.65,
 						"line-width": ["get", "width"],
-						"line-offset": ["get", "offset"],
+						"line-offset": ["get", "offsetInPixels"],
 						"line-dasharray": [3, 2.5],
 					}}
 				/>
@@ -83,7 +83,13 @@ export function MapLayers({
 					layout={{
 						"icon-image": fill("transformer", ink.transformer),
 						"icon-size": TRANSFORMER_PX / GLYPH_PX,
-						"icon-offset": ["get", "offset"],
+						"icon-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "offsetXInIconUnits"]],
+								["number", ["get", "offsetYInIconUnits"]],
+							],
+						],
 						"icon-rotation-alignment": "viewport",
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
@@ -97,7 +103,13 @@ export function MapLayers({
 						"icon-image": fill("arrow", ink.link),
 						"icon-size": ARROW_PX / GLYPH_PX,
 						"icon-rotate": ["get", "rotate"],
-						"icon-offset": ["get", "offset"],
+						"icon-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "offsetXInIconUnits"]],
+								["number", ["get", "offsetYInIconUnits"]],
+							],
+						],
 						"icon-rotation-alignment": "map",
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
@@ -184,7 +196,13 @@ export function MapLayers({
 							`|${ink.halo}`,
 						],
 						"icon-size": ["/", ["get", "size"], GLYPH_PX],
-						"icon-offset": ["get", "offset"],
+						"icon-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "offsetXInIconUnits"]],
+								["number", ["get", "offsetYInIconUnits"]],
+							],
+						],
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
 					}}
@@ -197,7 +215,13 @@ export function MapLayers({
 						"text-field": ["get", "label"],
 						"text-font": FONT,
 						"text-size": BADGE_TEXT_PX,
-						"text-offset": ["get", "badge"],
+						"text-offset": [
+							"semiliteral",
+							[
+								["number", ["get", "badgeXInEms"]],
+								["number", ["get", "badgeYInEms"]],
+							],
+						],
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
 					}}

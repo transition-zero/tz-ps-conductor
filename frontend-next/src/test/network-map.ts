@@ -15,8 +15,6 @@ const COLUMNS: { [K in keyof Sections]: string[] } = {
 	carriers: ["name", "color", "nice_name"],
 };
 
-// Builds a column-aligned map from one object per component, as the server sends it:
-// every column has one entry per component, and an unset value is null.
 export function networkMap(
 	rows: {
 		[K in keyof Sections]?: Row<Sections[K]>[];
