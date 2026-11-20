@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type ComponentOutputs,
@@ -12,9 +13,41 @@ import {
 	ParameterGroup,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
+
+export function componentRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+	version?: string,
+) {
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
+}
+
+export function componentTypeQueryOptions(framework: string, type: string) {
+	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
+		descriptions: true,
+	});
+}
+
+// Read at the version the rows came from, so a version landing between the two reads
+// cannot pair one version's rows with another's series.
+export function componentSeriesQueryOptions(
+	project: string,
+	name: string,
+	version: string,
+) {
+	return getGetNetworkSeriesIndexQueryOptions(project, name, { version });
+}
 
 export interface ListedType {
 	token: string;
@@ -446,9 +479,13 @@ export function parseValue(
 		}
 		case "int": {
 			const digits = withoutGrouping(trimmed);
-			return digits !== undefined && /^[+-]?\d+$/.test(digits)
-				? { value: Number(digits) }
-				: { error: t`Enter a whole number.` };
+			if (digits === undefined || !/^[+-]?\d+$/.test(digits)) {
+				return { error: t`Enter a whole number.` };
+			}
+			const number = Number(digits);
+			return Number.isSafeInteger(number)
+				? { value: number }
+				: { error: t`That number is too large to keep exactly.` };
 		}
 		case "float": {
 			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {

@@ -119,12 +119,6 @@ msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 msgid "{0} MW"
 msgstr "{0} MW"
 
-#. placeholder {0}: field.display_name
-#. placeholder {1}: data.key
-#: src/features/components/component-grid.tsx
-msgid "{0} of {1}"
-msgstr "{0} of {1}"
-
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -281,6 +275,10 @@ msgstr "{label} could not be read"
 #: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
+
+#: src/features/components/bool-editor.tsx
+msgid "{label} of {component}"
+msgstr "{label} of {component}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -2317,6 +2315,11 @@ msgstr "Required"
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
+#: src/features/components/bool-editor.tsx
+#: src/features/components/reference-editor.tsx
+msgid "Reset to default"
+msgstr "Reset to default"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -2346,10 +2349,9 @@ msgstr "Results are for v{solvedNumber}, the last version solved. v{currentNumbe
 msgid "Retry"
 msgstr "Retry"
 
-#. placeholder {0}: field.display_name
 #: src/features/components/component-grid.tsx
-msgid "Revert {0}"
-msgstr "Revert {0}"
+msgid "Revert {label}"
+msgstr "Revert {label}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -2620,6 +2622,10 @@ msgstr "Technologies"
 #: src/features/networks/utils.ts
 msgid "Techs"
 msgstr "Techs"
+
+#: src/features/components/utils.ts
+msgid "That number is too large to keep exactly."
+msgstr "That number is too large to keep exactly."
 
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."

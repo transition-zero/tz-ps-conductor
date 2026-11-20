@@ -87,6 +87,11 @@ export function ValueEditor({
 						return;
 					}
 					event.preventDefault();
+					if (text === initial) {
+						pending.current.settled = true;
+						close();
+						return;
+					}
 					const checked = parseValue(field, text);
 					if ("error" in checked) {
 						setError(checked.error);

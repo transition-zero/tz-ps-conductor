@@ -4,7 +4,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useMemo } from "react";
+import { type ReactNode, type Ref, use, useMemo, useRef } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -12,6 +12,7 @@ import {
 	type DataGridColumnGroup,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { ReferenceEditor } from "@/features/components/reference-editor";
 import {
@@ -22,7 +23,6 @@ import { useGroupLabels } from "@/features/components/use-group-labels";
 import {
 	isSet,
 	type OutputValues,
-	referenceTargets,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
@@ -31,7 +31,6 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
-import { Switch } from "@/ui/switch";
 
 export interface ComponentGridProps {
 	label: string;
@@ -133,7 +132,6 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
 }
 
-// The design's corner on a cell the draft changes, or on the name of a row it adds.
 function DraftMark() {
 	return (
 		<span
@@ -141,6 +139,54 @@ function DraftMark() {
 			data-drafted=""
 			className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
 		/>
+	);
+}
+
+function DraftedCell({
+	row,
+	field,
+	label,
+	numeric,
+	saved,
+	children,
+}: {
+	row: DraftRow;
+	field: string;
+	label: string;
+	numeric: boolean;
+	saved: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const editing = use(EditScopeContext);
+	return (
+		<span
+			title={saved}
+			className={cn(
+				"group/cell flex w-full items-center gap-1",
+				numeric && "justify-end",
+			)}
+		>
+			<DraftMark />
+			{editing !== undefined && (
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label={t`Revert ${label}`}
+					onClick={(event) => {
+						event.stopPropagation();
+						editing.revert(row, field);
+					}}
+					className={cn(
+						"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
+						!numeric && "order-last",
+					)}
+				>
+					<Undo2Icon className="size-3.5" />
+				</button>
+			)}
+			{children}
+		</span>
 	);
 }
 
@@ -191,8 +237,12 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
+	// The columns read only whether the grid edits, so a new scope rebuilds none of
+	// them and an open editor stays open; a cell reads the scope from context, and
+	// Space from `scope`.
 	const editable = editing !== undefined;
-	const tokens = editing?.tokens;
+	const scope = useRef(editing);
+	scope.current = editing;
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
@@ -227,9 +277,7 @@ export function ComponentGrid({
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = field.value_type === "bool" && field.references === null;
-			const picks =
-				tokens !== undefined &&
-				referenceTargets(field.references, tokens).length > 0;
+			const picks = field.references?.kind === "component";
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -253,15 +301,7 @@ export function ComponentGrid({
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const value =
-						isBool && editing !== undefined && canEdit(data) ? (
-							<Switch
-								aria-label={t`${field.display_name} of ${data.key}`}
-								checked={"value" in cell && cell.value === true}
-								onCheckedChange={(checked) =>
-									editing.edit(data, field.name, checked)
-								}
-							/>
-						) : cell.kind === "none" ? (
+						cell.kind === "none" ? (
 							<span className="text-muted-foreground">—</span>
 						) : (
 							<span
@@ -274,34 +314,18 @@ export function ComponentGrid({
 								{cell.text}
 							</span>
 						);
-					if (!changed) return value;
-					return (
-						<span
-							title={savedText(field, data)}
-							className={cn(
-								"group/cell flex w-full items-center gap-1",
-								isNumeric(field) && "justify-end",
-							)}
+					return changed ? (
+						<DraftedCell
+							row={data}
+							field={field.name}
+							label={field.display_name}
+							numeric={isNumeric(field)}
+							saved={savedText(field, data)}
 						>
-							<DraftMark />
-							{editing !== undefined && (
-								<button
-									type="button"
-									aria-label={t`Revert ${field.display_name}`}
-									onClick={(event) => {
-										event.stopPropagation();
-										editing.revert(data, field.name);
-									}}
-									className={cn(
-										"text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
-										!isNumeric(field) && "order-last",
-									)}
-								>
-									<Undo2Icon className="size-3.5" />
-								</button>
-							)}
 							{value}
-						</span>
+						</DraftedCell>
+					) : (
+						value
 					);
 				},
 				exportValue: (row) => exportValue(field, row.body, row.key, series),
@@ -312,10 +336,21 @@ export function ComponentGrid({
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(editable && {
+					editable: canEdit,
+					editor: isBool ? BoolEditor : picks ? ReferenceEditor : ValueEditor,
+				}),
 				...(editable &&
-					!isBool && {
-						editable: canEdit,
-						editor: picks ? ReferenceEditor : ValueEditor,
+					isBool && {
+						onSpace: (row: DraftRow) => {
+							const edit = scope.current?.edit;
+							if (edit === undefined || !canEdit(row)) return false;
+							const value = isSet(row.body, field.name)
+								? row.body[field.name]
+								: field.default;
+							edit(row, field.name, value !== true);
+							return true;
+						},
 					}),
 			};
 		};
@@ -367,17 +402,7 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [
-		shownFields,
-		visible,
-		series,
-		labels,
-		t,
-		i18n,
-		editing,
-		editable,
-		tokens,
-	]);
+	}, [shownFields, visible, series, labels, t, i18n, editable]);
 
 	return (
 		<EditScopeContext value={editing}>

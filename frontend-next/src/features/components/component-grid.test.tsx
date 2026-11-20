@@ -137,7 +137,7 @@ test("columns follow the type's ranks under a band for each group, each headed b
 	).toHaveTextContent("marginal_costcurrency/MWh");
 });
 
-test("a cell shows its value and an unset field its default, a true/false one as a switch", async () => {
+test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
 	// Act
 	await open();
 
@@ -145,9 +145,7 @@ test("a cell shows its value and an unset field its default, a true/false one as
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "efficiency")).toHaveTextContent("0.5");
 	expect(cell("Z2 gas", "efficiency")).toHaveTextContent("1");
-	expect(
-		within(cell("Z1 gas", "p_nom_extendable")).getByRole("switch"),
-	).not.toBeChecked();
+	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
 	expect(cell("Z1 gas", "carrier")).toHaveTextContent("gas");
 });
 
