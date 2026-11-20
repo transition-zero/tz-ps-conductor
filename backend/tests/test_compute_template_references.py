@@ -87,6 +87,27 @@ def test_every_recorded_value_is_reproduced_on_the_current_pins() -> None:
     assert differences == {name: [] for name in differences}
 
 
+def test_a_template_that_records_nothing_is_not_solved() -> None:
+    # Arrange
+    references = _load()
+    template = BuiltTemplate(
+        framework="pypsa",
+        snapshots=1,
+        spacing_hours=1,
+        components=(
+            TemplateComponent("Bus", "b", {}),
+            TemplateComponent("Load", "l", {"bus": "b", "p_set": 1.0}),
+            TemplateComponent("Generator", "free", {"bus": "b", "p_nom": 5.0}),
+        ),
+    )
+
+    # Act
+    differences = references.list_differences(template)
+
+    # Assert
+    assert differences == []
+
+
 def test_a_zero_price_bus_and_an_idle_generator_are_computed_not_dropped() -> None:
     # Arrange
     references = _load()
