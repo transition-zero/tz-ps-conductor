@@ -22,7 +22,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: The app's semver, X.Y.Z or X.Y.Z-nightly.YYYYMMDD; electron-updater reads its channel from the pre-release id
+        description: The app's semver, X.Y.Z, X.Y.Z-rc.N, X.Y.Z-beta.N or X.Y.Z-nightly.YYYYMMDD; electron-builder names the update metadata for the pre-release id
         type: string
         required: true
       wheel_version:
@@ -175,8 +175,7 @@ jobs:
             ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
 
       # electron-builder names the metadata for the publish channel, `${channel}`, which
-      # is the version's pre-release id (nightly) or latest. A nightly's files must be
-      # nightly*.yml, which electron-updater asks a nightly release for first.
+      # is the version's pre-release id (nightly, rc, beta) or latest.
       - name: Check the update metadata is for this version's channel
         run: |
           version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
@@ -199,10 +198,14 @@ jobs:
           done
           echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
-      # A nightly also carries its metadata as latest*.yml, the only names electron-updater's
-      # private GitHub provider reads; the script says why a stable user never sees them.
+      # A nightly also carries its metadata as latest*.yml for apps that predate the
+      # release candidate and beta channels: their private-feed updater reads only those
+      # names, from the newest pre-release of any label. Either choice fails such an app
+      # while a release candidate or a beta is that newest pre-release: with the copies it
+      # installs the rc or beta, without them it finds nothing and waits for the next
+      # nightly. The wait is the failure accepted, so an rc or beta never carries them.
       - name: Copy a nightly's update metadata to the latest names
-        if: env.CHANNEL != 'latest'
+        if: env.CHANNEL == 'nightly'
         run: bash scripts/latest-metadata.sh release "$CHANNEL"
 
       - name: Record the sizes
@@ -282,6 +285,8 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
           if-no-files-found: error
           retention-days: 14
 

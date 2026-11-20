@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { HelpPopover } from "#/features/forms/help";
 import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -58,6 +59,7 @@ export function SheetRow({
 	required = false,
 	hint,
 	invalid,
+	help,
 	after,
 	children,
 }: {
@@ -67,12 +69,13 @@ export function SheetRow({
 	required?: boolean;
 	hint?: string;
 	invalid: boolean;
+	help?: ReactNode;
 	after?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<Field data-invalid={invalid} className="gap-1.5">
-			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
 				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
 					{required && (
@@ -81,6 +84,8 @@ export function SheetRow({
 						</span>
 					)}
 				</FieldLabel>
+				{/* The 24px button would otherwise make this line taller than its label. */}
+				{help && <span className="-my-1 flex">{help}</span>}
 				{(attribute !== undefined || hint !== undefined) && (
 					<span className="text-muted-foreground/70 text-xs">
 						{[attribute, hint].filter(Boolean).join(" · ")}
@@ -457,6 +462,15 @@ export function SheetField({
 			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
+			help={
+				field.description ? (
+					<HelpPopover
+						label={field.display_name}
+						name={field.name}
+						description={field.description}
+					/>
+				) : undefined
+			}
 			after={after}
 		>
 			{series !== undefined && held !== undefined ? (
