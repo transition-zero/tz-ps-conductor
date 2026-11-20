@@ -34,12 +34,10 @@ describe("isPlausible", () => {
 		[180.5, 10, false],
 		[10, -90.5, false],
 	])("x %s, y %s is %s", (x, y, plausible) => {
-		// Act / Assert
 		expect(isPlausible(x, y)).toBe(plausible);
 	});
 
 	test("an unset coordinate counts as PyPSA's default of 0", () => {
-		// Act / Assert
 		expect(isPlausible(null, 51.5)).toBe(true);
 		expect(isPlausible(0, null)).toBe(false);
 	});
@@ -675,7 +673,6 @@ describe("drawGlyph", () => {
 		// Arrange
 		document.documentElement.classList.toggle("dark", theme === "dark");
 
-		// Act / Assert
 		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
 		expect(haloOf(`store|${color}|outline`)).toBe(halo);
 	});
