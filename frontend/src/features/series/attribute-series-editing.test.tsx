@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
@@ -8,6 +9,7 @@ import {
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { stubChartBox } from "#/test/canvas";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,
@@ -726,6 +728,34 @@ test("a refusal names the column it concerns", async () => {
 	expect(
 		dialog.getByText("Nothing was saved. Your draft is kept."),
 	).toBeInTheDocument();
+});
+
+test("a click on the chart moves the grid to that timestep", async () => {
+	// Arrange
+	const restoreBox = stubChartBox(600, 160);
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const { container } = await renderPage();
+	await cell(0, "ES1-solar");
+	const over = await waitFor(() => {
+		const found = container.querySelector<HTMLElement>(".u-over");
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			await screen.findByTestId(gridTestId.cell("2", "timestep")),
+		).toHaveFocus(),
+	);
+	restoreBox();
 });
 
 test("Copy in the range tools copies the selected cells", async () => {

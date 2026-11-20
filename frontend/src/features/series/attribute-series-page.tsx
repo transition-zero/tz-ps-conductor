@@ -999,6 +999,12 @@ function SeriesSetBoard({
 									labels={labels}
 									lines={lines}
 									label={`${attribute} of the ${plural(lines.length, "component")} on this page that hold a series`}
+									onStepClick={(step) =>
+										setGoTo({
+											rowId: String(step),
+											colId: range?.colIds[0] ?? "timestep",
+										})
+									}
 								/>
 							</figure>
 						)}

@@ -50,6 +50,8 @@ type LineChartProps = {
 	// A translucent band over these steps, from `from` to `to` inclusive, behind the
 	// line. It moves with the x axis and changing it does not reset the zoom.
 	highlight?: { from: number; to: number };
+	// A click that is not a zoom's drag, with the step under the pointer.
+	onStepClick?: (step: number) => void;
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -82,6 +84,7 @@ export function LineChart({
 	initialSteps,
 	compact = false,
 	highlight,
+	onStepClick,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -103,6 +106,10 @@ export function LineChart({
 	const bandNow = useRef(band);
 	const repaintBand = useRef<() => void>(() => {});
 	const reset = useRef<() => void>(() => {});
+	const stepClick = useRef(onStepClick);
+	useEffect(() => {
+		stepClick.current = onStepClick;
+	}, [onStepClick]);
 	const theme = useColours();
 	const [hover, setHover] = useState<Hover>();
 	const [zoomed, setZoomed] = useState(false);
@@ -147,6 +154,7 @@ export function LineChart({
 					),
 				onZoom: setZoomed,
 				onView: (from, to) => setSpan([from, to]),
+				onStepClick: (index) => stepClick.current?.(index),
 			},
 		);
 		reset.current = chart.reset;
@@ -389,6 +397,7 @@ function drawChart(
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
 		onView: (from: number, to: number) => void;
+		onStepClick: (index: number) => void;
 	},
 ) {
 	const style = getComputedStyle(element);
@@ -413,6 +422,7 @@ function drawChart(
 	const lastStep =
 		xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1;
 	let dragging = false;
+	let pointed: number | undefined;
 	let bandBox: HTMLDivElement | undefined;
 
 	const paintBand = (u: uPlot) => {
@@ -574,10 +584,12 @@ function drawChart(
 				setCursor: [
 					(u) => {
 						const index = u.cursor.idx;
-						on.onHover(
-							dragging || index === null || index === undefined
+						pointed =
+							index === null || index === undefined
 								? undefined
-								: (kept[index] ?? (tailed ? last : undefined)),
+								: (kept[index] ?? (tailed ? last : undefined));
+						on.onHover(
+							dragging ? undefined : pointed,
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},
@@ -602,10 +614,21 @@ function drawChart(
 		element,
 	);
 
-	const startDrag = () => {
+	let pressedAt = 0;
+	const startDrag = (event: MouseEvent) => {
 		dragging = true;
+		pressedAt = event.clientX;
 		on.onHover(undefined, 0);
 	};
+	const click = (event: MouseEvent) => {
+		if (
+			Math.abs(event.clientX - pressedAt) < MIN_DRAG &&
+			pointed !== undefined
+		) {
+			on.onStepClick(pointed);
+		}
+	};
+	plot.over.addEventListener("click", click);
 	const endDrag = () => {
 		dragging = false;
 	};

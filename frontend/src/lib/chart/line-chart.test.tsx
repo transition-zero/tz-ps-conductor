@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	CHAR_WIDTH,
 	drawnLabels,
@@ -113,6 +113,36 @@ test('"NaN" and the infinities are left out of the line', async () => {
 	for (const { x, y } of line) {
 		expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
 	}
+});
+
+test("a click on the plot names the step under the pointer, and a drag names none", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const onStepClick = vi.fn();
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={["low", "mid", "high", "top"]}
+			values={[1, 2, 3, 4]}
+			label="p_max_pu"
+			onStepClick={onStepClick}
+		/>,
+	);
+	await settle();
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 160, clientY: 50, movementX: 60 });
+	fireEvent.mouseUp(document, { clientX: 160, clientY: 50 });
+	fireEvent.click(over, { clientX: 160, clientY: 50 });
+	await settle();
+
+	// Assert
+	expect(onStepClick.mock.calls).toEqual([[2]]);
 });
 
 test("dragging across the plot zooms to that range and Reset zoom restores the whole series", async () => {

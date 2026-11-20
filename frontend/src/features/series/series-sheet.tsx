@@ -690,6 +690,9 @@ function SeriesEditor({
 				values={plotted}
 				label={`${field.name} of ${component} over time`}
 				highlight={highlight}
+				onStepClick={(step) =>
+					setGoTo({ rowId: String(step), colId: component })
+				}
 			/>
 			<RangeTools
 				range={range}
