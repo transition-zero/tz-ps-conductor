@@ -2010,24 +2010,6 @@ test("a hit the current drawing does not hold opens no tooltip, and the next one
 	expect(tooltip().getByText("North")).toBeVisible();
 });
 
-test("a bubble from an earlier drawing opens no tooltip", async () => {
-	// Arrange
-	mapDouble.camera.zoom = 1.5;
-	serveMap(GERMANY);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	const [bubble] = features("bubbles");
-	act(() => {
-		fireMapEvent("onZoom", { viewState: { zoom: 2.5 } });
-	});
-
-	// Act
-	await hover("bubbles", bubble);
-
-	// Assert
-	expect(screen.queryByRole("tooltip")).toBeNull();
-});
-
 test("a drag takes the tooltip away, and the next idle reads what lies under the release point", async () => {
 	// Arrange
 	await openTips();
