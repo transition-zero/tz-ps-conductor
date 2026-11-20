@@ -64,6 +64,9 @@ _WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
 
 _NO_MEMORY_EXIT_CODES = _WINDOWS_NO_MEMORY_EXIT_CODES | {_KILLED_EXIT_CODE}
 
+# STATUS_ILLEGAL_INSTRUCTION on Windows, and how multiprocessing reports signal 4, SIGILL.
+_ILLEGAL_INSTRUCTION_EXIT_CODES = frozenset({0xC000001D, -4})
+
 # How long a child that has sent its response may take to exit before it is killed.
 _EXIT_GRACE_SECONDS = 5.0
 
@@ -389,7 +392,10 @@ def _build_no_response_detail(exit_code: int | None) -> str:
             "the solve process was killed with SIGKILL and sent no response; the operating "
             "system sends SIGKILL when the machine runs out of memory"
         )
-    return f"the solve process exited with code {exit_code} and sent no response"
+    detail = f"the solve process exited with code {exit_code} and sent no response"
+    if exit_code in _ILLEGAL_INSTRUCTION_EXIT_CODES:
+        return f"{detail}: it ran a processor instruction this machine does not support"
+    return detail
 
 
 def discard_left_solve_directories(work_directory: Path) -> None:
