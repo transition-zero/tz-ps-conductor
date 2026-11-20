@@ -1,7 +1,7 @@
 import {
 	getCreateProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { project, projectPage } from "#/test/fixtures";

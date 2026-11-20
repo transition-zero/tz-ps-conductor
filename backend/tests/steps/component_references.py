@@ -9,7 +9,7 @@ from tz_ps_models import NetworkKey
 
 from tests.steps.api_client import components_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 @given(parsers.parse('network "{network}" of "{project}" is given {body} below HTTP'))

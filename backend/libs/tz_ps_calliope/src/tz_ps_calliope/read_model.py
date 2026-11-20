@@ -10,7 +10,7 @@ from tz_ps_models.values import MetadataValue
 
 @dataclass(frozen=True)
 class ReadModel:
-    """A Calliope model as a reader found it, already checked to be one Composer can
+    """A Calliope model as a reader found it, already checked to be one Conductor can
     represent: the reader refuses anything else, so ``import_network`` trusts this.
 
     Each input's index level names are its dimensions and it holds no NaN; a value with
@@ -32,9 +32,9 @@ class ReadModel:
     """Inputs neither Calliope nor the model's custom maths declares. They go into
     ``unmapped`` too, and the import warns for each place one lands. Each holds constants
     only: the reader leaves out one that varies over timesteps."""
-    composer: Any = None
-    """The file's ``composer`` attribute as the file holds it, unchecked, or None. The
-    reader leaves out the ``composer_constraints`` maths and every input it declares."""
+    conductor: Any = None
+    """The file's ``conductor`` attribute as the file holds it, unchecked, or None. The
+    reader leaves out the ``conductor_constraints`` maths and every input it declares."""
 
 
 def list_dimensions(values: pd.Series) -> list[str]:

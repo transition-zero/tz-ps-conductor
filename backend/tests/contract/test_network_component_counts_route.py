@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from tz_ps_models import ComponentModel, NetworkModel
 
 from tests.steps.api_client import NETWORK, PROJECT, build_client, create_project, get, network_url
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 def test_a_network_on_a_framework_this_deployment_does_not_register_counts_none() -> None:

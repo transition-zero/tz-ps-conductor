@@ -43,9 +43,13 @@ from tz_ps_ports import (
     WritableBinaryStream,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
+from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS, HIPO
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, build_solver_banner
+from tz_ps_solver_pypsa._optimize_call import (
+    build_optimize_arguments,
+    build_solver_banner,
+    find_default_algorithm,
+)
 from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
@@ -805,6 +809,7 @@ def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, 
 
 _DEFAULT_CALL = {
     "solver_name": "highs",
+    "solver_options": {"solver": "hipo"},
     "io_api": "direct",
     "set_names": False,
     "include_objective_constant": False,
@@ -830,7 +835,7 @@ def test_names_go_to_highs_only_when_the_run_asks_for_them(
     params: dict[str, object], set_names: bool
 ) -> None:
     # Act
-    arguments = build_optimize_arguments(params)
+    arguments = build_optimize_arguments(params, default_algorithm=HIPO)
 
     # Assert
     assert arguments["io_api"] == "direct"
@@ -839,8 +844,8 @@ def test_names_go_to_highs_only_when_the_run_asks_for_them(
 
 def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_route() -> None:
     # Act
-    default = build_optimize_arguments({})
-    gurobi = build_optimize_arguments({"solver": "gurobi"})
+    default = build_optimize_arguments({}, default_algorithm=HIPO)
+    gurobi = build_optimize_arguments({"solver": "gurobi"}, default_algorithm=HIPO)
 
     # Assert
     assert default["solver_name"] == "highs"
@@ -852,7 +857,9 @@ def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_ro
 
 def test_another_solver_gets_no_highs_version_line() -> None:
     # Act
-    line = build_solver_banner(build_optimize_arguments({"solver": "gurobi"}))
+    line = build_solver_banner(
+        build_optimize_arguments({"solver": "gurobi"}, default_algorithm=HIPO)
+    )
 
     # Assert
     assert line is None
@@ -860,7 +867,9 @@ def test_another_solver_gets_no_highs_version_line() -> None:
 
 def test_another_solver_is_never_given_set_names() -> None:
     # Act
-    arguments = build_optimize_arguments({"solver": "gurobi", "pass_names_to_solver": True})
+    arguments = build_optimize_arguments(
+        {"solver": "gurobi", "pass_names_to_solver": True}, default_algorithm=HIPO
+    )
 
     # Assert
     assert "set_names" not in arguments
@@ -972,15 +981,136 @@ def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa
 
 
 @requires_pypsa
+def test_an_unchosen_algorithm_runs_hipo(tmp_path: Path) -> None:
+    # Presolve removes this network, so HiPO would not start.
+    # Act
+    log = _solve_with({"solver_options": {"presolve": "off"}}, tmp_path)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Running HiPO") == 1
+
+
+def test_a_run_with_no_default_algorithm_leaves_the_choice_to_highs() -> None:
+    # Act
+    arguments = build_optimize_arguments({}, default_algorithm=None)
+
+    # Assert
+    assert "solver_options" not in arguments
+
+
+@requires_pypsa
+def test_a_quadratic_cost_leaves_the_algorithm_to_highs() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+    network.add("Generator", "elastic", bus="b", p_nom=10, marginal_cost_quadratic=0.1)
+
+    # Act
+    default = find_default_algorithm(network, (HIPO,))
+
+    # Assert
+    assert default is None
+
+
+@requires_pypsa
+def test_a_linear_network_defaults_to_hipo() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+    network.add("Generator", "gas", bus="b", p_nom=10, marginal_cost=60)
+
+    # Act
+    default = find_default_algorithm(network, (HIPO,))
+
+    # Assert
+    assert default == "hipo"
+
+
+@requires_pypsa
+def test_a_nan_quadratic_cost_counts_as_linear() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.set_snapshots(range(2))
+    network.add("Bus", "b")
+    network.add("Generator", "gas", bus="b", p_nom=10)
+    network.add(
+        "Generator", "wind", bus="b", p_nom=10, marginal_cost_quadratic=[math.nan, math.nan]
+    )
+    # add() fills a static NaN with the default, so it is written after.
+    network.generators.loc["gas", "marginal_cost_quadratic"] = math.nan
+
+    # Act
+    default = find_default_algorithm(network, (HIPO,))
+
+    # Assert
+    assert default == "hipo"
+
+
+@requires_pypsa
+def test_a_highs_that_refuses_hipo_gets_no_default_algorithm() -> None:
+    # Arrange
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "b")
+
+    # Act
+    default = find_default_algorithm(network, ("simplex", "ipm"))
+
+    # Assert
+    assert default is None
+
+
+@requires_pypsa
+def test_the_solve_defaults_by_the_algorithms_the_solver_read_when_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    import highspy
+
+    monkeypatch.setattr(highspy, "Highs", _HighsWithoutHipo)
+    solver = _logging_solver(tmp_path)
+    monkeypatch.undo()
+    log = _KeptLog()
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)),
+        params={"solver_options": {"presolve": "off"}},
+        log=log,
+    )
+
+    # Act
+    solver.solve(request)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Running HiPO") == 0
+
+
+@requires_pypsa
 def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
     # Act
     log = _solve_with(
-        {"algorithm": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+        {"algorithm": "simplex", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
     )
 
     # Assert
-    assert log.count(LogSource.SOLVER, "IPX model has") == 1
-    assert log.count(LogSource.SOLVER, "IPM       iterations") == 1
+    assert log.count(LogSource.SOLVER, "Running HiPO") == 0
+    assert log.count(LogSource.SOLVER, "Simplex   iterations") == 1
+
+
+@requires_pypsa
+def test_ipx_runs_the_ipx_interior_point_without_hipo(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({"algorithm": "ipx", "solver_options": {"presolve": "off"}}, tmp_path)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Running HiPO") == 0
+    assert log.count(LogSource.SOLVER, "IPX version") == 1
 
 
 @requires_pypsa
@@ -989,7 +1119,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
-    assert log.lines[0].source is LogSource.COMPOSER
+    assert log.lines[0].source is LogSource.CONDUCTOR
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
@@ -1023,8 +1153,8 @@ def test_a_solve_estimated_over_its_memory_limit_still_runs_and_logs_a_warning(
 
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1
-    assert log.count(LogSource.COMPOSER, "This solve may need about") == 1
-    assert log.count(LogSource.COMPOSER, "more than its 1.0 MiB limit.") == 1
+    assert log.count(LogSource.CONDUCTOR, "This solve may need about") == 1
+    assert log.count(LogSource.CONDUCTOR, "more than its 1.0 MiB limit.") == 1
 
 
 @requires_pypsa
@@ -1033,7 +1163,7 @@ def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path
     log = _solve_under_a_memory_limit(28 * 1024**3, tmp_path)
 
     # Assert
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1047,7 +1177,7 @@ def test_a_solve_with_no_limit_estimated_over_the_machines_memory_warns_of_swap(
     assert log.count(LogSource.SOLVER, "Model status") == 1
     assert (
         log.count(
-            LogSource.COMPOSER,
+            LogSource.CONDUCTOR,
             "more than this machine's 1.0 MiB; it may use swap and take a long time.",
         )
         == 1
@@ -1062,7 +1192,7 @@ def test_a_solve_with_no_limit_estimated_under_the_machines_memory_logs_no_warni
     log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=28 * 1024**3)
 
     # Assert
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1072,7 +1202,7 @@ def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
 
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1
-    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+    assert log.count(LogSource.CONDUCTOR, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -1082,8 +1212,9 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
 
     # Assert
     assert log.lines[0].text == (
-        "Solving with optimize(solver_name='highs', io_api='direct', set_names=False, "
-        "include_objective_constant=False, assign_all_duals=True)"
+        "Solving with optimize(solver_name='highs', solver_options={'solver': 'hipo'}, "
+        "io_api='direct', set_names=False, include_objective_constant=False, "
+        "assign_all_duals=True)"
     )
 
 
@@ -1098,7 +1229,7 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[1].source is LogSource.COMPOSER
+    assert log.lines[1].source is LogSource.CONDUCTOR
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
@@ -1237,8 +1368,7 @@ def test_an_installed_solver_without_a_licence_is_not_offered(
 
 
 class _HighsWithoutIpm:
-    """A HiGHS built without the features one method needs, as the locked highspy is for
-    hipo."""
+    """A HiGHS built without the features one method needs."""
 
     def setOptionValue(self, name: str, value: object) -> object:
         import highspy
@@ -1254,6 +1384,16 @@ def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(highspy, "Highs", _HighsWithoutIpm)
 
 
+class _HighsWithoutHipo:
+    """A HiGHS installed without highspy-extras."""
+
+    def setOptionValue(self, name: str, value: object) -> object:
+        import highspy
+
+        refused = (name, value) == ("solver", "hipo")
+        return highspy.HighsStatus.kError if refused else highspy.HighsStatus.kOk
+
+
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
 def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
@@ -1264,7 +1404,7 @@ def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("algorithm").allowed_values == ("simplex", "hipo", "pdlp")
+    assert offered.get_option("algorithm").allowed_values == ("simplex", "ipx", "hipo", "pdlp")
 
 
 @requires_pypsa
@@ -1278,8 +1418,19 @@ def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
 
     # Assert
     assert offered.get_option("algorithm").description == (
-        "The HiGHS algorithm: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
-        "Left unchosen, HiGHS chooses."
+        "The HiGHS algorithm: simplex, the IPX interior point (ipx), the HiPO interior point "
+        "(hipo) or first-order PDLP (pdlp). The default is the HiPO interior point (hipo), "
+        "except with a quadratic cost, where HiGHS chooses."
+    )
+    assert offered.get_option("algorithm").default is None
+
+
+def test_the_algorithm_description_leaves_the_choice_to_highs_without_hipo() -> None:
+    from tz_ps_pypsa.solve_options import build_algorithm_description
+
+    assert build_algorithm_description(("simplex", "ipm", "ipx", "pdlp")) == (
+        "The HiGHS algorithm: simplex, interior point, HiPO where it is installed (ipm), "
+        "the IPX interior point (ipx) or first-order PDLP (pdlp). Left unchosen, HiGHS chooses."
     )
 
 
@@ -1303,7 +1454,7 @@ def test_an_allowed_raw_option_reaches_highs(tmp_path: Path) -> None:
     log = _solve_with({"solver_options": {"presolve": "off"}}, tmp_path)
 
     # Assert
-    assert log.count(LogSource.SOLVER, "Solving LP without presolve") == 1
+    assert log.count(LogSource.SOLVER, "Not presolved: solving the LP") == 1
 
 
 @requires_pypsa
@@ -1473,7 +1624,8 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
             "time_limit": 60,
             "mip_gap": 0.01,
             "solver_options": {"presolve": "off"},
-        }
+        },
+        default_algorithm=HIPO,
     )
 
     # Assert
@@ -1487,10 +1639,10 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
 @pytest.mark.parametrize(("crossover", "run_crossover"), [(True, "on"), (False, "off")])
 def test_crossover_is_highs_run_crossover(crossover: bool, run_crossover: str) -> None:
     # Act
-    arguments = build_optimize_arguments({"crossover": crossover})
+    arguments = build_optimize_arguments({"crossover": crossover}, default_algorithm=HIPO)
 
     # Assert
-    assert arguments["solver_options"] == {"run_crossover": run_crossover}
+    assert arguments["solver_options"] == {"solver": "hipo", "run_crossover": run_crossover}
 
 
 @requires_pypsa
@@ -1525,7 +1677,7 @@ def test_assign_all_duals_is_on_unless_a_run_turns_it_off(
     params: dict[str, Any], assigned: bool
 ) -> None:
     # Act
-    arguments = build_optimize_arguments(params)
+    arguments = build_optimize_arguments(params, default_algorithm=HIPO)
 
     # Assert
     assert arguments["assign_all_duals"] is assigned

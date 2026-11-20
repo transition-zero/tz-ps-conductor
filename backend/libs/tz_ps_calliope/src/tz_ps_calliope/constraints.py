@@ -8,29 +8,22 @@ from fnmatch import fnmatchcase
 from functools import cache
 from typing import Final
 
-from tz_ps_expressions import (
-    AttributeFacts,
-    AttributeKind,
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    Filter,
-    FilterOperator,
-    ParsedConstraint,
-    Quantity,
-    Selection,
-    build_constraint_shape,
-    iterate_references,
-    parse_constraint,
-)
 from tz_ps_models import (
     ComponentModel,
-    ConstraintProblem,
     ConstraintQuantity,
     ConstraintVocabulary,
-    CustomConstraint,
     NetworkModel,
     ProblemSeverity,
-    QuantityMatchCount,
+)
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ExpressionProblem,
+    Filter,
+    FilterOperator,
+    MatchCount,
+    Quantity,
+    Reference,
 )
 
 from tz_ps_calliope.attribute_names import AttributeNameError, parse_attribute_name
@@ -157,12 +150,26 @@ def find_held_definition(component_type: str, attribute: str) -> QuantityDefinit
 
 
 class ConstraintLookup:
-    """What the checker and the solve read of Calliope's vocabulary and of one network: each
-    quantity's entries, a cell per tech, node and carrier the variable covers."""
+    """What the check and the solve read of Calliope's vocabulary and of one network: each
+    quantity's entries, a cell per tech, node and carrier the variable covers. ``None`` as
+    the network reads the vocabulary alone."""
 
-    def __init__(self, network: NetworkModel) -> None:
+    def __init__(self, network: NetworkModel | None) -> None:
         self._network = network
         self._entries: dict[str, list[VariableEntry]] = {}
+
+    def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        return _list_name_errors(reference)
+
+    def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        if not isinstance(reference, Quantity):
+            return []
+        return _list_unmatched(self, reference)
+
+    def calculate_match_count(self, quantity: Quantity) -> MatchCount:
+        """A quantity's variables are the components holding at least one entry it matches.
+        Calliope has no constant quantity."""
+        return MatchCount(len(self.list_matches(quantity)), 0)
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         definition = find_held_definition(component_type, attribute)
@@ -173,15 +180,15 @@ class ConstraintLookup:
         return None
 
     def has_network(self) -> bool:
-        return True
+        return self._network is not None
 
-    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
-        if not isinstance(quantity, Quantity):
+    def list_matches(self, reference: Reference) -> list[str]:
+        if not isinstance(reference, Quantity):
             return []
-        definition = find_held_definition(quantity.component_type, quantity.attribute)
+        definition = find_held_definition(reference.component_type, reference.attribute)
         if definition is None:
             return []
-        return sorted({entry.component for entry in self.list_matched_entries(quantity)})
+        return sorted({entry.component for entry in self.list_matched_entries(reference)})
 
     def list_matched_entries(self, quantity: Quantity) -> list[VariableEntry]:
         """The quantity's entries that every filter admits, in the order the network places
@@ -198,6 +205,8 @@ class ConstraintLookup:
     def list_held_entries(
         self, component_type: str, definition: QuantityDefinition
     ) -> list[VariableEntry]:
+        if self._network is None:
+            return []
         if definition.name not in self._entries:
             self._entries[definition.name] = list_variable_entries(self._network, definition)
         return [
@@ -218,7 +227,7 @@ def is_admitted(label: str | None, wanted: Filter) -> bool:
 def list_variable_entries(
     network: NetworkModel, definition: QuantityDefinition
 ) -> list[VariableEntry]:
-    """The indexes Calliope gives the variable on this network, read from how Composer
+    """The indexes Calliope gives the variable on this network, read from how Conductor
     places techs at nodes. Custom maths that changes a variable's `where` is not seen."""
     entries: list[VariableEntry] = []
     for placement in _iterate_placements(network):
@@ -238,126 +247,49 @@ def list_variable_entries(
     return entries
 
 
-def list_constraint_problems(
-    network: NetworkModel, constraints: Sequence[CustomConstraint]
-) -> list[ConstraintProblem]:
-    problems: list[ConstraintProblem] = []
-    for index, constraint in enumerate(constraints):
-        try:
-            parsed = parse_constraint(constraint.expression)
-        except ConstraintSyntaxError as refusal:
-            problems.append(
-                ConstraintProblem(
-                    index, constraint.name, refusal.message, refusal.position, refusal.end
-                )
-            )
-            continue
-        problems += [
-            ConstraintProblem(index, constraint.name, message, position, end, severity)
-            for message, position, end, severity in list_form_problems(network, parsed)
-        ]
-    return problems
-
-
-def count_quantity_matches(
-    network: NetworkModel, constraints: Sequence[CustomConstraint]
-) -> list[QuantityMatchCount]:
-    """A quantity's variables are the components holding at least one entry it matches.
-    Calliope has no constant quantity. Nothing for a constraint with an error."""
-    counts: list[QuantityMatchCount] = []
-    for index, constraint in enumerate(constraints):
-        try:
-            parsed = parse_constraint(constraint.expression)
-        except ConstraintSyntaxError:
-            continue
-        if any(
-            severity is ProblemSeverity.ERROR
-            for *_, severity in list_form_problems(network, parsed)
-        ):
-            continue
-        lookup = ConstraintLookup(network)
-        counts += [
-            QuantityMatchCount(
-                index,
-                constraint.name,
-                found.name,
-                found.position,
-                len(lookup.list_matches(found)),
-                0,
-            )
-            for found in iterate_references(parsed)
-            if isinstance(found, Quantity)
-        ]
-    return counts
-
-
-_Finding = tuple[str, int, int, ProblemSeverity]
-"""A message, the position and end it marks, and its severity."""
-
-
-def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[_Finding]:
-    """Errors in names and filters first; then the first kind or shape refusal; then the
-    selections that match nothing."""
-    references = list(iterate_references(parsed))
-    errors = [error for found in references for error in _list_name_errors(found)]
-    if errors:
-        return errors
-    lookup = ConstraintLookup(network)
-    try:
-        build_constraint_shape(parsed, lookup)
-    except ConstraintCheckError as refusal:
-        return [(refusal.message, refusal.position, refusal.end, ProblemSeverity.ERROR)]
-    return [
-        finding
-        for found in references
-        if isinstance(found, Quantity)
-        for finding in _list_unmatched(lookup, found)
-    ]
-
-
-def _list_name_errors(found: Quantity | Selection) -> list[_Finding]:
+def _list_name_errors(found: Reference) -> list[ExpressionProblem]:
     if found.component_type not in HOLDER_TYPES:
         holders = _join([f"`{holder}`" for holder in HOLDER_TYPES], "or")
         message = f"Calliope has no quantity on `{found.component_type}`. Use {holders}."
-        return [(message, found.position, found.component_type_end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, found.position, found.component_type_end)]
     if not isinstance(found, Quantity):
         return []
     if found.step_position is not None and found.step_end is not None:
         message = "A Calliope constraint can't follow a reference."
-        return [(message, found.step_position, found.step_end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, found.step_position, found.step_end)]
     definition = find_quantity_definition(found.attribute)
     if definition is None:
         offered = _join([f"`{name}`" for name in build_vocabulary()], "or")
         message = f"Calliope has no quantity `{found.attribute}`. Use {offered}."
-        return [(message, found.attribute_position, found.attribute_end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, found.attribute_position, found.attribute_end)]
     return [error for wanted in found.filters for error in _list_filter_errors(definition, wanted)]
 
 
-def _list_filter_errors(definition: QuantityDefinition, wanted: Filter) -> list[_Finding]:
+def _list_filter_errors(definition: QuantityDefinition, wanted: Filter) -> list[ExpressionProblem]:
     keys = (NAME_KEY, *definition.dimensions)
     if wanted.key not in keys or wanted.step is not None:
         taken = _join([f"`{key}`" for key in keys], "or")
         message = f"`{definition.name}` cannot be filtered by `{wanted.key}`. Use {taken}."
-        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
     if wanted.operator in _COMPARISONS:
         message = f"`{wanted.key}` is text, so it can't be compared with `{wanted.operator}`."
-        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
     return []
 
 
-def _list_unmatched(lookup: ConstraintLookup, quantity: Quantity) -> list[_Finding]:
+def _list_unmatched(lookup: ConstraintLookup, quantity: Quantity) -> list[ExpressionProblem]:
     definition = find_held_definition(quantity.component_type, quantity.attribute)
     if definition is None:
         return []
     entries = lookup.list_held_entries(quantity.component_type, definition)
-    warnings: list[_Finding] = []
+    warnings: list[ExpressionProblem] = []
     for wanted in quantity.filters:
         if wanted.operator not in (FilterOperator.EQUAL, FilterOperator.IN):
             continue
         held = {entry.find_label(wanted.key) for entry in entries}
         singular = _SINGULAR.get(wanted.key, wanted.key)
         warnings += [
-            (
+            ExpressionProblem(
                 f"`{definition.name}` covers no {singular} `{value}`.",
                 wanted.position,
                 wanted.end,
@@ -372,7 +304,7 @@ def _list_unmatched(lookup: ConstraintLookup, quantity: Quantity) -> list[_Findi
         message = f"The network holds nothing `{definition.name}` covers."
     else:
         message = f"`{definition.name}` covers nothing that matches all of these filters."
-    return [(message, quantity.position, quantity.end, ProblemSeverity.WARNING)]
+    return [ExpressionProblem(message, quantity.position, quantity.end, ProblemSeverity.WARNING)]
 
 
 def _iterate_placements(network: NetworkModel) -> Iterator[_Placement]:

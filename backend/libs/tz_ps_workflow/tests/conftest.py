@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _NOTEBOOK_CELL = """\
 from enum import Enum
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -47,6 +47,10 @@ def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
 def add_count(value: float, *names: str, **amounts: float) -> float:
     return value + len(names) + sum(amounts.values())
 """
+
+
+@pytest.fixture(autouse=True)
+def frameworks_of_network_variables(registered_frameworks: None) -> None: ...
 
 
 @pytest.fixture

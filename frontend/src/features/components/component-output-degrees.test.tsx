@@ -1,16 +1,16 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkOutputSeriesItemMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { afterEach, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
@@ -81,7 +81,7 @@ test("a scalar angular output reads in degrees with its radians on hover, and ex
 		getListRunsMockHandler(runPage([])),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/buses",
+		"conductor.columns.PyPSA/buses",
 		JSON.stringify(["carrier", "v_ang"]),
 	);
 	await renderComponentGrid("buses");
@@ -140,7 +140,7 @@ test("selecting a range in an angular output's sheet leaves its chart as it was"
 		}),
 	);
 	localStorage.setItem(
-		"composer.columns.PyPSA/buses",
+		"conductor.columns.PyPSA/buses",
 		JSON.stringify(["carrier", "v_ang"]),
 	);
 	await renderComponentGrid("buses");

@@ -36,7 +36,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AuthoringStep,
     ComponentKey,
@@ -66,6 +65,7 @@ from tz_ps_models import (
     VersionInfo,
     parse_network_no_series,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -2562,8 +2562,20 @@ def _read_every_summary(networks: NetworkWarehouse) -> list[NetworkSummary]:
     return list(page.items)
 
 
+def _build_project_sort(key: NetworkKey) -> tuple[str, str]:
+    project = key.project or "_unassigned"
+    return (project.lower(), project)
+
+
+def _list_keys_in_project_order(networks: NetworkWarehouse) -> list[NetworkKey]:
+    return sorted(networks.list(), key=lambda key: (*_build_project_sort(key), key.name))
+
+
 def _list_keys_in_name_order(networks: NetworkWarehouse) -> list[NetworkKey]:
-    return sorted(networks.list(), key=lambda key: (key.project or "_unassigned", key.name))
+    return sorted(
+        networks.list(),
+        key=lambda key: (key.name.lower(), *_build_project_sort(key), key.name),
+    )
 
 
 @pytest.mark.parametrize("change", _CHANGES)
@@ -2575,10 +2587,10 @@ def test_list_summaries_sorts_by_project_then_name(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> None:
@@ -2586,7 +2598,7 @@ def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> N
     _add_the_listed_networks(tools)
 
     # Act
-    page = tools.networks.list_summaries(limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
     assert [summary.key for summary in page.items] == [
@@ -2606,10 +2618,10 @@ def test_list_summaries_sorts_the_unassigned_project_as_its_token(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.NAME, limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
@@ -2620,13 +2632,31 @@ def test_list_summaries_sorts_the_unassigned_project_as_its_token_unchanged(
         _add_network(tools, project, name)
 
     # Act
-    page = tools.networks.list_summaries(limit=100)
+    page = tools.networks.list_summaries(NetworkOrder.PROJECT, limit=100)
 
     # Assert
     assert [summary.key for summary in page.items] == [
-        NetworkKey("Beta", "solo"),
         NetworkKey("", "loose"),
         NetworkKey("acme", "early"),
+        NetworkKey("Beta", "solo"),
+    ]
+
+
+@pytest.mark.parametrize("order", [NetworkOrder.PROJECT, NetworkOrder.PROJECT_DESCENDING])
+def test_list_summaries_breaks_a_tie_in_any_case_by_the_exact_project(
+    tools: _Tools, order: NetworkOrder
+) -> None:
+    # Arrange
+    for project in ["acme", "Acme"]:
+        _add_network(tools, project, "same")
+
+    # Act
+    page = tools.networks.list_summaries(order, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("Acme", "same"),
+        NetworkKey("acme", "same"),
     ]
 
 
@@ -2649,10 +2679,12 @@ def test_list_summaries_lists_the_newest_update_first(
     assert updated == sorted(updated, reverse=True)
 
 
+@pytest.mark.parametrize("order", [NetworkOrder.LAST_UPDATED_FIRST, NetworkOrder.LAST_UPDATED_LAST])
 @pytest.mark.parametrize("change", _CHANGES)
 def test_list_summaries_breaks_a_tie_by_project_then_name(
     tools: _Tools,
     change: Callable[[_Tools], None],
+    order: NetworkOrder,
     records_a_rename_version: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2665,11 +2697,11 @@ def test_list_summaries_breaks_a_tie_by_project_then_name(
     change(tools)
 
     # Act
-    page = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+    page = tools.networks.list_summaries(order, limit=100)
 
     # Assert
     assert len({summary.updated_at for summary in page.items}) == 1
-    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+    assert [summary.key for summary in page.items] == _list_keys_in_project_order(tools.networks)
 
 
 @pytest.mark.parametrize("change", _CHANGES)
@@ -2686,6 +2718,155 @@ def test_list_summaries_pages_and_counts_every_network(
 
     # Assert
     assert page == NetworkSummaryPage(items=(every[1],), total=len(every))
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_sorts_by_name_in_any_case_then_project(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    for project, name in [
+        ("zeta", "Alpha"),
+        ("acme", "beta"),
+        ("acme", "early"),
+        ("Beta", "alpha"),
+    ]:
+        _add_network(tools, project, name)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == _list_keys_in_name_order(tools.networks)
+
+
+_ORDERED_NETWORKS = [("zeta", "Alpha"), ("acme", "beta"), ("acme", "Gamma"), ("acme", "alpha")]
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        pytest.param(
+            NetworkOrder.NAME,
+            [("acme", "alpha"), ("zeta", "Alpha"), ("acme", "beta"), ("acme", "Gamma")],
+            id="name",
+        ),
+        pytest.param(
+            NetworkOrder.NAME_DESCENDING,
+            [("acme", "Gamma"), ("acme", "beta"), ("acme", "alpha"), ("zeta", "Alpha")],
+            id="-name",
+        ),
+        pytest.param(
+            NetworkOrder.PROJECT,
+            [("acme", "Gamma"), ("acme", "alpha"), ("acme", "beta"), ("zeta", "Alpha")],
+            id="project",
+        ),
+        pytest.param(
+            NetworkOrder.PROJECT_DESCENDING,
+            [("zeta", "Alpha"), ("acme", "Gamma"), ("acme", "alpha"), ("acme", "beta")],
+            id="-project",
+        ),
+    ],
+)
+def test_list_summaries_orders_by_name_or_project_either_way(
+    tools: _Tools, order: NetworkOrder, expected: list[tuple[str, str]]
+) -> None:
+    # Arrange
+    for project, name in _ORDERED_NETWORKS:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(order, limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey(*key) for key in expected]
+
+
+def test_list_summaries_orders_by_update_either_way(tools: _Tools) -> None:
+    # Arrange
+    created: list[NetworkKey] = []
+    for project, name in [("zeta", "first"), ("acme", "second"), ("acme", "third")]:
+        if created:
+            time.sleep(1.1)  # git dates a commit to the whole second
+        created.append(_add_network(tools, project, name))
+
+    # Act
+    oldest_first = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_LAST, limit=100)
+    newest_first = tools.networks.list_summaries(NetworkOrder.LAST_UPDATED_FIRST, limit=100)
+
+    # Assert
+    assert [summary.key for summary in oldest_first.items] == created
+    assert [summary.key for summary in newest_first.items] == created[::-1]
+
+
+def _add_the_searched_networks(tools: _Tools) -> None:
+    for project, name in [
+        ("acme", "Offshore wind"),
+        ("zeta", "wind 2030"),
+        ("wind-farms", "Baseline"),
+    ]:
+        _add_network(tools, project, name)
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_list_summaries_finds_part_of_a_name_in_any_case(
+    tools: _Tools, change: Callable[[_Tools], None]
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+    _add_the_searched_networks(tools)
+    change(tools)
+
+    # Act
+    page = tools.networks.list_summaries(search="WIND", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "Offshore wind"),
+        NetworkKey("zeta", "wind 2030"),
+    ]
+    assert page.total == 2
+
+
+def test_list_summaries_reads_every_search_character_literally(tools: _Tools) -> None:
+    # Arrange
+    for name in ["a_b", "aXb", "a%b"]:
+        _add_network(tools, "acme", name)
+
+    # Act
+    underscore = tools.networks.list_summaries(search="_b", limit=100)
+    percent = tools.networks.list_summaries(search="%b", limit=100)
+
+    # Assert
+    assert [summary.key.name for summary in underscore.items] == ["a_b"]
+    assert [summary.key.name for summary in percent.items] == ["a%b"]
+
+
+def test_list_summaries_finds_a_search_ending_in_a_capital_sigma_inside_a_name(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    _add_network(tools, "acme", "ΟΣΑ")
+
+    # Act
+    page = tools.networks.list_summaries(search="ΟΣ", limit=100)
+
+    # Assert
+    assert [summary.key.name for summary in page.items] == ["ΟΣΑ"]
+
+
+def test_list_summaries_pages_through_the_matches(tools: _Tools) -> None:
+    # Arrange
+    for name in ["a1", "a2", "b3", "a4", "a5"]:
+        _add_network(tools, "acme", name)
+
+    # Act
+    page = tools.networks.list_summaries(search="a", limit=2, offset=2)
+
+    # Assert
+    assert [summary.key.name for summary in page.items] == ["a4", "a5"]
+    assert page.total == 4
 
 
 @pytest.mark.parametrize("change", _CHANGES)

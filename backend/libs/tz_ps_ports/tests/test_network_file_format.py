@@ -54,7 +54,7 @@ class _ReaderWithoutATitle(NetworkFileReader):
 
 
 def test_the_entry_point_group_is_named_once() -> None:
-    assert NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP == "tz_ps_composer.network_file_formats"
+    assert NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP == "tz_ps_conductor.network_file_formats"
 
 
 def test_a_class_that_subclasses_the_reader_is_a_reader_and_not_a_writer() -> None:

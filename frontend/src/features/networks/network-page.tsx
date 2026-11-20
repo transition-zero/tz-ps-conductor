@@ -14,12 +14,12 @@ import {
 	getListNetworkVersionsQueryOptions,
 	updateNetwork,
 	useUpdateNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { loadDraft } from "#/features/components/draft/store";
@@ -50,6 +50,7 @@ import { NetworkComponents } from "./network-components";
 import { NetworkConstraints } from "./network-constraints";
 import { NetworkHistory } from "./network-history";
 import { NetworkTimeAxis } from "./network-time-axis";
+import { prefetchComponentGrids } from "./prefetch-component-grids";
 
 export async function loadNetworkPage(
 	queryClient: QueryClient,
@@ -57,9 +58,10 @@ export async function loadNetworkPage(
 	name: string,
 ): Promise<void> {
 	try {
-		const { framework } = await queryClient.ensureQueryData(
+		const network = await queryClient.ensureQueryData(
 			getGetNetworkSuspenseQueryOptions(project, name),
 		);
+		const { framework } = network;
 		void queryClient.prefetchQuery(
 			getListFrameworkComponentTypesQueryOptions(framework),
 		);
@@ -74,6 +76,7 @@ export async function loadNetworkPage(
 			getGetNetworkSeriesIndexQueryOptions(project, name),
 		);
 		void queryClient.prefetchQuery(latestRunQueryOptions(project, name));
+		void prefetchComponentGrids(queryClient, network);
 		await loadDraft(project, name);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });

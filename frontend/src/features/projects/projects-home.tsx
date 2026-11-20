@@ -4,8 +4,8 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useMemo } from "react";
 import {
 	ImportNetworkButton,

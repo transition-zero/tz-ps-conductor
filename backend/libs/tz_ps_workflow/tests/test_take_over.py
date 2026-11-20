@@ -33,7 +33,7 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._stored_code import write_module_text
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
     get_workflow_run_store,

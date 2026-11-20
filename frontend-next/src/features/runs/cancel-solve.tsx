@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model";
-import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListRunsQueryKey,
 	useCancelRun,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { problemOf } from "@/lib/errors";

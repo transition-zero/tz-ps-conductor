@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from tz_ps_models import NetworkOrder
 
 from tests.acceptance.drivers.python_api.project import find_library_name
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 if TYPE_CHECKING:
     from tz_ps_models import NetworkSummary

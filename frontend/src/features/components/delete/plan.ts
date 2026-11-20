@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getGetComponentReferrersQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
-import type { ComponentReferrer } from "@tz-ps-composer/sdk/generated/model/componentReferrer";
-import type { ComponentReferrers } from "@tz-ps-composer/sdk/generated/model/componentReferrers";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetComponentReferrersQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
+import type { ComponentReferrer } from "@tz-ps-conductor/sdk/generated/model/componentReferrer";
+import type { ComponentReferrers } from "@tz-ps-conductor/sdk/generated/model/componentReferrers";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import {
 	type Attributes,
 	type CreateEntry,
@@ -356,7 +356,7 @@ export async function readDraftReferences(
 				[
 					type,
 					await queryClient.fetchQuery(
-						getGetFrameworkComponentTypeQueryOptions(framework, type),
+						componentTypeQueryOptions(framework, type),
 					),
 				] as const,
 		),

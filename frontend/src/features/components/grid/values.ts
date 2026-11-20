@@ -1,4 +1,4 @@
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import type { DraftRow } from "../draft/draft";
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];

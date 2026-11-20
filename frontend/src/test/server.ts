@@ -2,21 +2,21 @@ import {
 	getCapabilitiesMock,
 	getGetCapabilitiesMockHandler,
 	getGetVersionMockHandler,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import { getComponentsMock } from "@tz-ps-composer/sdk/generated/components/components.msw";
-import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
-import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
+} from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getComponentsMock } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { NetworkConstraints } from "@tz-ps-conductor/sdk/generated/model/networkConstraints";
+import type { NetworkDerivedValues } from "@tz-ps-conductor/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
@@ -26,20 +26,20 @@ import {
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
-} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunsMockHandler,
 	getListWorkflowsMockHandler,
 	getWorkflowRunsMock,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { setupServer } from "msw/node";
 import {

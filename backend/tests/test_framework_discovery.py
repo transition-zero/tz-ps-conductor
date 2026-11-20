@@ -1,4 +1,4 @@
-"""Frameworks reach the composer by entry point, never by name.
+"""Frameworks reach the conductor by entry point, never by name.
 
 A network names its framework as a string and the model resolves it from a
 registry. Nothing above the framework layer may import a framework package -
@@ -50,10 +50,10 @@ _PRELUDE = textwrap.dedent(
             return self._load()
 
     def _use_frameworks(*plugins):
-        _group_overrides["tz_ps_composer.frameworks"] = list(plugins)
+        _group_overrides["tz_ps_conductor.frameworks"] = list(plugins)
 
     def _real_frameworks():
-        return list(_real_entry_points(group="tz_ps_composer.frameworks"))
+        return list(_real_entry_points(group="tz_ps_conductor.frameworks"))
 
     def _stub_framework(framework_name):
         from tz_ps_models import ComponentModel
@@ -76,9 +76,9 @@ _PRELUDE = textwrap.dedent(
 
 
 def _in_a_fresh_process(code: str, config: dict[str, object] | Path | None = None) -> str:
-    # TZ_PS_COMPOSER_CONFIG takes either JSON or a path to a JSON file.
+    # TZ_PS_CONDUCTOR_CONFIG takes either JSON or a path to a JSON file.
     raw = str(config) if isinstance(config, Path) else json.dumps(config or {})
-    env = {**os.environ, "TZ_PS_COMPOSER_CONFIG": raw}
+    env = {**os.environ, "TZ_PS_CONDUCTOR_CONFIG": raw}
     result = subprocess.run(
         [sys.executable, "-c", _PRELUDE + textwrap.dedent(code)],
         capture_output=True,
@@ -104,7 +104,7 @@ def test_every_installed_framework_is_registered_by_the_composition_root() -> No
     # Without this a default resolves through a fallback that declares nothing,
     # and a network reads as holding no values at all.
     registered = _in_a_fresh_process(
-        "from tz_ps_composer.dependencies import discover_frameworks; "
+        "from tz_ps_conductor.dependencies import discover_frameworks; "
         "discover_frameworks(); "
         "from tz_ps_models.framework import Framework; "
         "print(sorted(Framework.list_framework_names()))"
@@ -112,7 +112,7 @@ def test_every_installed_framework_is_registered_by_the_composition_root() -> No
     assert "PyPSA" in registered
 
 
-def test_the_composer_still_names_no_framework_package() -> None:
+def test_the_conductor_still_names_no_framework_package() -> None:
     # The discovery is by entry point precisely so this stays true.
     found = subprocess.run(
         ["git", "grep", "-l", "tz_ps_pypsa", "--", "src"],
@@ -124,10 +124,10 @@ def test_the_composer_still_names_no_framework_package() -> None:
 
 
 def test_the_models_package_loads_no_entry_points() -> None:
-    # The registry only calls the discovery the composer sets. Loading entry points in
+    # The registry only calls the discovery the conductor sets. Loading entry points in
     # tz_ps_models would put framework knowledge in the lowest layer.
     found = subprocess.run(
-        ["git", "grep", "-lE", r"tz_ps_composer\.frameworks|entry_points", "--"]
+        ["git", "grep", "-lE", r"tz_ps_conductor\.frameworks|entry_points", "--"]
         + ["libs/tz_ps_models/src"],
         cwd=_BACKEND,
         capture_output=True,
@@ -139,7 +139,7 @@ def test_the_models_package_loads_no_entry_points() -> None:
 def test_a_named_framework_builds_typed_components_without_an_import() -> None:
     _in_a_fresh_process(
         """
-        from tz_ps_composer import InvalidComponentAttributesError, Network
+        from tz_ps_conductor import InvalidComponentAttributesError, Network
 
         _assert_no_framework_imported()
         network = Network(name="n", framework="pypsa")
@@ -162,7 +162,7 @@ def test_a_named_framework_builds_typed_components_without_an_import() -> None:
 def test_an_installed_framework_is_registered_without_an_import() -> None:
     _in_a_fresh_process(
         """
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         _assert_no_framework_imported()
         network = Network(name="n", framework="pypsa")
@@ -183,7 +183,7 @@ def test_frameworks_are_discovered_once_however_many_lookups_follow() -> None:
             return _stub_framework("counted")
 
         _use_frameworks(_Plugin("counted", lambda: _counted))
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
         from tz_ps_models.framework import Framework
 
         for index in range(3):
@@ -213,7 +213,7 @@ def test_a_lookup_made_while_discovery_runs_waits_for_it() -> None:
             return _stub_framework("slow")
 
         _use_frameworks(_Plugin("slow", lambda: _slow))
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         answers = {}
         errors = []
@@ -253,7 +253,7 @@ def test_a_lookup_made_while_discovery_runs_waits_for_it() -> None:
 def test_a_registry_read_with_no_network_finds_an_installed_framework(check: str) -> None:
     _in_a_fresh_process(
         f"""
-        import tz_ps_composer
+        import tz_ps_conductor
         from tz_ps_models import NetworkModel
         from tz_ps_models.framework import Framework
 
@@ -276,7 +276,7 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
     _in_a_fresh_process(
         """
         import pypsa
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         source = pypsa.Network()
         source.add("Bus", "b0", v_nom=110.0)
@@ -304,10 +304,10 @@ def test_importing_or_loading_a_network_by_framework_name_discovers_the_framewor
             def read(self, path):
                 return pypsa.Network(str(path))
 
-        _group_overrides["tz_ps_composer.network_file_formats"] = [
+        _group_overrides["tz_ps_conductor.network_file_formats"] = [
             _Plugin("pypsa-netcdf", lambda: _PyPSAOnly)
         ]
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         _assert_no_framework_imported()
         loaded = Network.load_network_file("pypsa", {str(path)!r})
@@ -330,7 +330,7 @@ def test_a_plugin_that_reads_the_registry_while_it_loads_does_not_start_discover
             return _stub_framework("curious")
 
         _use_frameworks(_Plugin("curious", lambda: _curious))
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         assert Network(name="n", framework="curious").has_registered_framework is True
         assert len(calls) == 1, calls
@@ -339,14 +339,14 @@ def test_a_plugin_that_reads_the_registry_while_it_loads_does_not_start_discover
 
 
 def test_a_plugin_that_fails_to_load_is_logged_and_skipped(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         def _broken():
             raise RuntimeError("boom")
 
         _use_frameworks(_Plugin("broken", _broken), *_real_frameworks())
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         network = Network(name="n", framework="pypsa")
         wind = network.add_component("Generator", "wind", bus="b0", p_nom=100.0).find_component(
@@ -363,8 +363,8 @@ def test_a_plugin_that_fails_to_load_is_logged_and_skipped(tmp_path: Path) -> No
     assert "RuntimeError: boom" in log_file.read_text()
 
 
-def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+def test_the_conductor_works_with_no_framework_installed(tmp_path: Path) -> None:
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         import importlib.abc
@@ -379,7 +379,7 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
 
         sys.meta_path.insert(0, _Uninstalled())
         _use_frameworks()
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
         from tz_ps_models import ComponentModel, NetworkModel
         from tz_ps_models.errors import UnknownFrameworkError
 
@@ -405,18 +405,18 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
     )
     warnings = _lines_at("WARNING", log_file)
     assert len(warnings) == 1, warnings
-    assert "no framework packages found under 'tz_ps_composer.frameworks'" in warnings[0]
+    assert "no framework packages found under 'tz_ps_conductor.frameworks'" in warnings[0]
 
 
 def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         from tz_ps_models.framework import Framework
 
         hand = _stub_framework("hand-fw")
         Framework.register(hand)
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         by_hand = Network(name="h", framework="hand-fw")
         on_pypsa = Network(name="p", framework="pypsa")
@@ -438,14 +438,14 @@ def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path
 
 
 def test_discovery_does_not_replace_a_framework_registered_by_hand(tmp_path: Path) -> None:
-    log_file = tmp_path / "composer.log"
+    log_file = tmp_path / "conductor.log"
     _in_a_fresh_process(
         """
         from tz_ps_models.framework import Framework
 
         stub = _stub_framework("PyPSA")
         Framework.register(stub)
-        from tz_ps_composer import Network
+        from tz_ps_conductor import Network
 
         assert Network(name="n", framework="pypsa").framework is stub
         assert Framework.list_framework_names().count("PyPSA") == 1
@@ -478,7 +478,7 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
         # Portable, unlike a path under /dev/null, which Windows treats as a folder.
         not_a_directory = tmp_path / "not-a-directory"
         not_a_directory.write_text("")
-        settings = {"logging": {"file": {"path": str(not_a_directory / "composer.log")}}}
+        settings = {"logging": {"file": {"path": str(not_a_directory / "conductor.log")}}}
     elif isinstance(config, str):
         settings = tmp_path / "config.json"
         settings.write_bytes(b"\xff\xfe{}")
@@ -495,9 +495,9 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
                 records.append(record)
 
         logging.getLogger().addHandler(_Collect())
-        import tz_ps_composer
-        from tz_ps_composer import InvalidConfigError
-        from tz_ps_composer.dependencies import get_warehouse
+        import tz_ps_conductor
+        from tz_ps_conductor import InvalidConfigError
+        from tz_ps_conductor.dependencies import get_warehouse
         from tz_ps_models.framework import Framework
 
         assert Framework.is_registered("pypsa") is True
@@ -518,7 +518,7 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
 def test_a_loaded_network_on_an_unknown_framework_builds_generic_components() -> None:
     _in_a_fresh_process(
         """
-        from tz_ps_composer import InvalidComponentAttributesError, Network
+        from tz_ps_conductor import InvalidComponentAttributesError, Network
         from tz_ps_models import ComponentModel, NetworkModel
         from tz_ps_models.errors import UnknownFrameworkError
 
@@ -555,7 +555,7 @@ def test_get_warehouse_still_registers_every_installed_framework(tmp_path: Path)
     # could not tell whether get_warehouse did.
     _in_a_fresh_process(
         """
-        from tz_ps_composer.dependencies import get_warehouse
+        from tz_ps_conductor.dependencies import get_warehouse
         from tz_ps_models import framework
 
         get_warehouse()
@@ -568,8 +568,8 @@ def test_get_warehouse_still_registers_every_installed_framework(tmp_path: Path)
 def test_the_discovery_setting_survives_clear_dependencies() -> None:
     _in_a_fresh_process(
         """
-        from tz_ps_composer import Network
-        from tz_ps_composer.dependencies import clear_dependencies
+        from tz_ps_conductor import Network
+        from tz_ps_conductor.dependencies import clear_dependencies
 
         clear_dependencies()
         _assert_no_framework_imported()

@@ -13,7 +13,6 @@ import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
@@ -31,6 +30,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
@@ -38,15 +38,15 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tests.conftest import StubFramework
-from tz_ps_composer.errors import (
+from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 
 def _example_1() -> Network:

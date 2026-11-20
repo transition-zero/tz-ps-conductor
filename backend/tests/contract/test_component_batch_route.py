@@ -22,8 +22,8 @@ from tests.steps.api_client import (
     get,
     network_url,
 )
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 
 _BATCH_URL = f"{network_url()}/components:batch"
 _BOUNDARY = "component-batch-route-boundary"

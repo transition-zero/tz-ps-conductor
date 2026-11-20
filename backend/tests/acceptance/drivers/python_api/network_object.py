@@ -8,13 +8,13 @@ from tz_ps_models import ComponentModel, NetworkStatus, ValueCountError, ValueSh
 from tz_ps_pypsa import models
 
 from tests.acceptance.drivers.python_api.project import get_project
-from tz_ps_composer import ComponentNotFoundError, DuplicateComponentError
-from tz_ps_composer.dependencies import discover_frameworks
+from tz_ps_conductor import ComponentNotFoundError, DuplicateComponentError
+from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import Curve, HandleEdit
-    from tz_ps_composer import Network
-    from tz_ps_composer.component_handle import ComponentHandle
+    from tz_ps_conductor import Network
+    from tz_ps_conductor.component_handle import ComponentHandle
 
 _EDITS_ANSWERING_THE_HANDLE = ("set", "set curve", "clear")
 _REFUSALS = (ComponentNotFoundError, DuplicateComponentError, ValueCountError, ValueShapeError)

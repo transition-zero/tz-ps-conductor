@@ -1,8 +1,8 @@
 import { TreeStructureIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
-import { getListWorkflowsQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { TreeMessage } from "#/features/explorer/tree";
 import {
 	SidebarMenuSubButton,

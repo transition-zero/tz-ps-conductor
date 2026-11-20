@@ -4,7 +4,6 @@ import { expect, test, vi } from "vitest";
 import { openInAnotherTab, storeInIndexedDb } from "#/test/indexed-db";
 import { loadDraft } from "./store";
 
-// Its own file, since the store opens the database once per module.
 test("a tab from an earlier build that holds the drafts open is named, and the drafts load once it closes", async () => {
 	// Arrange
 	const warning = vi.spyOn(toast, "warning");
@@ -17,13 +16,13 @@ test("a tab from an earlier build that holds the drafts open is named, and the d
 		entries,
 		series: {},
 	});
-	const close = openInAnotherTab("composer", 1);
+	const close = openInAnotherTab("composer", 3);
 
 	// Act
 	const loading = loadDraft("p", "n");
 	await waitFor(() =>
 		expect(warning).toHaveBeenCalledWith(
-			"Close Composer's other tabs to load your drafts.",
+			"Close Conductor's other tabs to load your drafts.",
 			expect.anything(),
 		),
 	);
@@ -40,7 +39,7 @@ test("a later build's upgrade is not held up by this tab", async () => {
 
 	// Act
 	const upgraded = await new Promise((resolve) => {
-		const request = indexedDB.open("composer", 99);
+		const request = indexedDB.open("conductor", 99);
 		request.onblocked = () => resolve("blocked");
 		request.onsuccess = () => resolve("upgraded");
 	});

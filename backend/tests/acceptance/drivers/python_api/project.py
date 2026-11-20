@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tests.acceptance.drivers.interfaces import UNASSIGNED_PROJECT
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

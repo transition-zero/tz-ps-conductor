@@ -1,6 +1,8 @@
-# TZ Power System Composer
+# Conductor
 
-Composer keeps power system networks, with every version of each, and solves them with an energy modelling framework. These are the words that the app, the API, the Python library and the code use for its parts.
+Conductor keeps power system networks, with every version of each, and solves them with an energy modelling framework. These are the words that the app, the API, the Python library and the code use for its parts.
+
+Conductor was named Composer until 2026-11-17. The dated specs under `docs/specs/` keep the old name as the record of their time.
 
 ## Language
 
@@ -29,7 +31,7 @@ The energy modelling tool that defines the component types of a network and solv
 _Avoid_: Model, engine, backend
 
 **Solver**:
-The part of Composer that solves a network for one framework.
+The part of Conductor that solves a network for one framework.
 _Avoid_: Engine, optimiser
 
 **Component registry**:
@@ -37,7 +39,7 @@ The list of each component type of a framework, with the attributes, units and d
 _Avoid_: Schema, catalogue
 
 **Framework description**:
-Everything that Composer publishes about one framework: its version, its component registry, its solve options and its standard types.
+Everything that Conductor publishes about one framework: its version, its component registry, its solve options and its standard types.
 _Avoid_: Framework metadata, manifest
 
 **Framework revision**:
@@ -232,7 +234,7 @@ The text that the solver writes during an attempt.
 _Avoid_: Console, output, stdout
 
 **Handover**:
-The copy of a network that passes between Composer and a solver for one attempt, in one direction.
+The copy of a network that passes between Conductor and a solver for one attempt, in one direction.
 _Avoid_: Export, payload, transfer
 
 ### Imports

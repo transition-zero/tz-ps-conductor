@@ -10,6 +10,8 @@ requires-python = ">=3.13,<3.15"
 # extract_solution reads solved values out of pypsa's own frames. A lower bound, not a
 # pin: nothing is generated from it, unlike the exact pypsa pin the registry artefact is
 # built against.
+# highspy-extras loads only into a highspy of its own version, so the two are bumped
+# together. It is Apache-2.0 AND BSD-3-Clause, because HiPO's libraries are.
 dependencies = [
     "tz-ps-expressions",
     "tz-ps-files-pypsa",
@@ -18,6 +20,8 @@ dependencies = [
     "tz-ps-pypsa",
     "tz-ps-solver-support",
     "pypsa==1.4.0",
+    "highspy==1.15.1",
+    "highspy-extras==1.15.1",
     "xarray>=2023.1",
 ]
 
@@ -28,10 +32,10 @@ dependencies = [
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 # Imported before a solve process applies its memory limit.
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
 
-[project.entry-points."tz_ps_composer.library_loggers"]
+[project.entry-points."tz_ps_conductor.library_loggers"]
 pypsa = "pypsa"
 linopy = "linopy"
 

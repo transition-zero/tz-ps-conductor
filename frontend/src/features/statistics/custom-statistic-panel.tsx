@@ -4,20 +4,21 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
-import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
-import type { DerivedValueResults } from "@tz-ps-composer/sdk/generated/model/derivedValueResults";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
+import type { DerivedValue } from "@tz-ps-conductor/sdk/generated/model/derivedValue";
+import type { DerivedValueResult } from "@tz-ps-conductor/sdk/generated/model/derivedValueResult";
+import type { DerivedValueResults } from "@tz-ps-conductor/sdk/generated/model/derivedValueResults";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryOptions,
 	useWriteNetworkDerivedValues,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	calculateRunDerivedValues,
 	getCalculateRunDerivedValuesMutationKey,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { followVersion } from "#/features/components/draft/store";
@@ -40,7 +41,6 @@ import {
 } from "#/features/networks/expression-problems";
 import { ExpressionReference } from "#/features/networks/expression-reference";
 import { ifMatch, settle } from "#/features/series/series-write";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { shortId } from "#/lib/short-id";
 import { versionTitle } from "#/lib/version-title";
 import {

@@ -19,8 +19,8 @@ from tests.acceptance.support.pypsa_files import (
     write_pypsa_file,
     write_pypsa_file_with_curves,
 )
-from tz_ps_composer import Network, Project
-from tz_ps_composer.logging_config import add_log_handler
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.logging_config import add_log_handler
 
 if TYPE_CHECKING:
     from pathlib import Path
