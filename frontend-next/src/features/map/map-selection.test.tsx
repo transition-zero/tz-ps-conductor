@@ -2,22 +2,34 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentBody,
 	FieldDescription,
-	NetworkMap,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
-	getGetNetworkVersionMockHandler,
-	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { fireMapEvent, mapDouble } from "@/test/maplibre";
-import { networkMap } from "@/test/network-map";
+import {
+	click,
+	type DrawnFeature,
+	features,
+	fireMapEvent,
+	mapDouble,
+	named,
+	rightClick,
+	under,
+} from "@/test/maplibre";
+import {
+	field,
+	NETWORK,
+	networkMap,
+	openMap,
+	serveMap,
+	serveNetwork,
+} from "@/test/network-map";
 import {
 	act,
 	fireEvent,
@@ -28,8 +40,6 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-
-const NETWORK = "/projects/gb/networks/zonal";
 
 const SMALL = networkMap({
 	buses: [
@@ -48,30 +58,6 @@ const SMALL = networkMap({
 	],
 	loads: [{ name: "demand", bus: "Capital", p_set: 50 }],
 });
-
-function field(
-	name: string,
-	overrides: Partial<FieldDescription> = {},
-): FieldDescription {
-	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
-	return {
-		...(template as FieldDescription),
-		name,
-		display_name: name,
-		unit: null,
-		default: null,
-		required: false,
-		is_output: false,
-		value_type: "float",
-		series_support: "none",
-		curve: null,
-		references: null,
-		default_rank: 1,
-		group: "basics",
-		paired_input: null,
-		...overrides,
-	};
-}
 
 const FIELDS: Record<string, FieldDescription[]> = {
 	buses: [
@@ -148,63 +134,10 @@ const ROWS: Record<string, ComponentBody[]> = {
 
 let listed: URL[] = [];
 
-function serveMap(map: NetworkMap) {
-	server.use(getGetNetworkMapMockHandler(map));
-}
-
 beforeEach(() => {
-	listed = [];
-	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
-				name: String(params.name),
-				version_id: "v2",
-				framework: "pypsa",
-			}),
-		),
-		getGetNetworkVersionMockHandler(({ params }) =>
-			getGetNetworkVersionResponseMock({
-				version_id: String(params.versionId),
-				version_number: 1,
-			}),
-		),
-		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
-			component_type: String(params.type),
-			url_token: String(params.type),
-			fields: FIELDS[String(params.type)] ?? [],
-			display: { glyph: "node", rank: 0, visibility: "always" },
-			port_families: [],
-			referenced_by: [],
-		})),
-		getListComponentsMockHandler(({ request, params }) => {
-			const url = new URL(request.url);
-			listed.push(url);
-			const items = ROWS[String(params.type)] ?? [];
-			return {
-				version_id: url.searchParams.get("version") ?? "v2",
-				items,
-				total: items.length,
-				limit: null,
-				offset: 0,
-			};
-		}),
-	);
+	listed = serveNetwork({ fields: FIELDS, rows: ROWS });
+	serveMap(SMALL);
 });
-
-type DrawnFeature = {
-	geometry: { coordinates: unknown };
-	properties: Record<string, unknown>;
-};
-
-function features(id: string) {
-	const source = mapDouble.sources.get(id) as unknown as {
-		data: { features: DrawnFeature[] };
-	};
-	return source.data.features;
-}
-
-const named = (id: string, name: string) =>
-	features(id).find((f) => f.properties.name === name);
 
 function underAll(hits: [string, DrawnFeature | undefined][]) {
 	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
@@ -227,32 +160,6 @@ function clickAt() {
 async function settle() {
 	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 	act(() => fireMapEvent("onIdle", {}));
-}
-
-function under(layer: string, feature: DrawnFeature | undefined) {
-	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
-		feature && (options as { layers: string[] }).layers.includes(layer)
-			? [{ ...feature, layer: { id: layer } }]
-			: [],
-	);
-}
-
-function click(layer: string, feature: DrawnFeature | undefined) {
-	under(layer, feature);
-	act(() => {
-		fireMapEvent("onClick", {
-			point: { x: 200, y: 200 },
-			features: [],
-			originalEvent: { clientX: 200, clientY: 200 },
-		});
-	});
-}
-
-async function openMap(path = `${NETWORK}/map`, map = SMALL) {
-	serveMap(map);
-	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId("map");
-	return rendered;
 }
 
 const inspector = (name: string) =>
@@ -488,7 +395,8 @@ test("a selected bus is drawn selected", async () => {
 
 test("an earlier version's inspector reads that version's components", async () => {
 	// Arrange
-	await openMap(`${NETWORK}/versions/v1/map`, { ...SMALL, version_id: "v1" });
+	serveMap({ ...SMALL, version_id: "v1" });
+	await openMap(`${NETWORK}/versions/v1/map`);
 
 	// Act
 	click("buses", named("buses", "North"));
@@ -619,7 +527,8 @@ test("a selected line's buses never join a bubble", async () => {
 	});
 
 	// Act
-	await openMap(`${NETWORK}/map?selected=lines/l`, dense);
+	serveMap(dense);
+	await openMap(`${NETWORK}/map?selected=lines/l`);
 
 	// Assert
 	expect(features("bubbles").length).toBeGreaterThan(0);
@@ -629,14 +538,6 @@ test("a selected line's buses never join a bubble", async () => {
 	]);
 	expect(named("branches", "l")?.properties.selected).toBe(true);
 });
-
-function rightClick(layer: string, feature: DrawnFeature | undefined) {
-	under(layer, feature);
-	fireEvent.contextMenu(screen.getByTestId("map"), {
-		clientX: 200,
-		clientY: 200,
-	});
-}
 
 const items = (menu: HTMLElement) =>
 	within(menu)
@@ -702,7 +603,8 @@ test.each([
 
 test("right-clicking a marker offers its largest component, and an earlier version's row link stays on that version", async () => {
 	// Arrange
-	await openMap(`${NETWORK}/versions/v1/map`, { ...SMALL, version_id: "v1" });
+	serveMap({ ...SMALL, version_id: "v1" });
+	await openMap(`${NETWORK}/versions/v1/map`);
 	const marker = features("markers").find(
 		(f) => f.properties.bus === "North" && f.properties.type === "generator",
 	);
@@ -759,7 +661,8 @@ test("Select bus selects without opening the inspector", async () => {
 test("right-clicking a bubble offers Zoom here, which zooms in as a click does", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(`${NETWORK}/map`, networkMap({ buses: DENSE_BUSES }));
+	serveMap(networkMap({ buses: DENSE_BUSES }));
+	await openMap(`${NETWORK}/map`);
 	const [bubble] = features("bubbles");
 	rightClick("bubbles", bubble);
 
@@ -986,7 +889,8 @@ test("a selected generator at a crowded bus draws that bus in full, with its mar
 	});
 
 	// Act
-	await openMap(`${NETWORK}/map?selected=generators/g`, dense);
+	serveMap(dense);
+	await openMap(`${NETWORK}/map?selected=generators/g`);
 
 	// Assert
 	expect(named("buses", "b055")?.properties.full).toBe(true);
@@ -1102,13 +1006,13 @@ test("while the map still draws the last version, the inspector reads that versi
 test("a selected line is drawn above the bubbles, and a click there reaches it first", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(
-		`${NETWORK}/map?selected=lines/l`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
 		}),
 	);
+	await openMap(`${NETWORK}/map?selected=lines/l`);
 	const layers = [...mapDouble.layers.keys()];
 	const line = named("branches", "l");
 	const [bubble] = features("bubbles");
@@ -1175,13 +1079,13 @@ test("text reads verbatim, and only a number field decodes a non-finite value", 
 test("a click on a merged line does nothing", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	const { router } = await openMap(
-		`${NETWORK}/map?selected=buses/b055`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
 		}),
 	);
+	const { router } = await openMap(`${NETWORK}/map?selected=buses/b055`);
 	click("buses", named("buses", "b055"));
 	await inspector("b055");
 	const [merged] = features("merged");
@@ -1199,13 +1103,13 @@ test("a click on a merged line does nothing", async () => {
 test("a bus under a merged line's band still takes the click", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(
-		`${NETWORK}/map?selected=buses/b055`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
 		}),
 	);
+	await openMap(`${NETWORK}/map?selected=buses/b055`);
 	underAll([
 		["merged-hits", features("merged")[0]],
 		["buses", named("buses", "b055")],
@@ -1580,13 +1484,13 @@ async function hoverStack(stack: [string, DrawnFeature | undefined][]) {
 test("hover and click agree that a bubble covers a marker beneath it", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(
-		`${NETWORK}/map?selected=buses/b055`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
 		}),
 	);
+	await openMap(`${NETWORK}/map?selected=buses/b055`);
 	const [bubble] = features("bubbles");
 	const marker = features("markers").find((f) => f.properties.bus === "b055");
 	const stack: [string, DrawnFeature | undefined][] = [
@@ -1608,13 +1512,13 @@ test("hover and click agree that a bubble covers a marker beneath it", async () 
 test("hover and click agree that a selected marker drawn above a bubble wins", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(
-		`${NETWORK}/map?selected=generators/g`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			generators: [{ name: "g", bus: "b055", carrier: "wind", p_nom: 10 }],
 		}),
 	);
+	await openMap(`${NETWORK}/map?selected=generators/g`);
 	const [bubble] = features("bubbles");
 	const marker = features("markers").find((f) => f.properties.selected);
 	const stack: [string, DrawnFeature | undefined][] = [
@@ -1636,13 +1540,13 @@ test("hover and click agree that a selected marker drawn above a bubble wins", a
 test("hover and click agree that a selected line's halo above a bubble wins", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	await openMap(
-		`${NETWORK}/map?selected=lines/l`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
 		}),
 	);
+	await openMap(`${NETWORK}/map?selected=lines/l`);
 	const stack: [string, DrawnFeature | undefined][] = [
 		["branch-selection", named("branches", "l")],
 		["bubbles", features("bubbles")[0]],
@@ -1658,13 +1562,13 @@ test("hover and click agree that a selected line's halo above a bubble wins", as
 test("a merged line is hovered but not clicked", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;
-	const { router } = await openMap(
-		`${NETWORK}/map?selected=buses/b055`,
+	serveMap(
 		networkMap({
 			buses: DENSE_BUSES,
 			lines: [{ name: "l", bus0: "b000", bus1: "b055" }],
 		}),
 	);
+	const { router } = await openMap(`${NETWORK}/map?selected=buses/b055`);
 	const stack: [string, DrawnFeature | undefined][] = [
 		["merged-hits", features("merged")[0]],
 	];

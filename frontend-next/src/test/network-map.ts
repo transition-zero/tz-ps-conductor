@@ -1,4 +1,21 @@
-import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type {
+	ComponentBody,
+	FieldDescription,
+	NetworkMap,
+	PortFamily,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMapMockHandler,
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { renderWithRouter, screen } from "@/test/render";
+import { server } from "@/test/server";
 
 type Sections = Omit<NetworkMap, "version_id">;
 type Row<S> = { [K in keyof S]?: S[K] extends (infer V)[] ? V : unknown };
@@ -38,4 +55,95 @@ export function networkMap(
 		}),
 	);
 	return { version_id: "v2", ...sections } as NetworkMap;
+}
+
+export function serveMap(map: NetworkMap) {
+	const requested: URL[] = [];
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) => {
+			requested.push(new URL(request.url));
+			return map;
+		}),
+	);
+	return requested;
+}
+
+export const NETWORK = "/projects/gb/networks/zonal";
+
+export async function openMap(path = `${NETWORK}/map`) {
+	const rendered = await renderWithRouter({ initialLocation: path });
+	await screen.findByTestId("map");
+	return rendered;
+}
+
+export function field(
+	name: string,
+	overrides: Partial<FieldDescription> = {},
+): FieldDescription {
+	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
+	return {
+		...(template as FieldDescription),
+		name,
+		display_name: name,
+		unit: null,
+		default: null,
+		required: false,
+		is_output: false,
+		value_type: "float",
+		series_support: "none",
+		curve: null,
+		references: null,
+		default_rank: 1,
+		group: "basics",
+		paired_input: null,
+		...overrides,
+	};
+}
+
+export function serveNetwork(components?: {
+	fields: Record<string, FieldDescription[]>;
+	rows: Record<string, ComponentBody[]>;
+	ports?: Record<string, PortFamily[]>;
+}) {
+	const listed: URL[] = [];
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: "v2",
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: 1,
+			}),
+		),
+	);
+	if (components === undefined) return listed;
+	const { fields, rows, ports = {} } = components;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: fields[String(params.type)] ?? [],
+			display: { glyph: "node", rank: 0, visibility: "always" },
+			port_families: ports[String(params.type)] ?? [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler(({ request, params }) => {
+			const url = new URL(request.url);
+			listed.push(url);
+			const items = rows[String(params.type)] ?? [];
+			return {
+				version_id: url.searchParams.get("version") ?? "v2",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	return listed;
 }

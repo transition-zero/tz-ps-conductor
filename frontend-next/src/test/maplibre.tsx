@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { act } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type {
 	AttributionControlProps,
 	LayerProps,
@@ -157,4 +157,46 @@ export function AttributionControl(props: AttributionControlProps) {
 			<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
 		</div>
 	);
+}
+
+export type DrawnFeature = {
+	geometry: { coordinates: number[] };
+	properties: Record<string, unknown>;
+};
+
+export function features(id: string) {
+	const source = mapDouble.sources.get(id) as unknown as {
+		data: { features: DrawnFeature[] };
+	};
+	return source.data.features;
+}
+
+export const named = (id: string, name: string) =>
+	features(id).find((f) => f.properties.name === name);
+
+export function under(layer: string, feature: DrawnFeature | undefined) {
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
+		feature && (options as { layers: string[] }).layers.includes(layer)
+			? [{ ...feature, layer: { id: layer } }]
+			: [],
+	);
+}
+
+export function click(layer: string, feature: DrawnFeature | undefined) {
+	under(layer, feature);
+	act(() => {
+		fireMapEvent("onClick", {
+			point: { x: 200, y: 200 },
+			features: [],
+			originalEvent: { clientX: 200, clientY: 200 },
+		});
+	});
+}
+
+export function rightClick(layer: string, feature: DrawnFeature | undefined) {
+	under(layer, feature);
+	fireEvent.contextMenu(screen.getByTestId("map"), {
+		clientX: 200,
+		clientY: 200,
+	});
 }

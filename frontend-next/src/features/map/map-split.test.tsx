@@ -8,29 +8,28 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
-	getGetNetworkVersionMockHandler,
-	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { beforeEach, expect, test } from "vitest";
 import { watchScroll } from "@/components/data-grid/testing";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
-import { fireMapEvent, mapDouble } from "@/test/maplibre";
-import { networkMap } from "@/test/network-map";
 import {
-	act,
-	fireEvent,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "@/test/render";
+	click,
+	type DrawnFeature,
+	mapDouble,
+	named,
+	rightClick,
+} from "@/test/maplibre";
+import {
+	field,
+	NETWORK,
+	networkMap,
+	openMap,
+	serveNetwork,
+} from "@/test/network-map";
+import { act, screen, userEvent, waitFor, within } from "@/test/render";
 import { server } from "@/test/server";
-
-const NETWORK = "/projects/gb/networks/zonal";
 
 const MAP = networkMap({
 	buses: [
@@ -60,30 +59,6 @@ const BUS_PORTS = {
 	input: true,
 	references: null,
 };
-
-function field(
-	name: string,
-	overrides: Partial<FieldDescription> = {},
-): FieldDescription {
-	const [template] = getGetFrameworkComponentTypeResponseMock().fields;
-	return {
-		...(template as FieldDescription),
-		name,
-		display_name: name,
-		unit: null,
-		default: null,
-		required: false,
-		is_output: false,
-		value_type: "float",
-		series_support: "none",
-		curve: null,
-		references: null,
-		default_rank: 1,
-		group: "basics",
-		paired_input: null,
-		...overrides,
-	};
-}
 
 const FIELDS: Record<string, FieldDescription[]> = {
 	buses: [
@@ -169,94 +144,16 @@ const ROWS: Record<string, ComponentBody[]> = {
 let listed: URL[] = [];
 
 beforeEach(() => {
-	listed = [];
+	listed = serveNetwork({ fields: FIELDS, rows: ROWS, ports: PORTS });
 	server.use(
 		getGetNetworkMapMockHandler(({ request }) => ({
 			...MAP,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
-				name: String(params.name),
-				version_id: "v2",
-				framework: "pypsa",
-			}),
-		),
-		getGetNetworkVersionMockHandler(({ params }) =>
-			getGetNetworkVersionResponseMock({
-				version_id: String(params.versionId),
-				version_number: 1,
-			}),
-		),
-		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
-			component_type: String(params.type),
-			url_token: String(params.type),
-			fields: FIELDS[String(params.type)] ?? [],
-			display: { glyph: "node", rank: 0, visibility: "always" },
-			port_families: PORTS[String(params.type)] ?? [],
-			referenced_by: [],
-		})),
-		getListComponentsMockHandler(({ request, params }) => {
-			const url = new URL(request.url);
-			listed.push(url);
-			const items = ROWS[String(params.type)] ?? [];
-			return {
-				version_id: url.searchParams.get("version") ?? "v2",
-				items,
-				total: items.length,
-				limit: null,
-				offset: 0,
-			};
-		}),
 	);
 });
 
-type DrawnFeature = {
-	geometry: { coordinates: unknown };
-	properties: Record<string, unknown>;
-};
-
-function named(id: string, name: string) {
-	const source = mapDouble.sources.get(id) as unknown as {
-		data: { features: DrawnFeature[] };
-	};
-	return source.data.features.find((f) => f.properties.name === name);
-}
-
-function click(layer: string, feature: DrawnFeature | undefined) {
-	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
-		feature && (options as { layers: string[] }).layers.includes(layer)
-			? [{ ...feature, layer: { id: layer } }]
-			: [],
-	);
-	act(() => {
-		fireMapEvent("onClick", {
-			point: { x: 200, y: 200 },
-			features: [],
-			originalEvent: { clientX: 200, clientY: 200 },
-		});
-	});
-}
-
-function rightClick(layer: string, feature: DrawnFeature | undefined) {
-	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
-		feature && (options as { layers: string[] }).layers.includes(layer)
-			? [{ ...feature, layer: { id: layer } }]
-			: [],
-	);
-	fireEvent.contextMenu(screen.getByTestId("map"), {
-		clientX: 200,
-		clientY: 200,
-	});
-}
-
 const fadeOf = (id: string, name: string) => named(id, name)?.properties.fade;
-
-async function openMap(path = `${NETWORK}/map`) {
-	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId("map");
-	return rendered;
-}
 
 async function openSplit(path?: string) {
 	const rendered = await openMap(path);
