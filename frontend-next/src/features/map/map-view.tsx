@@ -275,7 +275,7 @@ export function MapView({
 				? { ...chosen, at: selected }
 				: null,
 		);
-	const filter = held ? bus : null;
+	const filter = bus;
 	const filterFade = useMemo(
 		() =>
 			filter === null
