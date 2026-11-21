@@ -449,7 +449,9 @@ test("a refusal's mark stays through a stale answer and the band, and goes once 
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
 	);
-	const carrier = await screen.findByRole("textbox", { name: "Carrier" });
+	const carrier = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
 	await userEvent.clear(carrier);
 	await userEvent.type(carrier, "wind{Enter}");
 	await stored();
@@ -1285,7 +1287,9 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
 	);
-	const carrier = await screen.findByRole("textbox", { name: "Carrier" });
+	const carrier = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
 	await userEvent.clear(carrier);
 	await userEvent.type(carrier, "wind{Enter}");
 	expect(
@@ -1495,7 +1499,9 @@ test("Undo has nothing to take back once Re-apply has moved the draft", async ()
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
 	);
-	const capacity = await screen.findByRole("textbox", { name: "P nom" });
+	const capacity = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
 	await userEvent.clear(capacity);
 	await userEvent.type(capacity, "950{Enter}");
 	const undo = screen.getByRole("button", { name: "Undo last edit" });
@@ -1514,7 +1520,7 @@ test("Undo has nothing to take back once Re-apply has moved the draft", async ()
 
 	// Assert
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v8" });
 });
 
@@ -1542,11 +1548,20 @@ test("Re-apply keeps the draft's life, so another tab's rename begun on that dra
 	let landsOn: string | undefined;
 
 	// Act
-	await act(() =>
-		updateDraft("gb", "zonal", "v8", (draft, life) => {
-			landsOn = life;
-			return draft;
-		}),
+	await act(
+		() =>
+			new Promise((resolve) =>
+				updateDraft(
+					"gb",
+					"zonal",
+					"v8",
+					(draft, life) => {
+						landsOn = life;
+						return draft;
+					},
+					resolve,
+				),
+			),
 	);
 
 	// Assert

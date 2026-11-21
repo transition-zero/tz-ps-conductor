@@ -2,8 +2,9 @@ import type { CustomCellEditorProps } from "ag-grid-react";
 import type { ComponentType } from "react";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
-// writes a value into a row. It opens over its cell, whose size `cell` gives, so an
-// editor that fills it reads as the cell itself.
+// writes a value into a row. `close` returns focus to the cell, even from a portal the
+// editor opened. It opens over its cell, whose size `cell` gives, so an editor that
+// fills it reads as the cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
@@ -23,6 +24,8 @@ export const editorPortalClass = "ag-custom-component-popup";
 export const editorPopupClass = "ag-popup-editor";
 
 export function PopupEditor<TRow>({
+	api,
+	node,
 	data,
 	stopEditing,
 	colDef,
@@ -40,7 +43,14 @@ export function PopupEditor<TRow>({
 			row={data}
 			colId={column.getColId()}
 			typed={eventKey?.length === 1 ? eventKey : undefined}
-			close={() => stopEditing()}
+			close={() => {
+				stopEditing();
+				if (
+					node.rowIndex !== null &&
+					!eGridCell.contains(document.activeElement)
+				)
+					api.setFocusedCell(node.rowIndex, column, node.rowPinned);
+			}}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>
 	);

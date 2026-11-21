@@ -11,8 +11,9 @@ import { useSaveVersion } from "@/features/drafts/use-save-version";
 export function useStaleDraft(
 	project: string,
 	name: string,
+	enabled = true,
 ): { record: DraftRecord; target: string } | undefined {
-	const record = useDraftRecord(project, name);
+	const record = useDraftRecord(project, name, enabled);
 	const saving = useSaveVersion(
 		(state) => state.saving === draftKey(project, name),
 	);

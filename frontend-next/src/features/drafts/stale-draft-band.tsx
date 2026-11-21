@@ -15,7 +15,8 @@ export function StaleDraftBand({
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
-	const stale = useStaleDraft(project, name);
+	const readOnly = useReadOnlyVersion();
+	const stale = useStaleDraft(project, name, readOnly === null);
 	const target = useVersionNumber(project, name, stale?.target);
 	const { moved, behind } = useStaleWords(
 		project,
@@ -23,7 +24,6 @@ export function StaleDraftBand({
 		stale?.record,
 		stale?.target,
 	);
-	const readOnly = useReadOnlyVersion();
 	if (stale === undefined || target === undefined || readOnly !== null)
 		return null;
 	const now = i18n.number(target);

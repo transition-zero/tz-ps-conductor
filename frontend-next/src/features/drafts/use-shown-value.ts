@@ -1,11 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
+import { shownOrEmpty } from "@/features/drafts/utils";
 
 export function useShownValue(): (value: unknown) => string {
-	const { t, i18n } = useLingui();
-	return (value) =>
-		value === null || value === undefined || value === ""
-			? t`empty`
-			: typeof value === "number"
-				? i18n.number(value)
-				: String(value);
+	const { i18n } = useLingui();
+	return (value) => shownOrEmpty(i18n, value);
 }

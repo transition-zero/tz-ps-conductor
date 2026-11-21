@@ -1,12 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
-import type { Draft } from "@/features/drafts/draft";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	draftKey,
 	draftRevision,
-	readDraft,
-	restoreDraft,
+	readDraftRecord,
 	subscribeDrafts,
+	undoEdit,
 } from "@/features/drafts/store";
 
 const STEPS = 20;
@@ -15,7 +19,13 @@ const STEPS = 20;
 // another tab or a Discard, moves it on and the history no longer counts: restoring a
 // step would silently take that change back too.
 type History = {
-	past: readonly (Draft | undefined)[];
+	project: string;
+	network: string;
+	// Each step's draft before its edit, both parts, and the edit's operation.
+	past: readonly {
+		record: DraftRecord | undefined;
+		edit: number | undefined;
+	}[];
 	revision: number;
 };
 
@@ -24,17 +34,34 @@ const pastAt = (history: History | undefined, revision: number) =>
 
 export const useDraftUndo = create<{
 	histories: Readonly<Record<string, History>>;
-	// Records the component draft as it was before `change` writes it.
-	undoable: (project: string, network: string, change: () => void) => void;
+	// Records the draft as it was before `change` writes it. `change` returns the edit's
+	// operation from `updateDraft` or `writeDraft`.
+	undoable: (
+		project: string,
+		network: string,
+		change: () => number | undefined,
+	) => void;
 	undo: (project: string, network: string) => void;
 }>((set, get) => {
+	subscribeDrafts(() => {
+		const { histories } = get();
+		const kept = Object.entries(histories).filter(
+			([, { project, network, revision }]) =>
+				draftRevision(project, network) === revision,
+		);
+		if (kept.length < Object.keys(histories).length) {
+			set({ histories: Object.fromEntries(kept) });
+		}
+	});
 	const record = (project: string, network: string, past: History["past"]) =>
 		set(({ histories }) => ({
 			histories: {
 				...histories,
 				[draftKey(project, network)]: {
+					project,
+					network,
 					// An emptied draft has nothing to go back to.
-					past: readDraft(project, network) === undefined ? [] : past,
+					past: readDraftRecord(project, network) === undefined ? [] : past,
 					revision: draftRevision(project, network),
 				},
 			},
@@ -44,14 +71,17 @@ export const useDraftUndo = create<{
 		undoable: (project, network, change) => {
 			const held = get().histories[draftKey(project, network)];
 			const revision = draftRevision(project, network);
-			const before = readDraft(project, network);
-			change();
-			const after = readDraft(project, network);
+			const before = readDraftRecord(project, network);
+			const edit = change();
+			const after = readDraftRecord(project, network);
 			const past = pastAt(held, revision);
 			record(
 				project,
 				network,
-				after === before ? past : [...past.slice(-(STEPS - 1)), before],
+				componentPart(after) === componentPart(before) &&
+					seriesPart(after) === seriesPart(before)
+					? past
+					: [...past.slice(-(STEPS - 1)), { record: before, edit }],
 			);
 		},
 		undo: (project, network) => {
@@ -59,8 +89,9 @@ export const useDraftUndo = create<{
 				get().histories[draftKey(project, network)],
 				draftRevision(project, network),
 			);
-			if (past.length === 0) return;
-			restoreDraft(project, network, past.at(-1));
+			const step = past.at(-1);
+			if (step === undefined) return;
+			undoEdit(project, network, step.edit, step.record);
 			record(project, network, past.slice(0, -1));
 		},
 	};
