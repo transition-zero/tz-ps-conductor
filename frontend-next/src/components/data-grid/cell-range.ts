@@ -48,6 +48,10 @@ export function cellCoordFromEvent(event: Event): CellCoord | undefined {
 	return { rowIndex: Number(rowIndex), colId };
 }
 
+// A key on a control inside a cell, such as a focused switch, is the control's own.
+export const onCellItself = (target: EventTarget | null) =>
+	target instanceof HTMLElement && target.classList.contains("ag-cell");
+
 const same = (a: Corner | undefined, b: Corner) =>
 	a?.rowId === b.rowId && a.colId === b.colId;
 

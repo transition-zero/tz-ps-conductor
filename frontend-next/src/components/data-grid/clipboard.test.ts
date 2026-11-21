@@ -47,7 +47,7 @@ test("TSV of one quoted empty cell is one empty cell", () => {
 	expect(read).toEqual([[""]]);
 });
 
-test("TSV quotes a last row of one empty cell, so it reads back as a row", () => {
+test("TSV ends a last row of one empty cell with a line break, so it reads back as a row", () => {
 	// Arrange
 	const rows = [[""]];
 
@@ -55,7 +55,7 @@ test("TSV quotes a last row of one empty cell, so it reads back as a row", () =>
 	const tsv = toTsv(rows);
 
 	// Assert
-	expect(tsv).toBe('""');
+	expect(tsv).toBe("\n");
 	expect(fromTsv(tsv)).toEqual(rows);
 	expect(fromTsv(toTsv([["1"], [""]]))).toEqual([["1"], [""]]);
 });

@@ -197,15 +197,15 @@ export function DataGrid<TRow>({
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
 	});
-	// A menu Paste lays out its cells when the menu opens and writes them once the
-	// clipboard is read, by when a filter may have hidden some of their rows.
+	// A menu Paste takes its target when the menu opens and lays out its cells once
+	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
 		onPaste &&
 		((text: string, target: PasteTarget) => {
 			const { cells, dropped } = pastedCells(text, target);
-			if (!range.shows(cells)) {
+			if (!range.shows(target, cells)) {
 				toast.add({
-					title: t`The rows shown changed before the clipboard was read. Paste again.`,
+					title: t`The cells shown changed before the clipboard was read. Paste again.`,
 					type: "warning",
 				});
 				return;

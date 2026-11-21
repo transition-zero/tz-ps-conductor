@@ -1635,12 +1635,185 @@ test("a menu Paste whose read ends after a filter hid one of its rows writes not
 	await act(async () => read("1\n2"));
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"The rows shown changed before the clipboard was read. Paste again.",
-		),
-	).toBeVisible();
+	expect(await screen.findByText(CHANGED)).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+const CHANGED =
+	"The cells shown changed before the clipboard was read. Paste again.";
+
+function heldRead() {
+	let read: (text: string) => void = () => {};
+	vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				read = resolve;
+			}),
+	);
+	return (text: string) => act(async () => read(text));
+}
+
+const rowAt = (row: string) =>
+	cell(row, "name").closest("[role=row]")?.getAttribute("aria-rowindex");
+
+test("a menu Paste whose read ends after a sort moved its rows writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	const name = within(header("name")).getByText("name");
+	const first = rowAt("Z1 gas");
+	await user.click(name);
+	await user.click(name);
+	await waitFor(() => expect(rowAt("Z3 solar")).toBe(first));
+
+	// Act
+	await resolve("1\n2");
+
+	// Assert
+	expect(await screen.findByText(CHANGED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a menu Paste whose read ends after a cleared filter showed a row between its rows writes nothing, and says so", async () => {
+	// Arrange
+	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, carrier: "gas" }]);
+	const user = userEvent.setup();
+	await open();
+	const search = screen.getByRole("searchbox", { name: "Filter rows" });
+	await user.type(search, "gas");
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await user.clear(search);
+	await screen.findByTestId(gridTestId.cell("Z2 wind", "name"));
+
+	// Act
+	await resolve("1\n2");
+
+	// Assert
+	expect(await screen.findByText(CHANGED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a menu Paste whose read ends after one of its columns was hidden writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "carrier");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await user.click(columns.getByRole("checkbox", { name: "Show P nom" }));
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await resolve("gas\t5");
+
+	// Assert
+	expect(await screen.findByText(CHANGED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a menu Paste whose read ends after a column was shown between its columns writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show P nom" },
+		),
+	);
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+		).not.toBeInTheDocument(),
+	);
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "carrier");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show P nom" },
+		),
+	);
+	await user.keyboard("{Escape}");
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom"));
+
+	// Act
+	await resolve("gas\t0.5");
+
+	// Assert
+	expect(await screen.findByText(CHANGED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a menu Paste whose read ends after Results was turned off still writes", async () => {
+	// Arrange
+	withOutputTicks();
+	const user = userEvent.setup();
+	await open();
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await user.click(screen.getByRole("switch", { name: "Results" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas", "committed")),
+		).not.toBeInTheDocument(),
+	);
+	expect(cell("Z1 gas", "p_nom")).toBeVisible();
+
+	// Act
+	await resolve("8");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom: 8 }, { p_nom: 1600 }),
+	]);
+});
+
+test("Space on a switch inside a range flips only that switch", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() =>
+		expect(inRange("Z2 wind", "p_nom_extendable")).toBe(true),
+	);
+	const toggle = within(cell("Z2 wind", "p_nom_extendable")).getByRole(
+		"switch",
+	);
+	act(() => toggle.focus());
+	expect(inRange("Z1 gas", "p_nom_extendable")).toBe(true);
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z2 wind", { p_nom_extendable: false }, { p_nom_extendable: true }),
+	]);
 });
 
 describe.each(["Control", "Meta"])(

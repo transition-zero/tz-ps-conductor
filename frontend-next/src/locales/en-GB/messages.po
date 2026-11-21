@@ -2946,6 +2946,10 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
 
+#: src/components/data-grid/data-grid.tsx
+msgid "The cells shown changed before the clipboard was read. Paste again."
+msgstr "The cells shown changed before the clipboard was read. Paste again."
+
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
@@ -2986,10 +2990,6 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
-
-#: src/components/data-grid/data-grid.tsx
-msgid "The rows shown changed before the clipboard was read. Paste again."
-msgstr "The rows shown changed before the clipboard was read. Paste again."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
