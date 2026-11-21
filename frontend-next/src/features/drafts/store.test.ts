@@ -26,11 +26,13 @@ import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import "@/i18n";
 import {
 	abortIndexedDbCommits,
+	closeIndexedDbConnections,
 	failIndexedDbOpens,
 	failIndexedDbReads,
 	heldIndexedDbRequests,
 	holdIndexedDbWrites,
 	indexedDbReads,
+	refusedIndexedDbWrites,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -52,6 +54,14 @@ function tellThisTab() {
 	const other = new BroadcastChannel("conductor.drafts");
 	other.postMessage("p/n");
 	other.close();
+}
+
+// Microtasks, not timers: by a timer's turn the next write's read has begun too.
+async function readBegun(before: number) {
+	for (let turns = 0; indexedDbReads() === before; turns += 1) {
+		if (turns === 1000) throw new Error("No read began");
+		await Promise.resolve();
+	}
 }
 
 const warnings = (add: { mock: { calls: { type?: string }[][] } }) =>
@@ -260,6 +270,21 @@ test("a component edit leaves a series part on another base where it rests", asy
 	});
 });
 
+test("a draft is stored after the browser closes the database under this tab", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	closeIndexedDbConnections("conductor");
+
+	// Act
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
 test("a write is announced to other tabs while nothing here subscribes", async () => {
 	// Arrange
 	await loadDraft("p", "n");
@@ -280,6 +305,7 @@ test("a draft another tab writes while nothing here subscribes is shown once a p
 	// Arrange
 	await loadDraft("p", "n");
 	subscribeDrafts(() => {})();
+	await draftsSettled();
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
 		entries: edited.entries,
@@ -287,13 +313,16 @@ test("a draft another tab writes while nothing here subscribes is shown once a p
 		stamp: "another tab",
 	});
 	tellThisTab();
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
 
 	// Act
-	const unsubscribe = subscribeDrafts(() => {});
+	const listener = vi.fn();
+	const unsubscribe = subscribeDrafts(listener);
 	onTestFinished(unsubscribe);
 
 	// Assert
-	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(listener).not.toHaveBeenCalled();
 });
 
 test("a created component's series follow its rename and leave with its create", async () => {
@@ -481,13 +510,18 @@ test("an Undo after a refused edit that a Discard stored under leaves the emptie
 	const g2 = updateDraft("p", "n", "v7", (draft) =>
 		editField(draft, G2, "p_nom", 6, undefined),
 	);
-
-	// Act
-	undoEdit("p", "n", g2, before);
 	const stop = abortIndexedDbCommits();
 	release();
 	await draftsSettled();
 	stop();
+	expect(refusedIndexedDbWrites()).toBe(1);
+	expect(readDraft("p", "n")).toEqual(
+		editField(emptyDraft("v7"), G2, "p_nom", 6, undefined),
+	);
+
+	// Act
+	undoEdit("p", "n", g2, before);
+	await draftsSettled();
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
@@ -630,7 +664,7 @@ test("a Discard made while an earlier write's read fails waits for its own write
 		editField(draft, G2, "p_nom", 6, undefined),
 	);
 	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
-	while (indexedDbReads() === before) await Promise.resolve();
+	await readBegun(before);
 	stopReads();
 
 	// Act

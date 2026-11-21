@@ -22,3 +22,31 @@ test("an object typed over a saved empty list is an edit, and the same list is n
 	]);
 	expect(list.entries).toEqual([]);
 });
+
+test("a value with other keys over saved keys left unset is an edit", () => {
+	// Arrange
+	const saved = {
+		component_type: "Generator",
+		name: "g1",
+		extra: { a: undefined },
+	};
+
+	// Act
+	const moved = editField(
+		emptyDraft("v7"),
+		G1,
+		"extra",
+		{ b: undefined },
+		saved,
+	);
+
+	// Assert
+	expect(moved.entries).toStrictEqual([
+		{
+			op: "update",
+			...G1,
+			patch: { extra: { b: undefined } },
+			before: { extra: { a: undefined } },
+		},
+	]);
+});

@@ -10,13 +10,16 @@ type Stores = Map<string, Map<IDBValidKey, unknown>>;
 type Indexes = Map<string, Map<string, string>>;
 interface Connection {
 	onversionchange: (() => void) | null;
+	onclose: (() => void) | null;
+	closed: boolean;
+	close: () => void;
 }
 interface Named {
 	version: number;
 	stores: Stores;
 	indexes: Indexes;
 	connections: Set<Connection>;
-	// Upgrades waiting for the open connections to close.
+	// Upgrades waiting for an open connection to close; each checks again on every close.
 	closing: (() => void)[];
 	// The upgrades waiting for another tab to close its connection.
 	held: (() => void)[] | undefined;
@@ -188,11 +191,16 @@ function connect(name: string, named: Named) {
 	const aborts = () => writes.abort === true || writes.abort === name;
 	const connection = {
 		onversionchange: null as (() => void) | null,
+		onclose: null as (() => void) | null,
+		closed: false,
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
 		createObjectStore: (name: string) => {
 			stores.set(name, new Map());
 		},
 		transaction: (names: string | string[]) => {
+			if (connection.closed) {
+				throw new DOMException("The connection is closed", "InvalidStateError");
+			}
 			const begun = epoch;
 			const scope = typeof names === "string" ? [names] : names;
 			const transaction: FakeTransaction & {
@@ -303,11 +311,10 @@ function connect(name: string, named: Named) {
 			return transaction;
 		},
 		close: () => {
+			connection.closed = true;
 			named.connections.delete(connection);
-			if (named.connections.size === 0) {
-				for (const upgrade of named.closing.splice(0)) {
-					upgrade();
-				}
+			for (const upgrade of named.closing.splice(0)) {
+				upgrade();
 			}
 		},
 	};
@@ -414,18 +421,32 @@ export function installIndexedDb(): void {
 						other.onversionchange?.();
 					}
 				}
-				const blocking = upgrade ? named.held : undefined;
-				const open = others.filter((other) => named.connections.has(other));
-				if (!upgrade || (blocking === undefined && open.length === 0)) {
+				const blocked = () =>
+					named.held !== undefined ||
+					others.some((other) => named.connections.has(other));
+				if (!upgrade || !blocked()) {
 					finish();
 					return;
 				}
 				opening.onblocked?.();
-				(blocking ?? named.closing).push(() => realTimeout(finish));
+				const wait = () => {
+					(named.held ?? named.closing).push(() =>
+						blocked() ? wait() : realTimeout(finish),
+					);
+				};
+				wait();
 			});
 			return opening;
 		},
 	} as unknown as IDBFactory;
+}
+
+// As a browser does after an I/O failure: every connection closes, and says so.
+export function closeIndexedDbConnections(name: string): void {
+	for (const connection of databaseNamed(name).connections) {
+		connection.close();
+		connection.onclose?.();
+	}
 }
 
 let releaseReads = () => {};
