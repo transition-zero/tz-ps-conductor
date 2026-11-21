@@ -502,7 +502,7 @@ test.describe("series", () => {
 			.click();
 		const sheet = page.getByRole("dialog", { name: "es-wind · p_max_pu" });
 		await expect(sheet.getByText("0.550417")).toBeVisible();
-		await sheet.getByRole("button", { name: "Load CSV" }).click();
+		await sheet.getByRole("button", { name: "Load CSV", exact: true }).click();
 		const upload = page.getByRole("dialog", {
 			name: "Load p_max_pu for es-wind",
 		});
@@ -712,7 +712,7 @@ test.describe("series", () => {
 			.getByRole("button", { name: "Add series for p_max_pu of es-solar-new" })
 			.click();
 		const sheet = page.getByRole("dialog", { name: "es-solar-new · p_max_pu" });
-		await sheet.getByRole("button", { name: "Load CSV" }).click();
+		await sheet.getByRole("button", { name: "Load CSV", exact: true }).click();
 		const load = page.getByRole("dialog", {
 			name: "Load p_max_pu for es-solar-new",
 		});
