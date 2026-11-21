@@ -10,6 +10,7 @@ import {
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { stubChartBox } from "#/test/canvas";
+import { storeDraft } from "#/test/draft";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,
@@ -813,6 +814,52 @@ test("a heading naming a component off the page, named like one on it with a uni
 		),
 	);
 	serveTypeSeries({ gas: [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(screen.getByRole("combobox", { name: "Series" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "With a series" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("columnheader", { name: /gas \[MW\]/ }),
+		).toBeNull(),
+	);
+	await cell(0, "gas");
+
+	// Act
+	await userEvent.paste(
+		["Timestep\tgas [MW]", ...LABELS.map((label) => `${label}\t0.9`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeInTheDocument();
+	expect(await cell(0, "gas")).toHaveTextContent("0.1");
+});
+
+test("a heading naming a component the draft made, off the page, named like one on it with a unit, opens Import a sheet", async () => {
+	// Arrange
+	arrangeSeries({ series: { generators: { p_max_pu: { gas: 3 } } } });
+	server.use(
+		getListComponentsMockHandler(
+			componentPage([component("Generator", "gas", { bus: "ES1" })]),
+		),
+	);
+	serveTypeSeries({ gas: [0.1, 0.2, 0.3] });
+	storeDraft(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "gas [MW]",
+				body: { bus: "ES1" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
 	await renderPage();
 	await userEvent.click(screen.getByRole("combobox", { name: "Series" }));
 	await userEvent.click(

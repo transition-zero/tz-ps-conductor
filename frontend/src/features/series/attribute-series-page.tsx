@@ -899,10 +899,11 @@ function SeriesSetBoard({
 			"rows" in table && !waiting && loaded !== undefined
 				? exactFit(table, axis)
 				: undefined;
-		// A component may be named `gas [MW]` beside `gas`, on this page or another, so a
-		// heading that could name either is left to the dialog.
+		// A component may be named `gas [MW]` beside `gas`, on this page or another, saved
+		// or made in the draft, so a heading that could name either is left to the dialog.
 		const names = new Set([
 			...everyRow.map((body) => body.name),
+			...created,
 			...sources.map(({ component }) => component),
 		]);
 		const sourceOf = (header: string | undefined) => {
