@@ -1,10 +1,18 @@
 import type { I18n } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useMemo, useRef } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	use,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -12,8 +20,10 @@ import {
 	type DataGridColumnGroup,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
-import { ReferenceEditor } from "@/features/components/reference-editor";
+import { FieldEditor } from "@/features/components/field-editor";
+import { NameEditor } from "@/features/components/name-editor";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -28,17 +38,14 @@ import {
 	isSet,
 	isTrueFalse,
 	type OutputValues,
-	referenceTargets,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 import type { BatchRefusal } from "@/features/drafts/utils";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
-import { Switch } from "@/ui/switch";
 
 export interface ComponentGridProps {
 	label: string;
@@ -50,10 +57,9 @@ export interface ComponentGridProps {
 	quickFilter: string;
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number) => void;
+	onShownChange: (count: number, filtered: boolean) => void;
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
-	// The last save's refusals of this type, each shown on its cell.
 	refusals?: readonly BatchRefusal[];
 	// The keys of the ticked rows; a grid that edits nothing has no checkboxes.
 	ticked?: readonly string[];
@@ -63,11 +69,21 @@ export interface ComponentGridProps {
 	onShownTickedChange?: (keys: string[]) => void;
 	noun: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
+	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: readonly string[] = [];
+
+const refusalAt = (
+	refusals: readonly BatchRefusal[],
+	row: string,
+	field: string,
+) =>
+	refusals.find(
+		(each) => each.entry.name === row && (each.field ?? "name") === field,
+	);
 
 // The server's text, as received, on the cell it refused. A refusal of no field is
 // shown on the name.
@@ -83,9 +99,7 @@ function Refused({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
-	const refusal = refusals.find(
-		(each) => each.entry.name === row && (each.field ?? "name") === field,
-	);
+	const refusal = refusalAt(refusals, row, field);
 	if (refusal === undefined) return children;
 	return (
 		<span
@@ -110,6 +124,8 @@ const rowId = (row: DraftRow) => row.key;
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
 	a.length === b.length && a.every((key, at) => key === b[at]);
 
+const NO_SERIES: TypeSeries = {};
+
 type Words = {
 	yes: string;
 	no: string;
@@ -123,12 +139,13 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-function hasNoValue(value: unknown) {
+// A number field's "NaN" is the framework's word for no value; a text field's is text.
+function hasNoValue(field: FieldDescription, value: unknown) {
 	return (
 		value === null ||
 		value === undefined ||
-		value === "NaN" ||
-		(typeof value === "number" && Number.isNaN(value))
+		(isNumeric(field) &&
+			(value === "NaN" || (typeof value === "number" && Number.isNaN(value))))
 	);
 }
 
@@ -144,7 +161,7 @@ function shownOf(
 	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(value)) return { kind: "none" };
+	if (hasNoValue(field, value)) return { kind: "none" };
 	const text =
 		typeof value === "number"
 			? shownNumber(i18n, value)
@@ -185,11 +202,18 @@ function exportValue(
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
-	const header = (field.name.length + (field.unit?.length ?? 0)) * 7 + 64;
-	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
+	return Math.max(
+		headerWidth(field),
+		Object.hasOwn(series, field.name) ? 190 : 136,
+	);
 }
 
-// The design's corner on a cell the draft changes, or on the name of a row it adds.
+// The header's name, unit, padding and filter button: fitting a column to its content
+// measures the cells, as the header renders after it.
+function headerWidth(field: FieldDescription): number {
+	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
+}
+
 function DraftMark() {
 	return (
 		<span
@@ -197,6 +221,54 @@ function DraftMark() {
 			data-drafted=""
 			className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
 		/>
+	);
+}
+
+function DraftedCell({
+	row,
+	field,
+	label,
+	numeric,
+	saved,
+	children,
+}: {
+	row: DraftRow;
+	field: string;
+	label: string;
+	numeric: boolean;
+	saved: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const editing = use(EditScopeContext);
+	return (
+		<span
+			title={saved}
+			className={cn(
+				"group/cell flex w-full items-center gap-1",
+				numeric && "justify-end",
+			)}
+		>
+			<DraftMark />
+			{editing !== undefined && (
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label={t`Revert ${label}`}
+					onClick={(event) => {
+						event.stopPropagation();
+						editing.revert(row, field);
+					}}
+					className={cn(
+						"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
+						!numeric && "order-last",
+					)}
+				>
+					<Undo2Icon className="size-3.5" />
+				</button>
+			)}
+			{children}
+		</span>
 	);
 }
 
@@ -233,6 +305,7 @@ export function ComponentGrid({
 	onShownTickedChange,
 	noun,
 	focusCell,
+	onFocusCellUsed,
 	ref,
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
@@ -284,25 +357,30 @@ export function ComponentGrid({
 					},
 		[editing, onShownTickedChange],
 	);
+	// The columns read only whether the grid edits, so a new scope rebuilds none of
+	// them and an open editor stays open; a cell reads the scope from context, and
+	// Space, Delete and Backspace from `scope`.
 	const editable = editing !== undefined;
-	const tokens = editing?.tokens;
+	const scope = useRef(editing);
+	useLayoutEffect(() => {
+		scope.current = editing;
+	}, [editing]);
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
 			no: t`False`,
-			series: (steps) => {
-				const count = i18n.number(steps);
-				return t`Series · ${count} steps`;
-			},
-			curve: (points) => {
-				const count = i18n.number(points);
-				return t`Curve · ${count} points`;
-			},
+			series: (steps) =>
+				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			curve: (points) =>
+				plural(points, { one: "Curve · # point", other: "Curve · # points" }),
 		};
+		// A row the draft changes has no results of its own.
+		const seriesOf = (field: FieldDescription, row: DraftRow) =>
+			field.is_output && row.status !== undefined ? NO_SERIES : series;
 		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
 			row === undefined
 				? ({ kind: "none" } as const)
-				: shownOf(field, row.body, row.key, series, i18n, words);
+				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
 			const saved = row.saved?.[field.name];
 			const text =
@@ -320,9 +398,6 @@ export function ComponentGrid({
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = isTrueFalse(field);
-			const picks =
-				tokens !== undefined &&
-				referenceTargets(field.references, tokens).length > 0;
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -346,22 +421,14 @@ export function ComponentGrid({
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const plain =
-						isBool && editing !== undefined && canEdit(data) ? (
-							<Switch
-								aria-label={t`${field.display_name} of ${data.key}`}
-								checked={"value" in cell && cell.value === true}
-								onCheckedChange={(checked) =>
-									editing.edit(data, field.name, checked)
-								}
-							/>
-						) : cell.kind === "none" ? (
-							<span className="text-muted-foreground">—</span>
+						cell.kind === "none" ? (
+							<span className="text-foreground-faint">—</span>
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
 									cell.kind === "series" && "text-foreground-secondary",
-									cell.kind === "default" && "text-muted-foreground italic",
+									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>
 								{cell.text}
@@ -372,57 +439,51 @@ export function ComponentGrid({
 							{plain}
 						</Refused>
 					);
-					if (!changed) return value;
-					return (
-						<span
-							title={savedText(field, data)}
-							className={cn(
-								"group/cell flex w-full items-center gap-1",
-								isNumeric(field) && "justify-end",
-							)}
+					return changed ? (
+						<DraftedCell
+							row={data}
+							field={field.name}
+							label={field.display_name}
+							numeric={isNumeric(field)}
+							saved={savedText(field, data)}
 						>
-							<DraftMark />
-							{editing !== undefined && (
-								<button
-									type="button"
-									aria-label={t`Revert ${field.display_name}`}
-									onClick={(event) => {
-										event.stopPropagation();
-										editing.revert(data, field.name);
-									}}
-									className={cn(
-										"text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
-										!isNumeric(field) && "order-last",
-									)}
-								>
-									<Undo2Icon className="size-3.5" />
-								</button>
-							)}
 							{value}
-						</span>
+						</DraftedCell>
+					) : (
+						value
 					);
 				},
-				exportValue: (row) => exportValue(field, row.body, row.key, series),
+				exportValue: (row) =>
+					exportValue(field, row.body, row.key, seriesOf(field, row)),
 				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series),
+				minWidth: headerWidth(field),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(editable && {
+					editable: canEdit,
+					editor: isBool ? BoolEditor : FieldEditor,
+					onClear: (row: DraftRow) => {
+						const revert = scope.current?.revert;
+						if (revert === undefined || !row.changed.includes(field.name)) {
+							return false;
+						}
+						revert(row, field.name);
+						return true;
+					},
+				}),
 				...(editable &&
-					!isBool && {
-						editable: canEdit,
-						editor: picks ? ReferenceEditor : ValueEditor,
-					}),
-				...(editing !== undefined &&
 					isBool && {
 						onSpace: (row: DraftRow) => {
-							if (!canEdit(row)) return false;
+							const edit = scope.current?.edit;
+							if (edit === undefined || !canEdit(row)) return false;
 							const value = isSet(row.body, field.name)
 								? row.body[field.name]
 								: field.default;
-							editing.edit(row, field.name, value !== true);
+							edit(row, field.name, value !== true);
 							return true;
 						},
 					}),
@@ -447,18 +508,44 @@ export function ComponentGrid({
 				groupId: "identity",
 				headerName: t`Identity`,
 				band: GREY_BAND,
+				muted: true,
 				children: [
 					{
 						colId: "name",
 						headerName: "name",
 						valueGetter: ({ data }) => data?.body.name,
-						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) =>
-							data === undefined ? null : (
+						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
+							if (data === undefined) return null;
+							const savedName = data.saved?.name ?? data.key;
+							return data.changed.includes("name") ? (
+								<DraftedCell
+									row={data}
+									field="name"
+									label={t`Name`}
+									numeric={false}
+									saved={t`Draft · saved value ${savedName}`}
+								>
+									<Refused refusals={refusals} row={data.key} field="name">
+										<span className="min-w-0 truncate">{data.body.name}</span>
+									</Refused>
+								</DraftedCell>
+							) : (
 								<Refused refusals={refusals} row={data.key} field="name">
-									{data.status === "created" && <DraftMark />}
-									{data.body.name}
+									<span
+										// The refusal's own title, outside, would lose to this one.
+										title={
+											refusalAt(refusals, data.key, "name") === undefined
+												? data.body.name
+												: undefined
+										}
+										className="block truncate"
+									>
+										{data.status === "created" && <DraftMark />}
+										{data.body.name}
+									</span>
 								</Refused>
-							),
+							);
+						},
 						exportValue: (row) => row.body.name,
 						headerEnd: (
 							<LockIcon
@@ -470,24 +557,26 @@ export function ComponentGrid({
 						pinned: "left",
 						filter: "text",
 						initialWidth: 170,
+						minWidth: 160,
 						cellClass: "font-medium",
+						...(editable && {
+							editable: (row: DraftRow) => row.status !== "deleted",
+							editor: NameEditor,
+							onClear: (row: DraftRow) => {
+								const revert = scope.current?.revert;
+								if (revert === undefined || !row.changed.includes("name")) {
+									return false;
+								}
+								revert(row, "name");
+								return true;
+							},
+						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],
 			},
 			...groups,
 		];
-	}, [
-		shownFields,
-		visible,
-		series,
-		labels,
-		t,
-		i18n,
-		editing,
-		editable,
-		tokens,
-		refusals,
-	]);
+	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
 
 	return (
 		<EditScopeContext value={editing}>
@@ -496,6 +585,7 @@ export function ComponentGrid({
 					ref={ref}
 					aria-label={label}
 					look="sheet"
+					fitContent
 					framed={false}
 					columns={columns}
 					rows={shownRows}
@@ -514,6 +604,7 @@ export function ComponentGrid({
 					onCellRangeSpace={writes?.space}
 					onPaste={writes?.paste}
 					menuItems={writes?.menuItems}
+					onFocusCellUsed={onFocusCellUsed}
 				/>
 			</SetCellsContext>
 			{writes?.dialog}

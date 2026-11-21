@@ -5,28 +5,37 @@ import type {
 	Error as Problem,
 	SeriesPatch,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
-} from "@/features/components/components-page";
+} from "@/features/components/utils";
 import {
 	currentName,
 	type Draft,
 	type DraftEntry,
 	deletedBy,
 	type EntryKey,
+	findEntry,
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import {
+	byComponent,
 	type ChangedSeries,
 	changedSeries,
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	type SeriesAddress,
 	type SeriesDraft,
+	seriesAt,
 } from "@/features/drafts/series-draft";
 import { readAttributeSeries } from "@/features/drafts/series-read";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeSingularLabel,
+} from "@/features/networks/utils";
+import { own } from "@/lib/own";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -44,9 +53,12 @@ function counted(
 	count: number,
 ) {
 	const componentType = typeNames.get(type);
-	return count === 1 && componentType !== undefined
-		? `1 ${singular(componentType)}`
-		: `${count} ${type.replaceAll("_", " ")}`;
+	const one = (
+		typeSingularLabel(type) ??
+		(componentType === undefined ? typeLabel(type) : singular(componentType))
+	).toLowerCase();
+	const other = typeLabel(type).toLowerCase();
+	return plural(count, { one: `# ${one}`, other: `# ${other}` });
 }
 
 function seriesTitle(
@@ -54,16 +66,14 @@ function seriesTitle(
 	typeNames: ReadonlyMap<string, string>,
 ): string {
 	const changed = changedSeries(series);
-	const groups = new Map<string, ChangedSeries[]>();
-	for (const each of changed) {
-		const key = JSON.stringify([each.type, each.attribute]);
-		groups.set(key, [...(groups.get(key) ?? []), each]);
-	}
-	const [only] = groups.values();
-	if (only === undefined) return "";
-	const [first] = only;
-	if (groups.size === 1 && first !== undefined) {
-		const parts = counted(typeNames, first.type, only.length);
+	const [first] = changed;
+	if (first === undefined) return "";
+	if (
+		changed.every(
+			(each) => each.type === first.type && each.attribute === first.attribute,
+		)
+	) {
+		const parts = counted(typeNames, first.type, changed.length);
 		return t`edit ${first.attribute} for ${parts}`;
 	}
 	const count = changed.length;
@@ -103,6 +113,24 @@ export interface BatchRefusal {
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
+	// The draft part that sent the cell; undefined for one the save did not send, which
+	// the server can refuse too, such as a reference to a missing component.
+	part: "components" | "series" | undefined;
+}
+
+export function sentCell(
+	draft: Draft,
+	key: EntryKey,
+	field: string | undefined,
+): boolean {
+	const entry = findEntry(draft, key);
+	return (
+		entry !== undefined &&
+		(entry.op !== "update" ||
+			field === undefined ||
+			field === "name" ||
+			Object.hasOwn(entry.patch, field))
+	);
 }
 
 export interface MappedBatchProblem {
@@ -113,6 +141,8 @@ export interface MappedBatchProblem {
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
 const BODY_OPERATION = /^body\.operations\.(\d+)/;
+// As the JSON batch, the multipart batch and the series route each name the title.
+const TITLE = new Set(["body.title", "body.batch.title", "query.title"]);
 
 // A location by type and name uses the type's singular name and the component's name
 // after the batch, which may itself hold dots: `Bus.ES3.north.carrier`.
@@ -120,7 +150,7 @@ function byTypeAndName(
 	location: string,
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
-): Omit<BatchRefusal, "message"> | undefined {
+): Pick<BatchRefusal, "entry" | "field"> | undefined {
 	const first = location.indexOf(".");
 	const last = location.lastIndexOf(".");
 	const type = tokens.get(location.slice(0, first));
@@ -136,12 +166,14 @@ function byTypeAndName(
 }
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
-// maps each `component_type` to its url token.
+// maps each `component_type` to its url token. `series` is the series sent, keyed by
+// the draft's keys.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
+	series?: SeriesPatch,
 ): MappedBatchProblem {
 	const mapped: MappedBatchProblem = { refusals: [] };
 	const detail = problem.detail ?? "";
@@ -149,7 +181,7 @@ export function mapBatchProblem(
 		? problem.errors
 		: [{ location: detail, message: detail }];
 	for (const { location, message } of errors) {
-		if (location === "body.title") {
+		if (TITLE.has(location)) {
 			mapped.title ??= message;
 			continue;
 		}
@@ -163,7 +195,24 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
-		mapped.refusals.push({ ...found, message });
+		// A series is located only by type and name, never by operation.
+		const bySeries =
+			match === null &&
+			found.field !== undefined &&
+			seriesAt(series, {
+				type: found.entry.type,
+				attribute: found.field,
+				component: found.entry.name,
+			}) !== undefined;
+		mapped.refusals.push({
+			...found,
+			message,
+			part: bySeries
+				? "series"
+				: sentCell(draft, found.entry, found.field)
+					? "components"
+					: undefined,
+		});
 	}
 	return mapped;
 }
@@ -190,24 +239,30 @@ export async function draftPatch(
 	draft: SeriesDraft,
 	components: Draft | undefined,
 ): Promise<DraftPatch> {
-	const patch: SeriesPatch = {};
+	const sent: [SeriesAddress, ExtendedFloat[]][] = [];
 	const problems: string[] = [];
 	const grouped = new Map<string, Map<string, ChangedSeries[]>>();
 	for (const each of changedSeries(draft)) {
 		const attributes = grouped.get(each.type) ?? new Map();
-		attributes.set(each.attribute, [
-			...(attributes.get(each.attribute) ?? []),
-			each,
-		]);
 		grouped.set(each.type, attributes);
+		const edited = attributes.get(each.attribute) ?? [];
+		attributes.set(each.attribute, edited);
+		edited.push(each);
 	}
 	for (const [type, attributes] of grouped) {
+		// The rows and the time axis at the base the series were drafted on, which a
+		// version's read never changes; the latest's cache can hold another version.
 		const [description, rows, network] = await Promise.all([
 			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
-			queryClient.fetchQuery(componentRowsQueryOptions(project, name, type)),
-			queryClient.ensureQueryData(getGetNetworkQueryOptions(project, name)),
+			queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, draft.baseVersion),
+			),
+			queryClient.ensureQueryData(
+				networkOverviewQueryOptions(project, name, draft.baseVersion),
+			),
 		]);
 		const timesteps = network.timesteps ?? [];
+		const byName = new Map(rows.items.map((row) => [row.name, row]));
 		const created = new Map(
 			(components?.entries ?? []).flatMap((entry) =>
 				entry.op === "create" && entry.type === type
@@ -235,14 +290,12 @@ export async function draftPatch(
 			}
 			for (const { component, cells, values: whole } of edited) {
 				if (!kept(component)) continue;
-				const body =
-					created.get(component) ??
-					rows.items.find((row) => row.name === component);
+				const body = created.get(component) ?? byName.get(component);
 				if (body === undefined) {
 					problems.push(t`${component} is no longer in ${name}.`);
 					continue;
 				}
-				const before = held?.series[component];
+				const before = own(held?.series, component);
 				const values = editedSeries(
 					whole === undefined ? before : Array.from(whole, extendedFloat),
 					held?.timesteps.length ?? timesteps.length,
@@ -263,15 +316,13 @@ export async function draftPatch(
 						before.every((value, index) => value === values[index])
 					)
 				) {
-					const typePatch = patch[type] ?? {};
-					typePatch[attribute] = {
-						...typePatch[attribute],
-						[component]: values as ExtendedFloat[],
-					};
-					patch[type] = typePatch;
+					sent.push([
+						{ type, attribute, component },
+						values as ExtendedFloat[],
+					]);
 				}
 			}
 		}
 	}
-	return problems.length > 0 ? { problems } : { patch };
+	return problems.length > 0 ? { problems } : { patch: byComponent(sent) };
 }

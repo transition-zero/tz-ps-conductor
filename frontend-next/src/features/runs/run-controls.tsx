@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -27,10 +28,6 @@ import {
 	PlayIcon,
 	SaveIcon,
 } from "@/ui/icons";
-
-const ON_MAC =
-	typeof navigator !== "undefined" &&
-	/Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function RunControls({
 	project,
@@ -68,7 +65,7 @@ export function RunControls({
 					<RunStatusLabel run={run} />
 				</Link>
 			)}
-			{drafted ? (
+			{stale ? null : drafted ? (
 				<span className="inline-flex shrink-0 items-stretch">
 					<Button onClick={() => openSave(true)} className="rounded-e-none">
 						<CustomSavePlay />

@@ -1,10 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { DraftChangeList } from "@/features/drafts/draft-change-list";
-import { discardDraft } from "@/features/drafts/store";
+import { seriesPart } from "@/features/drafts/record";
+import { changedSeries } from "@/features/drafts/series-draft";
+import {
+	discardDraft,
+	draftRevision,
+	subscribeDrafts,
+	type WriteOutcome,
+} from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -56,30 +64,53 @@ function DiscardDraftDialogBody({
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
-	const entries = useDraftRecord(project, name)?.entries ?? [];
-	const changes = plural(entries.length, {
-		one: "# change",
-		other: "# changes",
-	});
+	const [outcome, setOutcome] = useState<WriteOutcome>();
+	const record = useDraftRecord(project, name);
+	const revision = useSyncExternalStore(subscribeDrafts, () =>
+		draftRevision(project, name),
+	);
+	const entries = record?.entries ?? [];
+	const series = changedSeries(seriesPart(record));
+	const count = changeCount(record);
+	useEffect(() => {
+		if (count === 0 && !discarding) onDone();
+	}, [count, discarding, onDone]);
+	const lost = t`${plural(count, {
+		one: `Your # change to ${name} is lost.`,
+		other: `Your # changes to ${name} are lost.`,
+	})}`;
 	const discard = async () => {
 		onDiscardingChange(true);
-		const stored = await discardDraft(project, name);
+		const settled = await discardDraft(project, name, revision);
 		onDiscardingChange(false);
+		setOutcome(settled);
+		if (settled !== "stored") return;
 		onDone();
-		if (stored) toast.add({ title: t`Draft discarded`, type: "success" });
+		toast.add({ title: t`Draft discarded`, type: "success" });
 	};
 	return (
 		<>
 			<DialogHeader>
 				<DialogTitle>{t`Discard the draft?`}</DialogTitle>
 				<DialogDescription>
-					{t`Your ${changes} to ${name} are lost. The saved version stays as it is.`}
+					{lost} {t`The saved version stays as it is.`}
 				</DialogDescription>
 			</DialogHeader>
 			<DraftChangeList
 				label={t`Changes to discard`}
 				rows={entries.map((entry) => ({ entry }))}
+				series={{ label: t`Series to discard`, rows: series }}
 			/>
+			{outcome !== undefined && outcome !== "stored" && (
+				<p
+					role="alert"
+					className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+				>
+					{outcome === "changed"
+						? t`The draft has changed. Check the changes, then discard again.`
+						: t`The draft could not be discarded. It is still in this browser.`}
+				</p>
+			)}
 			<DialogFooter>
 				<Button
 					type="button"
@@ -97,7 +128,7 @@ function DiscardDraftDialogBody({
 					disabled={discarding}
 					onClick={() => void discard()}
 				>
-					{t`Discard changes`}
+					{outcome === "refused" ? t`Try again` : t`Discard changes`}
 				</Button>
 			</DialogFooter>
 		</>

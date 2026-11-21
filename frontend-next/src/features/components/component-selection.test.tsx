@@ -273,7 +273,7 @@ test("a sort keeps the ticks", async () => {
 	expect(bar().getByText("1 selected")).toBeVisible();
 });
 
-test("no bar while a refresh to a new version waits for its series", async () => {
+test("a refresh to a new version keeps the grid, its ticks and the bar while its series are read", async () => {
 	// Arrange
 	const { queryClient } = await open();
 	await tick("Z1 gas");
@@ -297,10 +297,11 @@ test("no bar while a refresh to a new version waits for its series", async () =>
 	});
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
-	);
-	expect(noBar()).toBeNull();
+	expect(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+	).toBeChecked();
+	expect(bar().getByText("1 selected")).toBeVisible();
 });
 
 test("a refresh keeps a ticked row a filter hides", async () => {
@@ -580,7 +581,7 @@ describe("the menu's Delete", () => {
 			).toBeVisible();
 		});
 
-		test("still names one while the type list is read again", async () => {
+		test("is not offered while the type list is read again, as the grid writes nothing then", async () => {
 			// Arrange
 			const user = userEvent.setup();
 			const { queryClient } = await openWidgets();
@@ -601,9 +602,8 @@ describe("the menu's Delete", () => {
 			const menu = await rightClick("W1", "p_nom");
 
 			// Assert
-			expect(
-				menu.getByRole("menuitem", { name: "Delete 1 power widget" }),
-			).toBeVisible();
+			expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+			expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 		});
 	});
 
@@ -632,12 +632,16 @@ describe("the grid", () => {
 		key: "scope",
 		project: "gb",
 		name: "zonal",
+		framework: "pypsa",
+		type: "generators",
 		tokens: new Map(),
 		fields: FIELDS,
 		edit: () => {},
 		revert: () => {},
 		editCells: () => undefined,
 		revertCells: () => {},
+		rename: () => {},
+		namesInUse: () => new Set(),
 	};
 
 	function grid(

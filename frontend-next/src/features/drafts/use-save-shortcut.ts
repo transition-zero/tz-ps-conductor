@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 
-// Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page.
+// Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
+// aside for a key another handler took, a key held down, and while any dialog or
+// popover is open, except a toast, which is a dialog that is not modal.
+const OPEN_DIALOG =
+	"[role=dialog]:not([aria-modal=false]), [role=alertdialog]:not([aria-modal=false])";
+
 export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 	useEffect(() => {
 		if (!enabled) return;
@@ -9,10 +14,12 @@ export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 				!(event.metaKey || event.ctrlKey) ||
 				event.shiftKey ||
 				event.altKey ||
-				event.key.toLowerCase() !== "s"
+				event.key.toLowerCase() !== "s" ||
+				event.defaultPrevented
 			)
 				return;
 			event.preventDefault();
+			if (event.repeat || document.querySelector(OPEN_DIALOG) !== null) return;
 			onSave();
 		};
 		window.addEventListener("keydown", onKey);

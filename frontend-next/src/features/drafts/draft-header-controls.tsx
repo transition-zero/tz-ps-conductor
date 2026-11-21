@@ -1,18 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCallback } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-
-const ON_MAC =
-	typeof navigator !== "undefined" &&
-	/Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function DraftHeaderControls({
 	project,
@@ -22,7 +20,7 @@ export function DraftHeaderControls({
 	name: string;
 }) {
 	const { t } = useLingui();
-	const count = useDraftRecord(project, name)?.entries.length ?? 0;
+	const count = changeCount(useDraftRecord(project, name));
 	// The Stale band carries Discard while the draft is stale.
 	const stale = useStaleDraft(project, name) !== undefined;
 	const canUndo = useCanUndo(project, name);

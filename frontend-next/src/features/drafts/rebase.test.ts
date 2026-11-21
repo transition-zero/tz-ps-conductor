@@ -1,0 +1,89 @@
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { expect, test } from "vitest";
+import {
+	type AtVersion,
+	applyRebase,
+	planRebase,
+	seriesId,
+} from "@/features/drafts/rebase";
+import type { DraftRecord } from "@/features/drafts/record";
+import { axisFingerprint } from "@/features/drafts/series-draft";
+
+const NAMES = Array.from({ length: 4000 }, (_, index) => `G${index}`);
+const KEPT = NAMES.filter((_, index) => index % 2 === 0);
+
+const RECORD: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "update",
+			type: "generators",
+			name: "G0",
+			patch: { p_nom: 20 },
+			before: { p_nom: 10 },
+		},
+	],
+	series: {
+		generators: {
+			p_max_pu: Object.fromEntries(NAMES.map((name) => [name, { "0": "0.5" }])),
+		},
+	},
+	values: {
+		generators: {
+			p_max_pu: Object.fromEntries(
+				NAMES.map((name) => [name, new Float64Array([1, 2])]),
+			),
+		},
+	},
+};
+
+// Only the even-numbered generators are still held at the target.
+function atV8(axis: "same" | "changed"): AtVersion {
+	return {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			[
+				"generators",
+				KEPT.map(
+					(name) =>
+						({ component_type: "Generator", name, p_nom: 10 }) as ComponentBody,
+				),
+			],
+		]),
+		series: {
+			axis,
+			changed: new Map(
+				KEPT.map((component) => [
+					seriesId({ type: "generators", attribute: "p_max_pu", component }),
+					false,
+				]),
+			),
+		},
+	};
+}
+
+test("thousands of series edits to one attribute are all left out when the time axis changed", () => {
+	// Act
+	const next = applyRebase(
+		RECORD,
+		planRebase(RECORD, atV8("changed")),
+		new Map(),
+	);
+
+	// Assert
+	expect(next).toEqual({
+		baseVersion: "v8",
+		entries: RECORD.entries,
+		series: {},
+	});
+});
+
+test("thousands of series edits to one attribute keep exactly those whose component the target holds", () => {
+	// Act
+	const next = applyRebase(RECORD, planRebase(RECORD, atV8("same")), new Map());
+
+	// Assert
+	expect(Object.keys(next?.series.generators?.p_max_pu ?? {})).toEqual(KEPT);
+	expect(Object.keys(next?.values?.generators?.p_max_pu ?? {})).toEqual(KEPT);
+});
