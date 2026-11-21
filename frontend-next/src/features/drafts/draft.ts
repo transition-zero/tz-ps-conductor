@@ -484,21 +484,6 @@ export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	);
 }
 
-// The component's own delete, or the cascade that takes it.
-function deletedBy(draft: Draft, key: EntryKey): DeleteEntry | undefined {
-	const deletes = draft.entries.filter(
-		(entry): entry is DeleteEntry => entry.op === "delete",
-	);
-	return (
-		deletes.find((entry) => sameKey(entry, key)) ??
-		deletes.find(
-			(entry) =>
-				entry.cascade &&
-				entry.referrers.some((referrer) => sameKey(referrer, key)),
-		)
-	);
-}
-
 const unchanged = (body: ComponentBody): DraftRow => ({
 	key: body.name,
 	changed: [],
@@ -506,6 +491,8 @@ const unchanged = (body: ComponentBody): DraftRow => ({
 	saved: body,
 });
 
+// Indexed once per call, so a type of thousands of rows does not scan the draft for
+// each.
 export function overlayRows(
 	draft: Draft | undefined,
 	type: string,
@@ -515,11 +502,18 @@ export function overlayRows(
 	if (draft === undefined) {
 		return saved.map(unchanged);
 	}
-	const created = draft.entries
-		.filter((entry): entry is CreateEntry => entry.op === "create")
-		.filter((entry) => entry.type === type)
-		.map(
-			(entry): DraftRow => ({
+	const created: DraftRow[] = [];
+	const updates = new Map<string, UpdateEntry>();
+	const deleted = new Set<string>();
+	for (const entry of draft.entries) {
+		if (entry.op === "delete" && entry.cascade) {
+			for (const referrer of entry.referrers) {
+				if (referrer.type === type) deleted.add(referrer.name);
+			}
+		}
+		if (entry.type !== type) continue;
+		if (entry.op === "create") {
+			created.push({
 				key: entry.name,
 				status: "created",
 				changed: [],
@@ -528,12 +522,15 @@ export function overlayRows(
 					name: entry.name,
 					...entry.body,
 				},
-			}),
-		);
+			});
+		} else if (entry.op === "update") {
+			updates.set(entry.name, entry);
+		} else {
+			deleted.add(entry.name);
+		}
+	}
 	const overlaid = saved.map((body): DraftRow => {
-		const key = { type, name: body.name };
-		const entry = findEntry(draft, key);
-		if (deletedBy(draft, key) !== undefined) {
+		if (deleted.has(body.name)) {
 			return {
 				key: body.name,
 				status: "deleted",
@@ -542,7 +539,8 @@ export function overlayRows(
 				saved: body,
 			};
 		}
-		if (entry?.op === "update") {
+		const entry = updates.get(body.name);
+		if (entry !== undefined) {
 			return {
 				key: body.name,
 				status: "updated",

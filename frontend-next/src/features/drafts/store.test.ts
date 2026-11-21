@@ -460,12 +460,13 @@ test("an Undo after a refused edit that a Discard stored under leaves the emptie
 	const release = holdIndexedDbWrites();
 	void discardDraft("p", "n", draftRevision("p", "n"));
 	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const before = readDraftRecord("p", "n");
 	const g2 = updateDraft("p", "n", "v7", (draft) =>
 		editField(draft, G2, "p_nom", 6, undefined),
 	);
 
 	// Act
-	undoEdit("p", "n", g2, edited);
+	undoEdit("p", "n", g2, before);
 	const stop = abortIndexedDbCommits();
 	release();
 	await draftsSettled();
@@ -662,4 +663,178 @@ test("an Undo queued behind a Discard whose read fails does not bring the discar
 		entries: after.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(after);
+});
+
+const NEW_WIND = {
+	op: "create" as const,
+	type: "generators",
+	name: "New wind",
+	body: { bus: "b1" },
+};
+const WIND_SERIES = {
+	generators: { p_max_pu: { "New wind": { "0": "0.4" } } },
+};
+const windValues = () => ({
+	generators: { p_set: { "New wind": new Float64Array([1, 2]) } },
+});
+const WITH_G3 = editField(edited, G3, "p_nom", 9, undefined).entries;
+// A Float64Array read back from the fake is another realm's, which toEqual tells apart.
+const windValuesIn = (record: unknown) =>
+	Array.from(
+		(
+			record as
+				| { values?: { generators?: { p_set?: Record<string, Float64Array> } } }
+				| undefined
+		)?.values?.generators?.p_set?.["New wind"] ?? [],
+	);
+
+function removeNewWind() {
+	useDraftUndo.getState().undoable("p", "n", () =>
+		updateDraft("p", "n", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.filter((entry) => entry.name !== "New wind"),
+		})),
+	);
+}
+
+test("Undo of removing a created component brings back its series cells and values", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND, ...edited.entries],
+		series: WIND_SERIES,
+		values: windValues(),
+	});
+	await loadDraft("p", "n");
+	removeNewWind();
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")?.series).toEqual({});
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+
+	// Assert
+	const restored = {
+		entries: [NEW_WIND, ...edited.entries],
+		series: WIND_SERIES,
+	};
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n");
+	expect(readDraftRecord("p", "n")).toMatchObject(restored);
+	expect(windValuesIn(readDraftRecord("p", "n"))).toEqual([1, 2]);
+	expect(stored).toMatchObject(restored);
+	expect(windValuesIn(stored)).toEqual([1, 2]);
+});
+
+test("Undo of removing a created component, stored over another tab's write, keeps its series cells and values", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND, ...edited.entries],
+		series: WIND_SERIES,
+		values: windValues(),
+		stamp: "another tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND, ...WITH_G3],
+		series: WIND_SERIES,
+		values: windValues(),
+		stamp: "another tab, later",
+	});
+	const release = holdIndexedDbWrites();
+	removeNewWind();
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	release();
+	await draftsSettled();
+
+	// Assert
+	const theirs = { entries: [NEW_WIND, ...WITH_G3], series: WIND_SERIES };
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n");
+	expect(stored).toMatchObject(theirs);
+	expect(windValuesIn(stored)).toEqual([1, 2]);
+	expect(readDraftRecord("p", "n")).toMatchObject(theirs);
+	expect(windValuesIn(readDraftRecord("p", "n"))).toEqual([1, 2]);
+});
+
+test("Undo of a rename stored over another tab's write keeps the created component's series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND],
+		series: WIND_SERIES,
+		stamp: "another tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND, ...edited.entries],
+		series: WIND_SERIES,
+		stamp: "another tab, later",
+	});
+	const held = readDraft("p", "n");
+	const entry = held?.entries[0];
+	if (held === undefined || entry === undefined) throw new Error("no draft");
+	const release = holdIndexedDbWrites();
+	useDraftUndo.getState().undoable("p", "n", () =>
+		writeDraft("p", "n", {
+			...held,
+			entries: [{ ...entry, name: "Wind 2" }],
+		}),
+	);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	release();
+	await draftsSettled();
+
+	// Assert
+	const theirs = {
+		entries: [NEW_WIND, ...edited.entries],
+		series: WIND_SERIES,
+	};
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject(
+		theirs,
+	);
+	expect(readDraftRecord("p", "n")).toMatchObject(theirs);
+});
+
+test("an Undo history keeps its own edits and Undos and is released once another write moves the draft on", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	for (const [name, value] of [
+		[G1, 20],
+		[G2, 6],
+	] as const) {
+		useDraftUndo
+			.getState()
+			.undoable("p", "n", () =>
+				updateDraft("p", "n", "v7", (draft) =>
+					editField(draft, name, "p_nom", value, undefined),
+				),
+			);
+	}
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+	const kept = useDraftUndo.getState().histories["p/n"]?.past.length;
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: WITH_G3,
+		series: {},
+		stamp: "another tab",
+	});
+	tellThisTab();
+
+	// Assert
+	expect(kept).toBe(1);
+	await waitFor(() =>
+		expect(useDraftUndo.getState().histories["p/n"]).toBeUndefined(),
+	);
 });

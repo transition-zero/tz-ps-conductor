@@ -741,7 +741,7 @@ test("a Shape's idx, whose type its component field names, takes a typed value",
 
 	// Act
 	await userEvent.dblClick(cell("S-line", "idx"));
-	const input = await screen.findByRole("textbox", { name: "Idx" });
+	const input = await screen.findByRole("textbox", { name: "Idx of S-line" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "L2{Enter}");
 
@@ -1169,7 +1169,7 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	// Arrange
 	const { queryClient, router } = await open("shapes", "S-line");
 	await userEvent.dblClick(cell("S-bus", "idx"));
-	const input = await screen.findByRole("textbox", { name: "Idx" });
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "Z3{Enter}");
 	await storedBecomes({ entries: [SHAPE_NAMING_Z3] });
@@ -1226,7 +1226,7 @@ test("a rename that waits on a read still applies after Undo takes back an edit 
 	const { queryClient, router } = await open("shapes", "S-line");
 	const releaseReads = holdIndexedDbReads();
 	await userEvent.dblClick(cell("S-bus", "idx"));
-	const input = await screen.findByRole("textbox", { name: "Idx" });
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "Z3{Enter}");
 	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
@@ -1556,7 +1556,7 @@ test("a name opens no editor while the framework's types are read, and a value e
 	const named = screen.queryByRole("textbox", { name: "Name" });
 	await userEvent.keyboard("{Escape}");
 	await userEvent.dblClick(cell("Z1", "v_nom"));
-	const input = await screen.findByRole("textbox", { name: "V nom" });
+	const input = await screen.findByRole("textbox", { name: "V nom of Z1" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "132{Enter}");
 

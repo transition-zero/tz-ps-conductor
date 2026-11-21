@@ -449,22 +449,23 @@ function flush(key: string): Promise<void> {
 			if (written !== undefined) {
 				const landed = captured.filter((operation) => !outcomes.has(operation));
 				// This tab's draft before the edit holds only what it had read; over any
-				// other record, the Undo takes the edit out of what was written instead.
+				// other record, the Undo takes the edit out of what was written instead,
+				// and with it every edit an earlier Undo in the log took out.
 				const onView =
 					sameStored(before, found) &&
 					!landed.some((operation) => operation.kind === "discard");
+				const undone = new Set<number>();
 				for (const operation of logs.get(key) ?? []) {
 					const target = captured.find(({ id }) => id === operation.target);
 					if (target !== undefined && !onView) {
-						const rebuilt = componentPart(
-							landed
-								.filter((each) => each !== target)
-								.reduce((shown, each) => step(shown, each), {
-									record: found.record,
-									life: found.life,
-								} as Shown).record,
-						);
-						operation.apply = rewriting(rebuilt);
+						undone.add(target.id);
+						const rebuilt = landed
+							.filter((each) => !undone.has(each.id))
+							.reduce((shown, each) => step(shown, each), {
+								record: found.record,
+								life: found.life,
+							} as Shown).record;
+						operation.apply = () => rebuilt;
 					}
 					if (
 						target !== undefined ||
@@ -753,14 +754,15 @@ export function discardDraft(
 	);
 }
 
-// Takes back the edit `operation`, whose draft before it was `draft`. An edit not yet
-// stored leaves the log. A stored one is restored only over the record that holds it,
-// so another write since, this tab's or another's, stays.
+// Takes back the edit `operation`, whose draft before it was `record`, both parts, so a
+// removed component's series come back with it. An edit not yet stored leaves the log.
+// A stored one is restored only over the record that holds it, so another write since,
+// this tab's or another's, stays.
 export function undoEdit(
 	project: string,
 	network: string,
 	operation: number | undefined,
-	draft: Draft | undefined,
+	record: DraftRecord | undefined,
 ): void {
 	const key = draftKey(project, network);
 	const log = logs.get(key) ?? [];
@@ -783,7 +785,7 @@ export function undoEdit(
 	const writing = log.some((each) => each.id === operation);
 	const restore = append(key, {
 		kind: "restore",
-		apply: rewriting(draft),
+		apply: () => record,
 		target: operation,
 		...(writing ? {} : { over: bases.get(key) }),
 	});

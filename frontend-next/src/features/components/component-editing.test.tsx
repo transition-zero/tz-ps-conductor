@@ -138,9 +138,12 @@ const SOLVED: ComponentOutputs = {
 	series: {},
 };
 
-function setUp(outputs?: ComponentOutputs) {
+function setUp(
+	outputs?: ComponentOutputs,
+	{ generators = FIELDS, lines = LINE_FIELDS } = {},
+) {
 	arrange({
-		fields: { generators: FIELDS, lines: LINE_FIELDS, shapes: SHAPE_FIELDS },
+		fields: { generators, lines, shapes: SHAPE_FIELDS },
 		rows: {
 			generators: GENERATORS,
 			buses: BUSES,
@@ -194,7 +197,9 @@ async function editCell(
 	text: string,
 ) {
 	await userEvent.dblClick(cell(row, column));
-	const input = await screen.findByRole("textbox", { name: label });
+	const input = await screen.findByRole("textbox", {
+		name: `${label} of ${row}`,
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
 }
@@ -260,7 +265,9 @@ test("a value that does not parse stays in the editor with the reason", async ()
 
 	// Assert
 	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
-	expect(screen.getByRole("textbox", { name: "P nom" })).toHaveValue("lots");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
 	expect(await stored()).toBeUndefined();
 });
 
@@ -298,7 +305,9 @@ test.each([
 
 	// Assert
 	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
-	expect(screen.getByRole("textbox", { name: "P nom" })).toHaveValue(text);
+	expect(screen.getByRole("textbox", { name: "P nom of Z2 wind" })).toHaveValue(
+		text,
+	);
 	expect(await stored()).toBeUndefined();
 });
 
@@ -306,7 +315,7 @@ test("Escape leaves the cell as it was", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "5");
 
@@ -315,7 +324,9 @@ test("Escape leaves the cell as it was", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
 	);
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(await stored()).toBeUndefined();
@@ -470,7 +481,7 @@ test("a set true/false cell resets to its default", async () => {
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Reset to default" }),
+		await screen.findByRole("button", { name: "Reset to default (False)" }),
 	);
 
 	// Assert
@@ -494,14 +505,16 @@ test("an unset true/false cell offers no reset", async () => {
 
 	// Assert
 	await screen.findByRole("switch", { name: SWITCH });
-	expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
+	expect(
+		screen.queryByRole("button", { name: /^Reset to default/ }),
+	).toBeNull();
 });
 
 test("a reference cell picks from the names its target type holds", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
-	const picker = await screen.findByRole("combobox", { name: "Bus" });
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
 	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
 
 	// Act
@@ -660,9 +673,9 @@ test("Enter on a drafted cell opens its editor holding the draft value", async (
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("textbox", { name: "P nom" })).toHaveValue(
-		"2000",
-	);
+	expect(
+		await screen.findByRole("textbox", { name: "P nom of Z1 gas" }),
+	).toHaveValue("2000");
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
 	});
@@ -674,11 +687,15 @@ test("Enter on text left as it was records no step for Undo", async () => {
 	await editCell("Z2 wind", "p_nom", "P nom", "1000");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
 	await waitFor(() =>
-		expect(screen.getByRole("textbox", { name: "P nom" })).toHaveFocus(),
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveFocus(),
 	);
 	await userEvent.keyboard("{Enter}");
 	await waitFor(() =>
-		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
 	);
 
 	// Act
@@ -693,7 +710,9 @@ test("Enter on an empty required field left empty closes with no reason", async 
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "carrier"));
 	await waitFor(() =>
-		expect(screen.getByRole("textbox", { name: "Carrier" })).toHaveFocus(),
+		expect(
+			screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toHaveFocus(),
 	);
 
 	// Act
@@ -701,7 +720,9 @@ test("Enter on an empty required field left empty closes with no reason", async 
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("textbox", { name: "Carrier" })).toBeNull(),
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
 	);
 	expect(screen.queryByRole("alert")).toBeNull();
 	expect(await stored()).toBeUndefined();
@@ -718,7 +739,9 @@ test("a required field emptied stays in the editor with the reason", async () =>
 	expect(await screen.findByRole("alert")).toHaveTextContent(
 		"Carrier is required.",
 	);
-	expect(screen.getByRole("textbox", { name: "Carrier" })).toHaveValue(" ");
+	expect(
+		screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+	).toHaveValue(" ");
 	expect(await stored()).toBeUndefined();
 });
 
@@ -729,7 +752,7 @@ test("typing over a selected cell starts an edit with what was typed", async () 
 
 	// Act
 	await userEvent.keyboard("7");
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
 	await userEvent.type(input, "5{Enter}");
 
 	// Assert
@@ -745,7 +768,7 @@ test("typing over a selected reference cell starts its search with what was type
 
 	// Act
 	await userEvent.keyboard("Z");
-	const picker = await screen.findByRole("combobox", { name: "Bus" });
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
 	expect(picker).toHaveValue("Z");
 	await userEvent.type(picker, "3");
 	await waitFor(() =>
@@ -763,7 +786,7 @@ test("a click elsewhere keeps the edit", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "2000");
 
@@ -780,12 +803,12 @@ test("an editor left open a moment still takes what is typed", async () => {
 	// Arrange
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
-	await screen.findByRole("textbox", { name: "P nom" });
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
 	// AG Grid checks the cell under a popup editor every 200ms.
 	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Act
-	const input = screen.getByRole("textbox", { name: "P nom" });
+	const input = screen.getByRole("textbox", { name: "P nom of Z1 gas" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "2000{Enter}");
 
@@ -902,7 +925,9 @@ test("a required reference offers no reset", async () => {
 
 	// Assert
 	await screen.findByRole("option", { name: "Z1" });
-	expect(screen.queryByRole("option", { name: "Reset to default" })).toBeNull();
+	expect(
+		screen.queryByRole("option", { name: /^Reset to default/ }),
+	).toBeNull();
 });
 
 test("a reference whose names cannot be read says so, and tries again", async () => {
@@ -951,7 +976,9 @@ test("an edit to the value a cell already holds records no step for Undo", async
 	await editCell("Z2 wind", "p_nom", "P nom", "1000");
 	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
 	await waitFor(() =>
-		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull(),
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
 	);
 
 	// Act
@@ -1029,7 +1056,9 @@ test.each(["Delete", "Backspace"])(
 		});
 		await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveTextContent("0"));
 		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False");
-		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull();
 		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull();
 	},
 );
@@ -1075,7 +1104,9 @@ test("an editor on a row the draft adds writes nothing once another tab discards
 	});
 	await open();
 	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "400");
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, undefined);
@@ -1112,7 +1143,9 @@ test("an editor on a row another tab's draft no longer adds leaves that draft as
 	});
 	await open();
 	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "400");
 	const theirs = {
@@ -1233,7 +1266,7 @@ test("Tab moves from the switch to Reset to default, where Enter resets", async 
 	// Act
 	await userEvent.keyboard("{Tab}");
 	expect(
-		screen.getByRole("button", { name: "Reset to default" }),
+		screen.getByRole("button", { name: "Reset to default (False)" }),
 	).toHaveFocus();
 	await userEvent.keyboard("{Enter}");
 
@@ -1353,4 +1386,144 @@ test("Export counts the components the draft adds", async () => {
 
 	// Assert
 	expect(await screen.findByText("All 3 rows")).toBeVisible();
+});
+
+const withDefault = (
+	fields: FieldDescription[],
+	name: string,
+	fallback: FieldDescription["default"],
+) =>
+	fields.map((each) =>
+		each.name === name ? { ...each, default: fallback } : each,
+	);
+
+test("an emptied number cell shows its default as the locale writes it", async () => {
+	// Arrange
+	setUp(undefined, { generators: withDefault(FIELDS, "p_nom", 1600) });
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
+
+	// Act
+	await userEvent.clear(input);
+
+	// Assert
+	expect(input).toHaveAttribute("placeholder", "default 1,600");
+});
+
+test("a set true/false cell's reset names the default, in its title too", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+
+	// Assert
+	const reset = await screen.findByRole("button", {
+		name: "Reset to default (False)",
+	});
+	expect(reset).toHaveAttribute("title", "Reset to default (False)");
+});
+
+test("an optional reference with a default names it in its reset", async () => {
+	// Arrange
+	setUp(undefined, { lines: withDefault(LINE_FIELDS, "type", "Own type") });
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default (Own type)" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "update", type: "lines", name: "L2", patch: { type: null } },
+		],
+	});
+});
+
+test("names that arrive late leave the search as typed", async () => {
+	// Arrange
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "buses") await arrived;
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "Z3");
+
+	// Act
+	arrive();
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+	expect(picker).toHaveValue("Z3");
+	expect(screen.getByRole("option", { name: "Z3" })).toBeVisible();
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
+});
+
+test("Tab reaches Try again when a reference's names cannot be read, and back", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	const retry = within(failed).getByRole("button", { name: "Try again" });
+	await waitFor(() => expect(picker).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	expect(retry).toHaveFocus();
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+	expect(picker).toHaveFocus();
+	await userEvent.keyboard("{Tab}");
+	fail = false;
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+	expect(picker).toHaveFocus();
+	expect(await stored()).toBeUndefined();
 });

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useLayoutEffect, useRef } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { EraserIcon } from "@/ui/icons";
@@ -15,7 +16,7 @@ export function BoolEditor({
 	close,
 	cell,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, type, fields, edit } = useEditScope();
 	const draft = useDraft(project, name);
 	const field = fields.find((each) => each.name === colId);
@@ -44,6 +45,7 @@ export function BoolEditor({
 	};
 	const label = field.display_name;
 	const component = row.key;
+	const resetText = resetLabel(i18n, field);
 
 	return (
 		<div
@@ -75,8 +77,8 @@ export function BoolEditor({
 				<button
 					ref={reset}
 					type="button"
-					aria-label={t`Reset to default`}
-					title={t`Reset to default`}
+					aria-label={resetText}
+					title={resetText}
 					onClick={resetToDefault}
 					className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				>

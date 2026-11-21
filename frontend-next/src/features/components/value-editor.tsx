@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { parseValue } from "@/features/components/utils";
+import { parseValue, shownDefault } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({
@@ -12,23 +12,20 @@ export function ValueEditor({
 	cell,
 	typed,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { fields, edit } = useEditScope();
 	const field = fields.find((each) => each.name === colId);
 	if (field === undefined) return null;
 	const value = row.body[colId];
-	const fallback = field.default;
-	const shownDefault = String(fallback);
+	const shown = shownDefault(i18n, field);
+	const label = field.display_name;
+	const component = row.key;
 	return (
 		<TextCellEditor
-			label={field.display_name}
+			label={t`${label} of ${component}`}
 			initial={value === null || value === undefined ? "" : String(value)}
 			typed={typed}
-			placeholder={
-				fallback === null || fallback === "" || fallback === "NaN"
-					? undefined
-					: t`default ${shownDefault}`
-			}
+			placeholder={shown === undefined ? undefined : t`default ${shown}`}
 			numeric={field.value_type === "float" || field.value_type === "int"}
 			cell={cell}
 			check={(text) => parseValue(field, text)}
