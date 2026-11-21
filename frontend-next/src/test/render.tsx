@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { i18n } from "@/i18n";
 import { createQueryClient } from "@/lib/query-client";
 import { getRouter } from "@/router";
+import { Toaster } from "@/ui/toast";
 
 function Providers({
 	client,
@@ -59,7 +60,9 @@ export async function renderWithRouter({
 
 	const result = rtlRender(
 		<Providers client={queryClient}>
-			<RouterProvider router={router} />
+			<Toaster>
+				<RouterProvider router={router} />
+			</Toaster>
 		</Providers>,
 	);
 	await act(() => router.load());

@@ -1,3 +1,4 @@
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { editField } from "@/features/drafts/draft";
 import {
@@ -32,6 +33,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
@@ -668,6 +670,36 @@ test("Undo pressed from the keyboard with nothing left to take back hands focus 
 	expect(await chip()).toHaveFocus();
 });
 
+test("Undo pressed from the keyboard with nothing left to take back and no version chip hands focus to the header's next control", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Failed", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Network menu" });
+	edit("g1", "p_nom", 30);
+	act(() => screen.getByRole("button", { name: "Discard" }).focus());
+	await userEvent.tab();
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull(),
+	);
+	expect(screen.queryByRole("button", { name: /^Version/ })).toBeNull();
+	expect(screen.getByRole("button", { name: "Network menu" })).toHaveFocus();
+});
+
 test("an edit that empties the draft leaves nothing to undo", async () => {
 	// Arrange
 	await renderWithRouter({
@@ -792,6 +824,30 @@ test("an earlier version renders while the draft database waits on an upgrade", 
 	} finally {
 		closeOther();
 	}
+});
+
+test("a network page opened directly while the draft database waits on an upgrade names the tab holding it", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const closeOther = openInAnotherTab("conductor", 3);
+
+	// Act
+	const rendering = renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	try {
+		expect(
+			await screen.findByText(
+				"Close Conductor's other tabs to load your drafts.",
+			),
+		).toBeVisible();
+	} finally {
+		closeOther();
+	}
+	await rendering;
+	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
 });
 
 test("Discard asks again when another tab adds a change it has not shown", async () => {
@@ -1103,6 +1159,59 @@ test("a second Discard over another tab's write deletes the draft as now shown",
 	await expectChip(/^V3$/);
 });
 
+test("the Discard confirmation closes when the page moves to another project's network of the same name", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components",
+			params: { project: "uk", name: "zonal" },
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard the draft?" }),
+		).toBeNull(),
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", 10, 20)],
+	});
+});
+
+test("the Discard confirmation closes when the page moves to an earlier version", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions/$version/components",
+			params: { project: "gb", name: "zonal", version: "v3" },
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard the draft?" }),
+		).toBeNull(),
+	);
+});
+
 test("Discard asks again when an edit lands after it began but before it deletes", async () => {
 	// Arrange
 	storeDraft([update("g1", "p_nom", 10, 20)]);
@@ -1113,15 +1222,19 @@ test("Discard asks again when an edit lands after it began but before it deletes
 	const dialog = await screen.findByRole("dialog", {
 		name: "Discard the draft?",
 	});
+	const before = indexedDbReads();
 	const release = holdIndexedDbReads();
-	fireEvent.click(
-		within(dialog).getByRole("button", { name: "Discard changes" }),
-	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+	try {
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "Discard changes" }),
+		);
+		await waitFor(() => expect(indexedDbReads()).toBe(before + 1));
 
-	// Act
-	edit("g2", "p_nom", 40);
-	release();
+		// Act
+		edit("g2", "p_nom", 40);
+	} finally {
+		release();
+	}
 	await act(() => draftsSettled());
 
 	// Assert

@@ -466,6 +466,10 @@ msgstr "{word}, current version, {date}"
 msgid "+{0} more"
 msgstr "+{0} more"
 
+#: src/features/drafts/draft-header-controls.tsx
+msgid "⌘Z"
+msgstr "⌘Z"
+
 #: src/features/history/version-panel.tsx
 msgid "2 picked"
 msgstr "2 picked"

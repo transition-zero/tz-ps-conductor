@@ -52,9 +52,14 @@ function UndoButton({ onUndo }: { onUndo: () => void }) {
 	useLayoutEffect(() => {
 		const button = ref.current;
 		return () => {
-			if (button !== null && button === document.activeElement) {
-				document.getElementById(VERSION_CHIP_ID)?.focus();
-			}
+			if (button === null || button !== document.activeElement) return;
+			// The chip is absent while the version cannot be read.
+			const next =
+				document.getElementById(VERSION_CHIP_ID) ??
+				[...(button.parentElement?.querySelectorAll("button") ?? [])].find(
+					(each) => each !== button && !each.disabled,
+				);
+			next?.focus();
 		};
 	}, []);
 	return (
@@ -74,7 +79,7 @@ function UndoButton({ onUndo }: { onUndo: () => void }) {
 			</TooltipTrigger>
 			<TooltipContent side="bottom">
 				{t`Undo last edit`}
-				<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
+				<Kbd>{ON_MAC ? t`⌘Z` : t`Ctrl+Z`}</Kbd>
 			</TooltipContent>
 		</Tooltip>
 	);
