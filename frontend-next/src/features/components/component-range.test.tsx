@@ -847,6 +847,25 @@ test("a click then Delete clears the one cell to its default", async () => {
 	});
 });
 
+test("a click then Delete on a drafted cell clears it to its default, not back to the saved value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z2 wind", "p_nom", "P nom", "700");
+	await user.click(cell("Z2 wind", "p_nom"));
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z2 wind", { p_nom: null }, { p_nom: 900 })],
+		}),
+	);
+});
+
 test("a range across every column but the name lights no header", async () => {
 	// Arrange
 	const user = userEvent.setup();
