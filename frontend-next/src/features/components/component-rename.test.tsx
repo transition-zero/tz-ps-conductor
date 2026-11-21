@@ -2694,3 +2694,41 @@ test("Save waits for a rename still reading what names it, and sends it", async 
 		{ op: "update", type: "shapes", name: "S-bus", body: { idx: "Z9" } },
 	]);
 });
+
+test("Save sends every name-only operation first, then the rest of a renamed row under its new name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				...SHAPE_NAMING_Z3,
+				patch: { name: "S-new", component: "Bus", idx: "Z3" },
+				before: { name: "S-bus", component: "Line", idx: "Z1" },
+			},
+			renamed("Z3", "Z9"),
+		],
+		series: {},
+	});
+	const batches = savesBatches();
+	await open();
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches[0]?.operations).toEqual([
+		{ op: "update", type: "shapes", name: "S-bus", body: { name: "S-new" } },
+		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-new",
+			body: { component: "Bus", idx: "Z3" },
+		},
+	]);
+});
