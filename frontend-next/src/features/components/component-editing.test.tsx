@@ -654,6 +654,25 @@ test("a click elsewhere keeps the edit", async () => {
 	});
 });
 
+test("an editor left open a moment still takes what is typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await screen.findByRole("textbox", { name: "P nom" });
+	// AG Grid checks the cell under a popup editor every 200ms.
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Act
+	const input = screen.getByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
 test("a whole number too large to keep exactly stays in the editor with the reason", async () => {
 	// Arrange
 	await open();
