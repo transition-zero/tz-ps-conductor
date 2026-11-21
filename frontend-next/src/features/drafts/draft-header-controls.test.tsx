@@ -826,6 +826,30 @@ test("an earlier version renders while the draft database waits on an upgrade", 
 	}
 });
 
+test("a network page opened directly while the draft database waits on an upgrade names the tab holding it", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const closeOther = openInAnotherTab("conductor", 3);
+
+	// Act
+	const rendering = renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	try {
+		expect(
+			await screen.findByText(
+				"Close Conductor's other tabs to load your drafts.",
+			),
+		).toBeVisible();
+	} finally {
+		closeOther();
+	}
+	await rendering;
+	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
+});
+
 test("Discard asks again when another tab adds a change it has not shown", async () => {
 	// Arrange
 	storeDraft([update("g1", "p_nom", 10, 20)]);
