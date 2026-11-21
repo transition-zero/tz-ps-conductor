@@ -464,6 +464,77 @@ test("Undo after another tab's write it has not heard of leaves that write store
 	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
 });
 
+async function undoWhileStored(name: string) {
+	const release = holdIndexedDbWrites();
+	edit(name, "p_nom", 40);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	release();
+	await act(() => draftsSettled());
+}
+
+test("Undo of an edit stored over another tab's write it has not heard of leaves that write stored", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const theirs = [update("g1", "p_nom", null, 30), update("g3", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+
+	// Act
+	await undoWhileStored("g2");
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await expectChip("V3 · Draft · 2 changes");
+});
+
+test("Undo of an edit stored over a draft this tab could not read leaves that draft stored", async () => {
+	// Arrange
+	const stored = [update("g3", "p_nom", 5, 6)];
+	storeDraft(stored);
+	const stopReads = failIndexedDbReads();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	stopReads();
+
+	// Act
+	await undoWhileStored("g2");
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: stored,
+	});
+	await expectChip("V3 · Draft · 1 change");
+});
+
+test("Undo of an edit stored over another tab's later change keeps both earlier changes", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 1 change");
+	const theirs = [update("g1", "p_nom", 10, 20), update("g2", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+
+	// Act
+	await undoWhileStored("g3");
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await expectChip("V3 · Draft · 2 changes");
+});
+
 test("another tab's change leaves nothing to undo", async () => {
 	// Arrange
 	await renderWithRouter({
