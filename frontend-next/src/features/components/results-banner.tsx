@@ -68,7 +68,7 @@ export function ResultsBanner({
 				{status === "not_run" ? (
 					<Trans>
 						Results are for <strong>v{solvedNumber}</strong>, the last version
-						solved. v{currentNumber} has not been solved.
+						with results. v{currentNumber} has not been solved.
 					</Trans>
 				) : (
 					<Trans>

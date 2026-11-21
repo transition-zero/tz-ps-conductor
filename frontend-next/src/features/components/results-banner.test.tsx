@@ -89,7 +89,7 @@ beforeEach(() => {
 	localStorage.clear();
 });
 
-test("a version no solve wrote names the last version solved and links to it", async () => {
+test("a version no solve wrote names the last version with results and links to it", async () => {
 	// Act
 	await open({
 		versions: [
@@ -103,7 +103,7 @@ test("a version no solve wrote names the last version solved and links to it", a
 	// Assert
 	const banner = await screen.findByRole("status");
 	expect(banner).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 	expect(within(banner).getByText("v5", { selector: "strong" })).toBeVisible();
 	expect(screen.getByRole("link", { name: "Open v5" })).toHaveAttribute(
@@ -218,7 +218,7 @@ test("an earlier version that holds a solve shows its outputs under Results on, 
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
-test("a history read after newer versions landed still names the last solve before the rows' version", async () => {
+test("a history read after newer versions landed still names the last version with results before the rows' version", async () => {
 	// Arrange
 	arrangeBanner({
 		versions: [
@@ -233,7 +233,7 @@ test("a history read after newer versions landed still names the last solve befo
 
 	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
 
@@ -271,7 +271,7 @@ test("a history read before the rows' version landed is read again", async () =>
 
 	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
 

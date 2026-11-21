@@ -7,6 +7,7 @@ import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK, type } from "@/test/components";
+import { captureDownloads } from "@/test/download";
 import {
 	cleanup,
 	renderWithRouter,
@@ -53,6 +54,13 @@ function leafColumns() {
 		.getAllByRole("columnheader")
 		.map((header) => header.getAttribute("col-id") ?? "")
 		.filter((id) => !id.startsWith("group:"));
+}
+
+function bands() {
+	return screen
+		.getAllByRole("columnheader")
+		.filter((header) => header.getAttribute("col-id")?.startsWith("group:"))
+		.map((header) => header.textContent?.trim());
 }
 
 function cell(row: string, column: string) {
@@ -139,6 +147,8 @@ async function openTechNodes({
 	});
 	await show("tech_nodes", "ccgt@region1");
 }
+
+const downloads = captureDownloads();
 
 beforeEach(() => {
 	localStorage.clear();
@@ -355,17 +365,100 @@ test("an output whose label no input holds shows with its family's base, after t
 	]);
 });
 
-test("each of a Link's outputs sits straight after the bus of its number", async () => {
+test("an output family's member sits straight after the input family's member of the same number", async () => {
+	// Arrange
+	arrange({
+		types: [type("valves", "Valve", ["branches", 20], 30, "always")],
+		counts: { valves: 1 },
+		fields: {
+			valves: [
+				field("inlet0", { value_type: "string" }),
+				field("inlet1", { value_type: "string" }),
+				field("flow0", { unit: "MW", pairedInput: "inlet0" }),
+				field("flow1", { unit: "MW", pairedInput: "inlet1" }),
+			],
+		},
+		families: {
+			valves: [
+				{
+					name: "inlet",
+					base: "inlet1",
+					input: true,
+					pattern: "^inlet(?:[2-9]|[1-9]\\d+)$",
+					members: "ports",
+					references: null,
+				},
+				{
+					name: "flow",
+					base: "flow1",
+					input: false,
+					pattern: "^flow(?:[2-9]|[1-9]\\d+)$",
+					members: "ports",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			valves: [
+				{
+					component_type: "Valve",
+					name: "V1",
+					inlet0: "A",
+					inlet1: "B",
+					inlet2: "C",
+					inlet3: "D",
+				} as ComponentBody,
+			],
+		},
+		outputs: {
+			valves: {
+				status: "succeeded",
+				values: { V1: { flow0: 1, flow1: 2, flow2: 3, flow3: 4 } },
+				series: {},
+			},
+		},
+	});
+
+	// Act
+	await show("valves", "V1");
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"inlet0",
+		"flow0",
+		"inlet1",
+		"flow1",
+		"inlet2",
+		"flow2",
+		"inlet3",
+		"flow3",
+	]);
+});
+
+// Shaped as the PyPSA registry holds a Link: its outputs pair with no bus, so they
+// follow every bus under Results.
+test("a Link's outputs follow its buses under Results, its expanded outputs hidden until chosen", async () => {
 	// Arrange
 	arrange({
 		types: [type("links", "Link", ["branches", 20], 30, "always")],
 		counts: { links: 1 },
 		fields: {
 			links: [
-				field("bus0", { value_type: "string" }),
-				field("bus1", { value_type: "string" }),
-				field("p0", { unit: "MW", pairedInput: "bus0" }),
-				field("p1", { unit: "MW", pairedInput: "bus1" }),
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+				field("p0", {
+					group: "results",
+					unit: "MW",
+					rank: 1,
+					pairedInput: null,
+				}),
+				field("p1", {
+					group: "results",
+					unit: "MW",
+					rank: 2,
+					pairedInput: null,
+				}),
 			],
 		},
 		families: {
@@ -374,16 +467,16 @@ test("each of a Link's outputs sits straight after the bus of its number", async
 					name: "bus",
 					base: "bus1",
 					input: true,
-					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
-					members: "ports",
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+					members: "bus2, bus3, …",
 					references: null,
 				},
 				{
 					name: "p",
 					base: "p1",
 					input: false,
-					pattern: "^p(?:[2-9]|[1-9]\\d+)$",
-					members: "ports",
+					pattern: "^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+					members: "p2, p3, …",
 					references: null,
 				},
 			],
@@ -408,22 +501,42 @@ test("each of a Link's outputs sits straight after the bus of its number", async
 			},
 		},
 	});
-
-	// Act
 	await show("links", "Z1 to Z2");
-
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"bus0",
-		"p0",
 		"bus1",
-		"p1",
 		"bus2",
-		"p2",
 		"bus3",
-		"p3",
+		"p0",
+		"p1",
 	]);
+	expect(bands()).toEqual(["Identity", "Basics", "Results"]);
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+
+	// Act
+	await userEvent.click(columns.getByRole("checkbox", { name: "Show P2" }));
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus0",
+		"bus1",
+		"bus2",
+		"bus3",
+		"p0",
+		"p1",
+		"p2",
+	]);
+	expect(bands()).toEqual(["Identity", "Basics", "Results"]);
+	expect(cell("Z1 to Z2", "p2")).toHaveTextContent("3");
+	await userEvent.click(columns.getByRole("checkbox", { name: "Show P3" }));
+	await waitFor(() => expect(leafColumns().at(-1)).toBe("p3"));
+	expect(leafColumns().slice(-4)).toEqual(["p0", "p1", "p2", "p3"]);
 });
 
 test("a column choice made with Results off leaves the outputs to their defaults, so one whose input it shows appears", async () => {
@@ -527,4 +640,78 @@ test("a column choice that names an output was made with them in view, so an out
 
 	// Assert
 	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]);
+});
+
+test("turning Results off leaves the outputs out of the all-columns CSV", async () => {
+	// Arrange
+	await open(SOLVED);
+	const allColumns = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		const item = await screen.findByRole("menuitem", {
+			name: /^CSV \(all columns\)/,
+		});
+		const count = item.textContent?.replace("CSV (all columns)", "");
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		return count;
+	};
+	expect(await allColumns()).toBe("6");
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).not.toContain("p_nom_opt"));
+	expect(await allColumns()).toBe("4");
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^CSV \(all columns\)/ }),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
+		'"name","bus","p_nom","p_nom_max","p_max_pu"',
+	);
+});
+
+test("an outputs mark left without a column choice does not count, so an input ticked with Results off brings its output", async () => {
+	// Arrange
+	localStorage.setItem("conductor.columns.calliope/tech_nodes#outputs", "true");
+	await openTechNodes({
+		row: {
+			"flow_cap_max[carriers=power]": 100,
+			"flow_cap_max[carriers=heat]": null,
+		},
+		values: {
+			"flow_cap[carriers=power]": 120,
+			"flow_cap[carriers=heat]": 30,
+		},
+	});
+	const results = screen.getByRole("switch", { name: "Results" });
+	await userEvent.click(results);
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", {
+			name: "Show Flow cap max [carriers=heat]",
+		}),
+	);
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(results);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toContain("flow_cap[carriers=heat]"),
+	);
+	expect(leafColumns()).toEqual([
+		"name",
+		"node",
+		"flow_cap_max[carriers=heat]",
+		"flow_cap[carriers=heat]",
+		"flow_cap_max[carriers=power]",
+		"flow_cap[carriers=power]",
+	]);
 });

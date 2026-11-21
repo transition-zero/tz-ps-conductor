@@ -47,11 +47,11 @@ function writeAware(key: string, aware: boolean) {
 	}
 }
 
-const read = (key: string) => ({
-	key,
-	visible: readChoice(key),
-	aware: readAware(key),
-});
+// frontend/ removes a choice and leaves its mark, so a mark alone counts for nothing.
+function read(key: string) {
+	const visible = readChoice(key);
+	return { key, visible, aware: visible !== undefined && readAware(key) };
+}
 
 export interface OutputColumns {
 	names: ReadonlySet<string>;
