@@ -1,12 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
-import type { Draft } from "@/features/drafts/draft";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	draftKey,
 	draftRevision,
-	readDraft,
-	restoreDraft,
+	readDraftRecord,
 	subscribeDrafts,
+	undoEdit,
 } from "@/features/drafts/store";
 
 const STEPS = 20;
@@ -16,7 +20,13 @@ const STEPS = 20;
 // step would silently take that change back too. `step` is new with each write that
 // changes the draft and each undo; the revision alone cannot name a write to a toast.
 type History = {
-	past: readonly (Draft | undefined)[];
+	project: string;
+	network: string;
+	// Each step's draft before its edit, both parts, and the edit's operation.
+	past: readonly {
+		record: DraftRecord | undefined;
+		edit: number | undefined;
+	}[];
 	revision: number;
 	step: number;
 };
@@ -28,17 +38,28 @@ let steps = 0;
 
 export const useDraftUndo = create<{
 	histories: Readonly<Record<string, History>>;
-	// Records the component draft as it was before `change` writes it. Answers the
-	// step it recorded, none when the draft did not change or Undo cannot take it back.
+	// Records the draft as it was before `change` writes it. `change` returns the edit's
+	// operation from `updateDraft` or `writeDraft`. Answers the step it recorded, none
+	// when the draft did not change or Undo cannot take it back.
 	undoable: (
 		project: string,
 		network: string,
-		change: () => void,
+		change: () => number | undefined,
 	) => number | undefined;
 	undo: (project: string, network: string) => void;
 	// Undoes `step` only while it is still the last one.
 	undoStep: (project: string, network: string, step: number) => void;
 }>((set, get) => {
+	subscribeDrafts(() => {
+		const { histories } = get();
+		const kept = Object.entries(histories).filter(
+			([, { project, network, revision }]) =>
+				draftRevision(project, network) === revision,
+		);
+		if (kept.length < Object.keys(histories).length) {
+			set({ histories: Object.fromEntries(kept) });
+		}
+	});
 	const record = (
 		project: string,
 		network: string,
@@ -46,11 +67,13 @@ export const useDraftUndo = create<{
 		step: number,
 	) => {
 		// An emptied draft has nothing to go back to.
-		const kept = readDraft(project, network) === undefined ? [] : past;
+		const kept = readDraftRecord(project, network) === undefined ? [] : past;
 		set(({ histories }) => ({
 			histories: {
 				...histories,
 				[draftKey(project, network)]: {
+					project,
+					network,
 					past: kept,
 					revision: draftRevision(project, network),
 					step,
@@ -64,11 +87,14 @@ export const useDraftUndo = create<{
 		undoable: (project, network, change) => {
 			const held = get().histories[draftKey(project, network)];
 			const revision = draftRevision(project, network);
-			const before = readDraft(project, network);
-			change();
-			const after = readDraft(project, network);
+			const before = readDraftRecord(project, network);
+			const edit = change();
+			const after = readDraftRecord(project, network);
 			const past = pastAt(held, revision);
-			if (after === before) {
+			if (
+				componentPart(after) === componentPart(before) &&
+				seriesPart(after) === seriesPart(before)
+			) {
 				record(project, network, past, held?.step ?? 0);
 				return undefined;
 			}
@@ -76,7 +102,7 @@ export const useDraftUndo = create<{
 			const kept = record(
 				project,
 				network,
-				[...past.slice(-(STEPS - 1)), before],
+				[...past.slice(-(STEPS - 1)), { record: before, edit }],
 				step,
 			);
 			return kept.length > 0 ? step : undefined;
@@ -86,8 +112,9 @@ export const useDraftUndo = create<{
 				get().histories[draftKey(project, network)],
 				draftRevision(project, network),
 			);
-			if (past.length === 0) return;
-			restoreDraft(project, network, past.at(-1));
+			const step = past.at(-1);
+			if (step === undefined) return;
+			undoEdit(project, network, step.edit, step.record);
 			record(project, network, past.slice(0, -1), ++steps);
 		},
 		undoStep: (project, network, step) => {

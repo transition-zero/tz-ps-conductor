@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useLayoutEffect, useRef } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { EraserIcon } from "@/ui/icons";
@@ -15,7 +16,7 @@ export function BoolEditor({
 	close,
 	cell,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, type, fields, edit } = useEditScope();
 	const draft = useDraft(project, name);
 	const field = fields.find((each) => each.name === colId);
@@ -37,8 +38,14 @@ export function BoolEditor({
 
 	if (field === undefined) return null;
 	const set = (next: boolean | null) => edit(row, field.name, next);
+	// The button leaves once the value is the default, and focus would leave the editor.
+	const resetToDefault = () => {
+		control.current?.focus();
+		set(null);
+	};
 	const label = field.display_name;
 	const component = row.key;
+	const resetText = resetLabel(i18n, field);
 
 	return (
 		<div
@@ -56,10 +63,8 @@ export function BoolEditor({
 				event.preventDefault();
 				event.stopPropagation();
 				if (inside) (onReset ? control.current : reset.current)?.focus();
-				else if (onReset) {
-					control.current?.focus();
-					set(null);
-				} else close();
+				else if (onReset) resetToDefault();
+				else close();
 			}}
 		>
 			<Switch
@@ -72,9 +77,9 @@ export function BoolEditor({
 				<button
 					ref={reset}
 					type="button"
-					aria-label={t`Reset to default`}
-					title={t`Reset to default`}
-					onClick={() => set(null)}
+					aria-label={resetText}
+					title={resetText}
+					onClick={resetToDefault}
 					className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<EraserIcon className="size-3.5" />

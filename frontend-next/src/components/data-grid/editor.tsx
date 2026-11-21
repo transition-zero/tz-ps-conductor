@@ -3,8 +3,9 @@ import type { ComponentType } from "react";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
-// writes a value into a row. It opens over its cell, whose size `cell` gives, so an
-// editor that fills it reads as the cell itself.
+// writes a value into a row. `close` returns focus to the cell, even from a portal the
+// editor opened. It opens over its cell, whose size `cell` gives, so an editor that
+// fills it reads as the cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
@@ -30,13 +31,14 @@ export const editorPortalClass = "ag-custom-component-popup";
 export const editorPopupClass = "ag-popup-editor";
 
 export function PopupEditor<TRow>({
+	api,
+	node,
 	data,
 	stopEditing,
 	colDef,
 	column,
 	eGridCell,
 	eventKey,
-	node,
 	context,
 }: CustomCellEditorProps<TRow, unknown, EditorContext | undefined>) {
 	const Editor = (
@@ -57,7 +59,14 @@ export function PopupEditor<TRow>({
 			colId={colId}
 			range={holds ? selected : undefined}
 			typed={eventKey?.length === 1 ? eventKey : undefined}
-			close={() => stopEditing()}
+			close={() => {
+				stopEditing();
+				if (
+					node.rowIndex !== null &&
+					!eGridCell.contains(document.activeElement)
+				)
+					api.setFocusedCell(node.rowIndex, column, node.rowPinned);
+			}}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>
 	);

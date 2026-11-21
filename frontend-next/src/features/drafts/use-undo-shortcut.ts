@@ -2,12 +2,13 @@ import { useEffect } from "react";
 import { editorPopupClass } from "@/components/data-grid/editor";
 
 // Cmd+Z on a Mac, Ctrl+Z elsewhere. It stands aside in a text field, where the
-// browser's own undo wins, inside a dialog but not a cell's editor, for Shift (redo, which drafts lack), and
-// for a key another handler took: the check runs in a microtask, after every listener
-// for the key.
+// browser's own undo wins, inside a dialog but not a cell's editor, for Shift (redo,
+// which drafts lack), and for a key another handler took: the check waits a task, not a
+// microtask, since a browser runs microtasks between the listeners of a key it dispatches.
 export function useUndoShortcut(onUndo: () => void, enabled: boolean): void {
 	useEffect(() => {
 		if (!enabled) return;
+		const pending = new Set<ReturnType<typeof setTimeout>>();
 		const onKey = (event: KeyboardEvent) => {
 			if (
 				!(event.metaKey || event.ctrlKey) ||
@@ -28,11 +29,16 @@ export function useUndoShortcut(onUndo: () => void, enabled: boolean): void {
 					))
 			)
 				return;
-			queueMicrotask(() => {
+			const timer = setTimeout(() => {
+				pending.delete(timer);
 				if (!event.defaultPrevented) onUndo();
 			});
+			pending.add(timer);
 		};
 		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			for (const timer of pending) clearTimeout(timer);
+		};
 	}, [onUndo, enabled]);
 }

@@ -106,7 +106,9 @@ async function editCell(
 	text: string,
 ) {
 	await user.dblClick(cell(row, column));
-	const input = await screen.findByRole("textbox", { name: label });
+	const input = await screen.findByRole("textbox", {
+		name: `${label} of ${row}`,
+	});
 	await user.clear(input);
 	await user.type(input, `${text}{Enter}`);
 }
@@ -487,7 +489,7 @@ test("a fill that leaves the draft empty says so, with no Undo", async () => {
 	expect(await stored()).toBeUndefined();
 	expect(await screen.findByText("Filled 1 cell")).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
 test("the fill's toast stays closed once a later edit has come and gone", async () => {
@@ -505,7 +507,7 @@ test("the fill's toast stays closed once a later edit has come and gone", async 
 	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
 	await user.click(
 		within(cell("Z1 gas", "carrier")).getByRole("button", {
-			name: "Revert Carrier",
+			name: "Revert Carrier of Z1 gas",
 		}),
 	);
 
@@ -895,7 +897,7 @@ test("Shift+click on a cell's Revert extends the range and keeps the edit", asyn
 	await shiftClick(
 		user,
 		within(cell("Z2 wind", "carrier")).getByRole("button", {
-			name: "Revert Carrier",
+			name: "Revert Carrier of Z2 wind",
 		}),
 	);
 
@@ -1812,7 +1814,9 @@ describe.each(["Control", "Meta"])(
 			await user.click(cell("Z1 gas", "p_nom"));
 			await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
 			await user.keyboard("{Enter}");
-			const input = await screen.findByRole("textbox", { name: "P max pu" });
+			const input = await screen.findByRole("textbox", {
+				name: /^P max pu of /,
+			});
 			await user.clear(input);
 			await user.type(input, "0.5");
 
@@ -1838,7 +1842,7 @@ describe.each(["Control", "Meta"])(
 			});
 			expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
 			expect(
-				screen.queryByRole("textbox", { name: "P max pu" }),
+				screen.queryByRole("textbox", { name: /^P max pu of / }),
 			).not.toBeInTheDocument();
 
 			// Act

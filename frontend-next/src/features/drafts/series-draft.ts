@@ -76,9 +76,9 @@ export function matchAxis(
 	) {
 		return "changed";
 	}
-	// `frontend/`'s rule for a fingerprint with no digest: its series are then carried
-	// uncompared, each flagged as one that could not be compared.
-	if (kept.digest === undefined) return "same";
+	// Not `frontend/`'s rule, which carries the series when the count and ends match:
+	// an axis that differs between them would put each cell on another timestep.
+	if (kept.digest === undefined) return "unverified";
 	return kept.digest === target.digest ? "same" : "changed";
 }
 

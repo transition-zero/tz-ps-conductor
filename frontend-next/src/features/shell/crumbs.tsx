@@ -22,6 +22,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
@@ -57,6 +58,7 @@ type FooterItem = {
 };
 
 function Switcher({
+	id,
 	trigger,
 	label,
 	className,
@@ -68,6 +70,7 @@ function Switcher({
 	footer,
 	title,
 }: {
+	id?: string;
 	trigger: ReactNode;
 	label: string;
 	title?: string;
@@ -86,6 +89,7 @@ function Switcher({
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					id={id}
 					aria-label={label}
 					title={title}
 					onPointerEnter={onIntent}
@@ -544,8 +548,8 @@ export function VersionBadge({
 		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
 		enabled: readOnly === null && currentId !== undefined,
 	});
-	const draft = useDraftRecord(project, name);
-	const staleDraft = useStaleDraft(project, name);
+	const draft = useDraftRecord(project, name, readOnly === null);
+	const staleDraft = useStaleDraft(project, name, readOnly === null);
 	const stale = readOnly === null && staleDraft !== undefined;
 	const words = useStaleWords(
 		project,
@@ -558,13 +562,14 @@ export function VersionBadge({
 	if (number === undefined) return null;
 	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = i18n.number(number);
-	const count = readOnly === null ? changeCount(draft) : 0;
+	const count = changeCount(draft);
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
 	const short = count >= 1000 ? t`${compact} changes` : changes;
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
+	const draftedOn = stale ? (staleOn ?? shown) : shown;
 	const staleCount = changeCount(draft);
 	const staleLine = !words.oneBase
 		? words.behind
@@ -580,6 +585,7 @@ export function VersionBadge({
 
 	return (
 		<Switcher
+			id={VERSION_CHIP_ID}
 			label={
 				locked
 					? t`Version ${shown}, read-only, open versions`
@@ -589,7 +595,9 @@ export function VersionBadge({
 							? t`Version ${shown}, draft with ${changes}, open versions`
 							: t`Version ${shown}, open versions`
 			}
-			title={title ?? (count >= 1000 ? t`${changes} on v${shown}` : undefined)}
+			title={
+				title ?? (count >= 1000 ? t`${changes} on v${draftedOn}` : undefined)
+			}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
 				stale
