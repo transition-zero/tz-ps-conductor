@@ -21,6 +21,7 @@ import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -39,7 +40,9 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -1928,4 +1931,56 @@ test("while the networks load, placeholder rows stand in for the table", async (
 	expect(
 		await screen.findByRole("grid", { name: "Networks" }),
 	).toBeInTheDocument();
+});
+
+test("renaming a network from its row's ⋯ moves its draft to the new name", async () => {
+	// Arrange
+	const draft = {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A"), draft);
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const { name } = (await request.json()) as { name: string };
+			networks = networks.map((each) =>
+				each.name === "A" ? { ...each, name } : each,
+			);
+			return network(name, 0);
+		}),
+	);
+	await openPage();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Actions for A" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const input = dialog.getByLabelText("Name");
+	await userEvent.clear(input);
+
+	// Act
+	await userEvent.type(input, "A 2030{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Renamed to A 2030")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A 2030")),
+	).toMatchObject({ baseVersion: "v1", entries: draft.entries });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A")),
+	).toBeUndefined();
 });

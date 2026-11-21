@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import { type Draft, emptyDraft } from "@/features/drafts/draft";
+import { type Draft, emptyDraft, sameValue } from "@/features/drafts/draft";
 import {
 	componentPart,
 	type DraftRecord,
@@ -41,6 +41,9 @@ const writes = new Map<string, number>();
 // The stamp of the stored record each draft rests on. A write that finds another stamp
 // applies its change to the stored record, so another tab's edit is not overwritten.
 const stamps = new Map<string, string>();
+// The stored record each draft rests on when it holds no stamp, as `frontend/`'s does,
+// so a record deleted since is not taken for it: neither has a stamp.
+const unstamped = new Map<string, unknown>();
 // Drafts whose stored record holds another tab's write that this tab has not shown.
 const behind = new Set<string>();
 // The life of the draft each key holds, stored in its record. A draft begun after a
@@ -198,7 +201,7 @@ function load(key: string): Promise<void> {
 		}
 		loading.delete(key);
 		if (!loaded.has(key)) {
-			setStamp(key, stampOf(record));
+			restOn(key, record);
 			setLife(key, lifeOf(record));
 			show(key, record);
 			bump(key);
@@ -236,11 +239,19 @@ function stampOf(value: unknown): string | undefined {
 }
 
 function setStamp(key: string, stamp: string | undefined) {
+	unstamped.delete(key);
 	if (stamp === undefined) {
 		stamps.delete(key);
 	} else {
 		stamps.set(key, stamp);
 	}
+}
+
+// Rests the draft on `stored`, the record just read.
+function restOn(key: string, stored: unknown) {
+	const stamp = stampOf(stored);
+	setStamp(key, stamp);
+	if (stamp === undefined && isDraftRecord(stored)) unstamped.set(key, stored);
 }
 
 function lifeOf(value: unknown): string | undefined {
@@ -378,7 +389,7 @@ function store(
 					} else {
 						behind.delete(key);
 						unstored.delete(key);
-						setStamp(key, stampOf(found.record));
+						restOn(key, found.record);
 						setLife(key, lifeOf(found.record));
 						show(key, isDraftRecord(found.record) ? found.record : undefined);
 					}
@@ -388,7 +399,9 @@ function store(
 				return "changed";
 			}
 			unstored.delete(key);
-			setStamp(key, written === undefined ? undefined : storedStamp);
+			if (storedStamp === stamp)
+				setStamp(key, written === undefined ? undefined : stamp);
+			else restOn(key, written);
 			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
 				setLife(key, life);
@@ -474,7 +487,7 @@ function onMessage(event: MessageEvent) {
 				return;
 			}
 			behind.delete(key);
-			setStamp(key, stampOf(value));
+			restOn(key, value);
 			setLife(key, lifeOf(value));
 			show(key, isDraftRecord(value) ? value : undefined);
 			bump(key);
@@ -612,7 +625,11 @@ export function clearSaved(
 // Whether the stored record is still the one this tab last read or wrote. A draft this
 // tab holds unstored rests on that record too, so another tab's write since is found.
 function storedIsShown(key: string, stored: unknown): boolean {
-	return !behind.has(key) && stampOf(stored) === stamps.get(key);
+	if (behind.has(key)) return false;
+	const resting = stamps.get(key);
+	if (resting !== undefined) return stampOf(stored) === resting;
+	if (!unstamped.has(key)) return stored === undefined;
+	return stampOf(stored) === undefined && sameValue(stored, unstamped.get(key));
 }
 
 // Writes `to` only over `from`, the record a Re-apply was planned on, checked against
@@ -631,7 +648,8 @@ export async function replaceDraft(
 	await load(key);
 	writes.set(key, (writes.get(key) ?? 0) + 1);
 	stamped += 1;
-	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
+	const stamp = `${freshToken()}.${stamped}`;
+	const life = lives.get(key);
 	let theirs: unknown;
 	let current = false;
 	let replaced = false;
@@ -643,7 +661,7 @@ export async function replaceDraft(
 			replaced = current && loaded.get(key)?.record === from;
 			if (!replaced) return;
 			if (to === undefined) store.delete(key);
-			else store.put({ ...to, stamp }, key);
+			else store.put({ ...to, stamp, life }, key);
 		};
 		return read;
 	}).then(
@@ -655,15 +673,19 @@ export async function replaceDraft(
 	if (!replaced && unstored.has(key)) return current ? "changed" : "diverged";
 	if (!replaced) {
 		behind.delete(key);
-		setStamp(key, stampOf(theirs));
+		restOn(key, theirs);
+		setLife(key, lifeOf(theirs));
 		show(key, isDraftRecord(theirs) ? theirs : undefined);
+		bump(key);
 		notify();
 		return "changed";
 	}
 	unstored.delete(key);
 	behind.delete(key);
 	setStamp(key, to === undefined ? undefined : stamp);
+	if (to === undefined) setLife(key, undefined);
 	show(key, to);
+	bump(key);
 	notify();
 	listen().postMessage(key);
 	return "stored";
@@ -684,15 +706,18 @@ export async function moveDraft(
 	const source = draftKey(project, from);
 	const target = draftKey(project, to);
 	await Promise.all([load(source), load(target)]);
-	const cached = loaded.get(source)?.record;
-	if (cached === undefined) return "none";
 	if (loaded.get(target)?.record !== undefined) return "kept";
-	const inMemory = unstored.has(source) ? cached : undefined;
+	// Whether a stored draft is there is read in the transaction: another tab may have
+	// stored one since this tab read none.
+	const inMemory = unstored.has(source)
+		? loaded.get(source)?.record
+		: undefined;
+	const life = lives.get(source);
 	for (const key of [source, target]) {
 		writes.set(key, (writes.get(key) ?? 0) + 1);
 	}
 	stamped += 1;
-	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
+	const stamp = `${freshToken()}.${stamped}`;
 	const found: { kept: boolean; moved?: DraftRecord } = { kept: false };
 	const write = run(DRAFT_STORE, "readwrite", (store) => {
 		const held = store.get(target);
@@ -704,7 +729,11 @@ export async function moveDraft(
 			const read = store.get(source);
 			read.onsuccess = () => {
 				const moving =
-					inMemory ?? (isDraftRecord(read.result) ? read.result : undefined);
+					inMemory === undefined
+						? isDraftRecord(read.result)
+							? read.result
+							: undefined
+						: { ...inMemory, life };
 				if (moving === undefined) return;
 				found.moved = moving;
 				store.put({ ...moving, stamp }, target);
@@ -723,7 +752,9 @@ export async function moveDraft(
 	if (moved === undefined) {
 		behind.delete(source);
 		setStamp(source, undefined);
+		setLife(source, undefined);
 		show(source, undefined);
+		bump(source);
 		notify();
 		return "none";
 	}
@@ -733,8 +764,12 @@ export async function moveDraft(
 	}
 	setStamp(source, undefined);
 	setStamp(target, stamp);
+	setLife(source, undefined);
+	setLife(target, lifeOf(moved));
 	show(source, undefined);
 	show(target, moved);
+	bump(source);
+	bump(target);
 	notify();
 	listen().postMessage(source);
 	listen().postMessage(target);
@@ -765,6 +800,7 @@ export function forgetLoadedDrafts(): void {
 	loading.clear();
 	unstored.clear();
 	stamps.clear();
+	unstamped.clear();
 	lives.clear();
 	behind.clear();
 	warnedUnstored = false;

@@ -143,8 +143,8 @@ msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
 #: src/features/shell/crumbs.tsx
-msgid "{changes} on v{shown}"
-msgstr "{changes} on v{shown}"
+msgid "{changes} on v{draftedOn}"
+msgstr "{changes} on v{draftedOn}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -479,9 +479,9 @@ msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
 
-#: src/features/networks/overview-header.tsx
-msgid "{to} already had a draft in this browser, so the draft made on {name} was not moved."
-msgstr "{to} already had a draft in this browser, so the draft made on {name} was not moved."
+#: src/features/drafts/move-on-rename.ts
+msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
+msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
 #: src/features/components/components-page.tsx
 msgid "{to} is already in use, so the rename of {from} was not kept."
@@ -1860,9 +1860,9 @@ msgstr "Invalid"
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 
-#: src/features/networks/overview-header.tsx
-msgid "It stays in this browser under the old name, {name}."
-msgstr "It stays in this browser under the old name, {name}."
+#: src/features/drafts/move-on-rename.ts
+msgid "It stays in this browser under the old name, {from}."
+msgstr "It stays in this browser under the old name, {from}."
 
 #: src/features/components/components-page.tsx
 msgid "It was renamed again while the components that name it were read."
@@ -3246,7 +3246,7 @@ msgstr "Theme"
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
-#: src/features/networks/overview-header.tsx
+#: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft to {to}."
 msgstr "This browser would not move your draft to {to}."
 

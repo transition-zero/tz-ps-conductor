@@ -4,12 +4,20 @@ import type {
 	ExtendedFloat,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { componentRowsQueryOptions } from "@/features/components/utils";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
+	incomingFields,
+	loadRenameScope,
+} from "@/features/components/utils";
 import {
 	type AtVersion,
+	canKeepName,
 	entryId,
 	planRebase,
 	type Rebase,
+	type RebaseItem,
 	seriesId,
 } from "@/features/drafts/rebase";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
@@ -167,14 +175,60 @@ export async function readRebase(
 				timesteps,
 				components,
 			);
-			return planRebase(record, {
+			const rebase = planRebase(record, {
 				target,
 				axis: axisFingerprint(timesteps),
 				components,
 				...(series === undefined ? {} : { series }),
 			});
+			return {
+				...rebase,
+				items: await withRenameScopes(
+					queryClient,
+					{ ...place, framework: network.framework },
+					record,
+					target,
+					rebase.items,
+				),
+			};
 		} catch (error) {
 			if (read >= READS || !isApiNotFound(error)) throw error;
 		}
 	}
+}
+
+// Keeping a taken rename's old name rewrites the draft's references to it, as a
+// Revert of the name does, against the components the target holds.
+async function withRenameScopes(
+	queryClient: QueryClient,
+	place: Place & { framework: string },
+	record: DraftRecord,
+	target: string,
+	items: RebaseItem[],
+): Promise<RebaseItem[]> {
+	if (!items.some(canKeepName)) return items;
+	const { framework } = place;
+	const types = await queryClient.ensureQueryData(
+		getListFrameworkComponentTypesQueryOptions(framework),
+	);
+	const tokens = new Map(
+		types.items.map((each) => [each.component_type, each.url_token]),
+	);
+	return Promise.all(
+		items.map(async (item) => {
+			if (!canKeepName(item)) return item;
+			const description = await queryClient.ensureQueryData(
+				componentTypeQueryOptions(framework, item.entry.type),
+			);
+			const { scope } = await loadRenameScope(
+				queryClient,
+				place,
+				description.component_type,
+				incomingFields(description.referenced_by, tokens),
+				{ baseVersion: target, entries: record.entries },
+				item.entry,
+			);
+			return { ...item, scope };
+		}),
+	);
 }

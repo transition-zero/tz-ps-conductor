@@ -565,6 +565,7 @@ export function VersionBadge({
 	const short = count >= 1000 ? t`${compact} changes` : changes;
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
+	const draftedOn = stale ? (staleOn ?? shown) : shown;
 	const staleCount = changeCount(draft);
 	const staleLine = !words.oneBase
 		? words.behind
@@ -589,7 +590,9 @@ export function VersionBadge({
 							? t`Version ${shown}, draft with ${changes}, open versions`
 							: t`Version ${shown}, open versions`
 			}
-			title={title ?? (count >= 1000 ? t`${changes} on v${shown}` : undefined)}
+			title={
+				title ?? (count >= 1000 ? t`${changes} on v${draftedOn}` : undefined)
+			}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
 				stale
