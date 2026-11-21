@@ -18,7 +18,12 @@ import {
 	toBatch,
 } from "@/features/drafts/draft";
 import { componentPart, type DraftRecord } from "@/features/drafts/record";
-import { clearSaved, draftKey, readDraftRecord } from "@/features/drafts/store";
+import {
+	clearSaved,
+	draftKey,
+	draftsSettled,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import {
 	type OpenedSave,
@@ -241,19 +246,33 @@ function SaveVersionDialogBody({
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
 		onBusyChange(true);
-		const sent = draft ?? emptyDraft(record.baseVersion);
-		const { batch, sources } = toBatch(sent, title.trim(), description);
+		// A rename still reading what names it lands in the draft first, so the batch
+		// carries it.
+		await draftsSettled();
+		const settled = readDraftRecord(project, name);
+		if (settled === undefined) {
+			sending.current = false;
+			onBusyChange(false);
+			onDone();
+			return undefined;
+		}
+		const sent = componentPart(settled) ?? emptyDraft(settled.baseVersion);
+		const { batch, sources } = toBatch(
+			sent,
+			(typed ?? suggestTitle(sent, names)).trim(),
+			description,
+		);
 		try {
 			const written = await editComponentsWithJson(project, name, batch, {
-				headers: { "If-Match": `"${record.baseVersion}"` },
+				headers: { "If-Match": `"${settled.baseVersion}"` },
 			});
 			const sentRecord: DraftRecord = {
-				baseVersion: record.baseVersion,
-				entries: record.entries,
+				baseVersion: settled.baseVersion,
+				entries: settled.entries,
 				series: {},
 			};
 			// The current version back means the batch changed nothing.
-			if (written.version_id === record.baseVersion) {
+			if (written.version_id === settled.baseVersion) {
 				await clearSaved(project, name, sentRecord);
 				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });
@@ -261,7 +280,7 @@ function SaveVersionDialogBody({
 				return undefined;
 			}
 			saved.current = written.version_id;
-			setLanded({ title: batch.title ?? title, count });
+			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			await Promise.all([

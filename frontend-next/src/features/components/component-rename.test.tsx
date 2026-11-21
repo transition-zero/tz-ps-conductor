@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+	ComponentBatch,
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -1056,4 +1057,93 @@ test("a name Revert whose reads fail says so", async () => {
 		await screen.findByText("Couldn't put back the name of Z9."),
 	).toBeVisible();
 	expect(cell("Z3", "name")).toHaveTextContent("Z9");
+});
+
+const BATCH = "*/projects/:project/networks/:name/components\\:batch";
+
+function savesBatches() {
+	const batches: ComponentBatch[] = [];
+	server.use(
+		http.post(BATCH, async ({ request }) => {
+			batches.push((await request.json()) as ComponentBatch);
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	return batches;
+}
+
+async function saveVersion() {
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+}
+
+test("Save sends a rename first, before the edits that name it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{ ...SHAPE_NAMING_Z3, patch: { idx: "Z9" } },
+			renamed("Z3", "Z9"),
+		],
+		series: {},
+	});
+	const batches = savesBatches();
+	await open();
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches).toHaveLength(1);
+	expect(batches[0]?.operations).toEqual([
+		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
+		{ op: "update", type: "shapes", name: "S-bus", body: { idx: "Z9" } },
+	]);
+});
+
+test("Save waits for a rename still reading what names it, and sends it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const batches = savesBatches();
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	await saveVersion();
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches).toHaveLength(1);
+	expect(batches[0]?.operations).toEqual([
+		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
+		{ op: "update", type: "shapes", name: "S-bus", body: { idx: "Z9" } },
+	]);
 });
