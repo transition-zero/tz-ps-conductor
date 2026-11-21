@@ -10,11 +10,12 @@ import {
 	loadDraft,
 	readDraft,
 	readDraftRecord,
-	restoreDraft,
 	subscribeDrafts,
+	undoEdit,
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import "@/i18n";
 import {
 	abortIndexedDbCommits,
@@ -31,6 +32,8 @@ import { toast } from "@/ui/toast";
 
 const G1 = { type: "generators", name: "g1" };
 const G2 = { type: "generators", name: "g2" };
+const G3 = { type: "generators", name: "g3" };
+const G4 = { type: "generators", name: "g4" };
 const edited = editField(emptyDraft("v7"), G1, "p_nom", 20, undefined);
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
 
@@ -443,7 +446,7 @@ test("an edit made while a Discard is being stored lands on the emptied draft", 
 
 // The page cannot order this: its Discard dialog covers the Undo control and takes ⌘Z
 // until the Discard is stored.
-test("an Undo after a refused edit that a Discard stored under shows the edit on the emptied draft", async () => {
+test("an Undo after a refused edit that a Discard stored under leaves the emptied draft empty", async () => {
 	// Arrange
 	vi.spyOn(toast, "add");
 	await loadDraft("p", "n");
@@ -452,12 +455,12 @@ test("an Undo after a refused edit that a Discard stored under shows the edit on
 	const release = holdIndexedDbWrites();
 	void discardDraft("p", "n", draftRevision("p", "n"));
 	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
-	updateDraft("p", "n", "v7", (draft) =>
+	const g2 = updateDraft("p", "n", "v7", (draft) =>
 		editField(draft, G2, "p_nom", 6, undefined),
 	);
 
 	// Act
-	restoreDraft("p", "n", edited);
+	undoEdit("p", "n", g2, edited);
 	const stop = abortIndexedDbCommits();
 	release();
 	await draftsSettled();
@@ -465,9 +468,7 @@ test("an Undo after a refused edit that a Discard stored under shows the edit on
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
-	expect(readDraft("p", "n")).toEqual(
-		editField(emptyDraft("v7"), G2, "p_nom", 6, undefined),
-	);
+	expect(readDraft("p", "n")).toBeUndefined();
 });
 
 test("another tab's notification this tab cannot read leaves the draft as it was", async () => {
@@ -528,4 +529,94 @@ test("a stored draft that could not be read is read again by the next load", asy
 
 	// Assert
 	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("an edit queued behind one that stores both parts keeps them when its own write fails", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+	});
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	const release = holdIndexedDbWrites();
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	const failReads = failIndexedDbReads();
+	const stop = abortIndexedDbCommits();
+	release();
+	await draftsSettled();
+	failReads();
+	stop();
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G4, "p_nom", 2, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+		entries: [
+			expect.objectContaining({ name: "g1" }),
+			expect.objectContaining({ name: "g2" }),
+			expect.objectContaining({ name: "g3" }),
+			expect.objectContaining({ name: "g4" }),
+		],
+	});
+	expect(readDraftRecord("p", "n")).toMatchObject({
+		series: SERIES,
+		entries: (
+			storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+				entries: unknown[];
+			}
+		).entries,
+	});
+});
+
+test("an Undo queued behind a Discard whose read fails does not bring the discarded edit back", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	const edit = (name: { type: string; name: string }, value: number) =>
+		useDraftUndo
+			.getState()
+			.undoable("p", "n", () =>
+				updateDraft("p", "n", "v7", (draft) =>
+					editField(draft, name, "p_nom", value, undefined),
+				),
+			);
+	edit(G1, 20);
+	edit(G2, 6);
+	await draftsSettled();
+	const release = holdIndexedDbWrites();
+	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	useDraftUndo.getState().undo("p", "n");
+	const stopReads = failIndexedDbReads();
+	release();
+	expect(await discarded).toBe("stored");
+	await draftsSettled();
+	stopReads();
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	const after = editField(emptyDraft("v7"), G3, "p_nom", 9, undefined);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: after.entries,
+	});
+	expect(readDraft("p", "n")).toEqual(after);
 });
