@@ -42,9 +42,9 @@ import {
 import {
 	type DraftRow,
 	editField,
-	findEntry,
 	overlayRows,
 	revertField,
+	rowCreate,
 } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -333,7 +333,7 @@ export function ComponentsPageCard({
 					const key = { type, name: row.key };
 					if (
 						row.status === "created" &&
-						findEntry(record, key)?.op !== "create"
+						rowCreate(record, type, row) === undefined
 					) {
 						return record;
 					}

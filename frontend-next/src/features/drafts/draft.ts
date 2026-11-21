@@ -157,10 +157,24 @@ export function editField(
 // it, absent for one the draft creates.
 export interface DraftRow {
 	key: string;
+	id?: string;
 	body: ComponentBody;
 	saved?: ComponentBody;
 	status?: "created" | "updated" | "deleted";
 	changed: readonly string[];
+}
+
+// The create a row the draft adds was drawn from, still under the row's name: by `id`
+// where the row has one, so another create given that name is not it.
+export function rowCreate(
+	draft: Draft,
+	type: string,
+	row: DraftRow,
+): CreateEntry | undefined {
+	const entry = findEntry(draft, { type, name: row.key });
+	return entry?.op === "create" && (row.id === undefined || entry.id === row.id)
+		? entry
+		: undefined;
 }
 
 export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
@@ -206,6 +220,7 @@ export function overlayRows(
 		if (entry.op === "create") {
 			created.push({
 				key: entry.name,
+				...(entry.id === undefined ? {} : { id: entry.id }),
 				status: "created",
 				changed: [],
 				body: {
