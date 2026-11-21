@@ -293,6 +293,8 @@ msgid "{label} is required."
 msgstr "{label} is required."
 
 #: src/features/components/bool-editor.tsx
+#: src/features/components/reference-editor.tsx
+#: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
@@ -394,7 +396,7 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
@@ -488,6 +490,10 @@ msgstr "{word}, current version, {date}"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
+
+#: src/features/drafts/draft-header-controls.tsx
+msgid "⌘Z"
+msgstr "⌘Z"
 
 #: src/features/history/version-panel.tsx
 msgid "2 picked"
@@ -586,6 +592,10 @@ msgstr "Add option"
 msgid "Added"
 msgstr "Added"
 
+#: src/features/components/component-grid.tsx
+msgid "Added in your draft"
+msgstr "Added in your draft"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
 msgstr "Advanced"
@@ -632,6 +642,10 @@ msgstr "and {0} more"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
+
+#: src/features/drafts/store.ts
+msgid "Another tab changed the draft, so Undo was not applied."
+msgstr "Another tab changed the draft, so Undo was not applied."
 
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
@@ -1136,6 +1150,10 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
+#: src/features/drafts/draft-header-controls.tsx
+msgid "Ctrl+Z"
+msgstr "Ctrl+Z"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -1187,8 +1205,8 @@ msgid "Default"
 msgstr "Default"
 
 #: src/features/components/value-editor.tsx
-msgid "default {shownDefault}"
-msgstr "default {shownDefault}"
+msgid "default {shown}"
+msgstr "default {shown}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -1365,6 +1383,10 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/component-grid.tsx
+msgid "Edited in your draft"
+msgstr "Edited in your draft"
+
 #: src/features/components/use-group-labels.ts
 msgid "Electrical"
 msgstr "Electrical"
@@ -1373,8 +1395,7 @@ msgstr "Electrical"
 msgid "Emissions"
 msgstr "Emissions"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/utils.ts
 msgid "empty"
 msgstr "empty"
 
@@ -1509,7 +1530,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
 
@@ -2548,10 +2569,13 @@ msgstr "Required"
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
-#: src/features/components/bool-editor.tsx
-#: src/features/components/reference-editor.tsx
+#: src/features/components/utils.ts
 msgid "Reset to default"
 msgstr "Reset to default"
+
+#: src/features/components/utils.ts
+msgid "Reset to default ({shown})"
+msgstr "Reset to default ({shown})"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
@@ -2587,8 +2611,8 @@ msgid "Retry"
 msgstr "Retry"
 
 #: src/features/components/component-grid.tsx
-msgid "Revert {label}"
-msgstr "Revert {label}"
+msgid "Revert {label} of {component}"
+msgstr "Revert {label} of {component}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -3200,7 +3224,7 @@ msgstr "Transformers"
 msgid "true"
 msgstr "true"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
 

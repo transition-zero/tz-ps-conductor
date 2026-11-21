@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { type DraftRecord, withoutSaved } from "@/features/drafts/record";
+import { createEntry } from "@/features/drafts/draft";
+import {
+	type DraftRecord,
+	renamesOf,
+	withoutSaved,
+} from "@/features/drafts/record";
 
 // Parsed, since `__proto__` in an object literal sets the prototype instead.
 const proto = (series: string): DraftRecord => ({
@@ -26,5 +31,28 @@ test("withoutSaved clears a __proto__ component's sent cells when another tab wr
 			entries: [],
 			series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.3" } } } },
 		}),
+	);
+});
+
+test("a created component is matched across a rename by its id, even with another body, and not by a create renamed onto its name", () => {
+	// Arrange
+	const wind = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
+	const solar = createEntry({ type: "generators", name: "B" }, { bus: "b1" });
+	const before = { entries: [wind, solar] };
+
+	// Act
+	const renames = renamesOf(before, {
+		entries: [
+			{ ...wind, name: "C", body: { bus: "b2" } },
+			{ ...solar, name: "A" },
+		],
+	});
+
+	// Assert
+	expect(renames.get("generators")).toEqual(
+		new Map([
+			["A", "C"],
+			["B", "A"],
+		]),
 	);
 });

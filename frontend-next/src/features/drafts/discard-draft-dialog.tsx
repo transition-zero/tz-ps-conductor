@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useParams } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
@@ -12,8 +13,8 @@ import {
 } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { changeCount } from "@/features/drafts/utils";
-import { typeLabel } from "@/features/networks/utils";
+import { changeCount, shownOrEmpty } from "@/features/drafts/utils";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -31,6 +32,16 @@ export function DiscardDraftDialog() {
 	const network = useDiscardDraft((state) => state.network);
 	const close = useDiscardDraft((state) => state.close);
 	const [discarding, setDiscarding] = useState(false);
+	const page = useParams({ strict: false });
+	// The shell stays mounted, so Back can leave the network the draft belongs to.
+	const elsewhere =
+		network !== null &&
+		(network.project !== page.project ||
+			network.name !== page.name ||
+			page.version !== undefined);
+	useEffect(() => {
+		if (elsewhere && !discarding) close();
+	}, [elsewhere, discarding, close]);
 	return (
 		<Dialog
 			open={network !== null}
@@ -82,20 +93,14 @@ function DiscardDraftDialogBody({
 		one: `Your # change to ${name} is lost.`,
 		other: `Your # changes to ${name} are lost.`,
 	})}`;
-	const shown = (value: unknown) =>
-		value === null || value === undefined || value === ""
-			? t`empty`
-			: typeof value === "number"
-				? i18n.number(value)
-				: String(value);
 	const detail = (entry: DraftEntry) => {
 		if (entry.op === "create") return t`Added`;
 		if (entry.op === "delete") return t`Removed`;
 		const fields = Object.keys(entry.patch);
 		const [only] = fields;
 		if (fields.length === 1 && only !== undefined) {
-			const before = shown(entry.before[only]);
-			const after = shown(entry.patch[only]);
+			const before = shownOrEmpty(i18n, entry.before[only]);
+			const after = shownOrEmpty(i18n, entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
 		const count = i18n.number(fields.length);
@@ -203,7 +208,7 @@ function DiscardDraftDialogRow({
 	return (
 		<li className="flex items-center gap-3 px-3 py-2">
 			<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
-				{typeLabel(type)}
+				{typeSingularLabel(type) ?? typeLabel(type)}
 			</span>
 			<span className="min-w-0 flex-1">
 				<span
