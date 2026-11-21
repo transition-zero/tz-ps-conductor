@@ -164,17 +164,15 @@ export interface DraftRow {
 	changed: readonly string[];
 }
 
-// The create a row the draft adds was drawn from, still under the row's name: by `id`
-// where the row has one, so another create given that name is not it.
+// The create a row the draft adds was drawn from, still under the row's name: the ids
+// must match, so neither a create given that name with an id nor one without is it.
 export function rowCreate(
 	draft: Draft,
 	type: string,
 	row: DraftRow,
 ): CreateEntry | undefined {
 	const entry = findEntry(draft, { type, name: row.key });
-	return entry?.op === "create" && (row.id === undefined || entry.id === row.id)
-		? entry
-		: undefined;
+	return entry?.op === "create" && entry.id === row.id ? entry : undefined;
 }
 
 export function revertField(draft: Draft, key: EntryKey, field: string): Draft {

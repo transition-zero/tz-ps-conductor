@@ -1,4 +1,3 @@
-import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -23,6 +22,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
+	useFilteredItems,
 } from "@/ui/combobox";
 
 // `name` null resets the field to its default.
@@ -110,18 +110,21 @@ export function ReferenceEditor({
 			// Capture, ahead of the grid, which would move to the next cell on Tab; while
 			// the names cannot be read, Tab and Shift+Tab move between the search and
 			// Try again. The grid never sees a key pressed in the portal, so Escape
-			// there would close only the popup. Enter that ends a composition is the
-			// IME's, and Base UI would take it as a pick. Base UI highlights a match only
-			// once the search changes, so Enter on the character the grid handed in would
-			// pick nothing.
+			// there would close only the popup. Enter or Escape that ends a composition
+			// is the IME's: Base UI already ignores keyCode 229, but the first-match pick
+			// below would take its Enter. Base UI highlights a match only once the search
+			// changes, so Enter on the character the grid handed in would pick nothing.
 			onKeyDownCapture={(event) => {
-				if (event.key === "Enter" && event.nativeEvent.isComposing) {
-					event.stopPropagation();
+				// Safari reports a composing IME's Enter by keyCode 229 alone.
+				if (event.nativeEvent.isComposing || event.keyCode === 229) {
+					if (event.key === "Enter" || event.key === "Escape")
+						event.stopPropagation();
 					return;
 				}
 				const first = firstMatch.current;
 				if (
 					event.key === "Enter" &&
+					event.target === input.current &&
 					typed !== undefined &&
 					query === typed &&
 					highlighted.current === undefined &&
@@ -206,7 +209,7 @@ export function ReferenceEditor({
 }
 
 function FirstMatch({ into }: { into: RefObject<Choice | undefined> }) {
-	const first = ComboboxPrimitive.useFilteredItems<Choice>()[0];
+	const first = useFilteredItems<Choice>()[0];
 	useLayoutEffect(() => {
 		into.current = first;
 	});

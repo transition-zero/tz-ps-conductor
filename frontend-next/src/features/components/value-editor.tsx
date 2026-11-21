@@ -1,11 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import { parseValue, shownDefault } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
+
+// Safari reports a composing IME's key by keyCode 229 alone.
+const composing = (event: KeyboardEvent<HTMLInputElement>) =>
+	event.nativeEvent.isComposing || event.keyCode === 229;
 
 const asText = (value: unknown) =>
 	value === null || value === undefined ? "" : String(value);
@@ -78,11 +88,13 @@ export function ValueEditor({
 					setError(undefined);
 				}}
 				onKeyDownCapture={(event) => {
-					if (event.key === "Escape") pending.current.settled = true;
+					if (event.key !== "Escape") return;
+					// The grid's popup closes on an Escape that reaches the document.
+					if (composing(event)) event.stopPropagation();
+					else pending.current.settled = true;
 				}}
 				onKeyDown={(event) => {
-					if (event.key !== "Enter") return;
-					if (event.nativeEvent.isComposing) return;
+					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
 					if (text === initial) {
 						pending.current.settled = true;
