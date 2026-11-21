@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -6,6 +7,7 @@ import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/gen
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -13,7 +15,11 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	deleteInIndexedDb,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -81,6 +87,10 @@ async function open(type = "buses", first = "Z1", search = "") {
 		{},
 		{ timeout: 5000 },
 	);
+	// A query that answers later rebuilds the edit scope, which closes an open editor.
+	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0), {
+		timeout: 5000,
+	});
 	return rendered;
 }
 
@@ -109,8 +119,8 @@ async function storedBecomes(expected: object) {
 
 const SHAPE_ROWS = "*/projects/:project/networks/:name/components/shapes";
 
-// The saved Shapes are read only once the returned function runs, which resolves when
-// that read has answered and the page has acted on it.
+// The saved Shapes at v7 are read only once the returned function runs, which resolves
+// when that read has answered and every rename waiting on it has settled.
 function holdShapeRows() {
 	let open = () => {};
 	const gate = new Promise<void>((resolve) => {
@@ -121,22 +131,28 @@ function holdShapeRows() {
 			await gate;
 		}),
 	);
-	return () =>
-		act(async () => {
-			const answered = new Promise<void>((resolve) => {
-				const listener = ({ request }: { request: Request }) => {
-					if (!new URL(request.url).pathname.endsWith("/components/shapes"))
-						return;
-					server.events.removeListener("response:mocked", listener);
-					resolve();
-				};
-				server.events.on("response:mocked", listener);
-			});
-			open();
-			await answered;
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		});
+	return async (queryClient: QueryClient) => {
+		open();
+		await waitFor(
+			() =>
+				expect(
+					queryClient.getQueryState(
+						componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+					)?.status,
+				).toBe("success"),
+			{ timeout: 5000 },
+		);
+		await act(() => draftsSettled());
+	};
 }
+
+const anotherTab = (record: object | undefined) => {
+	if (record === undefined) deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
+	else storeInIndexedDb("conductor", DRAFT_STORE, KEY, record);
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.postMessage(KEY);
+	channel.close();
+};
 
 // A drafted Shape whose patch names Z3 but not its type, which only its saved row holds.
 const SHAPE_NAMING_Z3 = {
@@ -336,6 +352,7 @@ test("a name another rename gave up stays taken until the save", async () => {
 	// Arrange
 	await open();
 	await rename("Z3", "Z9");
+	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
 
 	// Act
 	await rename("Z1", "Z3");
@@ -575,7 +592,10 @@ test("a rename is in the draft at once, while a read of what refers to it is slo
 	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
 });
 
-test("a rename that waits on a read is dropped by a Discard", async () => {
+const DISCARDED =
+	"The draft was discarded or replaced while the components that name it were read.";
+
+test("a rename that waits on a read is refused by a Discard", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -583,20 +603,137 @@ test("a rename that waits on a read is dropped by a Discard", async () => {
 		series: {},
 	});
 	const answer = holdShapeRows();
-	await open();
+	const { queryClient } = await open();
 	await rename("Z3", "Z9");
 	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Discard changes" }),
 	);
-	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() =>
+		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined(),
+	);
 
 	// Act
-	await answer();
+	await answer(queryClient);
 
 	// Assert
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
+	expect(screen.getByText(DISCARDED)).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("a rename that waits on a read is refused by a Discard in another tab", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	anotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("a rename that waits on a read is refused once another tab starts a new draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const fresh = {
+		baseVersion: "v7",
+		entries: [renamed("Z1", "Z5")],
+		series: {},
+		stamp: "second",
+		life: "second",
+	};
+	anotherTab(fresh);
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z5"));
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z1", "Z5")] });
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("leaving the page asks first while a rename waits on a read", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	await answer(queryClient);
+	await storedBecomes({
+		entries: [{ name: "S-bus", patch: { idx: "Z9" } }, renamed("Z3", "Z9")],
+	});
+});
+
+test("a second rename of a component the draft adds, made while the first waits, is refused", async () => {
+	// Arrange
+	const namingZ4 = { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "Z4", body: { v_nom: 132 } },
+			namingZ4,
+		],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	await rename("Z4", "Z6");
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "create", type: "buses", name: "Z5" },
+			{ name: "S-bus", patch: { idx: "Z5" } },
+		],
+	});
 });
 
 test("a rename of a component the draft adds is dropped once another tab takes the add away", async () => {
@@ -611,7 +748,7 @@ test("a rename of a component the draft adds is dropped once another tab takes t
 		series: {},
 	});
 	const answer = holdShapeRows();
-	await open();
+	const { queryClient } = await open();
 	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
 	await rename("Z4", "Z5");
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -622,7 +759,7 @@ test("a rename of a component the draft adds is dropped once another tab takes t
 	});
 
 	// Act
-	await answer();
+	await answer(queryClient);
 
 	// Assert
 	expect(await stored()).toEqual(
@@ -675,7 +812,7 @@ test("a rename is refused when another tab moves the draft to another version du
 		series: {},
 	});
 	const answer = holdShapeRows();
-	await open();
+	const { queryClient } = await open();
 	await rename("Z3", "Z9");
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v8",
@@ -685,7 +822,7 @@ test("a rename is refused when another tab moves the draft to another version du
 	});
 
 	// Act
-	await answer();
+	await answer(queryClient);
 
 	// Assert
 	expect(
@@ -696,6 +833,91 @@ test("a rename is refused when another tab moves the draft to another version du
 	expect(await stored()).toEqual(
 		expect.objectContaining({ baseVersion: "v8", entries: [SHAPE_NAMING_Z3] }),
 	);
+});
+
+test("a rename is refused when another tab moves the draft to another version, though it needs no saved rows there", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const moved = {
+		baseVersion: "v8",
+		entries: [renamed("Z1", "Z5")],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, moved);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The draft moved to another version while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toEqual(moved);
+});
+
+test("a rename reads again the saved rows another tab's draft came to need during its read", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS, carriers: SHAPE_FIELDS },
+		rows: {
+			buses: BUSES,
+			shapes: SHAPES,
+			carriers: [
+				{ component_type: "Carrier", name: "C1", component: "Bus", idx: "Z1" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [
+				{ component_type: "Shape", field: "idx", pattern: null },
+				{ component_type: "Carrier", field: "idx", pattern: null },
+			],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const carrierNamingZ3 = {
+		op: "update",
+		type: "carriers",
+		name: "C1",
+		patch: { idx: "Z3" },
+		before: { idx: "Z1" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3, carrierNamingZ3],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await storedBecomes({
+		entries: [
+			{ name: "S-bus", patch: { idx: "Z9" } },
+			{ name: "C1", patch: { idx: "Z9" } },
+			renamed("Z3", "Z9"),
+		],
+	});
+	expect(screen.queryByText("Couldn't rename Z3.")).toBeNull();
 });
 
 test("a rename whose saved rows cannot be read is refused with its reason", async () => {
@@ -714,9 +936,7 @@ test("a rename whose saved rows cannot be read is refused with its reason", asyn
 	await rename("Z3", "Z9");
 
 	// Assert
-	expect(
-		await screen.findByText("The rename of Z3 could not be made."),
-	).toBeVisible();
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
 	expect(
 		screen.getByText("The components that name it could not be read."),
 	).toBeVisible();

@@ -1039,6 +1039,10 @@ msgstr "Could not start the solve. Try again."
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
+#: src/features/components/components-page.tsx
+msgid "Couldn't rename {from}."
+msgstr "Couldn't rename {from}."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Create network"
 msgstr "Create network"
@@ -1643,6 +1647,10 @@ msgstr "Invalid"
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
+
+#: src/features/components/components-page.tsx
+msgid "It was renamed again while the components that name it were read."
+msgstr "It was renamed again while the components that name it were read."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -2673,8 +2681,16 @@ msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
 #: src/features/components/components-page.tsx
+msgid "The draft kept changing while the components that name it were read."
+msgstr "The draft kept changing while the components that name it were read."
+
+#: src/features/components/components-page.tsx
 msgid "The draft moved to another version while the components that name it were read."
 msgstr "The draft moved to another version while the components that name it were read."
+
+#: src/features/components/components-page.tsx
+msgid "The draft was discarded or replaced while the components that name it were read."
+msgstr "The draft was discarded or replaced while the components that name it were read."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
@@ -2708,10 +2724,6 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
-
-#: src/features/components/components-page.tsx
-msgid "The rename of {from} could not be made."
-msgstr "The rename of {from} could not be made."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."

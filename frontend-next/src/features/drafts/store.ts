@@ -41,6 +41,11 @@ const writes = new Map<string, number>();
 const stamps = new Map<string, string>();
 // Drafts whose stored record holds another tab's write that this tab has not shown.
 const behind = new Set<string>();
+// The life of the draft each key holds, stored in its record. A draft begun after a
+// Discard, in any tab, has another, so a change begun on the old one can tell.
+const lives = new Map<string, string>();
+// The life of a record `frontend/` wrote, which holds none.
+const UNMARKED = "unmarked";
 let stamped = 0;
 const listeners = new Set<() => void>();
 // Open from the first read until a page load, so a draft this tab holds stays current
@@ -53,11 +58,10 @@ let warnedLarge = false;
 let generation = 0;
 // Writes that wait for the stored draft to be read before they join the queue.
 const waiting = new Set<Promise<unknown>>();
-// Every write not yet stored or refused; leaving the page asks first while one is.
-const unsettled = new Set<Promise<boolean>>();
+// Every change not yet stored or refused; leaving the page asks first while one is.
+const unsettled = new Set<Promise<unknown>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
-const discards = new Map<string, number>();
 
 function database(): Promise<IDBDatabase> {
 	opened ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -184,6 +188,7 @@ function load(key: string): Promise<void> {
 		loading.delete(key);
 		if (!loaded.has(key)) {
 			setStamp(key, stampOf(record));
+			setLife(key, lifeOf(record));
 			loaded.set(key, { record });
 			notify();
 		}
@@ -203,7 +208,11 @@ function readLoaded(
 	return entry;
 }
 
-type Change = (record: DraftRecord | undefined) => DraftRecord | undefined;
+// `life` is the life of `record`, undefined when there is none.
+type Change = (
+	record: DraftRecord | undefined,
+	life: string | undefined,
+) => DraftRecord | undefined;
 
 function stampOf(value: unknown): string | undefined {
 	return typeof value === "object" &&
@@ -222,6 +231,25 @@ function setStamp(key: string, stamp: string | undefined) {
 	}
 }
 
+function lifeOf(value: unknown): string | undefined {
+	if (!isDraftRecord(value)) {
+		return undefined;
+	}
+	return "life" in value && typeof value.life === "string"
+		? value.life
+		: UNMARKED;
+}
+
+function setLife(key: string, life: string | undefined) {
+	if (life === undefined) {
+		lives.delete(key);
+	} else {
+		lives.set(key, life);
+	}
+}
+
+const freshToken = () => Math.random().toString(36).slice(2);
+
 // A write `shownWhenStored` leaves the draft as it was on screen until it settles, so
 // nothing shows a change a reload would undo.
 function store(
@@ -239,14 +267,22 @@ function store(
 	}
 	warnIfLarge(record);
 	stamped += 1;
-	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
+	const stamp = `${freshToken()}.${stamped}`;
 	let written = record;
+	// What the stored record's stamp is once this settles: another tab's, when the
+	// change leaves its record as it is and nothing is written.
+	let storedStamp: string | undefined = stamp;
+	// Set at once, even for a write shown only once stored, so a change that lands
+	// before a Discard is stored still sees it.
+	let life =
+		record === undefined ? undefined : (lives.get(key) ?? freshToken());
+	setLife(key, life);
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
 		const put = () => {
 			if (written === undefined) {
 				store.delete(key);
 			} else {
-				store.put({ ...written, stamp }, key);
+				store.put({ ...written, stamp, life }, key);
 			}
 		};
 		const merge = () => {
@@ -263,7 +299,17 @@ function store(
 							held === undefined))
 				) {
 					behind.add(key);
-					written = next(isDraftRecord(read.result) ? read.result : undefined);
+					const theirLife = lifeOf(read.result);
+					written = next(
+						isDraftRecord(read.result) ? read.result : undefined,
+						theirLife,
+					);
+					life =
+						written === undefined ? undefined : (theirLife ?? freshToken());
+					if (written === read.result) {
+						storedStamp = theirs;
+						return;
+					}
 				}
 				put();
 			};
@@ -288,13 +334,14 @@ function store(
 	return saved.then(
 		() => {
 			unstored.delete(key);
-			setStamp(key, written === undefined ? undefined : stamp);
+			setStamp(key, written === undefined ? undefined : storedStamp);
 			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
+				setLife(key, life);
 				loaded.set(key, { record: written });
 				notify();
 			}
-			listen().postMessage(key);
+			if (storedStamp === stamp) listen().postMessage(key);
 			return true;
 		},
 		() => {
@@ -317,7 +364,12 @@ function change(
 	shownWhenStored = false,
 ): Promise<boolean> {
 	const apply = () =>
-		store(key, next(loaded.get(key)?.record), next, shownWhenStored);
+		store(
+			key,
+			next(loaded.get(key)?.record, lives.get(key)),
+			next,
+			shownWhenStored,
+		);
 	if (loaded.has(key)) {
 		return holdUnload(apply());
 	}
@@ -333,7 +385,8 @@ function askBeforeUnload(event: BeforeUnloadEvent) {
 	event.returnValue = "";
 }
 
-function holdUnload(write: Promise<boolean>): Promise<boolean> {
+// Also for a change that waits on something else before it writes, such as a read.
+export function holdUnload<T>(write: Promise<T>): Promise<T> {
 	if (unsettled.size === 0) {
 		window.addEventListener("beforeunload", askBeforeUnload);
 	}
@@ -362,6 +415,7 @@ function onMessage(event: MessageEvent) {
 			}
 			behind.delete(key);
 			setStamp(key, stampOf(value));
+			setLife(key, lifeOf(value));
 			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
 			notify();
 		});
@@ -413,31 +467,38 @@ export function writeDraft(
 	);
 }
 
+// The life of the network's draft as this tab holds it: undefined while there is none.
+export function draftLife(
+	project: string,
+	network: string,
+): string | undefined {
+	return lives.get(draftKey(project, network));
+}
+
 // A draft started here holds `baseVersion`, unless the network's draft already holds
-// series, whose base it then shares.
+// series, whose base it then shares. `edit` may run again, on another tab's draft, before
+// the write is stored; it is given the life of the draft it edits. Resolves once the
+// write has settled, to whether it was stored.
 export function updateDraft(
 	project: string,
 	network: string,
 	baseVersion: string,
-	edit: (draft: Draft) => Draft,
-): void {
+	edit: (draft: Draft, life: string | undefined) => Draft,
+): Promise<boolean> {
 	const key = draftKey(project, network);
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev =
 			componentPart(held.record) ??
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
-		if (edit(prev) === prev) return;
+		if (edit(prev, lives.get(key)) === prev) return Promise.resolve(true);
 	}
-	change(key, (current) =>
-		withComponents(
-			current,
-			edit(
-				componentPart(current) ??
-					emptyDraft(current?.baseVersion ?? baseVersion),
-			),
-		),
-	);
+	return change(key, (current, life) => {
+		const part =
+			componentPart(current) ?? emptyDraft(current?.baseVersion ?? baseVersion);
+		const edited = edit(part, life);
+		return edited === part ? current : withComponents(current, edited);
+	});
 }
 
 // Resolves once the emptied draft is stored, or refused, to whether it was stored.
@@ -445,17 +506,11 @@ export function discardDraft(
 	project: string,
 	network: string,
 ): Promise<boolean> {
-	const key = draftKey(project, network);
-	discards.set(key, discardCount(project, network) + 1);
-	return change(key, () => undefined, true);
+	return change(draftKey(project, network), () => undefined, true);
 }
 
-// A change begun before a Discard reads another count once it lands, and is dropped.
-export function discardCount(project: string, network: string): number {
-	return discards.get(draftKey(project, network)) ?? 0;
-}
-
-// Resolves once every write begun so far has been stored or refused.
+// Resolves once every change begun so far, a rename still reading included, has been
+// stored or refused.
 export async function draftsSettled(): Promise<void> {
 	let settled: Promise<unknown> | undefined;
 	while (settled !== queue || waiting.size > 0 || unsettled.size > 0) {
@@ -478,6 +533,7 @@ export function forgetLoadedDrafts(): void {
 	loading.clear();
 	unstored.clear();
 	stamps.clear();
+	lives.clear();
 	behind.clear();
 	warnedUnstored = false;
 	warnedLarge = false;

@@ -42,6 +42,20 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/compone
 - **Review changes** (the draft against Current in History) and History's draft row: a follow-on (decision 8).
 - **Paging** the component list.
 
+## Renaming from the name cell
+
+The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7049175006)). Enter or a double-click on a name opens a text editor, and the new name is a drafted change to `name`:
+
+- **A reference follows it.** A reference to the old name in another draft entry takes the new name, and a Revert of the name takes it back. The server rewrites saved components when the draft is saved.
+- **A typed reference reads its saved row.** A drafted update that names the component in a field whose type a sibling field holds (a Shape's `idx`), but does not draft that sibling, needs the referrer's saved row, read at the draft's base version.
+- **A rename that waits on that read applies only to the draft it began on:** the same base, and not discarded or replaced since, in any tab. Otherwise it is refused with its reason; when only the rows it needs changed, it reads them again once. Leaving the page asks first while it waits.
+
+**Needs decision** (open):
+
+1. The design has no inline rename: double-clicking its name cell opens the inspector, which is the full-grid epic's. A renamed name takes the changed-cell pattern.
+2. The name rules are `frontend/`'s component rules: not empty, not `.` or `..`, and not a name in use, which includes a saved name another rename gave up, until the save.
+3. A reference whose target types the framework does not list opens the text editor, as `frontend/` does.
+
 ## Screenshots
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).

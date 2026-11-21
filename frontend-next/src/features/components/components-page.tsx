@@ -32,6 +32,7 @@ import {
 	gridFields,
 	incomingFields,
 	inDeclaredOrder,
+	type LoadedRenameScope,
 	loadRenameScope,
 	outputKeysOf,
 	outputSeriesOf,
@@ -51,7 +52,13 @@ import {
 	revertField,
 	revertName,
 } from "@/features/drafts/draft";
-import { discardCount, readDraft, updateDraft } from "@/features/drafts/store";
+import {
+	draftLife,
+	holdUnload,
+	readDraft,
+	readDraftRecord,
+	updateDraft,
+} from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
@@ -278,6 +285,9 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	// How often this tab has renamed each created row, so a second rename begun before
+	// the first landed can tell that from another tab taking the create away.
+	const createRenames = useRef(new Map<string, number>());
 	const incoming = useMemo(
 		() =>
 			typeItems === undefined
@@ -303,21 +313,21 @@ export function ComponentsPageCard({
 		const tokens = new Map(
 			typeItems.map((each) => [each.component_type, each.url_token]),
 		);
-		const write = (change: Parameters<typeof updateDraft>[3]) =>
-			useDraftUndo
-				.getState()
-				.undoable(project, name, () =>
-					updateDraft(project, name, base, change),
-				);
+		const write = (change: Parameters<typeof updateDraft>[3]) => {
+			let written = Promise.resolve(true);
+			useDraftUndo.getState().undoable(project, name, () => {
+				written = updateDraft(project, name, base, change);
+			});
+			return written;
+		};
 		const taken = (draft: Draft | undefined, key: string) =>
 			new Set(
 				overlayRows(draft, type, componentType, items)
 					.filter((each) => each.key !== key)
 					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
 			);
-		// A rename and a name's Revert may wait on a read, so the write checks again, on
-		// this tab's draft or a replay of another tab's: a Discard since, a create taken
-		// away, or a moved base drops it.
+		// A rename and a name's Revert may wait on a read, and apply only to the draft
+		// they began on: in this tab, or a replay of another tab's.
 		const renaming = (
 			row: DraftRow,
 			failed: string,
@@ -328,47 +338,76 @@ export function ComponentsPageCard({
 			) => Draft,
 		) => {
 			const key = { type, name: row.key };
-			const discards = discardCount(project, name);
-			loadRenameScope(
-				queryClient,
-				{ project, name, framework },
-				componentType,
-				incoming,
-				readDraft(project, name),
-				key,
-			).then(
-				({ scope, covers }) => {
-					let told = false;
-					const refuse =
-						(current: Draft) => (title: string, description?: string) => {
-							if (!told) {
-								told = true;
-								toast.add({ title, description, type: "error" });
-							}
-							return current;
-						};
-					write((current) => {
-						if (discardCount(project, name) !== discards) return current;
-						if (
-							row.status === "created" &&
-							findEntry(current, key)?.op !== "create"
-						)
-							return current;
-						if (!covers(current, key))
-							return refuse(current)(
-								failed,
-								t`The draft moved to another version while the components that name it were read.`,
-							);
-						return change(current, scope, refuse(current));
-					});
-				},
-				() =>
+			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
+			const life = draftLife(project, name);
+			const renamedBefore = createRenames.current.get(row.key) ?? 0;
+			const attempt = async (retried: boolean): Promise<void> => {
+				let loaded: LoadedRenameScope;
+				try {
+					loaded = await loadRenameScope(
+						queryClient,
+						{ project, name, framework },
+						componentType,
+						incoming,
+						readDraft(project, name),
+						key,
+					);
+				} catch {
 					toast.add({
 						title: failed,
 						description: t`The components that name it could not be read.`,
 						type: "error",
-					}),
-			);
+					});
+					return;
+				}
+				// The edit can run more than once; the last run is the one stored.
+				let refusal: { title: string; description?: string } | undefined;
+				let stale = false;
+				await write((current, currentLife) => {
+					refusal = undefined;
+					stale = false;
+					const refuse = (title: string, description?: string) => {
+						refusal = { title, description };
+						return current;
+					};
+					if (life !== undefined && currentLife !== life)
+						return refuse(
+							failed,
+							t`The draft was discarded or replaced while the components that name it were read.`,
+						);
+					if (
+						row.status === "created" &&
+						findEntry(current, key)?.op !== "create"
+					)
+						return (createRenames.current.get(row.key) ?? 0) === renamedBefore
+							? current
+							: refuse(
+									failed,
+									t`It was renamed again while the components that name it were read.`,
+								);
+					if (current.baseVersion !== startBase)
+						return refuse(
+							failed,
+							t`The draft moved to another version while the components that name it were read.`,
+						);
+					if (!loaded.covers(current, key)) {
+						if (retried)
+							return refuse(
+								failed,
+								t`The draft kept changing while the components that name it were read.`,
+							);
+						stale = true;
+						return current;
+					}
+					const next = change(current, loaded.scope, refuse);
+					if (row.status === "created" && next !== current)
+						createRenames.current.set(row.key, renamedBefore + 1);
+					return next;
+				});
+				if (stale) return attempt(true);
+				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+			};
+			void holdUnload(attempt(false));
 		};
 		return {
 			project,
@@ -396,21 +435,18 @@ export function ComponentsPageCard({
 			},
 			rename: (row, to) => {
 				const from = row.body.name;
-				renaming(
-					row,
-					t`The rename of ${from} could not be made.`,
-					(current, scope, refuse) =>
-						taken(current, row.key).has(to)
-							? refuse(
-									t`${to} is already in use, so the rename of ${from} was not kept.`,
-								)
-							: renameComponent(
-									current,
-									{ type, name: row.key },
-									to,
-									row.saved,
-									scope,
-								),
+				renaming(row, t`Couldn't rename ${from}.`, (current, scope, refuse) =>
+					taken(current, row.key).has(to)
+						? refuse(
+								t`${to} is already in use, so the rename of ${from} was not kept.`,
+							)
+						: renameComponent(
+								current,
+								{ type, name: row.key },
+								to,
+								row.saved,
+								scope,
+							),
 				);
 			},
 			namesInUse: (key) => taken(readDraft(project, name), key),

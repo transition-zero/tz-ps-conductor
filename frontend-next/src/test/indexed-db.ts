@@ -163,6 +163,14 @@ export function storeInIndexedDb(
 	held.set(key, structuredClone(value));
 }
 
+export function deleteInIndexedDb(
+	name: string,
+	store: string,
+	key: IDBValidKey,
+): void {
+	databases.get(name)?.stores.get(store)?.delete(key);
+}
+
 export function storedInIndexedDb(
 	name: string,
 	store: string,
