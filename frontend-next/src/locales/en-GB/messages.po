@@ -44,6 +44,16 @@ msgstr "{0, plural, one {# component added} other {# components added}}"
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: fields.length
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+
+#. placeholder {0}: fields.length
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -146,10 +156,6 @@ msgstr "{changes} on v{shown}"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
-#: src/features/shell/crumbs.tsx
-msgid "{compact} changes"
-msgstr "{compact} changes"
-
 #: src/features/history/compare-table.tsx
 msgid "{component}, {words}, Base: {value}"
 msgstr "{component}, {words}, Base: {value}"
@@ -173,6 +179,10 @@ msgstr "{components} · no time axis"
 #: src/features/drafts/utils.ts
 msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
+msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
@@ -222,14 +232,6 @@ msgstr "{count, plural, one {year} other {years}}"
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
 msgstr "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
-
-#: src/features/drafts/discard-draft-dialog.tsx
-msgid "{count} fields: {listed}"
-msgstr "{count} fields: {listed}"
-
-#: src/features/drafts/discard-draft-dialog.tsx
-msgid "{count} fields: {listed}…"
-msgstr "{count} fields: {listed}…"
 
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
