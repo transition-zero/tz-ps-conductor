@@ -451,9 +451,12 @@ test("a draft is stored once the database opens after it first would not", async
 	writeDraft("p", "n", edited);
 	await draftsSettled();
 	stop();
+	expect(readDraft("p", "n")).toEqual(edited);
 
 	// Act
-	writeDraft("p", "n", editField(edited, G2, "p_nom", 6, undefined));
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
 	await draftsSettled();
 
 	// Assert
@@ -640,6 +643,16 @@ test("an edit queued behind one that stores both parts keeps them when its own w
 	await draftsSettled();
 	failReads();
 	stop();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+		entries: [
+			expect.objectContaining({ name: "g1" }),
+			expect.objectContaining({ name: "g2" }),
+		],
+	});
+	expect(readDraftRecord("p", "n")?.entries).toEqual(
+		expect.arrayContaining([expect.objectContaining({ name: "g3" })]),
+	);
 
 	// Act
 	updateDraft("p", "n", "v7", (draft) =>
@@ -696,30 +709,25 @@ test("a Discard made while an earlier write's read fails waits for its own write
 	expect(readDraftRecord("p", "n")).toBeUndefined();
 });
 
-test("an Undo queued behind a Discard whose read fails does not bring the discarded edit back", async () => {
+test("an Undo queued behind a Discard is dropped and does not bring the discarded edit back", async () => {
 	// Arrange
-	vi.spyOn(toast, "add");
+	const add = vi.spyOn(toast, "add");
 	await loadDraft("p", "n");
-	const edit = (name: { type: string; name: string }, value: number) =>
-		useDraftUndo
-			.getState()
-			.undoable("p", "n", () =>
-				updateDraft("p", "n", "v7", (draft) =>
-					editField(draft, name, "p_nom", value, undefined),
-				),
-			);
-	edit(G1, 20);
-	edit(G2, 6);
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+	const before = readDraftRecord("p", "n");
+	const operation = updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
 	await draftsSettled();
 	const release = holdIndexedDbWrites();
 	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
 	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
-	useDraftUndo.getState().undo("p", "n");
-	const stopReads = failIndexedDbReads();
+	undoEdit("p", "n", operation, before);
 	release();
 	expect(await discarded).toBe("stored");
 	await draftsSettled();
-	stopReads();
 
 	// Act
 	updateDraft("p", "n", "v7", (draft) =>
@@ -733,6 +741,11 @@ test("an Undo queued behind a Discard whose read fails does not bring the discar
 		entries: after.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(after);
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed the draft, so Undo was not applied.",
+		}),
+	);
 });
 
 const NEW_WIND = {

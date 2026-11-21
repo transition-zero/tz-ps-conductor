@@ -48,6 +48,16 @@ msgstr "{0, plural, one {# component added} other {# components added}}"
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -150,10 +160,6 @@ msgstr "{changes} on v{draftedOn}"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
-#: src/features/shell/crumbs.tsx
-msgid "{compact} changes"
-msgstr "{compact} changes"
-
 #: src/features/drafts/utils.ts
 msgid "{component} {attribute} has no value at {at}."
 msgstr "{component} {attribute} has no value at {at}."
@@ -181,6 +187,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
+msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
 #: src/features/drafts/utils.ts
 msgid "{count, plural, one {# {one}} other {# {other}}}"
@@ -242,14 +252,6 @@ msgstr "{count, plural, one {Your # change to {name} is lost.} other {Your # cha
 #: src/features/drafts/use-stale-words.ts
 msgid "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
 msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
-
-#: src/features/drafts/draft-change-list.tsx
-msgid "{count} fields: {listed}"
-msgstr "{count} fields: {listed}"
-
-#: src/features/drafts/draft-change-list.tsx
-msgid "{count} fields: {listed}…"
-msgstr "{count} fields: {listed}…"
 
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"

@@ -21,7 +21,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { editField } from "@/features/drafts/draft";
 import {
@@ -257,10 +257,7 @@ async function stored() {
 
 // Every record the draft store puts, as it puts it.
 function watchPuts(puts: { baseVersion?: string }[]) {
-	const open = indexedDB.open.bind(indexedDB);
-	return vi.spyOn(indexedDB, "open").mockImplementation((...args) => {
-		const opening = open(...args);
-		const db = opening.result;
+	const watch = (db: IDBDatabase) => {
 		const transaction = db.transaction.bind(db);
 		db.transaction = ((...given: Parameters<typeof db.transaction>) => {
 			const begun = transaction(...given);
@@ -276,8 +273,27 @@ function watchPuts(puts: { baseVersion?: string }[]) {
 			};
 			return begun;
 		}) as typeof db.transaction;
+	};
+	const open = indexedDB.open.bind(indexedDB);
+	const spy = vi.spyOn(indexedDB, "open").mockImplementation((...args) => {
+		const opening = open(...args);
+		// A request has no result until it succeeds, so the connection is wrapped there.
+		let succeeded: IDBOpenDBRequest["onsuccess"] = null;
+		Object.defineProperty(opening, "onsuccess", {
+			get: () => succeeded,
+			set: (handler: IDBOpenDBRequest["onsuccess"]) => {
+				succeeded =
+					handler === null
+						? null
+						: (event) => {
+								watch(opening.result);
+								return handler.call(opening, event);
+							};
+			},
+		});
 		return opening;
 	});
+	onTestFinished(() => spy.mockRestore());
 }
 
 function storeEntries(entries: unknown[], series: object = {}) {
@@ -475,7 +491,7 @@ test("a refused save lists the refusal with Go to cell, which focuses the cell h
 test("a save leaves an edit it did not send on the old base, and never stores the sent entries on the new version", async () => {
 	// Arrange
 	const puts: { baseVersion?: string }[] = [];
-	const watching = watchPuts(puts);
+	watchPuts(puts);
 	saves("v8", () =>
 		updateDraft("gb", "zonal", "v7", (draft) =>
 			editField(
@@ -506,7 +522,6 @@ test("a save leaves an edit it did not send on the old base, and never stores th
 	});
 	expect(puts.filter((record) => record.baseVersion === "v8")).toEqual([]);
 	expect(puts.length).toBeGreaterThan(0);
-	watching.mockRestore();
 });
 
 test("a solve refused after the save landed is tried again on the saved version, without a second save", async () => {
