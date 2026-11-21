@@ -4,7 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { delay, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -640,6 +640,67 @@ test("a column choice that names an output was made with them in view, so an out
 
 	// Assert
 	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]);
+});
+
+test("frontend/'s old solved-grid choice adds the outputs it names to the type's choice", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom"]),
+	);
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators#solved",
+		JSON.stringify(["bus", "p_max_pu", "p"]),
+	);
+
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p"]),
+	);
+	expect(
+		JSON.parse(
+			localStorage.getItem("conductor.columns.pypsa/generators") ?? "",
+		),
+	).toEqual(["bus", "p_nom", "p"]);
+	expect(
+		localStorage.getItem("conductor.columns.pypsa/generators#solved"),
+	).toBeNull();
+});
+
+test("frontend/'s old solved-grid choice stays where the merged choice cannot be saved", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "p_nom"]),
+	);
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators#solved",
+		JSON.stringify(["bus", "p"]),
+	);
+	const setItem = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(() => {
+			throw new DOMException("Full", "QuotaExceededError");
+		});
+
+	try {
+		// Act
+		await open(SOLVED);
+
+		// Assert
+		await waitFor(() =>
+			expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p"]),
+		);
+		expect(
+			localStorage.getItem("conductor.columns.pypsa/generators#solved"),
+		).not.toBeNull();
+	} finally {
+		setItem.mockRestore();
+	}
 });
 
 test("turning Results off leaves the outputs out of the all-columns CSV", async () => {

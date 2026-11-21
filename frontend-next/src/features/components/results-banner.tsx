@@ -60,10 +60,10 @@ export function ResultsBanner({
 	return (
 		<div
 			role="status"
-			className="flex h-10 shrink-0 items-center gap-2.5 border-b bg-brand-soft px-4 text-sm"
+			className="flex min-h-10 shrink-0 items-center gap-2.5 border-b bg-brand-soft px-4 py-2 text-sm"
 		>
 			<InfoIcon className="size-4 shrink-0 text-brand" />
-			<span className="min-w-0 flex-1 truncate">
+			<span className="min-w-0 flex-1">
 				{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 				{status === "not_run" ? (
 					<Trans>

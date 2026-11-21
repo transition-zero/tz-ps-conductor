@@ -253,6 +253,7 @@ export function ComponentsPageCard({
 				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
 		[description.data, fields, current?.outputs],
 	);
+	const hasOutputs = withResults.length > fields.length;
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
@@ -395,7 +396,7 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
-					{withResults.length > fields.length && (
+					{hasOutputs && (
 						<ResultsSwitch
 							shown={resultsShown}
 							disabled={!loaded}
@@ -423,7 +424,7 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
-			{version === undefined && loaded && (
+			{version === undefined && loaded && hasOutputs && (
 				<ResultsBanner
 					project={project}
 					name={name}

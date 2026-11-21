@@ -138,6 +138,34 @@ test("a network never solved shows no banner", async () => {
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
+test("a type with no outputs shows no banner, as it shows no Results switch", async () => {
+	// Arrange
+	arrange({
+		fields: { carriers: [field("co2_emissions", { unit: "t/MWh", rank: 1 })] },
+		rows: {
+			carriers: [
+				{ component_type: "Carrier", name: "gas", co2_emissions: 0.19 },
+			] as ComponentBody[],
+		},
+		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+	});
+
+	// Act
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/carriers`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await settled(queryClient);
+
+	// Assert
+	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
+	expect(screen.queryByText(/^Results are for/)).toBeNull();
+});
+
 test("the banner names the version the rows were read at", async () => {
 	// Arrange
 	arrangeBanner({

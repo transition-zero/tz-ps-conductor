@@ -17,12 +17,17 @@ function readChoice(key: string): Set<string> | undefined {
 	}
 }
 
-function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
+function writeChoice(
+	key: string,
+	visible: ReadonlySet<string> | undefined,
+): boolean {
 	try {
 		if (visible === undefined) localStorage.removeItem(key);
 		else localStorage.setItem(key, JSON.stringify([...visible]));
+		return true;
 	} catch {
 		// Full or blocked storage keeps the choice only while this type shows.
+		return false;
 	}
 }
 
@@ -47,10 +52,40 @@ function writeAware(key: string, aware: boolean) {
 	}
 }
 
-// frontend/ removes a choice and leaves its mark, so a mark alone counts for nothing.
-function read(key: string) {
-	const visible = readChoice(key);
-	return { key, visible, aware: visible !== undefined && readAware(key) };
+// frontend/'s solved grid once kept its own choice under this suffix. Its outputs join
+// the type's one choice, and its inputs only where the type had no choice of its own,
+// as frontend/ merges it.
+const LEGACY_SUFFIX = "#solved";
+
+function read(key: string, outputs: ReadonlySet<string>) {
+	let visible = readChoice(key);
+	const solved = readChoice(key + LEGACY_SUFFIX);
+	// With no outputs known, merging would drop the solved choice and delete its key.
+	const waiting =
+		solved !== undefined && visible !== undefined && outputs.size === 0;
+	if (solved !== undefined && !waiting) {
+		visible =
+			visible === undefined
+				? solved
+				: new Set([
+						...visible,
+						...[...solved].filter((name) => outputs.has(name)),
+					]);
+		if (writeChoice(key, visible)) {
+			try {
+				localStorage.removeItem(key + LEGACY_SUFFIX);
+			} catch {
+				// The old key is merged again on the next read.
+			}
+		}
+	}
+	// frontend/ removes a choice and leaves its mark, so a mark alone counts for nothing.
+	return {
+		key,
+		visible,
+		waiting,
+		aware: visible !== undefined && readAware(key),
+	};
 }
 
 export interface OutputColumns {
@@ -58,12 +93,6 @@ export interface OutputColumns {
 	inView: boolean;
 	defaultsFor: (inputs: ReadonlySet<string>) => readonly string[];
 }
-
-const NO_OUTPUTS: OutputColumns = {
-	names: new Set(),
-	inView: false,
-	defaultsFor: () => [],
-};
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
 // always shows. A choice never made with the outputs in view leaves them to their
@@ -73,17 +102,17 @@ export function useColumnChoice(
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
-	outputs: OutputColumns = NO_OUTPUTS,
+	outputs: OutputColumns,
 ) {
 	const key = storageKey(framework, type);
-	const [chosen, setChosen] = useState(() => read(key));
+	const { names, inView, defaultsFor } = outputs;
+	const [chosen, setChosen] = useState(() => read(key, names));
 	let current = chosen;
-	if (chosen.key !== key) {
-		current = read(key);
+	if (chosen.key !== key || (chosen.waiting && names.size > 0)) {
+		current = read(key, names);
 		setChosen(current);
 	}
 	const { visible } = current;
-	const { names, inView, defaultsFor } = outputs;
 	// frontend/ writes the same key and always lists outputs, so a choice naming one
 	// was made with them in view.
 	const aware =
@@ -100,7 +129,12 @@ export function useColumnChoice(
 				: next;
 		writeChoice(key, kept);
 		writeAware(key, nextAware);
-		setChosen({ key, visible: kept && new Set(kept), aware: nextAware });
+		setChosen({
+			key,
+			visible: kept && new Set(kept),
+			waiting: false,
+			aware: nextAware,
+		});
 	};
 	const withPinned = useMemo(() => {
 		if (visible === undefined) return new Set([...defaults, ...pinned]);
