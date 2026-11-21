@@ -377,8 +377,8 @@ function SaveVersionDialogBody({
 			await clearSaved(project, name, settled);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
-			onDone();
-			return undefined;
+			saved.current = settled.baseVersion;
+			return settled.baseVersion;
 		};
 		const write: Write | undefined =
 			batch.operations.length > 0
