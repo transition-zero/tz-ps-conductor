@@ -529,6 +529,53 @@ test("a component the draft adds shows as a marked row", async () => {
 	expect(marked("Z1 gas", "name")).toBe(false);
 });
 
+test("a port only a component the draft adds holds gets its column", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{ component_type: "Link", name: "L1", bus0: "Z1", bus1: "Z2" },
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L2",
+				body: { bus0: "Z1", bus1: "Z2", bus2: "Z3" },
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await open(`${NETWORK}/components/links`, "L1");
+
+	// Assert
+	await waitFor(() => expect(cell("L2", "bus2")).toHaveTextContent("Z3"));
+});
+
 test("an earlier version opens no editor", async () => {
 	// Arrange
 	setUp();
@@ -634,6 +681,27 @@ test("typing over a selected cell starts an edit with what was typed", async () 
 	// Assert
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { p_nom: 75 }, { p_nom: 1600 })],
+	});
+});
+
+test("typing over a selected reference cell starts its search with what was typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+
+	// Act
+	await userEvent.keyboard("Z");
+	const picker = await screen.findByRole("combobox", { name: "Bus" });
+	expect(picker).toHaveValue("Z");
+	await userEvent.type(picker, "3");
+	await waitFor(() =>
+		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
+	);
+	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
 	});
 });
 
