@@ -266,15 +266,17 @@ export function ComponentsPageCard({
 				: inDeclaredOrder(description.data, shownFields),
 		[description.data, shownFields],
 	);
+	const defaultsFor = useCallback(
+		(inputs: ReadonlySet<string>) =>
+			description.data === undefined
+				? []
+				: defaultOutputs(description.data, withResults, inputs),
+		[description.data, withResults],
+	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, items, series);
-		return description.data === undefined
-			? inputs
-			: new Set([
-					...inputs,
-					...defaultOutputs(description.data, withResults, inputs),
-				]);
-	}, [description.data, fields, withResults, items, series]);
+		return new Set([...inputs, ...defaultsFor(inputs)]);
+	}, [fields, items, series, defaultsFor]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -291,14 +293,11 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(
-		framework,
-		type,
-		defaults,
-		pinned,
-		outputNames,
-		resultsShown,
-	);
+	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned, {
+		names: outputNames,
+		inView: resultsShown,
+		defaultsFor,
+	});
 	const shownRows = view?.count ?? items.length;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);

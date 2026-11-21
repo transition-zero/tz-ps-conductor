@@ -59,20 +59,85 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
+async function show(token: string, row: string) {
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/${token}` });
+	await screen.findByTestId(
+		gridTestId.cell(row, "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
 async function open(outputs?: ComponentOutputs) {
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: ROWS },
 		...(outputs && { outputs: { generators: outputs } }),
 	});
-	await renderWithRouter({
-		initialLocation: `${NETWORK}/components/generators`,
+	await show("generators", "Z1 wind");
+}
+
+const labelled = (family: string) => `^${family}\\[[^\\[\\]]+\\](?![\\s\\S])`;
+
+// A Calliope TechNode whose flow_cap_max inputs and flow_cap outputs are held per
+// carrier, none of its outputs ranked.
+async function openTechNodes({
+	inputRank = null,
+	row,
+	values,
+}: {
+	inputRank?: number | null;
+	row: Record<string, number | null>;
+	values: Record<string, number>;
+}) {
+	arrange({
+		framework: "calliope",
+		types: [type("tech_nodes", "TechNode", ["technologies", 20], 30, "always")],
+		counts: { tech_nodes: 1 },
+		fields: {
+			tech_nodes: [
+				field("node", { value_type: "string", required: true }),
+				field("flow_cap_max", {
+					group: "capacity",
+					unit: "kW",
+					rank: inputRank,
+				}),
+				field("flow_cap", {
+					group: "capacity",
+					unit: "kW",
+					pairedInput: "flow_cap_max",
+				}),
+			],
+		},
+		families: {
+			tech_nodes: ["flow_cap_max", "flow_cap"].map((name) => ({
+				name,
+				base: name,
+				input: name === "flow_cap_max",
+				pattern: labelled(name),
+				members: "carriers",
+				references: null,
+			})),
+		},
+		rows: {
+			tech_nodes: [
+				{
+					component_type: "TechNode",
+					name: "ccgt@region1",
+					node: "region1",
+					...row,
+				} as ComponentBody,
+			],
+		},
+		outputs: {
+			tech_nodes: {
+				status: "succeeded",
+				values: { "ccgt@region1": values },
+				series: {},
+			},
+		},
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await show("tech_nodes", "ccgt@region1");
 }
 
 beforeEach(() => {
@@ -245,62 +310,14 @@ test("unticking every output with Results on keeps them hidden when the page ope
 });
 
 test("an output held for a label sits beside, and shows with, the input held for the same label", async () => {
-	// Arrange
-	const pattern = (family: string) => `^${family}\\[[^\\[\\]]+\\](?![\\s\\S])`;
-	arrange({
-		framework: "calliope",
-		types: [type("tech_nodes", "TechNode", ["technologies", 20], 30, "always")],
-		counts: { tech_nodes: 1 },
-		fields: {
-			tech_nodes: [
-				field("node", { value_type: "string", required: true }),
-				field("flow_cap_max", { group: "capacity", unit: "kW" }),
-				field("flow_cap", {
-					group: "capacity",
-					unit: "kW",
-					pairedInput: "flow_cap_max",
-				}),
-			],
-		},
-		families: {
-			tech_nodes: ["flow_cap_max", "flow_cap"].map((name) => ({
-				name,
-				base: name,
-				input: name === "flow_cap_max",
-				pattern: pattern(name),
-				members: "carriers",
-				references: null,
-			})),
-		},
-		rows: {
-			tech_nodes: [
-				{
-					component_type: "TechNode",
-					name: "ccgt@region1",
-					node: "region1",
-					"flow_cap_max[carriers=power]": 100,
-					"flow_cap_max[carriers=heat]": 50,
-				} as ComponentBody,
-			],
-		},
-		outputs: {
-			tech_nodes: {
-				status: "succeeded",
-				values: { "ccgt@region1": { "flow_cap[carriers=power]": 120 } },
-				series: {},
-			},
-		},
-	});
-
 	// Act
-	await renderWithRouter({
-		initialLocation: `${NETWORK}/components/tech_nodes`,
+	await openTechNodes({
+		row: {
+			"flow_cap_max[carriers=power]": 100,
+			"flow_cap_max[carriers=heat]": 50,
+		},
+		values: { "flow_cap[carriers=power]": 120 },
 	});
-	await screen.findByTestId(
-		gridTestId.cell("ccgt@region1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
 
 	// Assert
 	expect(leafColumns()).toEqual([
@@ -309,6 +326,172 @@ test("an output held for a label sits beside, and shows with, the input held for
 		"flow_cap_max[carriers=heat]",
 		"flow_cap_max[carriers=power]",
 		"flow_cap[carriers=power]",
+	]);
+});
+
+test("an output whose label no input holds shows with its family's base, after the family; one whose input member is held shows with that member", async () => {
+	// Act
+	await openTechNodes({
+		inputRank: 1,
+		row: {
+			"flow_cap_max[carriers=gas]": 40,
+			"flow_cap_max[carriers=heat]": null,
+		},
+		values: {
+			flow_cap: 10,
+			"flow_cap[carriers=heat]": 20,
+			"flow_cap[carriers=power]": 30,
+		},
+	});
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"node",
+		"flow_cap_max",
+		"flow_cap",
+		"flow_cap_max[carriers=gas]",
+		"flow_cap[carriers=power]",
+	]);
+});
+
+test("each of a Link's outputs sits straight after the bus of its number", async () => {
+	// Arrange
+	arrange({
+		types: [type("links", "Link", ["branches", 20], 30, "always")],
+		counts: { links: 1 },
+		fields: {
+			links: [
+				field("bus0", { value_type: "string" }),
+				field("bus1", { value_type: "string" }),
+				field("p0", { unit: "MW", pairedInput: "bus0" }),
+				field("p1", { unit: "MW", pairedInput: "bus1" }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "ports",
+					references: null,
+				},
+				{
+					name: "p",
+					base: "p1",
+					input: false,
+					pattern: "^p(?:[2-9]|[1-9]\\d+)$",
+					members: "ports",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{
+					component_type: "Link",
+					name: "Z1 to Z2",
+					bus0: "Z1",
+					bus1: "Z2",
+					bus2: "Z3",
+					bus3: "Z4",
+				} as ComponentBody,
+			],
+		},
+		outputs: {
+			links: {
+				status: "succeeded",
+				values: { "Z1 to Z2": { p0: 1, p1: 2, p2: 3, p3: 4 } },
+				series: {},
+			},
+		},
+	});
+
+	// Act
+	await show("links", "Z1 to Z2");
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus0",
+		"p0",
+		"bus1",
+		"p1",
+		"bus2",
+		"p2",
+		"bus3",
+		"p3",
+	]);
+});
+
+test("a column choice made with Results off leaves the outputs to their defaults, so one whose input it shows appears", async () => {
+	// Arrange
+	await openTechNodes({
+		row: {
+			"flow_cap_max[carriers=power]": 100,
+			"flow_cap_max[carriers=heat]": null,
+		},
+		values: {
+			"flow_cap[carriers=power]": 120,
+			"flow_cap[carriers=heat]": 30,
+		},
+	});
+	const results = screen.getByRole("switch", { name: "Results" });
+	await userEvent.click(results);
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", {
+			name: "Show Flow cap max [carriers=heat]",
+		}),
+	);
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(results);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			"name",
+			"node",
+			"flow_cap_max[carriers=heat]",
+			"flow_cap[carriers=heat]",
+			"flow_cap_max[carriers=power]",
+			"flow_cap[carriers=power]",
+		]),
+	);
+});
+
+test("a column choice with no outputs shows the outputs of the inputs it chose, not of the default ones", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.calliope/tech_nodes",
+		JSON.stringify(["node", "flow_cap_max[carriers=heat]"]),
+	);
+
+	// Act
+	await openTechNodes({
+		row: {
+			"flow_cap_max[carriers=power]": 100,
+			"flow_cap_max[carriers=heat]": null,
+		},
+		values: {
+			"flow_cap[carriers=power]": 120,
+			"flow_cap[carriers=heat]": 30,
+		},
+	});
+
+	// Assert
+	expect(leafColumns()).toEqual([
+		"name",
+		"node",
+		"flow_cap_max[carriers=heat]",
+		"flow_cap[carriers=heat]",
 	]);
 });
 

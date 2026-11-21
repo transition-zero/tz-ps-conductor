@@ -39,7 +39,8 @@ export function ResultsBanner({
 	const at = items.findIndex((each) => each.version_id === current);
 	const currentVersion = items[at];
 	// A history read before the rows' version landed is read once more.
-	const missing = versions.data !== undefined && at < 0 ? current : undefined;
+	const missing =
+		looking && versions.data !== undefined && at < 0 ? current : undefined;
 	const [reread, setReread] = useState<string | null>();
 	const { refetch } = versions;
 	useEffect(() => {
