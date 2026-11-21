@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
@@ -11,6 +12,7 @@ import {
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
+import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	Combobox,
 	ComboboxContent,
@@ -20,8 +22,12 @@ import {
 	ComboboxList,
 } from "@/ui/combobox";
 
-// The names a reference may take: each target type's components as the draft leaves
-// them.
+// `name` null resets the field to its default.
+interface Choice {
+	name: string | null;
+	label: string;
+}
+
 export function ReferenceEditor({
 	row,
 	colId,
@@ -29,43 +35,73 @@ export function ReferenceEditor({
 	cell,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
-	const { project, name, tokens, fields, edit } = useEditScope();
+	const { project, name, framework, tokens, fields, edit } = useEditScope();
 	const field = fields.find((each) => each.name === colId);
 	const targets = referenceTargets(field?.references ?? null, tokens);
+	const catalogue = field?.references?.also_catalogue === true;
 	const draft = useDraft(project, name);
-	const reads = useQueries({
+	const rows = useQueries({
 		queries: targets.map((target) =>
 			componentRowsQueryOptions(project, name, target.token),
 		),
 	});
-	if (field === undefined) return null;
-	const loaded = reads.every((read) => read.data !== undefined);
-	const names = [
-		...new Set(
-			targets.flatMap((target, index) =>
-				overlayRows(
-					draft,
-					target.token,
-					target.componentType,
-					reads[index]?.data?.items ?? [],
+	const standard = useQueries({
+		queries: catalogue
+			? targets.map((target) =>
+					getListFrameworkStandardTypesQueryOptions(framework, target.token),
 				)
-					.filter((each) => each.status !== "deleted")
-					.map((each) => each.body.name),
+			: [],
+	});
+	if (field === undefined) return null;
+	const reads = [...rows, ...standard];
+	const failed = reads.filter(
+		(read) => read.data === undefined && read.isError,
+	);
+	const pending = reads.some(
+		(read) => read.data === undefined && !read.isError,
+	);
+	const components = targets
+		.flatMap((target, index) =>
+			overlayRows(
+				draft,
+				target.token,
+				target.componentType,
+				rows[index]?.data?.items ?? [],
+			)
+				.filter((each) => each.status !== "deleted")
+				.map((each) => each.body.name),
+		)
+		.sort((a, b) => a.localeCompare(b));
+	const names = [
+		...new Set([
+			...components,
+			...standard.flatMap((read) =>
+				(read.data?.items ?? []).map((each) => each.name),
 			),
-		),
-	].sort((a, b) => a.localeCompare(b));
+		]),
+	];
+	const choices: Choice[] = [
+		...names.map((each) => ({ name: each, label: each })),
+		...(field.required === true
+			? []
+			: [{ name: null, label: t`Reset to default` }]),
+	];
 	const current = row.body[colId];
+	const picked =
+		choices.find((each) => each.name !== null && each.name === current) ?? null;
 
 	return (
 		<div style={{ width: Math.max(cell.width, 224) }}>
-			<Combobox<string>
-				items={names}
+			<Combobox<Choice>
+				items={choices}
 				defaultOpen
-				value={typeof current === "string" ? current : null}
+				value={picked}
+				itemToStringLabel={(each) => each.label}
+				isItemEqualToValue={(a, b) => a.name === b.name}
 				// Clearing the text clears the value too, which is no pick.
-				onValueChange={(picked) => {
-					if (picked === null) return;
-					edit(row, field.name, picked);
+				onValueChange={(choice) => {
+					if (choice === null) return;
+					edit(row, field.name, choice.name);
 					close();
 				}}
 			>
@@ -76,16 +112,30 @@ export function ReferenceEditor({
 					className="h-8 w-full"
 				/>
 				<ComboboxContent className={editorPortalClass}>
-					<ComboboxEmpty>
-						{loaded ? t`No name matches.` : t`Loading…`}
-					</ComboboxEmpty>
+					{failed.length > 0 && (
+						<ReadFailed
+							error={failed[0]?.error}
+							onRetry={() => {
+								for (const read of failed) void read.refetch();
+							}}
+							className="p-3"
+						/>
+					)}
+					{!pending && failed.length === 0 && (
+						<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
+					)}
 					<ComboboxList>
-						{(each: string) => (
-							<ComboboxItem key={each} value={each}>
-								{each}
+						{(each: Choice) => (
+							<ComboboxItem key={each.name ?? ""} value={each}>
+								{each.label}
 							</ComboboxItem>
 						)}
 					</ComboboxList>
+					{pending && (
+						<p className="py-2 text-center text-muted-foreground text-sm">
+							{t`Loading…`}
+						</p>
+					)}
 				</ComboboxContent>
 			</Combobox>
 		</div>

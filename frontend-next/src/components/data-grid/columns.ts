@@ -60,13 +60,19 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	exportValue?: (row: TRow) => string | number | boolean | null;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
+	// Space on the cell, not editing; true when it handled the key.
+	onSpace?: (row: TRow) => boolean;
+	// Delete or Backspace on the cell, not editing; true when it handled the key.
+	onClear?: (row: TRow) => boolean;
 };
 
-// A band of the CSS colour `band` along the foot of the group's header.
+// A band of the CSS colour `band` along the foot of the group's header; `muted` draws
+// its label in the muted colour.
 export interface DataGridColumnGroup<TRow> {
 	groupId: string;
 	headerName: string;
 	band?: string;
+	muted?: boolean;
 	children: DataGridColumn<TRow>[];
 }
 
@@ -80,6 +86,23 @@ export const isColumnGroup = <TRow>(
 
 export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
 	column.colId ?? String(column.field);
+
+// Gives a column with neither `colId` nor `field` an id of its own, so the grid and
+// the wrapper's lookups by id name it alike; the grid would otherwise number it.
+export function withColumnIds<TRow>(
+	columns: readonly DataGridColumnOrGroup<TRow>[],
+): DataGridColumnOrGroup<TRow>[] {
+	let unnamed = 0;
+	const named = (column: DataGridColumn<TRow>): DataGridColumn<TRow> =>
+		column.colId !== undefined || column.field !== undefined
+			? column
+			: { ...column, colId: `column-${unnamed++}` };
+	return columns.map((column) =>
+		isColumnGroup(column)
+			? { ...column, children: column.children.map(named) }
+			: named(column),
+	);
+}
 
 export function leafColumns<TRow>(
 	columns: readonly DataGridColumnOrGroup<TRow>[],
@@ -100,6 +123,7 @@ export function toColDefs<TRow>(
 					// A group shares its ids with the columns, so a column may take the same name.
 					groupId: `group:${column.groupId}`,
 					headerName: column.headerName,
+					...(column.muted ? { headerClass: "ag-header-group-muted" } : {}),
 					...(column.band === undefined
 						? {}
 						: { headerStyle: { boxShadow: `inset 0 -3px 0 ${column.band}` } }),
@@ -133,6 +157,8 @@ export function toColDef<TRow>(
 		exportValue: _exportValue,
 		editable,
 		editor,
+		onSpace,
+		onClear,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -157,9 +183,35 @@ export function toColDef<TRow>(
 					cellEditor: PopupEditor,
 					cellEditorParams: { editor },
 					cellEditorPopup: true,
-					// The editor commits on Enter itself; the grid would only close it.
-					suppressKeyboardEvent: ({ editing, event }) =>
-						editing && event.key === "Enter",
+				}),
+		...(editor === undefined && onSpace === undefined && onClear === undefined
+			? {}
+			: {
+					suppressKeyboardEvent: ({ editing, event, data }) => {
+						// The editor commits on Enter itself; the grid would only close it.
+						if (editing) return editor !== undefined && event.key === "Enter";
+						// A control inside the cell takes its own keys.
+						const onCell =
+							event.target instanceof HTMLElement &&
+							event.target.classList.contains("ag-cell");
+						const handler =
+							event.key === " "
+								? onSpace
+								: event.key === "Delete" || event.key === "Backspace"
+									? onClear
+									: undefined;
+						if (
+							handler === undefined ||
+							event.type !== "keydown" ||
+							data === undefined ||
+							!onCell ||
+							!handler(data)
+						) {
+							return false;
+						}
+						event.preventDefault();
+						return true;
+					},
 				}),
 		...(filter === undefined
 			? {}

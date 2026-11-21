@@ -18,7 +18,7 @@ import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
-	refuseIndexedDbWrites,
+	abortIndexedDbCommits,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -671,7 +671,7 @@ async function refusedReapply() {
 	await open();
 	const dialog = await openReapply();
 	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	refuseIndexedDbWrites(true);
+	const stop = abortIndexedDbCommits();
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
 	expect(
 		await screen.findByText(
@@ -688,7 +688,7 @@ async function refusedReapply() {
 			hidden: true,
 		}),
 	).toBeInTheDocument();
-	refuseIndexedDbWrites(false);
+	stop();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 	return dialog;
 }
@@ -1029,7 +1029,7 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 	// Arrange
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
-	refuseIndexedDbWrites(true);
+	const stop = abortIndexedDbCommits();
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
 	);
@@ -1040,7 +1040,7 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 		await screen.findByText("This browser would not store your draft."),
 	).toBeVisible();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, THEIRS);
-	refuseIndexedDbWrites(false);
+	stop();
 	current = "v8";
 	await act(() =>
 		queryClient.invalidateQueries({
