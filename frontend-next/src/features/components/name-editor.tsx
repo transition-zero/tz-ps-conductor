@@ -28,7 +28,7 @@ export function NameEditor({
 					return { error: t`${name} is already in use.` };
 				return { value: name };
 			}}
-			onCommit={(name) => rename(row, name)}
+			onCommit={(name) => rename?.(row, name)}
 			close={close}
 		/>
 	);

@@ -14,8 +14,10 @@ export interface EditScope {
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
+	// A name's Revert is a rename, and does nothing while `rename` is absent.
 	revert: (row: DraftRow, field: string) => void;
-	rename: (row: DraftRow, name: string) => void;
+	// Absent while the framework's types are read, which tell what can name the row.
+	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;

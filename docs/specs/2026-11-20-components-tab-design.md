@@ -48,7 +48,9 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 
 - **A reference follows it.** A reference to the old name in another draft entry takes the new name, and a Revert of the name takes it back. The server rewrites saved components when the draft is saved.
 - **A typed reference reads its saved row.** A drafted update that names the component in a field whose type a sibling field holds (a Shape's `idx`), but does not draft that sibling, needs the referrer's saved row, read at the draft's base version.
-- **A rename that waits on that read applies only to the draft it began on:** the same base, and not discarded or replaced since, in any tab. Otherwise it is refused with its reason; when only the rows it needs changed, it reads them again once. Leaving the page asks first while it waits.
+- **A rename reads only what the draft makes it need.** It reads a referrer type's description only where a draft entry holds the old name in that type's referring field, so a rename no entry refers to writes at once.
+- **A rename that waits on that read applies only to the draft it began on:** the same base, and not discarded or replaced since, in any tab. An edit that empties the draft, an Undo among them, does not replace it; a Discard, here or in another tab, or another tab's new draft does. Otherwise it is refused with its reason; when only the rows or descriptions it needs changed, it reads them again once. Leaving the page asks first while it waits.
+- **Renaming waits for the framework's types;** other edits and a field's Revert do not.
 
 **Needs decision** (open):
 

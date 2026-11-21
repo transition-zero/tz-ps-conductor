@@ -178,23 +178,24 @@ function DraftedCell({
 			)}
 		>
 			<DraftMark />
-			{editing !== undefined && (
-				<button
-					type="button"
-					tabIndex={-1}
-					aria-label={t`Revert ${label}`}
-					onClick={(event) => {
-						event.stopPropagation();
-						editing.revert(row, field);
-					}}
-					className={cn(
-						"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
-						!numeric && "order-last",
-					)}
-				>
-					<Undo2Icon className="size-3.5" />
-				</button>
-			)}
+			{editing !== undefined &&
+				(field !== "name" || editing.rename !== undefined) && (
+					<button
+						type="button"
+						tabIndex={-1}
+						aria-label={t`Revert ${label}`}
+						onClick={(event) => {
+							event.stopPropagation();
+							editing.revert(row, field);
+						}}
+						className={cn(
+							"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
+							!numeric && "order-last",
+						)}
+					>
+						<Undo2Icon className="size-3.5" />
+					</button>
+				)}
 			{children}
 		</span>
 	);
@@ -419,14 +420,18 @@ export function ComponentGrid({
 						minWidth: 160,
 						cellClass: "font-medium",
 						...(editable && {
-							editable: (row: DraftRow) => row.status !== "deleted",
+							editable: (row: DraftRow) =>
+								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
 							onClear: (row: DraftRow) => {
-								const revert = scope.current?.revert;
-								if (revert === undefined || !row.changed.includes("name")) {
+								const current = scope.current;
+								if (
+									current?.rename === undefined ||
+									!row.changed.includes("name")
+								) {
 									return false;
 								}
-								revert(row, "name");
+								current.revert(row, "name");
 								return true;
 							},
 						}),

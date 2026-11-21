@@ -351,10 +351,9 @@ export function ComponentsPageCard({
 		})),
 	});
 	const editing = useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined || typeItems === undefined)
-			return undefined;
+		if (version !== undefined || base === undefined) return undefined;
 		const tokens = new Map(
-			typeItems.map((each) => [each.component_type, each.url_token]),
+			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
 		const write = (change: Parameters<typeof updateDraft>[3]) =>
 			new Promise<unknown>((settled) => {
@@ -479,6 +478,7 @@ export function ComponentsPageCard({
 					write((record) => revertField(record, key, field));
 					return;
 				}
+				if (typeItems === undefined) return;
 				const component = row.body.name;
 				renaming(
 					row,
@@ -486,22 +486,27 @@ export function ComponentsPageCard({
 					(current, scope) => revertName(current, key, scope),
 				);
 			},
-			rename: (row, to) => {
-				const from = row.body.name;
-				renaming(row, t`Couldn't rename ${from}.`, (current, scope, refuse) =>
-					taken(current, row.key).has(to)
-						? refuse(
-								t`${to} is already in use, so the rename of ${from} was not kept.`,
-							)
-						: renameComponent(
-								current,
-								{ type, name: row.key },
-								to,
-								row.saved,
-								scope,
-							),
-				);
-			},
+			...(typeItems !== undefined && {
+				rename: (row: DraftRow, to: string) => {
+					const from = row.body.name;
+					renaming(
+						row,
+						t`Couldn't rename ${from}.`,
+						(current, scope, refuse) =>
+							taken(current, row.key).has(to)
+								? refuse(
+										t`${to} is already in use, so the rename of ${from} was not kept.`,
+									)
+								: renameComponent(
+										current,
+										{ type, name: row.key },
+										to,
+										row.saved,
+										scope,
+									),
+					);
+				},
+			}),
 			namesInUse: (key) => taken(readDraft(project, name), key),
 		};
 	}, [

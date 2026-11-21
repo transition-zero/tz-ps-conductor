@@ -330,6 +330,32 @@ export function renameComponent(
 	);
 }
 
+// The fields of `incoming` in which another entry of the draft names the component `key`
+// is renamed from: the only ones a rename of it can rewrite.
+export function fieldsNaming(
+	draft: Draft,
+	key: EntryKey,
+	incoming: readonly IncomingField[],
+): IncomingField[] {
+	const entry = findEntry(draft, key);
+	const from = entry === undefined ? key.name : currentName(entry);
+	return incoming.filter((field) =>
+		draft.entries.some((each) => {
+			if (each.type !== field.type || sameKey(each, key)) return false;
+			const attributes =
+				each.op === "create"
+					? each.body
+					: each.op === "update"
+						? each.patch
+						: {};
+			return Object.entries(attributes).some(
+				([attribute, value]) =>
+					value === from && namesTheType(attribute, field),
+			);
+		}),
+	);
+}
+
 // The types whose saved components a rename of `key` must read: those of a drafted
 // update whose patch names the renamed component in a `typeFromField` field, but not
 // the type that field names.

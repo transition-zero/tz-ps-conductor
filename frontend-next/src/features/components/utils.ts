@@ -22,6 +22,7 @@ import {
 import {
 	type Draft,
 	type EntryKey,
+	fieldsNaming,
 	type IncomingField,
 	type RenameScope,
 	savedNeeded,
@@ -619,8 +620,9 @@ export interface LoadedRenameScope {
 	covers: (draft: Draft, key: EntryKey) => boolean;
 }
 
-// The descriptions come from the cache the page fills, so most renames read nothing.
-// Saved components are read only for the types `savedNeeded` names, at the draft's base.
+// Descriptions are read only for the fields `fieldsNaming` finds, from the cache the page
+// fills, so most renames read nothing. Saved components are read only for the types
+// `savedNeeded` names, at the draft's base.
 export async function loadRenameScope(
 	queryClient: QueryClient,
 	{
@@ -633,8 +635,9 @@ export async function loadRenameScope(
 	draft: Draft | undefined,
 	key: EntryKey,
 ): Promise<LoadedRenameScope> {
+	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
-		incoming.map(async (each) => {
+		naming.map(async (each) => {
 			const description = await queryClient.ensureQueryData(
 				componentTypeQueryOptions(framework, each.type),
 			);
@@ -671,9 +674,12 @@ export async function loadRenameScope(
 		covers: (current, renamed) => {
 			const needed = [...savedNeeded(current, renamed, typed)];
 			return (
-				needed.length === 0 ||
-				(current.baseVersion === readAt &&
-					needed.every((type) => read.has(type)))
+				fieldsNaming(current, renamed, incoming).every((each) =>
+					naming.includes(each),
+				) &&
+				(needed.length === 0 ||
+					(current.baseVersion === readAt &&
+						needed.every((type) => read.has(type))))
 			);
 		},
 	};
