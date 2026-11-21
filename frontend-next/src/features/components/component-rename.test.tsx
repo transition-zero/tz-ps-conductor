@@ -1119,7 +1119,49 @@ test("a row the draft deletes opens no name editor", async () => {
 	expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 });
 
-test("a rename is in the draft at once, while a read of what refers to it is slow", async () => {
+test("an earlier version reads no referring type's description", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS },
+		rows: { buses: BUSES, shapes: SHAPES },
+		versionRows: { buses: BUSES },
+		referencedBy: {
+			buses: [
+				{ component_type: "Generator", field: "bus", pattern: null },
+				{ component_type: "Link", field: "bus", pattern: "^bus\\d+$" },
+				{ component_type: "Shape", field: "idx", pattern: null },
+			],
+		},
+	});
+	const read = new Set<string>();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) => {
+			read.add(String(params.type));
+			return undefined;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/buses`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect([...read]).toContain("buses");
+	expect(
+		[...read].filter((each) =>
+			["generators", "links", "shapes"].includes(each),
+		),
+	).toEqual([]);
+});
+
+test("the current version reads each referring type's description up front, so a rename is in the draft at once while a later read is slow", async () => {
 	// Arrange
 	const read = new Set<string>();
 	let slow = false;
@@ -2062,6 +2104,150 @@ test("a pin onto a renamed create holds through a Revert of the Shape's idx", as
 	// Assert
 	await act(() => draftsSettled());
 	await entriesBecome([{ ...ADDED_L1, name: "Z9" }, S_LINE_ON_Z9]);
+});
+
+test("an idx the user types over a pin onto a renamed create stays theirs", async () => {
+	// Arrange
+	const { router } = await pinnedOntoRenamedCreate();
+	await rename("Z2", "L1");
+	const busL1 = {
+		op: "update",
+		type: "buses",
+		name: "Z2",
+		patch: { name: "L1" },
+	};
+	await entriesBecome([{ ...ADDED_L1, name: "Z9" }, S_LINE_ON_Z9, busL1]);
+	await goTo(router, "shapes", "S-line");
+	await userEvent.dblClick(cell("S-line", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-line" });
+	await userEvent.clear(input);
+
+	// Act
+	await userEvent.type(input, "L1{Enter}");
+
+	// Assert
+	await entriesBecome([
+		{ ...ADDED_L1, name: "Z9" },
+		{
+			name: "S-line",
+			patch: { component: "Bus" },
+			before: { component: "Line" },
+		},
+		busL1,
+	]);
+	expect(cell("S-line", "idx")).toHaveTextContent("L1");
+});
+
+test("a pin a rename of the saved component needed lets go once that rename is reverted", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			lines: [field("length", { unit: "km", default: 0, rank: 1 })],
+			shapes: SHAPE_FIELDS,
+		},
+		rows: {
+			buses: BUSES,
+			lines: [{ component_type: "Line", name: "L1" }] as ComponentBody[],
+			shapes: SHAPES,
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+			lines: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	const sLineOnBus = {
+		op: "update",
+		type: "shapes",
+		name: "S-line",
+		patch: { component: "Bus" },
+		before: { component: "Line" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_L1, sLineOnBus],
+		series: {},
+	});
+	const { router } = await open();
+	await goTo(router, "lines", "L1");
+	await rename("L1", "L7");
+	await entriesBecome([
+		ADDED_L1,
+		{
+			...sLineOnBus,
+			patch: { component: "Bus", idx: "L1" },
+			before: { component: "Line", idx: "L1" },
+			pins: ["idx"],
+		},
+		{ op: "update", type: "lines", name: "L1", patch: { name: "L7" } },
+	]);
+
+	// Act
+	await userEvent.click(
+		within(cell("L1", "name")).getByRole("button", {
+			name: "Revert Name of L1",
+		}),
+	);
+
+	// Assert
+	await entriesBecome([ADDED_L1, sLineOnBus]);
+	await goTo(router, "shapes", "S-line");
+	expect(cell("S-line", "idx")).toHaveTextContent("L1");
+	expect(marked("S-line", "idx")).toBe(false);
+});
+
+test("a pin onto a renamed create is recomputed when the Shape is retyped onto another type with a create of that name", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			lines: [field("length", { unit: "km", default: 0, rank: 1 })],
+			links: [field("efficiency", { default: 1, rank: 1 })],
+			shapes: SHAPE_FIELDS,
+		},
+		rows: { buses: BUSES, lines: [], links: [], shapes: SHAPES },
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+			lines: [{ component_type: "Shape", field: "idx", pattern: null }],
+			links: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	const line = { op: "create", type: "lines", name: "Z1", id: "cl", body: {} };
+	const link = { op: "create", type: "links", name: "Z9", id: "ck", body: {} };
+	const sBus = { op: "update", type: "shapes", name: "S-bus" };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			line,
+			link,
+			{ ...sBus, patch: { component: "Line" }, before: { component: "Bus" } },
+		],
+		series: {},
+	});
+	const { router } = await open("lines", "Z1");
+	await rename("Z1", "Z9");
+	await entriesBecome([
+		{ ...line, name: "Z9" },
+		link,
+		{
+			...sBus,
+			patch: { component: "Line", idx: "Z9" },
+			before: { component: "Bus", idx: "Z1" },
+			pins: ["idx"],
+		},
+	]);
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await retype("S-bus", "Link");
+
+	// Assert
+	await entriesBecome([
+		{ ...line, name: "Z9" },
+		link,
+		{ ...sBus, patch: { component: "Link" }, before: { component: "Bus" } },
+	]);
+	expect(cell("S-bus", "idx")).toHaveTextContent("Z1");
 });
 
 test("a rename reads the saved rows it needs at the draft's base version", async () => {

@@ -364,6 +364,7 @@ function withTypedPins(
 			if (
 				held !== -1 &&
 				typeField in entry.patch &&
+				!sameValue(patch[attribute], saved[attribute]) &&
 				names.created(entry.patch[typeField], patch[attribute])
 			)
 				continue;
@@ -387,9 +388,11 @@ function withTypedPins(
 
 // Each pin `prior` held that the change took out of the patch goes back as it was, for
 // `withTypedPins` to keep or let go: a pin is the draft's, which no Revert takes back.
+// `edited`, the field the user set, stays as they set it.
 function keptPins(
 	prior: DraftEntry | undefined,
 	entry: DraftEntry | undefined,
+	edited: string | undefined,
 ): DraftEntry | undefined {
 	if (prior?.op !== "update" || prior.pins === undefined) return entry;
 	if (entry !== undefined && entry.op !== "update") return entry;
@@ -397,7 +400,7 @@ function keptPins(
 	const before = { ...entry?.before };
 	const pins = [...(entry?.pins ?? [])];
 	for (const attribute of prior.pins) {
-		if (attribute in patch) continue;
+		if (attribute in patch || attribute === edited) continue;
 		patch[attribute] = prior.patch[attribute];
 		before[attribute] = prior.before[attribute];
 		pins.push(attribute);
@@ -407,9 +410,46 @@ function keptPins(
 		: { ...prior, patch, before, pins };
 }
 
+// Takes out each pin of `entry` whose type field the change moved to another type, for
+// `withTypedPins` to pin again for that type.
+function withoutRetypedPins(
+	prior: DraftEntry | undefined,
+	entry: UpdateEntry,
+	saved: Attributes,
+	fields: readonly IncomingField[],
+): UpdateEntry {
+	const typeOf = (each: DraftEntry | undefined, field: string) =>
+		each?.op === "update" && field in each.patch
+			? each.patch[field]
+			: saved[field];
+	const retyped = (entry.pins ?? []).filter((attribute) =>
+		fields.some(
+			(field) =>
+				field.type === entry.type &&
+				field.typeFromField !== null &&
+				namesTheType(attribute, field) &&
+				!sameValue(
+					typeOf(prior, field.typeFromField),
+					typeOf(entry, field.typeFromField),
+				),
+		),
+	);
+	if (retyped.length === 0) return entry;
+	const patch = { ...entry.patch };
+	const before = { ...entry.before };
+	for (const attribute of retyped) {
+		delete patch[attribute];
+		delete before[attribute];
+	}
+	const pins = (entry.pins ?? []).filter((each) => !retyped.includes(each));
+	const { pins: _, ...rest } = entry;
+	return { ...rest, patch, before, ...(pins.length > 0 && { pins }) };
+}
+
 // The draft after an edit or a field's Revert of `key`, whose saved row is `saved`, with
 // its typed references pinned as the draft's renames need. `tokens` is undefined while
-// the framework's types are read; `prior` is the draft before the change.
+// the framework's types are read; `prior` is the draft before the change; `edited` is
+// the field an edit set, undefined for a Revert.
 export function pinTypedFields(
 	prior: Draft,
 	draft: Draft,
@@ -417,14 +457,21 @@ export function pinTypedFields(
 	saved: ComponentBody | undefined,
 	fields: readonly IncomingField[],
 	tokens: ReadonlyMap<string, string> | undefined,
+	edited?: string,
 ): Draft {
-	const entry = keptPins(findEntry(prior, key), findEntry(draft, key));
+	const before = findEntry(prior, key);
+	const entry = keptPins(before, findEntry(draft, key), edited);
 	if (tokens === undefined || entry?.op !== "update" || saved === undefined)
 		return replaceEntry(draft, key, entry);
 	return replaceEntry(
 		draft,
 		key,
-		withTypedPins(entry, saved, fields, draftNames(draft, tokens)),
+		withTypedPins(
+			withoutRetypedPins(before, entry, saved, fields),
+			saved,
+			fields,
+			draftNames(draft, tokens),
+		),
 	);
 }
 

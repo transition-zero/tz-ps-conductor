@@ -346,11 +346,12 @@ export function ComponentsPageCard({
 					),
 		[typeItems, referencedBy],
 	);
-	// Held here so a rename finds them in the cache and writes at once.
+	// Held here so a rename finds them in the cache and writes at once. An earlier
+	// version renames nothing.
 	useQueries({
 		queries: [...new Set(incoming.map((each) => each.type))].map((holder) => ({
 			...componentTypeQueryOptions(framework, holder),
-			enabled: framework !== "",
+			enabled: framework !== "" && version === undefined,
 		})),
 	});
 	const editing = useMemo((): EditScope | undefined => {
@@ -373,7 +374,12 @@ export function ComponentsPageCard({
 		const pinTokens =
 			pinTypes &&
 			new Map(pinTypes.map((each) => [each.component_type, each.url_token]));
-		const withPins = (record: Draft, next: Draft, row: DraftRow) => {
+		const withPins = (
+			record: Draft,
+			next: Draft,
+			row: DraftRow,
+			edited?: string,
+		) => {
 			const held = pinTypedFields(
 				record,
 				next,
@@ -381,6 +387,7 @@ export function ComponentsPageCard({
 				row.saved,
 				typed,
 				pinTokens,
+				edited,
 			);
 			return sameValue(held, record) ? record : held;
 		};
@@ -515,6 +522,7 @@ export function ComponentsPageCard({
 						record,
 						editField(record, key, field, value, row.saved),
 						row,
+						field,
 					);
 				}),
 			revert: (row, field) => {
