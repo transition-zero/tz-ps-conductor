@@ -210,18 +210,12 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
-	const draft = useDraft(project, name);
-	const componentType = summary?.component_type ?? "";
 	// An earlier version shows what it saved, without the draft.
+	const draft = useDraft(project, name, version === undefined);
+	const componentType = summary?.component_type ?? "";
 	const draftRows = useMemo(
-		() =>
-			overlayRows(
-				version === undefined ? draft : undefined,
-				type,
-				componentType,
-				items,
-			),
-		[draft, version, type, componentType, items],
+		() => overlayRows(draft, type, componentType, items),
+		[draft, type, componentType, items],
 	);
 	const drafted = useMemo(
 		() =>

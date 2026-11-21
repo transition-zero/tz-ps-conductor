@@ -38,8 +38,7 @@ export function TypeList({
 	const { t, i18n } = useLingui();
 	const all = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
-	const draft = useDraft(project, name);
-	const current = version === null ? draft : undefined;
+	const current = useDraft(project, name, version === null);
 	const edits = typeCounts(current);
 	const added = new Set(
 		current?.entries
