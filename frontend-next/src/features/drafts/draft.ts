@@ -228,6 +228,11 @@ export function nameIn(draft: Draft, key: EntryKey): string {
 const sameTypeName = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
 
+const sameType = (a: unknown, b: unknown) =>
+	typeof a === "string" && typeof b === "string"
+		? sameTypeName(a, b)
+		: sameValue(a, b);
+
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
 	return incoming.pattern === null
 		? attribute === incoming.field
@@ -428,7 +433,7 @@ function withoutRetypedPins(
 				field.type === entry.type &&
 				field.typeFromField !== null &&
 				namesTheType(attribute, field) &&
-				!sameValue(
+				!sameType(
 					typeOf(prior, field.typeFromField),
 					typeOf(entry, field.typeFromField),
 				),
@@ -446,6 +451,42 @@ function withoutRetypedPins(
 	return { ...rest, patch, before, ...(pins.length > 0 && { pins }) };
 }
 
+// A typed reference the user set to its saved value, on a row retyped away from its saved
+// type, names a component of the new type: it stays in the patch, theirs, for a rename of
+// that component to follow.
+function keptTypedEdit(
+	entry: DraftEntry | undefined,
+	saved: ComponentBody | undefined,
+	fields: readonly IncomingField[],
+	edited: string | undefined,
+): DraftEntry | undefined {
+	if (
+		entry?.op !== "update" ||
+		saved === undefined ||
+		edited === undefined ||
+		edited in entry.patch ||
+		saved[edited] === undefined ||
+		saved[edited] === null ||
+		!fields.some(
+			(field) =>
+				field.type === entry.type &&
+				field.typeFromField !== null &&
+				namesTheType(edited, field) &&
+				field.typeFromField in entry.patch &&
+				!sameType(entry.patch[field.typeFromField], saved[field.typeFromField]),
+		)
+	)
+		return entry;
+	const pins = (entry.pins ?? []).filter((each) => each !== edited);
+	const { pins: _, ...rest } = entry;
+	return {
+		...rest,
+		patch: { ...entry.patch, [edited]: saved[edited] },
+		before: { ...entry.before, [edited]: saved[edited] },
+		...(pins.length > 0 && { pins }),
+	};
+}
+
 // The draft after an edit or a field's Revert of `key`, whose saved row is `saved`, with
 // its typed references pinned as the draft's renames need. `tokens` is undefined while
 // the framework's types are read; `prior` is the draft before the change; `edited` is
@@ -460,7 +501,12 @@ export function pinTypedFields(
 	edited?: string,
 ): Draft {
 	const before = findEntry(prior, key);
-	const entry = keptPins(before, findEntry(draft, key), edited);
+	const entry = keptTypedEdit(
+		keptPins(before, findEntry(draft, key), edited),
+		saved,
+		fields,
+		edited,
+	);
 	if (tokens === undefined || entry?.op !== "update" || saved === undefined)
 		return replaceEntry(draft, key, entry);
 	return replaceEntry(

@@ -2106,7 +2106,7 @@ test("a pin onto a renamed create holds through a Revert of the Shape's idx", as
 	await entriesBecome([{ ...ADDED_L1, name: "Z9" }, S_LINE_ON_Z9]);
 });
 
-test("an idx the user types over a pin onto a renamed create stays theirs", async () => {
+test("an idx the user types over a pin onto a renamed create stays theirs, and follows a rename", async () => {
 	// Arrange
 	const { router } = await pinnedOntoRenamedCreate();
 	await rename("Z2", "L1");
@@ -2130,12 +2130,32 @@ test("an idx the user types over a pin onto a renamed create stays theirs", asyn
 		{ ...ADDED_L1, name: "Z9" },
 		{
 			name: "S-line",
-			patch: { component: "Bus" },
-			before: { component: "Line" },
+			patch: { component: "Bus", idx: "L1" },
+			before: { component: "Line", idx: "L1" },
 		},
 		busL1,
 	]);
 	expect(cell("S-line", "idx")).toHaveTextContent("L1");
+	await goTo(router, "buses", "Z1");
+	await rename("Z2", "Z8");
+	await goTo(router, "shapes", "S-line");
+	await waitFor(() => expect(cell("S-line", "idx")).toHaveTextContent("Z8"));
+});
+
+test("a pin onto a renamed create holds through a change of case in the Shape's type", async () => {
+	// Arrange
+	const { router } = await pinnedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await retype("S-line", "bus");
+
+	// Assert
+	await entriesBecome([
+		{ ...ADDED_L1, name: "Z9" },
+		{ ...S_LINE_ON_Z9, patch: { component: "bus", idx: "Z9" } },
+	]);
+	expect(cell("S-line", "idx")).toHaveTextContent("Z9");
 });
 
 test("a pin a rename of the saved component needed lets go once that rename is reverted", async () => {
