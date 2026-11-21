@@ -191,6 +191,13 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
+// What a cell shows, without the text only a screen reader gets.
+function shown(row: string, column: string) {
+	const copy = cell(row, column).cloneNode(true) as HTMLElement;
+	for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
+	return copy.textContent;
+}
+
 // The design's corner mark on a cell the draft changes or a row it adds.
 const marked = (row: string, column: string) =>
 	cell(row, column).querySelector("[data-drafted]") !== null;
@@ -332,15 +339,16 @@ test.each(COMPOSING)(
 );
 
 test.each([
-	["digits grouped in threes", "p_nom", "P nom", "1,600", 1600],
+	["digits grouped in threes", "p_nom", "P nom", "1,600", 1600, { p_nom: 900 }],
 	[
 		"Infinity, where the default is not finite",
 		"p_nom_max",
 		"P nom max",
 		"Infinity",
 		"Infinity",
+		{},
 	],
-])("a number cell takes %s", async (_, column, label, text, value) => {
+])("a number cell takes %s", async (_, column, label, text, value, before) => {
 	// Arrange
 	await open();
 
@@ -349,7 +357,7 @@ test.each([
 
 	// Assert
 	expect(await stored()).toMatchObject({
-		entries: [update("Z2 wind", { [column]: value }, {})],
+		entries: [update("Z2 wind", { [column]: value }, before)],
 	});
 });
 
@@ -417,7 +425,7 @@ test("an emptied number cell resets the field to its default", async () => {
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { p_nom: null }, { p_nom: 1600 })],
 	});
-	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveTextContent("0"));
+	await waitFor(() => expect(shown("Z1 gas", "p_nom")).toBe("0"));
 });
 
 test("a changed cell's Revert takes it out of the draft", async () => {
@@ -580,9 +588,8 @@ test("a reference cell picks from the names its target type holds", async () => 
 	// Act
 	await userEvent.clear(picker);
 	await userEvent.type(picker, "Z3");
-	await waitFor(() =>
-		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
-	);
+	await screen.findByRole("option", { name: "Z3" });
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
 	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
 
 	// Assert
@@ -919,9 +926,8 @@ test("typing over a selected reference cell starts its search with what was type
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
 	expect(picker).toHaveValue("Z");
 	await userEvent.type(picker, "3");
-	await waitFor(() =>
-		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
-	);
+	await screen.findByRole("option", { name: "Z3" });
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
 	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
 
 	// Assert
@@ -1068,7 +1074,7 @@ test("a line's type can be set to a standard type from the catalogue", async () 
 	// Arrange
 	await open(LINE_PATH, "L1");
 	await userEvent.dblClick(cell("L1", "type"));
-	await screen.findByRole("option", { name: "Own type" });
+	await screen.findByRole("option", { name: STANDARD });
 
 	// Act
 	await userEvent.click(screen.getByRole("option", { name: STANDARD }));
@@ -1264,8 +1270,8 @@ test.each(["Delete", "Backspace"])(
 				),
 			],
 		});
-		await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveTextContent("0"));
-		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False");
+		await waitFor(() => expect(shown("Z1 gas", "p_nom")).toBe("0"));
+		expect(shown("Z2 wind", "p_nom_extendable")).toBe("False");
 		expect(
 			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
 		).toBeNull();
@@ -1689,13 +1695,15 @@ test("an edit to the value a cell already holds tells no other tab", async () =>
 	await open();
 	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
 	await stored();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(heard).toEqual([]);
 
 	// Act
 	await editCell("Z2 wind", "p_nom", "P nom", "1000");
 	await stored();
 
 	// Assert
-	await waitFor(() => expect(heard.length).toBeGreaterThan(0));
+	await waitFor(() => expect(heard).toEqual([KEY]));
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	expect(heard).toEqual([KEY]);
 });
@@ -1777,22 +1785,7 @@ test("an optional reference with a default names it in its reset", async () => {
 
 test("names that arrive late leave the search as typed", async () => {
 	// Arrange
-	let arrive = () => {};
-	const arrived = new Promise<void>((resolve) => {
-		arrive = resolve;
-	});
-	server.use(
-		getListComponentsMockHandler(async ({ params }) => {
-			if (params.type === "buses") await arrived;
-			return {
-				version_id: "v7",
-				items: params.type === "buses" ? BUSES : GENERATORS,
-				total: 0,
-				limit: null,
-				offset: 0,
-			};
-		}),
-	);
+	const arrive = namesArriveLate("buses", BUSES);
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
@@ -1934,7 +1927,9 @@ test("a type whose only rows the draft adds stays listed, with its badge, on ano
 
 	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Generators" });
-	const links = list.getByRole("link", { name: /^Links/ });
+	const links = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	).getByRole("link", { name: /^Links/ });
 	expect(links).toHaveTextContent("1 edited in your draft");
 	expect(links).toHaveTextContent(/0$/);
 });
@@ -1963,6 +1958,9 @@ test("typing a reference cell's own value over it and Enter keeps that value", a
 	await userEvent.type(picker, "{Enter}");
 
 	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("combobox", { name: "Bus of G1" })).toBeNull(),
+	);
 	expect(await stored()).toBeUndefined();
 	await waitFor(() => expect(cell("G1", "bus")).toHaveTextContent("B"));
 });
