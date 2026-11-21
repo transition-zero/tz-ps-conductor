@@ -38,11 +38,14 @@ mac:
       arch: [arm64]
   identity: "-"
   hardenedRuntime: false
-  # DuckDB appends its own signature to an extension, after the Mach-O, so codesign
-  # refuses the file, and DuckDB refuses one codesign has changed. Its linker signature
-  # lets it load, and the bundle's seal still covers its bytes.
+  # The payload's Mach-O files are its .so and .dylib files and the interpreter.
+  # osx-sign would otherwise run codesign on each of its ~25,000 files, the .pyc
+  # included, which with a secure timestamp takes over an hour. The bundle's seal still
+  # covers the files left out. DuckDB's extension is left out too: it appends its own
+  # signature after the Mach-O, so codesign refuses the file, and DuckDB refuses one
+  # codesign has changed.
   signIgnore:
-    - "/duckdb-extensions/"
+    - '/Contents/Resources/payload/(?!.*\.(?:so|dylib)$)(?!python/bin/python3\.13$)'
   # The payload's newest binaries (numpy, scipy, netCDF4, pyproj wheels) are built for 14.
   minimumSystemVersion: "14.0"
   category: public.app-category.productivity
