@@ -176,13 +176,13 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
-#: src/features/drafts/utils.ts
-msgid "{count, plural, one {# {one}} other {# {other}}}"
-msgstr "{count, plural, one {# {one}} other {# {other}}}"
-
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
+
+#: src/features/drafts/utils.ts
+msgid "{count, plural, one {# {one}} other {# {other}}}"
+msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"

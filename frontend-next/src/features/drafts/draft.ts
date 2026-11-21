@@ -639,27 +639,53 @@ function toOperation(entry: DraftEntry): ComponentOperation {
 	}
 }
 
-// Renames go first so that every reference the batch carries already uses the new
-// names, and deletes last, when the server checks referrers. `sources[n]` is the entry
-// operation n came from.
+// Name-only operations go first, so the server's rename cascade runs over the saved
+// rows and every other patch lands under the new names; deletes go last, when the
+// server checks referrers. `sources[n]` is the entry operation n came from.
 export function toBatch(
 	draft: Draft,
 	title: string,
 	description: string,
 ): { batch: ComponentBatch; sources: EntryKey[] } {
-	const ordered = [
-		...draft.entries.filter(isRename),
-		...draft.entries.filter(
-			(entry) => entry.op !== "delete" && !isRename(entry),
-		),
-		...draft.entries.filter((entry) => entry.op === "delete"),
+	const renames = draft.entries.filter(isRename);
+	const ordered: { entry: DraftEntry; operation: ComponentOperation }[] = [
+		...renames.map((entry) => ({
+			entry,
+			operation: {
+				op: "update" as const,
+				type: entry.type,
+				name: entry.name,
+				body: { name: (entry as UpdateEntry).patch.name },
+			} as ComponentOperation,
+		})),
+		...draft.entries.flatMap((entry) => {
+			if (entry.op === "delete") return [];
+			if (!isRename(entry)) return [{ entry, operation: toOperation(entry) }];
+			const { name: renamedTo, ...rest } = (entry as UpdateEntry).patch;
+			return Object.keys(rest).length === 0
+				? []
+				: [
+						{
+							entry,
+							operation: {
+								op: "update" as const,
+								type: entry.type,
+								name: String(renamedTo),
+								body: rest,
+							} as ComponentOperation,
+						},
+					];
+		}),
+		...draft.entries
+			.filter((entry) => entry.op === "delete")
+			.map((entry) => ({ entry, operation: toOperation(entry) })),
 	];
 	return {
 		batch: {
 			title,
 			...(description.trim() === "" ? {} : { description }),
-			operations: ordered.map(toOperation),
+			operations: ordered.map(({ operation }) => operation),
 		},
-		sources: ordered.map(({ type, name }) => ({ type, name })),
+		sources: ordered.map(({ entry: { type, name } }) => ({ type, name })),
 	};
 }

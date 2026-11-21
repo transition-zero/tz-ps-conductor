@@ -682,7 +682,7 @@ test("the toast names the version the server wrote, past a gap in the numbers", 
 	expect(await screen.findByText("Saved v5")).toBeVisible();
 });
 
-test("a save the server finds unchanged says so and starts no solve", async () => {
+test("a save the server finds unchanged says so and still solves the base version", async () => {
 	// Arrange
 	saves("v7");
 	await open();
@@ -700,7 +700,8 @@ test("a save the server finds unchanged says so and starts no solve", async () =
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
-	expect(solves).toEqual([]);
+	await waitFor(() => expect(solves).toHaveLength(1));
+	expect(solves[0]?.ifMatch).toBe('"v7"');
 	expect(await stored()).toBeUndefined();
 });
 
@@ -1720,6 +1721,37 @@ test("the toast keeps the version's title first and lists at most five warnings"
 	expect(screen.getByText("generators.G4: Warning 4.")).toBeVisible();
 	expect(screen.queryByText("generators.G5: Warning 5.")).toBeNull();
 	expect(screen.getByText("and 2 more")).toBeVisible();
+});
+
+test("a save that keeps a reference naming no component shows the server's warning", async () => {
+	// Arrange
+	server.use(
+		http.post(BATCH, () => {
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				removed: [],
+				warnings: [
+					{
+						type: "unresolved-advisory-reference",
+						location: "shapes.S-bus.idx",
+						message: "idx names no Bus.",
+					},
+				],
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("shapes.S-bus.idx: idx names no Bus."),
+	).toBeVisible();
 });
 
 test("the keyboard reaches why a draft of series alone cannot be saved", async () => {

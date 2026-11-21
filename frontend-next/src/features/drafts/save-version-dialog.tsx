@@ -276,8 +276,8 @@ function SaveVersionDialogBody({
 				await clearSaved(project, name, sentRecord);
 				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });
-				onDone();
-				return undefined;
+				saved.current = settled.baseVersion;
+				return settled.baseVersion;
 			}
 			saved.current = written.version_id;
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
