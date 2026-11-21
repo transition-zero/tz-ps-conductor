@@ -123,6 +123,39 @@ test("an edit survives a reload", async () => {
 	});
 });
 
+test("edits made while the stored draft cannot be read keep it once it can", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const stopReads = failIndexedDbReads();
+	const first = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+	stopReads();
+
+	// Act
+	edit("g3", "p_nom", 50);
+	await act(() => draftsSettled());
+
+	// Assert
+	await expectChip("V3 · Draft · 3 changes");
+	first.unmount();
+	forgetLoadedDrafts();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 3 changes");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [
+			update("g1", "p_nom", 10, 20),
+			update("g2", "p_nom", null, 40),
+			update("g3", "p_nom", null, 50),
+		],
+	});
+});
+
 test("Discard empties the draft once confirmed", async () => {
 	// Arrange
 	storeDraft([update("g1", "p_nom", 10, 20)]);
@@ -244,7 +277,37 @@ test("Discard lists a draft's changes and its series", async () => {
 	).toHaveTextContent("p_nom: 10 → 20");
 	expect(
 		within(dialog).getByRole("list", { name: "Series to discard" }),
-	).toHaveTextContent("Generatorsg1p_max_pu");
+	).toHaveTextContent("Generatorg1p_max_pu");
+});
+
+test("Discard shows each value as the grid does, under its type's singular name", async () => {
+	// Arrange
+	storeDraft([
+		update("g1", "marginal_cost", 0.00012, 0.00018),
+		update("g2", "committable", false, true),
+		update("g3", "efficiency_curve", null, { "0": 0.4, "1": 0.5 }),
+		update("g4", "carrier", "", null),
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const rows = within(
+		within(dialog).getByRole("list", { name: "Changes to discard" }),
+	).getAllByRole("listitem");
+	expect(rows.map((row) => row.textContent)).toEqual([
+		"Generatorg1marginal_cost: 0.00012 → 0.00018",
+		"Generatorg2committable: False → True",
+		"Generatorg3efficiency_curve: empty → Curve · 2 points",
+		"Generatorg4carrier: empty → empty",
+	]);
 });
 
 test("a Discard the browser refuses keeps the draft and offers it again", async () => {
@@ -971,6 +1034,32 @@ test("an edit whose read fails after a refused edit over a stored Discard is kep
 	await act(() => draftsSettled());
 	stopReads();
 	stop();
+	await expectChip("V3 · Draft · 2 changes");
+
+	// Act
+	edit("g4", "p_nom", 60);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [
+			update("g2", "p_nom", null, 40),
+			update("g3", "p_nom", null, 50),
+			update("g4", "p_nom", null, 60),
+		],
+	});
+	await expectChip("V3 · Draft · 3 changes");
+});
+
+test("edits whose first read fails after a stored Discard keep the emptied draft", async () => {
+	// Arrange
+	const release = await holdDiscard();
+	edit("g2", "p_nom", 40);
+	edit("g3", "p_nom", 50);
+	const stopReads = failIndexedDbReads();
+	release();
+	await act(() => draftsSettled());
+	stopReads();
 	await expectChip("V3 · Draft · 2 changes");
 
 	// Act

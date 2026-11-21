@@ -362,6 +362,7 @@ msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapsho
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
 #: src/features/components/component-grid.tsx
+#: src/features/drafts/discard-draft-dialog.tsx
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
@@ -650,6 +651,10 @@ msgid "Build your first network"
 msgstr "Build your first network"
 
 #: src/features/networks/utils.ts
+msgid "Bus"
+msgstr "Bus"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "buses"
 msgstr "buses"
@@ -696,6 +701,10 @@ msgstr "Capacity"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgid "Carrier"
+msgstr "Carrier"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1052,6 +1061,10 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
+#: src/features/drafts/draft-header-controls.tsx
+msgid "Ctrl+Z"
+msgstr "Ctrl+Z"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -1385,6 +1398,7 @@ msgid "false"
 msgstr "false"
 
 #: src/features/components/component-grid.tsx
+#: src/features/drafts/discard-draft-dialog.tsx
 msgid "False"
 msgstr "False"
 
@@ -1452,6 +1466,10 @@ msgid "From version"
 msgstr "From version"
 
 #: src/features/networks/utils.ts
+msgid "Generator"
+msgstr "Generator"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "generators"
 msgstr "generators"
@@ -1470,10 +1488,18 @@ msgstr "Generators"
 msgid "Give each option a value."
 msgstr "Give each option a value."
 
+#: src/features/networks/utils.ts
+msgid "Global"
+msgstr "Global"
+
 #: src/features/networks/constraints-card.tsx
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgid "Global constraint"
+msgstr "Global constraint"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1714,6 +1740,14 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/utils.ts
+msgid "Line"
+msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgid "Line type"
+msgstr "Line type"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "line types"
 msgstr "line types"
@@ -1733,6 +1767,10 @@ msgid "Lines"
 msgstr "Lines"
 
 #: src/features/networks/utils.ts
+msgid "Link"
+msgstr "Link"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "links"
 msgstr "links"
@@ -1740,6 +1778,10 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgid "Load"
+msgstr "Load"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
@@ -1995,6 +2037,10 @@ msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
 #: src/features/networks/utils.ts
+msgid "Node"
+msgstr "Node"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "nodes"
 msgstr "nodes"
@@ -2210,6 +2256,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgid "Process"
+msgstr "Process"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2486,6 +2536,10 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/networks/utils.ts
+msgid "Shape"
+msgstr "Shape"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "shapes"
 msgstr "shapes"
@@ -2529,6 +2583,10 @@ msgstr "Show fewer"
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
+
+#: src/features/networks/utils.ts
+msgid "Shunt impedance"
+msgstr "Shunt impedance"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2609,6 +2667,10 @@ msgid "Storage"
 msgstr "Storage"
 
 #: src/features/networks/utils.ts
+msgid "Storage unit"
+msgstr "Storage unit"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "storage units"
 msgstr "storage units"
@@ -2616,6 +2678,10 @@ msgstr "storage units"
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
+
+#: src/features/networks/utils.ts
+msgid "Store"
+msgstr "Store"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2656,6 +2722,14 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
+
+#: src/features/networks/utils.ts
+msgid "Tech"
+msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgid "Tech node"
+msgstr "Tech node"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2855,6 +2929,14 @@ msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
 #: src/features/networks/utils.ts
+msgid "Transformer"
+msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgid "Transformer type"
+msgstr "Transformer type"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "transformer types"
 msgstr "transformer types"
@@ -2877,6 +2959,7 @@ msgid "true"
 msgstr "true"
 
 #: src/features/components/component-grid.tsx
+#: src/features/drafts/discard-draft-dialog.tsx
 msgid "True"
 msgstr "True"
 

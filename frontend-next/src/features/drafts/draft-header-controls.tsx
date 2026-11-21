@@ -55,7 +55,7 @@ export function DraftHeaderControls({
 				</TooltipTrigger>
 				<TooltipContent side="bottom">
 					{t`Undo last edit`}
-					<Kbd>{ON_MAC ? "⌘Z" : "Ctrl+Z"}</Kbd>
+					<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
 				</TooltipContent>
 			</Tooltip>
 		</>
