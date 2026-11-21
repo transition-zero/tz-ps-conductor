@@ -163,48 +163,6 @@ test("a stored record that is not a draft reads as none", async () => {
 	]).toEqual([undefined, undefined, undefined]);
 });
 
-test("a stored update whose pins are not a list of names reads as none", async () => {
-	// Arrange
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
-		baseVersion: "v7",
-		entries: [
-			{
-				op: "update",
-				type: "shapes",
-				name: "S-bus",
-				patch: { idx: "Z1" },
-				before: { idx: "Z1" },
-				pins: "idx",
-			},
-		],
-		series: {},
-	});
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", {
-		baseVersion: "v7",
-		entries: [
-			{
-				op: "update",
-				type: "shapes",
-				name: "S-bus",
-				patch: { idx: "Z1" },
-				before: { idx: "Z1" },
-				pins: [3],
-			},
-		],
-		series: {},
-	});
-
-	// Act
-	await loadDraft("p", "n");
-	await loadDraft("p", "m");
-
-	// Assert
-	expect([readDraftRecord("p", "n"), readDraftRecord("p", "m")]).toEqual([
-		undefined,
-		undefined,
-	]);
-});
-
 test("an edit its replay drops leaves the draft as stored, not as first shown", async () => {
 	// Arrange
 	await loadDraft("p", "n");

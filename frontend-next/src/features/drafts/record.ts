@@ -54,13 +54,7 @@ function isEntry(value: unknown): value is DraftEntry {
 				(value.id === undefined || typeof value.id === "string")
 			);
 		case "update":
-			return (
-				isObject(value.patch) &&
-				isObject(value.before) &&
-				(value.pins === undefined ||
-					(Array.isArray(value.pins) &&
-						value.pins.every((pin) => typeof pin === "string")))
-			);
+			return isObject(value.patch) && isObject(value.before);
 		case "delete":
 			return (
 				typeof value.cascade === "boolean" &&

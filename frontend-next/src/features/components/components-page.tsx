@@ -48,9 +48,9 @@ import {
 	type DraftRow,
 	editField,
 	findCreate,
+	holdTypedFields,
 	nameIn,
 	overlayRows,
-	pinTypedFields,
 	type RenameScope,
 	renameComponent,
 	revertField,
@@ -325,10 +325,6 @@ export function ComponentsPageCard({
 	);
 	const base = current?.version;
 	const typeItems = types.data?.items;
-	// Pins read the last types read, so a read of them again keeps every pin. A rename,
-	// which reads what refers to it by them, waits for them.
-	const [pinTypes, setPinTypes] = useState(typeItems);
-	if (typeItems !== undefined && typeItems !== pinTypes) setPinTypes(typeItems);
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// How often this tab has renamed each created row with no id, so a second rename
@@ -371,23 +367,12 @@ export function ComponentsPageCard({
 			});
 		const typed =
 			description.data === undefined ? [] : typedFields(description.data, type);
-		const pinTokens =
-			pinTypes &&
-			new Map(pinTypes.map((each) => [each.component_type, each.url_token]));
-		const withPins = (
-			record: Draft,
-			next: Draft,
-			row: DraftRow,
-			edited?: string,
-		) => {
-			const held = pinTypedFields(
-				record,
+		const holding = (record: Draft, next: Draft, row: DraftRow) => {
+			const held = holdTypedFields(
 				next,
 				{ type, name: row.key },
 				row.saved,
 				typed,
-				pinTokens,
-				edited,
 			);
 			return sameValue(held, record) ? record : held;
 		};
@@ -428,7 +413,7 @@ export function ComponentsPageCard({
 				try {
 					loaded = await loadRenameScope(
 						queryClient,
-						{ project, name, framework, tokens },
+						{ project, name, framework },
 						componentType,
 						incoming,
 						readDraft(project, name),
@@ -518,18 +503,17 @@ export function ComponentsPageCard({
 					) {
 						return record;
 					}
-					return withPins(
+					return holding(
 						record,
 						editField(record, key, field, value, row.saved),
 						row,
-						field,
 					);
 				}),
 			revert: (row, field) => {
 				const key = { type, name: row.key };
 				if (field !== "name") {
 					write((record) =>
-						withPins(record, revertField(record, key, field), row),
+						holding(record, revertField(record, key, field), row),
 					);
 					return;
 				}
@@ -573,7 +557,6 @@ export function ComponentsPageCard({
 		name,
 		framework,
 		typeItems,
-		pinTypes,
 		incoming,
 		description.data,
 		shownFields,

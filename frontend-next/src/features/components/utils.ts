@@ -684,22 +684,17 @@ export async function loadRenameScope(
 		project,
 		name,
 		framework,
-		tokens,
 	}: {
 		project: string;
 		name: string;
 		framework: string;
-		tokens: ReadonlyMap<string, string>;
 	},
 	componentType: string,
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
 ): Promise<LoadedRenameScope> {
-	const naming =
-		draft === undefined
-			? []
-			: fieldsNaming(draft, key, incoming, componentType);
+	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
 		naming.map(async (each) => {
 			const description = await queryClient.ensureQueryData(
@@ -716,9 +711,7 @@ export async function loadRenameScope(
 		}),
 	);
 	const read =
-		draft === undefined
-			? new Set<string>()
-			: savedNeeded(draft, key, typed, componentType);
+		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
 	const readAt = draft?.baseVersion;
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
@@ -736,12 +729,11 @@ export async function loadRenameScope(
 			componentType,
 			savedOf: (type, component) =>
 				saved.get(JSON.stringify([type, component])),
-			tokens,
 		},
 		covers: (current, renamed) => {
-			const needed = [...savedNeeded(current, renamed, typed, componentType)];
+			const needed = [...savedNeeded(current, renamed, typed)];
 			return (
-				fieldsNaming(current, renamed, incoming, componentType).every((each) =>
+				fieldsNaming(current, renamed, incoming).every((each) =>
 					naming.includes(each),
 				) &&
 				(needed.length === 0 ||

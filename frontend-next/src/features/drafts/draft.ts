@@ -14,10 +14,6 @@ export interface UpdateEntry extends EntryKey {
 	patch: Attributes;
 	// Each patched field's saved value, null where the component left it unset.
 	before: Attributes;
-	// The typed references the draft's renames pinned, which `withTypedPins` takes back
-	// once the server's cascade agrees; any other patched value is the user's. Absent
-	// from a record `frontend/` wrote, which pins nothing.
-	pins?: readonly string[];
 }
 
 export interface CreateEntry extends EntryKey {
@@ -143,15 +139,9 @@ function withField(
 		patch[field] = value;
 		befores[field] = before;
 	}
-	if (Object.keys(patch).length === 0) return undefined;
-	const pins = entry?.pins?.filter((each) => each !== field) ?? [];
-	return {
-		op: "update",
-		...key,
-		patch,
-		before: befores,
-		...(pins.length > 0 && { pins }),
-	};
+	return Object.keys(patch).length === 0
+		? undefined
+		: { op: "update", ...key, patch, before: befores };
 }
 
 // `value` null resets the field to its default. `saved` is the component as the base
@@ -202,14 +192,12 @@ export interface IncomingField {
 }
 
 // What a rename needs to know of the network beyond the draft: the fields that can
-// name a component of the renamed type, that type's `component_type`, each saved
-// component, which tells a `typeFromField` an update does not patch, and the url token
-// of each `component_type`.
+// name a component of the renamed type, that type's `component_type`, and each saved
+// component, which tells a `typeFromField` an update does not patch.
 export interface RenameScope {
 	incoming: readonly IncomingField[];
 	componentType: string;
 	savedOf: (type: string, name: string) => ComponentBody | undefined;
-	tokens: ReadonlyMap<string, string>;
 }
 
 function currentName(entry: DraftEntry): string {
@@ -271,253 +259,65 @@ function rewrite(
 	return rewritten ?? attributes;
 }
 
-// Whether the patch moves `field` onto or off the type `componentType`.
-const retypes = (entry: UpdateEntry, field: string, componentType: string) =>
-	field in entry.patch &&
-	[entry.patch[field], entry.before[field]].some(
-		(value) => typeof value === "string" && sameTypeName(value, componentType),
-	);
+// Whether the patch gives the row a type other than its saved one.
+const retyped = (entry: UpdateEntry, typeFromField: string) =>
+	typeFromField in entry.patch &&
+	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
 
-// Of the component `name` of the type a `typeFromField` value names: the new name the
-// draft gives it if it is saved, and whether the draft creates it.
-interface DraftNames {
-	renamed: (componentType: unknown, name: unknown) => unknown;
-	created: (componentType: unknown, name: unknown) => boolean;
-}
-
-// A create keeps no earlier name, so only the rename that moves it, `createRenamed`,
-// knows one.
-function draftNames(
-	draft: Draft,
-	tokens: ReadonlyMap<string, string>,
-	createRenamed?: { type: string; from: string; to: string },
-): DraftNames {
-	const renames = new Map<string, string>();
-	const creates = new Set<string>();
-	for (const entry of draft.entries) {
-		if (entry.op === "update" && typeof entry.patch.name === "string")
-			renames.set(JSON.stringify([entry.type, entry.name]), entry.patch.name);
-		if (entry.op === "create")
-			creates.add(JSON.stringify([entry.type, entry.name]));
-	}
-	if (createRenamed !== undefined) {
-		const from = JSON.stringify([createRenamed.type, createRenamed.from]);
-		if (!renames.has(from)) renames.set(from, createRenamed.to);
-	}
-	const keyOf = (componentType: unknown, name: unknown) => {
-		if (typeof componentType !== "string") return undefined;
-		for (const [each, token] of tokens) {
-			if (sameTypeName(each, componentType))
-				return JSON.stringify([token, name]);
-		}
-		return undefined;
-	};
-	return {
-		renamed: (componentType, name) => {
-			const key = keyOf(componentType, name);
-			return (key === undefined ? undefined : renames.get(key)) ?? name;
-		},
-		created: (componentType, name) => {
-			const key = keyOf(componentType, name);
-			return key !== undefined && creates.has(key);
-		},
-	};
-}
-
-// The value a typed reference that `entry` leaves to its saved row must be pinned to,
-// or undefined where none is needed. The server follows a rename only where the saved
-// row named the renamed component under its saved type; the draft means the component
-// of the type it gives the row.
-function typedPin(
+// Whether `attribute` is a typed reference of a row the patch retypes. The server's
+// cascade follows the saved type, so the draft holds it, even at its saved text.
+const isHeld = (
 	entry: UpdateEntry,
-	saved: Attributes,
 	attribute: string,
-	typeFromField: string,
-	names: DraftNames,
-): { value: unknown } | undefined {
-	const value = saved[attribute];
-	const savedType = saved[typeFromField];
-	const type =
-		typeFromField in entry.patch ? entry.patch[typeFromField] : savedType;
-	const cascaded = names.renamed(savedType, value);
-	const meant = names.renamed(type, value);
-	return cascaded === meant ? undefined : { value: meant };
-}
-
-// Pins each typed reference of `fields` that `entry` leaves to `saved` where the
-// server's cascade would differ from what the draft means, and takes back each pin
-// once they agree. A value the user set stays, and so does a pin to a create of the
-// type the entry is retyped to, which a rename of that create keeps naming it.
-function withTypedPins(
-	entry: UpdateEntry,
-	saved: Attributes,
 	fields: readonly IncomingField[],
-	names: DraftNames,
-): UpdateEntry | undefined {
-	const patch = { ...entry.patch };
-	const before = { ...entry.before };
-	const pins = (entry.pins ?? []).filter((each) => each in patch);
-	for (const field of fields) {
-		const typeField = field.typeFromField;
-		if (field.type !== entry.type || typeField === null) continue;
-		for (const attribute of Object.keys(saved)) {
-			if (!namesTheType(attribute, field)) continue;
-			const held = pins.indexOf(attribute);
-			if (attribute in patch && held === -1) continue;
-			// Before `typedPin`, which reads only the saved value and so cannot see that
-			// the create was renamed.
-			if (
-				held !== -1 &&
-				typeField in entry.patch &&
-				!sameValue(patch[attribute], saved[attribute]) &&
-				names.created(entry.patch[typeField], patch[attribute])
-			)
-				continue;
-			const pin = typedPin(entry, saved, attribute, typeField, names);
-			if (pin !== undefined) {
-				patch[attribute] = pin.value;
-				before[attribute] = saved[attribute] ?? null;
-				if (held === -1) pins.push(attribute);
-			} else if (held !== -1) {
-				delete patch[attribute];
-				delete before[attribute];
-				pins.splice(held, 1);
-			}
-		}
-	}
-	if (Object.keys(patch).length === 0) return undefined;
-	const { pins: _, ...rest } = entry;
-	const next = { ...rest, patch, before, ...(pins.length > 0 && { pins }) };
-	return sameValue(next, entry) ? entry : next;
-}
-
-// Each pin `prior` held that the change took out of the patch goes back as it was, for
-// `withTypedPins` to keep or let go: a pin is the draft's, which no Revert takes back.
-// `edited`, the field the user set, stays as they set it.
-function keptPins(
-	prior: DraftEntry | undefined,
-	entry: DraftEntry | undefined,
-	edited: string | undefined,
-): DraftEntry | undefined {
-	if (prior?.op !== "update" || prior.pins === undefined) return entry;
-	if (entry !== undefined && entry.op !== "update") return entry;
-	const patch = { ...entry?.patch };
-	const before = { ...entry?.before };
-	const pins = [...(entry?.pins ?? [])];
-	for (const attribute of prior.pins) {
-		if (attribute in patch || attribute === edited) continue;
-		patch[attribute] = prior.patch[attribute];
-		before[attribute] = prior.before[attribute];
-		pins.push(attribute);
-	}
-	return pins.length === (entry?.pins?.length ?? 0)
-		? entry
-		: { ...prior, patch, before, pins };
-}
-
-// Takes out each pin of `entry` whose type field the change moved to another type, for
-// `withTypedPins` to pin again for that type.
-function withoutRetypedPins(
-	prior: DraftEntry | undefined,
-	entry: UpdateEntry,
-	saved: Attributes,
-	fields: readonly IncomingField[],
-): UpdateEntry {
-	const typeOf = (each: DraftEntry | undefined, field: string) =>
-		each?.op === "update" && field in each.patch
-			? each.patch[field]
-			: saved[field];
-	const retyped = (entry.pins ?? []).filter((attribute) =>
-		fields.some(
-			(field) =>
-				field.type === entry.type &&
-				field.typeFromField !== null &&
-				namesTheType(attribute, field) &&
-				!sameType(
-					typeOf(prior, field.typeFromField),
-					typeOf(entry, field.typeFromField),
-				),
-		),
+) =>
+	fields.some(
+		(field) =>
+			field.type === entry.type &&
+			field.typeFromField !== null &&
+			namesTheType(attribute, field) &&
+			retyped(entry, field.typeFromField),
 	);
-	if (retyped.length === 0) return entry;
-	const patch = { ...entry.patch };
-	const before = { ...entry.before };
-	for (const attribute of retyped) {
-		delete patch[attribute];
-		delete before[attribute];
-	}
-	const pins = (entry.pins ?? []).filter((each) => !retyped.includes(each));
-	const { pins: _, ...rest } = entry;
-	return { ...rest, patch, before, ...(pins.length > 0 && { pins }) };
-}
 
-// A typed reference the user set to its saved value, on a row retyped away from its saved
-// type, names a component of the new type: it stays in the patch, theirs, for a rename of
-// that component to follow.
-function keptTypedEdit(
-	entry: DraftEntry | undefined,
-	saved: ComponentBody | undefined,
-	fields: readonly IncomingField[],
-	edited: string | undefined,
-): DraftEntry | undefined {
-	if (
-		entry?.op !== "update" ||
-		saved === undefined ||
-		edited === undefined ||
-		edited in entry.patch ||
-		saved[edited] === undefined ||
-		saved[edited] === null ||
-		!fields.some(
-			(field) =>
-				field.type === entry.type &&
-				field.typeFromField !== null &&
-				namesTheType(edited, field) &&
-				field.typeFromField in entry.patch &&
-				!sameType(entry.patch[field.typeFromField], saved[field.typeFromField]),
-		)
-	)
-		return entry;
-	const pins = (entry.pins ?? []).filter((each) => each !== edited);
-	const { pins: _, ...rest } = entry;
-	return {
-		...rest,
-		patch: { ...entry.patch, [edited]: saved[edited] },
-		before: { ...entry.before, [edited]: saved[edited] },
-		...(pins.length > 0 && { pins }),
-	};
-}
-
-// The draft after an edit or a field's Revert of `key`, whose saved row is `saved`, with
-// its typed references pinned as the draft's renames need. `tokens` is undefined while
-// the framework's types are read; `prior` is the draft before the change; `edited` is
-// the field an edit set, undefined for a Revert.
-export function pinTypedFields(
-	prior: Draft,
+// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
+// that `saved` sets is held while the row is retyped, and one at its saved text is let
+// go once it is not.
+export function holdTypedFields(
 	draft: Draft,
 	key: EntryKey,
 	saved: ComponentBody | undefined,
 	fields: readonly IncomingField[],
-	tokens: ReadonlyMap<string, string> | undefined,
-	edited?: string,
 ): Draft {
-	const before = findEntry(prior, key);
-	const entry = keptTypedEdit(
-		keptPins(before, findEntry(draft, key), edited),
-		saved,
-		fields,
-		edited,
-	);
-	if (tokens === undefined || entry?.op !== "update" || saved === undefined)
-		return replaceEntry(draft, key, entry);
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || saved === undefined) return draft;
+	const patch = { ...entry.patch };
+	const before = { ...entry.before };
+	const attributes = new Set([...Object.keys(saved), ...Object.keys(patch)]);
+	for (const attribute of attributes) {
+		const typed = fields.some(
+			(field) =>
+				field.type === entry.type &&
+				field.typeFromField !== null &&
+				namesTheType(attribute, field),
+		);
+		if (!typed) continue;
+		const value = saved[attribute];
+		if (isHeld(entry, attribute, fields)) {
+			if (attribute in patch || value === undefined || value === null) continue;
+			patch[attribute] = value;
+			before[attribute] = value;
+		} else if (
+			attribute in patch &&
+			sameValue(patch[attribute], before[attribute])
+		) {
+			delete patch[attribute];
+			delete before[attribute];
+		}
+	}
 	return replaceEntry(
 		draft,
 		key,
-		withTypedPins(
-			withoutRetypedPins(before, entry, saved, fields),
-			saved,
-			fields,
-			draftNames(draft, tokens),
-		),
+		Object.keys(patch).length === 0 ? undefined : { ...entry, patch, before },
 	);
 }
 
@@ -551,26 +351,11 @@ function rewriteReferences(
 	if (from === to) {
 		return draft;
 	}
-	// A reference the rename brings back to its saved value leaves the patch only where
-	// that value named this component: the rename gives back its saved name, and a typed
-	// field's saved type is its type. Otherwise a Revert of the name could not find it.
+	// A reference the rename brings back to its saved value leaves the patch, but for a
+	// typed reference a retyped row holds. Otherwise a Revert of the name could not find it.
 	const restoring = to === renamed.name;
 	const namesAsSaved = (entry: UpdateEntry) => (attribute: string) =>
-		restoring &&
-		scope.incoming.every((field) => {
-			if (
-				field.type !== entry.type ||
-				field.typeFromField === null ||
-				!(field.typeFromField in entry.patch) ||
-				!namesTheType(attribute, field)
-			)
-				return true;
-			const savedType = entry.before[field.typeFromField];
-			return (
-				typeof savedType === "string" &&
-				sameTypeName(savedType, scope.componentType)
-			);
-		});
+		restoring && !isHeld(entry, attribute, scope.incoming);
 	return {
 		...draft,
 		entries: draft.entries.flatMap((entry) => {
@@ -618,84 +403,27 @@ export function renameComponent(
 	}
 	const from = entry === undefined ? key.name : currentName(entry);
 	const rewritten = rewriteReferences(draft, key, from, newName, scope);
-	const named =
-		entry?.op === "create"
-			? replaceEntry(rewritten, key, { ...entry, name: newName })
-			: replaceEntry(
-					rewritten,
-					key,
-					withField(entry, key, "name", newName, saved),
-				);
-	return named === draft
-		? draft
-		: pinTypedReferences(
-				named,
-				scope,
-				entry?.op === "create"
-					? { type: key.type, from, to: newName }
-					: undefined,
+	return entry?.op === "create"
+		? replaceEntry(rewritten, key, { ...entry, name: newName })
+		: replaceEntry(
+				rewritten,
+				key,
+				withField(entry, key, "name", newName, saved),
 			);
 }
 
-function pinTypedReferences(
-	draft: Draft,
-	scope: RenameScope,
-	createRenamed?: { type: string; from: string; to: string },
-): Draft {
-	const typed = scope.incoming.filter((field) => field.typeFromField !== null);
-	if (typed.length === 0) return draft;
-	const names = draftNames(draft, scope.tokens, createRenamed);
-	let changed = false;
-	const entries = draft.entries.flatMap((entry) => {
-		const saved =
-			entry.op === "update" ? scope.savedOf(entry.type, entry.name) : undefined;
-		if (entry.op !== "update" || saved === undefined) return [entry];
-		const next = withTypedPins(entry, saved, typed, names);
-		changed ||= next !== entry;
-		return next === undefined ? [] : [next];
-	});
-	return changed ? { ...draft, entries } : draft;
-}
-
-// Whether an update may move a reference in `field`, which its patch leaves to the
-// saved row or pins, onto or off `componentType` by patching only the field that holds
-// its type: a field not yet read is typed by any patched field but its own.
-function mayRetarget(
-	entry: UpdateEntry,
-	field: IncomingField,
-	componentType: string,
-): boolean {
-	if (
-		field.pattern === null &&
-		field.field in entry.patch &&
-		!entry.pins?.includes(field.field)
-	)
-		return false;
-	return field.typeFromField === null
-		? Object.keys(entry.patch).some(
-				(attribute) =>
-					!namesTheType(attribute, field) &&
-					retypes(entry, attribute, componentType),
-			)
-		: retypes(entry, field.typeFromField, componentType);
-}
-
 // The fields of `incoming` in which another entry of the draft names the component `key`
-// is renamed from, or may come to name it or stop naming it with a change of type: the
-// only ones a rename of it can rewrite.
+// is renamed from: the only ones a rename of it can rewrite.
 export function fieldsNaming(
 	draft: Draft,
 	key: EntryKey,
 	incoming: readonly IncomingField[],
-	componentType: string,
 ): IncomingField[] {
 	const entry = findEntry(draft, key);
 	const from = entry === undefined ? key.name : currentName(entry);
 	return incoming.filter((field) =>
 		draft.entries.some((each) => {
 			if (each.type !== field.type || sameKey(each, key)) return false;
-			if (each.op === "update" && mayRetarget(each, field, componentType))
-				return true;
 			const attributes =
 				each.op === "create"
 					? each.body
@@ -712,12 +440,11 @@ export function fieldsNaming(
 
 // The types whose saved components a rename of `key` must read: those of a drafted
 // update whose patch names the renamed component in a `typeFromField` field, but not
-// the type that field names, or changes only that type, onto or off the renamed one.
+// the type that field names.
 export function savedNeeded(
 	draft: Draft,
 	key: EntryKey,
 	incoming: readonly IncomingField[],
-	componentType: string,
 ): Set<string> {
 	const entry = findEntry(draft, key);
 	const from = entry === undefined ? key.name : currentName(entry);
@@ -728,12 +455,11 @@ export function savedNeeded(
 			(field) =>
 				field.type === each.type &&
 				field.typeFromField !== null &&
-				(mayRetarget(each, field, componentType) ||
-					(!(field.typeFromField in each.patch) &&
-						Object.entries(each.patch).some(
-							([attribute, value]) =>
-								value === from && namesTheType(attribute, field),
-						))),
+				!(field.typeFromField in each.patch) &&
+				Object.entries(each.patch).some(
+					([attribute, value]) =>
+						value === from && namesTheType(attribute, field),
+				),
 		);
 		if (names) needed.add(each.type);
 	}
