@@ -6,9 +6,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb } from "@/test/indexed-db";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -19,30 +20,43 @@ import {
 const KEY = draftKey("gb", "zonal");
 
 const FIELDS: FieldDescription[] = [
-	field("bus", { value_type: "string", required: true, rank: 1 }),
+	{
+		...field("bus", { value_type: "string", required: true, rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: ["Bus"],
+			type_from_field: null,
+			component_type: null,
+			strength: null,
+			also_catalogue: false,
+		},
+	},
 	field("carrier", { value_type: "string", rank: 2 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
-	field("p_nom_extendable", {
-		group: "capacity",
-		value_type: "bool",
-		default: false,
-		rank: 4,
-	}),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 ];
 
-const GENERATORS = [
-	{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 1600 },
-	{
-		component_type: "Generator",
-		name: "Z2 wind",
-		bus: "Z2",
-		carrier: "wind",
-		p_nom: 900,
-		p_nom_extendable: true,
-	},
-	{ component_type: "Generator", name: "Z3 solar", bus: "Z3", p_nom: 300 },
-] as ComponentBody[];
+const Z1_GAS = {
+	component_type: "Generator",
+	name: "Z1 gas",
+	bus: "Z1",
+	p_nom: 1600,
+} as ComponentBody;
+const Z2_WIND = {
+	component_type: "Generator",
+	name: "Z2 wind",
+	bus: "Z2",
+	carrier: "wind",
+	p_nom: 900,
+} as ComponentBody;
+const Z3_SOLAR = {
+	component_type: "Generator",
+	name: "Z3 solar",
+	bus: "Z3",
+	p_nom: 300,
+} as ComponentBody;
+
+const GENERATORS = [Z1_GAS, Z2_WIND, Z3_SOLAR];
 
 beforeEach(() => {
 	localStorage.clear();
@@ -82,6 +96,103 @@ const update = (name: string, patch: object, before: object) => ({
 	patch,
 	before,
 });
+
+async function editCell(
+	user: ReturnType<typeof userEvent.setup>,
+	row: string,
+	column: string,
+	label: string,
+	text: string,
+) {
+	await user.dblClick(cell(row, column));
+	const input = await screen.findByRole("textbox", { name: label });
+	await user.clear(input);
+	await user.type(input, `${text}{Enter}`);
+}
+
+function deleted(name: string) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name,
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+}
+
+function withRows(rows: ComponentBody[]) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: rows },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+function withTicks() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 4,
+				}),
+			],
+		},
+		rows: {
+			generators: [Z1_GAS, { ...Z2_WIND, p_nom_extendable: true }, Z3_SOLAR],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+const CURVE = { "0.5": 400, "1": 900 };
+
+const header = (column: string) =>
+	screen.getByTestId(gridTestId.headerCell(column));
+
+// jsdom resolves neither var() nor color-mix(), so a header is lit when a rule that
+// gives it the accent's colour matches it.
+function lit(column: string) {
+	const element = header(column);
+	return [...document.styleSheets].some((sheet) =>
+		[...sheet.cssRules].some(
+			(rule) =>
+				rule instanceof CSSStyleRule &&
+				rule.style.getPropertyValue("color") === "var(--brand)" &&
+				element.matches(rule.selectorText),
+		),
+	);
+}
+
+const inRange = (row: string, column: string) =>
+	cell(row, column).classList.contains("data-grid-range");
+
+async function shiftClick(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.keyboard("{Shift>}");
+	await user.click(target);
+	await user.keyboard("{/Shift}");
+}
+
+async function copied() {
+	let text = "";
+	await waitFor(async () => {
+		text = await navigator.clipboard.readText();
+		expect(text).not.toBe("");
+	});
+	return text;
+}
 
 test("Delete clears a range into the draft, and one Undo takes the whole clear back", async () => {
 	// Arrange
@@ -156,7 +267,7 @@ test("a range write skips a series cell, and says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("1 cell not written")).toBeVisible();
-	expect(screen.getByText("P max pu is a series")).toBeVisible();
+	expect(screen.getByText("p_max_pu is a series")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });
@@ -172,7 +283,7 @@ test("Delete leaves a required cell as it was", async () => {
 
 	// Assert
 	expect(await screen.findByText("1 cell not written")).toBeVisible();
-	expect(screen.getByText("Bus is required")).toBeVisible();
+	expect(screen.getByText("bus is required")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z1");
 });
@@ -212,7 +323,7 @@ test("Copy with headers puts the column names above the cells", async () => {
 	);
 });
 
-test("Escape ends the range, and Delete then clears only the focused cell", async () => {
+test("Escape ends the range, and Delete then clears only the focused cell, its moving corner", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -225,7 +336,7 @@ test("Escape ends the range, and Delete then clears only the focused cell", asyn
 
 	// Assert
 	expect(await stored()).toMatchObject({
-		entries: [update("Z1 gas", { p_nom: null }, { p_nom: 1600 })],
+		entries: [update("Z2 wind", { p_nom: null }, { p_nom: 900 })],
 	});
 });
 
@@ -255,6 +366,671 @@ test("an earlier version clears nothing", async () => {
 	// Assert
 	expect(await stored()).toBeUndefined();
 	expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900");
+});
+
+test("Shift+click after an arrow key extends the range from the focused cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{ArrowDown}");
+	await shiftClick(user, cell("Z3 solar", "p_nom"));
+
+	// Act
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await copied()).toBe("Z2\twind\t900\nZ3\t\t300");
+});
+
+test("dragging across cells selects the rectangle between them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.pointer([
+		{ keys: "[MouseLeft>]", target: cell("Z1 gas", "carrier") },
+		{ target: cell("Z2 wind", "carrier") },
+		{ target: cell("Z2 wind", "p_nom") },
+		{ keys: "[/MouseLeft]" },
+	]);
+
+	// Act
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await copied()).toBe("\t1600\nwind\t900");
+});
+
+test("Ctrl+A then Ctrl+C copies the whole table", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await copied()).toBe(
+		[
+			"Z1 gas\tZ1\t\t1600\t",
+			"Z2 wind\tZ2\twind\t900\tseries · 24",
+			"Z3 solar\tZ3\t\t300\t",
+		].join("\n"),
+	);
+});
+
+test("Select All copies every row of a long table", async () => {
+	// Arrange
+	const many = Array.from({ length: 60 }, (_, index) => ({
+		component_type: "Generator",
+		name: `G${index}`,
+		bus: "Z1",
+		p_nom: index,
+	})) as ComponentBody[];
+	withRows(many);
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("G0", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("G0", "p_nom"));
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await copied()).toBe(
+		many.map(({ name, p_nom }) => `${name}\tZ1\t\t${p_nom}\t`).join("\n"),
+	);
+});
+
+test("Backspace clears the range into the draft", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Backspace}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+			update("Z2 wind", { p_nom: null }, { p_nom: 900 }),
+		],
+	});
+});
+
+test("the toast's Undo takes back a fill that left the draft empty", async () => {
+	// Arrange
+	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 900 }]);
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z3 solar", "p_nom", "P nom", "500");
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	expect(await stored()).toBeUndefined();
+
+	// Act
+	await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z3 solar", { p_nom: 500 }, { p_nom: 900 })],
+	});
+});
+
+test("the fill's toast stays closed once a later edit has come and gone", async () => {
+	// Arrange
+	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 900 }]);
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z3 solar", "p_nom", "P nom", "500");
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
+	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
+	await user.click(
+		within(cell("Z1 gas", "carrier")).getByRole("button", {
+			name: "Revert Carrier",
+		}),
+	);
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("button", { name: "Undo" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(cell("Z3 solar", "p_nom")).toHaveTextContent("900");
+});
+
+test("a fill that changes no cell says nothing, and Undo still reaches the edit before it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z2 wind", "p_nom", "P nom", "1600");
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/^Filled/)).not.toBeInTheDocument();
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900"),
+	);
+});
+
+test("Fill down writes a required reference", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { bus: "Z1" }, { bus: "Z2" })],
+	});
+});
+
+test("Fill down from a deleted row writes nothing, and says so", async () => {
+	// Arrange
+	deleted("Z2 wind");
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.getByText("Deleted")).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [{ op: "delete", name: "Z2 wind" }],
+	});
+	expect(cell("Z3 solar", "p_nom")).toHaveTextContent("300");
+});
+
+test("Fill down from a series cell writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.getByText("p_max_pu is a series")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Fill down from a curve writes nothing, and says so", async () => {
+	// Arrange
+	withRows([Z1_GAS, { ...Z2_WIND, p_nom: CURVE }, Z3_SOLAR]);
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.getByText("p_nom is a curve")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a clear skips a curve, and says so", async () => {
+	// Arrange
+	withRows([Z1_GAS, { ...Z2_WIND, p_nom: CURVE }, Z3_SOLAR]);
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.getByText("p_nom is a curve")).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+			update("Z3 solar", { p_nom: null }, { p_nom: 300 }),
+		],
+	});
+});
+
+test("a clear across a deleted row lists it once", async () => {
+	// Arrange
+	deleted("Z2 wind");
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("2 cells not written")).toBeVisible();
+	expect(screen.getAllByText("Deleted")).toHaveLength(1);
+});
+
+test("a sort ends the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	await user.click(within(header("carrier")).getByText("carrier"));
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(false));
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
+});
+
+test("a filter ends the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	await user.type(screen.getByRole("searchbox", { name: "Filter rows" }), "Z");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(false));
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
+});
+
+test("the range's column headers are lit, unless it spans every column", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(lit("carrier")).toBe(true));
+	expect(lit("p_nom")).toBe(true);
+	expect(lit("bus")).toBe(false);
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(lit("carrier")).toBe(false));
+	expect(lit("p_nom")).toBe(false);
+});
+
+test("Shift+Arrow moves focus to the range's moving corner, which carries the ring", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom")).toHaveClass("data-grid-range-end"),
+	);
+	expect(cell("Z2 wind", "p_nom")).toHaveFocus();
+	expect(cell("Z1 gas", "carrier")).not.toHaveClass("data-grid-range-end");
+});
+
+test("opening an earlier version closes the fill's toast, and leaves the draft as it was", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("button", { name: "Undo" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("after a drag, focus is on the range's moving corner, so Escape then Delete clears only it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.pointer([
+		{ keys: "[MouseLeft>]", target: cell("Z1 gas", "carrier") },
+		{ target: cell("Z2 wind", "carrier") },
+		{ target: cell("Z2 wind", "p_nom") },
+		{ keys: "[/MouseLeft]" },
+	]);
+	await user.keyboard("{Escape}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: null }, { p_nom: 900 })],
+	});
+});
+
+test("Fill down copies the saved value exactly, trailing space and all", async () => {
+	// Arrange
+	withRows([{ ...Z1_GAS, carrier: "offshore " }, Z2_WIND, Z3_SOLAR]);
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { carrier: "offshore " }, { carrier: "wind" })],
+	});
+});
+
+test("one selected cell carries the range's wash, edges and ring, and lights its header", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+
+	// Act
+	await user.click(cell("Z2 wind", "carrier"));
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "carrier")).toBe(true));
+	expect(cell("Z2 wind", "carrier")).toHaveClass(
+		"data-grid-range-top",
+		"data-grid-range-bottom",
+		"data-grid-range-left",
+		"data-grid-range-right",
+		"data-grid-range-end",
+	);
+	await waitFor(() => expect(lit("carrier")).toBe(true));
+	expect(lit("p_nom")).toBe(false);
+});
+
+test("a range across every column but the name lights no header", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+
+	// Act
+	await user.pointer([
+		{ keys: "[MouseLeft>]", target: cell("Z1 gas", "bus") },
+		{ target: cell("Z2 wind", "p_nom") },
+		{ target: cell("Z2 wind", "p_max_pu") },
+		{ keys: "[/MouseLeft]" },
+	]);
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_max_pu")).toBe(true));
+	expect(inRange("Z1 gas", "name")).toBe(false);
+	await act(async () => {});
+	expect(lit("bus")).toBe(false);
+	expect(lit("p_max_pu")).toBe(false);
+});
+
+test("a clear over a row the draft already changes keeps one entry per row", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z2 wind", "carrier", "Carrier", "solar");
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z2 wind",
+				{ carrier: "solar", p_nom: null },
+				{ carrier: "wind", p_nom: 900 },
+			),
+			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+		],
+	});
+});
+
+test("Shift+click on a cell's switch extends the range and leaves the switch as it was", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("committable", {
+					group: "operation",
+					value_type: "bool",
+					rank: 4,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	const toggle = within(cell("Z2 wind", "committable")).getByRole("switch", {
+		name: "Committable of Z2 wind",
+	});
+
+	// Act
+	await shiftClick(user, toggle);
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(toggle).not.toBeChecked();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Shift+click on a cell's Revert extends the range and keeps the edit", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z2 wind", "carrier", "Carrier", "solar");
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await shiftClick(
+		user,
+		within(cell("Z2 wind", "carrier")).getByRole("button", {
+			name: "Revert Carrier",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "carrier")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { carrier: "solar" }, { carrier: "wind" })],
+	});
+});
+
+test("Undo clicked while the fill's toast closes on an earlier version changes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	const undo = await screen.findByRole("button", { name: "Undo" });
+	// jsdom runs no animation, so a closing toast would leave at once; this holds it
+	// in its exit transition, as a browser does.
+	const closing = screen.getByRole("dialog", { name: "Filled 1 cell" });
+	Object.defineProperty(closing, "getAnimations", {
+		value: () => [{ finished: new Promise(() => {}) }],
+	});
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
+	);
+	expect(closing).toBeInTheDocument();
+	expect(closing).toHaveAttribute("data-ending-style");
+
+	// Act
+	fireEvent.click(undo);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("a later edit closes the fill's toast", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
+	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Filled 1 cell")).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Undo" }),
+	).not.toBeInTheDocument();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 }),
+			update("Z1 gas", { carrier: "coal" }, { carrier: null }),
+		],
+	});
+});
+
+test("a fill that writes some cells and skips others says both in one warning, with its Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", { name: "Filled 1 cell" });
+	expect(screen.getAllByRole("dialog")).toEqual([shown]);
+	expect(shown).toHaveAttribute("data-type", "warning");
+	expect(within(shown).getByText("1 cell not written")).toBeVisible();
+	expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
+	expect(within(shown).getByRole("button", { name: "Undo" })).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("the list of cells not written sits in no paragraph", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	const list = await screen.findByRole("list", { name: "Not written" });
+	expect(list.closest("p")).toBeNull();
+});
+
+test("hiding the anchor's column ends the range, so Shift+click starts afresh", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await user.click(columns.getByRole("checkbox", { name: "Show Carrier" }));
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas", "carrier")),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await shiftClick(user, cell("Z2 wind", "p_nom"));
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
+	expect(inRange("Z1 gas", "bus")).toBe(false);
 });
 
 async function rightClick(row: string, column: string) {
@@ -312,6 +1088,7 @@ test("one value pasted on a range fills it, and one Undo takes the paste back", 
 
 test("the range's menu offers its actions in order", async () => {
 	// Arrange
+	withTicks();
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom"));
@@ -426,6 +1203,7 @@ test("Set selected cells… writes one value into every cell of the range", asyn
 
 test("Space on a true/false range ticks every cell, and Untick clears them", async () => {
 	// Arrange
+	withTicks();
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom_extendable"));
@@ -497,4 +1275,64 @@ test("an earlier version's menu only copies", async () => {
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
 		["CopyCtrl+C"],
 	);
+});
+
+test("a paste that changes no cell says nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await user.paste("1600");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/^Pasted/)).not.toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a paste that writes some cells and skips others says both in one warning, with its Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+
+	// Act
+	await user.paste("5\t6");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "Pasted into 1 cell",
+	});
+	expect(screen.getAllByRole("dialog")).toEqual([shown]);
+	expect(shown).toHaveAttribute("data-type", "warning");
+	expect(within(shown).getByText("1 cell not written")).toBeVisible();
+	expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
+
+	// Act
+	await user.click(within(shown).getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("a later edit closes the paste's toast", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.paste("5");
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
+	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument(),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 5, carrier: "coal" }, { p_nom: 1600 })],
+	});
 });

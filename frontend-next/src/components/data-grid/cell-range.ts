@@ -15,6 +15,15 @@ interface Range {
 	focus: Corner;
 }
 
+// Rows by position among those shown, `top` to `bottom` inclusive; `end` is the
+// corner that moves.
+export interface Rectangle {
+	top: number;
+	bottom: number;
+	colIds: string[];
+	end: CellCoord;
+}
+
 export interface ShownRows {
 	idAt: (rowIndex: number) => string | undefined;
 	// The row's position among the rows shown; undefined once it is not shown.
@@ -67,7 +76,7 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			: { anchor, focus };
 	}
 
-	function rectangle() {
+	function rectangle(): Rectangle | undefined {
 		const shown = current();
 		if (shown === undefined) {
 			return undefined;
@@ -78,14 +87,15 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 		if (anchor === -1 || focus === -1) {
 			return undefined;
 		}
-		const top = Math.min(shown.anchor.rowIndex, shown.focus.rowIndex);
-		const bottom = Math.max(shown.anchor.rowIndex, shown.focus.rowIndex);
+		const colIds = ids.slice(
+			Math.min(anchor, focus),
+			Math.max(anchor, focus) + 1,
+		);
 		return {
-			rowIndices: Array.from(
-				{ length: bottom - top + 1 },
-				(_, index) => top + index,
-			),
-			colIds: ids.slice(Math.min(anchor, focus), Math.max(anchor, focus) + 1),
+			top: Math.min(shown.anchor.rowIndex, shown.focus.rowIndex),
+			bottom: Math.max(shown.anchor.rowIndex, shown.focus.rowIndex),
+			colIds,
+			end: shown.focus,
 		};
 	}
 
@@ -112,8 +122,8 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			range = { anchor: range.anchor, focus: end };
 			return true;
 		},
-		// Whether a range is held whose rows are no longer all shown.
-		lost: () => range !== undefined && current() === undefined,
+		// Whether a range is held whose corners' rows or columns are no longer shown.
+		lost: () => range !== undefined && rectangle() === undefined,
 		clear(): boolean {
 			const had = range !== undefined;
 			range = undefined;

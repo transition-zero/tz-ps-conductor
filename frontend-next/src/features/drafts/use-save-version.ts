@@ -24,6 +24,11 @@ export const useSaveVersion = create<{
 		name: string,
 		field?: string,
 	) => void;
+	clearRefusals: (
+		key: string,
+		type: string,
+		cells: readonly { name: string; field: string }[],
+	) => void;
 	goTo: (target: CellTarget) => void;
 }>((set) => ({
 	network: null,
@@ -45,6 +50,26 @@ export const useSaveVersion = create<{
 							refusal.entry.type !== type ||
 							refusal.entry.name !== name ||
 							(field !== undefined && (refusal.field ?? "name") !== field),
+					),
+				},
+			};
+		}),
+	clearRefusals: (key, type, cells) =>
+		set(({ refused }) => {
+			const held = refused[key];
+			if (held === undefined || cells.length === 0) return {};
+			const fields = new Map<string, Set<string>>();
+			for (const { name, field } of cells) {
+				fields.set(name, (fields.get(name) ?? new Set()).add(field));
+			}
+			return {
+				refused: {
+					...refused,
+					[key]: held.filter(
+						(refusal) =>
+							refusal.entry.type !== type ||
+							fields.get(refusal.entry.name)?.has(refusal.field ?? "name") !==
+								true,
 					),
 				},
 			};

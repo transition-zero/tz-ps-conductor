@@ -2,6 +2,13 @@ import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
 import type { DraftRow } from "@/features/drafts/draft";
 
+// Takes back one write while it is still the last. `onStale` calls its listener once
+// it no longer is, and answers the unsubscribe.
+export interface WriteUndo {
+	undo: () => void;
+	onStale: (listener: () => void) => () => void;
+}
+
 // What an editor in the grid writes through. Each write goes to the draft by the
 // row's key and the field, never as the row body the grid shows, which holds outputs.
 export interface EditScope {
@@ -12,11 +19,11 @@ export interface EditScope {
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	revert: (row: DraftRow, field: string) => void;
-	// Every write as one draft change, which one Undo takes back. Answers an undo that
-	// takes back this change only while it is still the last.
+	// Every write as one draft change, which one Undo takes back. Answers none when
+	// the draft did not change.
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
-	) => () => void;
+	) => WriteUndo | undefined;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

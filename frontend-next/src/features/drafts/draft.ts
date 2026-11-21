@@ -99,29 +99,58 @@ function replaceEntry(
 	return { ...draft, entries };
 }
 
-function withField(
+function withFields(
+	entry: UpdateEntry | undefined,
+	key: EntryKey,
+	values: ReadonlyMap<string, unknown>,
+	saved: ComponentBody | undefined,
+): UpdateEntry | undefined {
+	const patch = { ...entry?.patch };
+	const befores = { ...entry?.before };
+	for (const [field, value] of values) {
+		const before = field in befores ? befores[field] : (saved?.[field] ?? null);
+		if (sameValue(value, before)) {
+			delete patch[field];
+			delete befores[field];
+		} else {
+			patch[field] = value;
+			befores[field] = before;
+		}
+	}
+	return Object.keys(patch).length === 0
+		? undefined
+		: { op: "update", ...key, patch, before: befores };
+}
+
+const withField = (
 	entry: UpdateEntry | undefined,
 	key: EntryKey,
 	field: string,
 	value: unknown,
 	saved: ComponentBody | undefined,
-): UpdateEntry | undefined {
-	const before =
-		entry !== undefined && field in entry.before
-			? entry.before[field]
-			: (saved?.[field] ?? null);
-	const patch = { ...entry?.patch };
-	const befores = { ...entry?.before };
-	if (sameValue(value, before)) {
-		delete patch[field];
-		delete befores[field];
-	} else {
-		patch[field] = value;
-		befores[field] = before;
+) => withFields(entry, key, new Map([[field, value]]), saved);
+
+function edited(
+	entry: DraftEntry | undefined,
+	key: EntryKey,
+	values: ReadonlyMap<string, unknown>,
+	saved: ComponentBody | undefined,
+): DraftEntry | undefined {
+	if (entry?.op === "delete") {
+		return entry;
 	}
-	return Object.keys(patch).length === 0
-		? undefined
-		: { op: "update", ...key, patch, before: befores };
+	if (entry?.op === "create") {
+		const body = { ...entry.body };
+		for (const [field, value] of values) {
+			if (value === null) {
+				delete body[field];
+			} else {
+				body[field] = value;
+			}
+		}
+		return { ...entry, body };
+	}
+	return withFields(entry, key, values, saved);
 }
 
 // `value` null resets the field to its default. `saved` is the component as the base
@@ -137,16 +166,56 @@ export function editField(
 	if (entry?.op === "delete") {
 		return draft;
 	}
-	if (entry?.op === "create") {
-		const body = { ...entry.body };
-		if (value === null) {
-			delete body[field];
-		} else {
-			body[field] = value;
-		}
-		return replaceEntry(draft, key, { ...entry, body });
+	return replaceEntry(
+		draft,
+		key,
+		edited(entry, key, new Map([[field, value]]), saved),
+	);
+}
+
+export interface FieldEdit {
+	name: string;
+	field: string;
+	value: unknown;
+	saved: ComponentBody | undefined;
+}
+
+// As `editField` for each edit in turn, in one pass over the draft's entries.
+export function editFields(
+	draft: Draft,
+	type: string,
+	edits: readonly FieldEdit[],
+): Draft {
+	const byName = new Map<
+		string,
+		{ saved: ComponentBody | undefined; values: Map<string, unknown> }
+	>();
+	for (const { name, field, value, saved } of edits) {
+		const held = byName.get(name) ?? { saved, values: new Map() };
+		held.values.set(field, value);
+		byName.set(name, held);
 	}
-	return replaceEntry(draft, key, withField(entry, key, field, value, saved));
+	const entries: DraftEntry[] = [];
+	for (const entry of draft.entries) {
+		const held = entry.type === type ? byName.get(entry.name) : undefined;
+		if (held === undefined) {
+			entries.push(entry);
+			continue;
+		}
+		byName.delete(entry.name);
+		const next = edited(
+			entry,
+			{ type, name: entry.name },
+			held.values,
+			held.saved,
+		);
+		if (next !== undefined) entries.push(next);
+	}
+	for (const [name, { saved, values }] of byName) {
+		const next = edited(undefined, { type, name }, values, saved);
+		if (next !== undefined) entries.push(next);
+	}
+	return { ...draft, entries };
 }
 
 // `key` is the entry key's name; `saved` is the component as the base version holds

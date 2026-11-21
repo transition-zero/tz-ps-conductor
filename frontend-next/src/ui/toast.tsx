@@ -171,7 +171,12 @@ function ToastList() {
 				<ToastIcon type={toastItem.type} />
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<ToastTitle />
-					<ToastDescription />
+					{/* A paragraph cannot hold markup such as a list. */}
+					<ToastDescription
+						render={
+							typeof toastItem.description === "string" ? undefined : <div />
+						}
+					/>
 				</div>
 				<ToastAction />
 				<ToastClose />

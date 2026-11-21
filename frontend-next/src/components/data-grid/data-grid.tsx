@@ -16,6 +16,7 @@ import {
 	type Ref,
 	useCallback,
 	useEffect,
+	useId,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -41,6 +42,7 @@ import { gridEdition } from "@/components/data-grid/register";
 import {
 	gridTheme,
 	noRowsGridTheme,
+	RANGE_HEAD_STYLE,
 	sheetGridTheme,
 } from "@/components/data-grid/theme";
 import {
@@ -102,7 +104,7 @@ interface DataGridProps<TRow> {
 	focusCell?: { rowId: string; colId: string };
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
-	// never in it. Escape, a sort and a filter clear it.
+	// never in it. Escape, a sort, a filter and hiding a corner's column clear it.
 	cellRange?: boolean;
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
@@ -172,6 +174,7 @@ export function DataGrid<TRow>({
 }: DataGridProps<TRow>) {
 	const { t } = useLingui();
 	const localeText = useGridLocaleText();
+	const scope = useId();
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -300,6 +303,7 @@ export function DataGrid<TRow>({
 	const area = (
 		<div
 			data-grid=""
+			data-grid-scope={scope}
 			ref={range.attach}
 			onPaste={
 				paste &&
@@ -319,6 +323,16 @@ export function DataGrid<TRow>({
 				framed && "rounded-xl border border-border",
 			)}
 		>
+			{range.heads.length > 0 && (
+				<style>
+					{`${range.heads
+						.map(
+							(colId) =>
+								`[data-grid-scope="${quoted(scope)}"] .ag-header-cell[col-id="${quoted(colId)}"]`,
+						)
+						.join(", ")} { ${RANGE_HEAD_STYLE} }`}
+				</style>
+			)}
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
@@ -336,11 +350,12 @@ export function DataGrid<TRow>({
 					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
 				}
 				onModelUpdated={({ api }) => {
-					range.rowsMoved();
+					range.shownChanged();
 					onShownChange?.(api.getDisplayedRowCount());
 				}}
 				onFilterChanged={range.clear}
 				onCellFocused={range.focusMoved}
+				onDisplayedColumnsChanged={range.shownChanged}
 				columnDefs={columnDefs}
 				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus
@@ -437,6 +452,9 @@ export function DataGrid<TRow>({
 		area
 	);
 }
+
+// Inside a quoted CSS attribute value.
+const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;

@@ -1,17 +1,21 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
 	CellRange,
 	DataGridMenuItem,
 	PastedCell,
 } from "@/components/data-grid";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
-import type { EditScope } from "@/features/components/use-edit-scope";
+import type {
+	EditScope,
+	WriteUndo,
+} from "@/features/components/use-edit-scope";
 import {
 	type CellWrite,
 	filledCells,
+	type GridCell,
 	isTrueFalse,
 	planCells,
 	revertedCells,
@@ -23,6 +27,14 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { toast } from "@/ui/toast";
 
 const LISTED = 8;
+
+function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}
 
 function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 	const { t, i18n } = useLingui();
@@ -38,6 +50,12 @@ function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 			{skipped.length > LISTED && <li>{t`and ${more} more`}</li>}
 		</ul>
 	);
+}
+
+interface Written {
+	count: number;
+	undo: WriteUndo | undefined;
+	skipped: SkippedCells[];
 }
 
 export interface RangeWrites {
@@ -64,37 +82,100 @@ export function useRangeWrites({
 }): RangeWrites | undefined {
 	const { t } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
+	// Each toast whose Undo still works, to its watch's unsubscribe. A closed toast
+	// stays mounted through its exit, so its Undo checks it is still here.
+	const undos = useRef(new Map<string, () => void>());
+	const forget = (id: string) => {
+		undos.current.get(id)?.();
+		undos.current.delete(id);
+	};
+	const close = (id: string) => {
+		forget(id);
+		toast.close(id);
+	};
+	// On an earlier version, or another page, a toast's Undo would take back a change
+	// the person can no longer see.
+	const editable = editing !== undefined;
+	useEffect(() => {
+		if (!editable) return;
+		const shown = undos.current;
+		return () => {
+			for (const [id, stop] of [...shown]) {
+				stop();
+				shown.delete(id);
+				toast.close(id);
+			}
+		};
+	}, [editable]);
 	if (editing === undefined) return undefined;
 
-	const undoable = (title: string, undo: () => void) => {
-		const shown = toast.add({
+	const commit = (
+		writes: readonly CellWrite[],
+		skipped: SkippedCells[] = [],
+	): Written => ({
+		count: writes.length,
+		undo: writes.length > 0 ? editing.editCells(writes) : undefined,
+		skipped,
+	});
+	const write = (
+		cells: readonly GridCell[],
+		fromSource: readonly SkippedCells[] = [],
+	) => {
+		const planned = planCells(cells, rows, fields, series);
+		return commit(planned.writes, [...fromSource, ...planned.skipped]);
+	};
+	const warn = (skipped: readonly SkippedCells[], note?: string) => {
+		if (skipped.length === 0) return;
+		toast.add({
+			title: notWritten(skipped),
+			description: (
+				<>
+					<SkippedList skipped={skipped} />
+					{note !== undefined && <p>{note}</p>}
+				</>
+			),
+			type: "warning",
+		});
+	};
+	// One toast for a write: its count, any cells it left out, and an Undo bound to
+	// its own step.
+	const announce = (
+		title: string,
+		{ undo, skipped }: Written,
+		note?: string,
+	) => {
+		if (undo === undefined) {
+			warn(skipped, note);
+			return;
+		}
+		const id: string = toast.add({
 			title,
+			...(skipped.length > 0
+				? {
+						description: (
+							<>
+								<p>{notWritten(skipped)}</p>
+								<SkippedList skipped={skipped} />
+								{note !== undefined && <p>{note}</p>}
+							</>
+						),
+						type: "warning",
+					}
+				: { description: note }),
 			actionProps: {
 				children: t`Undo`,
 				onClick: () => {
-					toast.close(shown);
-					undo();
+					if (!undos.current.has(id)) return;
+					close(id);
+					undo.undo();
 				},
 			},
+			onClose: () => forget(id),
 		});
-	};
-	const commit = (writes: readonly CellWrite[]) =>
-		writes.length > 0 ? editing.editCells(writes) : undefined;
-	const write = (cells: readonly PastedCell[]) => {
-		const { writes, skipped } = planCells(cells, rows, fields, series);
-		const undo = commit(writes);
-		if (skipped.length > 0) {
-			const count = skipped.reduce((sum, each) => sum + each.cells, 0);
-			toast.add({
-				title: plural(count, {
-					one: "# cell not written",
-					other: "# cells not written",
-				}),
-				description: <SkippedList skipped={skipped} />,
-				type: "warning",
-			});
-		}
-		return { count: writes.length, undo };
+		undos.current.set(
+			id,
+			undo.onStale(() => close(id)),
+		);
 	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
@@ -103,50 +184,41 @@ export function useRangeWrites({
 			(each) => isTrueFalse(each) && range.colIds.includes(each.name),
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
-		write(tickedCells(range, rows, fields, series, mode));
+		warn(write(tickedCells(range, rows, fields, series, mode)).skipped);
 	};
 
 	return {
 		clear: (range) => {
-			write(allCells(range, ""));
+			warn(write(allCells(range, "")).skipped);
 		},
 		fillDown: (range) => {
-			const { count, undo } = write(filledCells(range, rows, series));
-			if (undo === undefined) return;
-			undoable(
-				plural(count, { one: "Filled # cell", other: "Filled # cells" }),
-				undo,
+			const filled = filledCells(range, rows, fields, series);
+			const written = write(filled.cells, filled.skipped);
+			const { count } = written;
+			announce(
+				plural(count, {
+					one: "Filled # cell",
+					other: "Filled # cells",
+				}),
+				written,
 			);
 		},
 		paste: (cells, dropped) => {
-			const { count, undo } = write(cells);
-			if (undo === undefined) {
-				toast.add({
-					title: t`Nothing pasted: those cells can't take that value`,
-					type: "error",
-				});
-				return;
-			}
-			const shown = toast.add({
-				title: plural(count, {
+			const written = write(cells);
+			const { count } = written;
+			announce(
+				plural(count, {
 					one: "Pasted into # cell",
 					other: "Pasted into # cells",
 				}),
-				description:
-					dropped > 0
-						? plural(dropped, {
-								one: "# pasted cell past the last row left out.",
-								other: "# pasted cells past the last row left out.",
-							})
-						: undefined,
-				actionProps: {
-					children: t`Undo`,
-					onClick: () => {
-						toast.close(shown);
-						undo();
-					},
-				},
-			});
+				written,
+				dropped > 0
+					? plural(dropped, {
+							one: "# pasted cell past the last row left out.",
+							other: "# pasted cells past the last row left out.",
+						})
+					: undefined,
+			);
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;
@@ -198,7 +270,9 @@ export function useRangeWrites({
 				}
 				onClose={() => setSetting(undefined)}
 				onSet={(text) => {
-					if (setting !== undefined) write(allCells(setting, text));
+					if (setting !== undefined) {
+						warn(write(allCells(setting, text)).skipped);
+					}
 				}}
 			/>
 		),
