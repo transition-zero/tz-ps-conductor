@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { editField, emptyDraft } from "@/features/drafts/draft";
+import { createEntry, editField, emptyDraft } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
 	DRAFT_VALUE_CAP,
@@ -138,16 +138,23 @@ test("a stored record that is not a draft reads as none", async () => {
 		series: {},
 	});
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", { entries: 3 });
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/o", {
+		baseVersion: "v1",
+		entries: [{ op: "create", type: "buses", name: "b", id: 7, body: {} }],
+		series: {},
+	});
 
 	// Act
 	await loadDraft("p", "n");
 	await loadDraft("p", "m");
+	await loadDraft("p", "o");
 
 	// Assert
-	expect([readDraftRecord("p", "n"), readDraftRecord("p", "m")]).toEqual([
-		undefined,
-		undefined,
-	]);
+	expect([
+		readDraftRecord("p", "n"),
+		readDraftRecord("p", "m"),
+		readDraftRecord("p", "o"),
+	]).toEqual([undefined, undefined, undefined]);
 });
 
 test("a stored update whose pins are not a list of names reads as none", async () => {
@@ -941,5 +948,133 @@ test("a whole-draft write retried after another tab's write keeps that write", a
 			expect.objectContaining({ name: "g3", patch: { p_nom: 9 } }),
 		],
 		series: { generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } } },
+	});
+});
+
+function renameWind(to: string, body?: Record<string, unknown>) {
+	const held = readDraft("p", "n");
+	const entry = held?.entries[0];
+	if (held === undefined || entry?.op !== "create")
+		throw new Error("no create");
+	writeDraft("p", "n", {
+		...held,
+		entries: [{ ...entry, name: to, body: body ?? entry.body }],
+	});
+}
+
+const windSeriesAt = (name: string) => ({
+	generators: { p_max_pu: { [name]: { "0": "0.4" } } },
+});
+
+test("a created component renamed twice across a write and a reload keeps its id, and its series follow", async () => {
+	// Arrange
+	const created = createEntry(
+		{ type: "generators", name: "New wind" },
+		{ bus: "b1" },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [created],
+		series: WIND_SERIES,
+	});
+	await loadDraft("p", "n");
+	renameWind("Wind 2");
+	await draftsSettled();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+
+	// Act
+	renameWind("Wind 3", { bus: "b1", p_nom: 5 });
+	await draftsSettled();
+
+	// Assert
+	const renamed = {
+		entries: [{ id: created.id, name: "Wind 3", body: { p_nom: 5 } }],
+		series: windSeriesAt("Wind 3"),
+	};
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject(
+		renamed,
+	);
+	expect(readDraftRecord("p", "n")).toMatchObject(renamed);
+});
+
+test("a rename of a created component replayed over another tab's rename of it keeps one create, under this tab's name", async () => {
+	// Arrange
+	const created = createEntry(
+		{ type: "generators", name: "New wind" },
+		{ bus: "b1" },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [created],
+		series: WIND_SERIES,
+	});
+	await loadDraft("p", "n");
+	const stop = abortIndexedDbCommits();
+	renameWind("Wind 2");
+	await draftsSettled();
+	stop();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [{ ...created, name: "Their wind" }],
+		series: windSeriesAt("Their wind"),
+		stamp: "another tab",
+	});
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			{ id: created.id, name: "Wind 2" },
+			expect.objectContaining({ name: "g3" }),
+		],
+		series: windSeriesAt("Wind 2"),
+	});
+});
+
+test("a rename of a created component replayed over another tab's create under that name keeps one component of the name", async () => {
+	// Arrange
+	const created = createEntry(
+		{ type: "generators", name: "New wind" },
+		{ bus: "b1" },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [created],
+		series: {},
+	});
+	await loadDraft("p", "n");
+	const stop = abortIndexedDbCommits();
+	renameWind("Wind 2");
+	await draftsSettled();
+	stop();
+	const theirs = createEntry(
+		{ type: "generators", name: "Wind 2" },
+		{ bus: "b2" },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [created, theirs],
+		series: {},
+		stamp: "another tab",
+	});
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			{ id: created.id, name: "Wind 2" },
+			expect.objectContaining({ name: "g3" }),
+		],
 	});
 });

@@ -22,6 +22,9 @@ export interface UpdateEntry extends EntryKey {
 
 export interface CreateEntry extends EntryKey {
 	op: "create";
+	// Kept through every rename, so a create is told from another renamed onto its old
+	// name. Absent from a record `frontend/` wrote; that create is matched by its name.
+	id?: string;
 	body: Attributes;
 }
 
@@ -36,6 +39,10 @@ export type DraftEntry = UpdateEntry | CreateEntry | DeleteEntry;
 export interface Draft {
 	baseVersion: string;
 	entries: readonly DraftEntry[];
+}
+
+export function createEntry(key: EntryKey, body: Attributes): CreateEntry {
+	return { op: "create", ...key, id: crypto.randomUUID(), body };
 }
 
 export function emptyDraft(baseVersion: string): Draft {
