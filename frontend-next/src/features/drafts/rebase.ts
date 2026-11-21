@@ -75,15 +75,16 @@ export interface SeriesKey {
 export const seriesId = ({ type, attribute, component }: SeriesKey) =>
 	JSON.stringify(["series", type, attribute, component]);
 
-// Kept as data until the series epic gives a series a row of its own: a flagged series
-// that is still there carries the draft's cells.
 export interface SeriesItem {
 	key: SeriesKey;
 	cells: number;
 	whole: boolean;
 	outcome: "carried" | "dropped" | "flagged";
-	dropped?: "axis-changed" | "axis-unverified" | "already-deleted";
-	gone?: boolean;
+	dropped?:
+		| "axis-changed"
+		| "axis-unverified"
+		| "already-deleted"
+		| "component-gone";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -172,6 +173,11 @@ function planSeries(
 		baseVersion: record.baseVersion,
 		entries: [],
 	};
+	const created = new Set(
+		record.entries.flatMap((entry) =>
+			entry.op === "create" ? [entryId(entry)] : [],
+		),
+	);
 	return changedSeries(seriesPart(record)).map(
 		({ type, attribute, component: name, cells, values }): SeriesItem => {
 			const key = { type, attribute, component: name };
@@ -187,17 +193,12 @@ function planSeries(
 				return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 			}
 			const entryKey = { type, name };
-			if (
-				record.entries.some(
-					(entry) =>
-						entry.op === "create" && entry.type === type && entry.name === name,
-				)
-			) {
+			if (created.has(entryId(entryKey))) {
 				return { ...item, outcome: "carried", create: entryKey };
 			}
 			if (!savedOf(type).has(name)) {
 				return deletedBy(component, entryKey) === undefined
-					? { ...item, outcome: "flagged", gone: true }
+					? { ...item, outcome: "dropped", dropped: "component-gone" }
 					: { ...item, outcome: "dropped", dropped: "already-deleted" };
 			}
 			const changed = atVersion.series?.changed.get(seriesId(key));
@@ -213,10 +214,16 @@ function planSeries(
 }
 
 export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
-	const savedOf = (type: string) =>
-		new Map(
+	const cache = new Map<string, ReadonlyMap<string, ComponentBody>>();
+	const savedOf = (type: string) => {
+		const cached = cache.get(type);
+		if (cached !== undefined) return cached;
+		const saved = new Map(
 			(atVersion.components.get(type) ?? []).map((body) => [body.name, body]),
 		);
+		cache.set(type, saved);
+		return saved;
+	};
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);
 		if (entry.op === "delete") {
@@ -280,7 +287,7 @@ function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "already-deleted" || item.gone === true) {
+	if (item.dropped === "already-deleted" || item.dropped === "component-gone") {
 		return "component-gone";
 	}
 	return item.create !== undefined &&

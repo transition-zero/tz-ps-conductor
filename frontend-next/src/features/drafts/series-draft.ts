@@ -68,7 +68,10 @@ export function matchAxis(
 	kept: AxisFingerprint | undefined,
 	target: AxisFingerprint,
 ): AxisMatch {
-	if (kept === undefined) return "unverified";
+	// Not `frontend/`'s rule, which carries the series when the count and ends match:
+	// an axis that differs between them would put each cell on another timestep. With no
+	// digest the draft cannot be checked, whatever its count and ends say.
+	if (kept?.digest === undefined) return "unverified";
 	if (
 		kept.count !== target.count ||
 		kept.first !== target.first ||
@@ -76,9 +79,6 @@ export function matchAxis(
 	) {
 		return "changed";
 	}
-	// Not `frontend/`'s rule, which carries the series when the count and ends match:
-	// an axis that differs between them would put each cell on another timestep.
-	if (kept.digest === undefined) return "unverified";
 	return kept.digest === target.digest ? "same" : "changed";
 }
 

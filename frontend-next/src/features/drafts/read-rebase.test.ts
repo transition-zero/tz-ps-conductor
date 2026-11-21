@@ -6,7 +6,7 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { readRebase } from "@/features/drafts/read-rebase";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -254,4 +254,40 @@ test("a target that retires while its series are read is planned again on the ve
 	// Assert
 	expect(rebase.target).toBe("v9");
 	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "differs", Z4: "same" });
+});
+
+test("the series of many attributes are read a few at a time, not all at once", async () => {
+	// Arrange
+	const attributes = Array.from({ length: 10 }, (_, index) => `a${index}`);
+	let inFlight = 0;
+	let most = 0;
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			inFlight += 1;
+			most = Math.max(most, inFlight);
+			await delay(20);
+			inFlight -= 1;
+			return {
+				version_id: new URL(request.url).searchParams.get("version") ?? "v8",
+				timesteps: ["a", "b"],
+				series: {},
+			};
+		}),
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {
+			generators: Object.fromEntries(
+				attributes.map((attribute) => [attribute, { Z1: { "0": "9" } }]),
+			),
+		},
+	};
+
+	// Act
+	await readRebase(new QueryClient(), { project: "gb", name: "zonal" }, record);
+
+	// Assert
+	expect(most).toBeGreaterThan(1);
+	expect(most).toBeLessThanOrEqual(4);
 });

@@ -672,6 +672,28 @@ test("a base the server no longer holds, with only the axis's length and ends st
 	);
 });
 
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked even when the length differs", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: { count: 24, first: A, last: D },
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
 test("a base the server no longer holds, with no axis stored, leaves the series out as unchecked", async () => {
 	// Arrange
 	current = "v8";
@@ -768,6 +790,49 @@ test("a draft of series alone says which edits it leaves out, and that nothing i
 		),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("dropping a create whose name the new version holds drops its series edits too, and the note and toast count them", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z2 wind",
+				body: { carrier: "oil" },
+			},
+		],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "1" } },
+				p_max_pu: { "Z2 wind": { "0": "1" } },
+			},
+		},
+	});
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop Z2 wind" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("note", { name: "Series edits left out" }),
+	).toHaveTextContent(
+		"2 series edits are left out with the components they belong to.",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(
+		await screen.findByText(
+			"No clashes. 2 series edits are left out with the components they belong to.",
+		),
+	).toBeVisible();
 });
 
 async function openReapply() {

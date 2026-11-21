@@ -87,3 +87,12 @@ test("thousands of series edits to one attribute keep exactly those whose compon
 	expect(Object.keys(next?.series.generators?.p_max_pu ?? {})).toEqual(KEPT);
 	expect(Object.keys(next?.values?.generators?.p_max_pu ?? {})).toEqual(KEPT);
 });
+
+test("a series edit to a component the target no longer holds is dropped as gone", () => {
+	// Act
+	const rebase = planRebase(RECORD, atV8("same"));
+
+	// Assert
+	const gone = rebase.series.find((item) => item.key.component === "G1");
+	expect(gone).toMatchObject({ outcome: "dropped", dropped: "component-gone" });
+});

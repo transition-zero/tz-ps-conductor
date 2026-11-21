@@ -36,6 +36,10 @@ type Place = { project: string; name: string };
 // one version, a newer save retires the one just read.
 const READS = 3;
 
+// Attributes read at once; each reads two versions, so twice this many requests are in
+// flight, each a large read.
+const ATTRIBUTES_IN_FLIGHT = 2;
+
 const sameValues = (
 	a: readonly ExtendedFloat[],
 	b: readonly ExtendedFloat[],
@@ -89,9 +93,19 @@ async function readSeriesAt(
 		string,
 		{ type: string; attribute: string; names: string[] }
 	>();
+	const heldNames = new Map<string, Set<string>>();
+	const held = (type: string) => {
+		const names =
+			heldNames.get(type) ??
+			new Set((components.get(type) ?? []).map((body) => body.name));
+		heldNames.set(type, names);
+		return names;
+	};
 	for (const { type, attribute, component } of edited) {
-		const saved = components.get(type)?.some((body) => body.name === component);
-		if (!saved || created.has(entryId({ type, name: component }))) {
+		if (
+			!held(type).has(component) ||
+			created.has(entryId({ type, name: component }))
+		) {
 			continue;
 		}
 		const id = JSON.stringify([type, attribute]);
@@ -101,40 +115,54 @@ async function readSeriesAt(
 	}
 	const baseName = (type: string, component: string) =>
 		own(own(record.seriesBaseNames, type), component) ?? component;
+	const pending = [...groups.values()];
+	const readGroup = async ({
+		type,
+		attribute,
+		names,
+	}: (typeof pending)[number]) => {
+		const read = (version: string, components: readonly string[]) =>
+			readAttributeSeries(
+				{ project, network: name, type, attribute, components, version },
+				targetAxis.length,
+			);
+		// Left uncompared: each series is then flagged as one that could not be.
+		const uncompared = (error: unknown) => {
+			if (isClientError(error)) return undefined;
+			throw error;
+		};
+		const [before, after] = await Promise.all([
+			read(
+				base,
+				names.map((each) => baseName(type, each)),
+			).catch(uncompared),
+			// A target retired under the read plans again on the version after it.
+			read(target, names).catch((error: unknown) => {
+				if (isApiNotFound(error)) throw error;
+				return uncompared(error);
+			}),
+		]);
+		if (before === undefined || after === undefined) return;
+		for (const component of names) {
+			const was = own(before.series, baseName(type, component));
+			const now = own(after.series, component);
+			changed.set(
+				seriesId({ type, attribute, component }),
+				!(was === undefined && now === undefined) &&
+					!(was !== undefined && now !== undefined && sameValues(was, now)),
+			);
+		}
+	};
+	let next = 0;
+	const worker = async () => {
+		while (next < pending.length) {
+			const group = pending[next];
+			next += 1;
+			if (group !== undefined) await readGroup(group);
+		}
+	};
 	await Promise.all(
-		[...groups.values()].map(async ({ type, attribute, names }) => {
-			const read = (version: string, components: readonly string[]) =>
-				readAttributeSeries(
-					{ project, network: name, type, attribute, components, version },
-					targetAxis.length,
-				);
-			// Left uncompared: each series is then flagged as one that could not be.
-			const uncompared = (error: unknown) => {
-				if (isClientError(error)) return undefined;
-				throw error;
-			};
-			const [before, after] = await Promise.all([
-				read(
-					base,
-					names.map((each) => baseName(type, each)),
-				).catch(uncompared),
-				// A target retired under the read plans again on the version after it.
-				read(target, names).catch((error: unknown) => {
-					if (isApiNotFound(error)) throw error;
-					return uncompared(error);
-				}),
-			]);
-			if (before === undefined || after === undefined) return;
-			for (const component of names) {
-				const was = own(before.series, baseName(type, component));
-				const now = own(after.series, component);
-				changed.set(
-					seriesId({ type, attribute, component }),
-					!(was === undefined && now === undefined) &&
-						!(was !== undefined && now !== undefined && sameValues(was, now)),
-				);
-			}
-		}),
+		Array.from({ length: ATTRIBUTES_IN_FLIGHT }, () => worker()),
 	);
 	return { axis: "same", changed };
 }
