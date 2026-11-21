@@ -241,6 +241,15 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
+	const bodies = useMemo(
+		() =>
+			draftRows.flatMap((row) =>
+				row.saved === undefined || row.saved === row.body
+					? [row.body]
+					: [row.saved, row.body],
+			),
+		[draftRows],
+	);
 	const held = current?.held;
 	const series =
 		held !== undefined && Object.hasOwn(held, type)
@@ -250,8 +259,8 @@ export function ComponentsPageCard({
 		() =>
 			description.data === undefined
 				? []
-				: gridFields(description.data, items, series),
-		[description.data, items, series],
+				: gridFields(description.data, bodies, series),
+		[description.data, bodies, series],
 	);
 	const solved = current?.outputs?.status === "succeeded";
 	const outputValues = useMemo(
@@ -283,14 +292,14 @@ export function ComponentsPageCard({
 		[description.data, shownFields],
 	);
 	const defaults = useMemo(() => {
-		const inputs = defaultColumns(fields, items, series);
+		const inputs = defaultColumns(fields, bodies, series);
 		return description.data === undefined
 			? inputs
 			: new Set([
 					...inputs,
 					...defaultOutputs(description.data, withResults, inputs),
 				]);
-	}, [description.data, fields, withResults, items, series]);
+	}, [description.data, fields, withResults, bodies, series]);
 	const outputNames = useMemo(
 		() =>
 			new Set(

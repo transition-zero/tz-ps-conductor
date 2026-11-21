@@ -529,6 +529,53 @@ test("a component the draft adds shows as a marked row", async () => {
 	expect(marked("Z1 gas", "name")).toBe(false);
 });
 
+test("a port only a component the draft adds holds gets its column", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{ component_type: "Link", name: "L1", bus0: "Z1", bus1: "Z2" },
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L2",
+				body: { bus0: "Z1", bus1: "Z2", bus2: "Z3" },
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await open(`${NETWORK}/components/links`, "L1");
+
+	// Assert
+	await waitFor(() => expect(cell("L2", "bus2")).toHaveTextContent("Z3"));
+});
+
 test("an earlier version opens no editor", async () => {
 	// Arrange
 	setUp();
@@ -637,6 +684,27 @@ test("typing over a selected cell starts an edit with what was typed", async () 
 	});
 });
 
+test("typing over a selected reference cell starts its search with what was typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+
+	// Act
+	await userEvent.keyboard("Z");
+	const picker = await screen.findByRole("combobox", { name: "Bus" });
+	expect(picker).toHaveValue("Z");
+	await userEvent.type(picker, "3");
+	await waitFor(() =>
+		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
+	);
+	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
 test("a click elsewhere keeps the edit", async () => {
 	// Arrange
 	await open();
@@ -647,6 +715,25 @@ test("a click elsewhere keeps the edit", async () => {
 
 	// Act
 	await userEvent.click(cell("Z2 wind", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
+test("an editor left open a moment still takes what is typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await screen.findByRole("textbox", { name: "P nom" });
+	// AG Grid checks the cell under a popup editor every 200ms.
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Act
+	const input = screen.getByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000{Enter}");
 
 	// Assert
 	expect(await stored()).toMatchObject({

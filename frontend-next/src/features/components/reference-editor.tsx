@@ -33,6 +33,7 @@ export function ReferenceEditor({
 	colId,
 	close,
 	cell,
+	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
@@ -96,6 +97,7 @@ export function ReferenceEditor({
 				items={choices}
 				defaultOpen
 				value={picked}
+				defaultInputValue={typed}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
 				// Clearing the text clears the value too, which is no pick.
