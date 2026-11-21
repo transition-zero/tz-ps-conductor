@@ -153,7 +153,8 @@ export function ReferenceEditor({
 			<Combobox<Choice>
 				items={choices}
 				defaultOpen
-				autoHighlight
+				// While names load or fail, a later character could highlight Reset alone.
+				autoHighlight={!pending && failed.length === 0}
 				onItemHighlighted={(each) => {
 					highlighted.current = each;
 				}}

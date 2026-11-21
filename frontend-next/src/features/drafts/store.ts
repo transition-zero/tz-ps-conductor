@@ -253,6 +253,10 @@ const sameStored = (a: Stored | undefined, b: Stored | undefined) =>
 	a.stamp === b.stamp &&
 	a.present === b.present;
 
+// With nothing read before, an empty store is what this tab's draft assumed.
+const rests = (base: Stored | undefined, found: Stored) =>
+	base === undefined ? !found.present : sameStored(base, found);
+
 // Undefined when the stored record could not be read.
 async function readStored(key: string): Promise<Stored | undefined> {
 	try {
@@ -321,6 +325,17 @@ function rebase(key: string, stored: Stored): boolean {
 	);
 }
 
+// Records a read of the stored draft, and redraws the draft only when it is not the base.
+function confirm(key: string, stored: Stored) {
+	if (rests(bases.get(key), stored)) {
+		bases.set(key, bases.get(key) ?? stored);
+		unread.delete(key);
+		return;
+	}
+	rebase(key, stored);
+	refresh(key);
+}
+
 function listen(): BroadcastChannel {
 	if (channel === undefined) {
 		channel = new BroadcastChannel(CHANNEL);
@@ -346,11 +361,11 @@ function load(key: string): Promise<void> {
 		loading.delete(key);
 		if (stored === undefined) {
 			if (!loaded.has(key)) refresh(key);
-		} else if (!loaded.has(key) || !sameStored(bases.get(key), stored)) {
+		} else if (!loaded.has(key)) {
 			rebase(key, stored);
 			refresh(key);
 		} else {
-			unread.delete(key);
+			confirm(key, stored);
 		}
 	});
 	loading.set(key, read);
@@ -395,7 +410,7 @@ function flush(key: string): Promise<void> {
 				operation.kind === "edit" ||
 				(operation.kind === "restore" && sameStored(operation.over, stored)) ||
 				(operation.kind === "discard" &&
-					sameStored(bases.get(key), stored) &&
+					rests(bases.get(key), stored) &&
 					revisions.get(key) === operation.revision);
 			if (lands) {
 				const before = shown.record;
@@ -454,9 +469,7 @@ function flush(key: string): Promise<void> {
 		() => {
 			if (begun !== generation || found === undefined) return;
 			const before = bases.get(key);
-			// With nothing read before, an empty store is what this tab's draft assumed.
-			const known =
-				before === undefined ? !found.present : sameStored(before, found);
+			const known = rests(before, found);
 			const quiet =
 				known &&
 				outcomes.size === 0 &&
@@ -547,16 +560,18 @@ function flush(key: string): Promise<void> {
 			}
 			const life = loaded.get(key)?.life;
 			logs.set(key, left);
-			if (found !== undefined && !sameStored(bases.get(key), found)) {
-				rebase(key, found);
-				refresh(key);
-			} else if (undone.length > 0) {
-				// As `undoEdit` keeps it, over the same empty base.
-				const base = bases.get(key);
-				if (base !== undefined && view(key).life === undefined) {
-					bases.set(key, { ...base, life });
+			if (found !== undefined && !rests(bases.get(key), found)) {
+				confirm(key, found);
+			} else {
+				if (found !== undefined) confirm(key, found);
+				if (undone.length > 0) {
+					// As `undoEdit` keeps it, over the same empty base.
+					const base = bases.get(key);
+					if (base !== undefined && view(key).life === undefined) {
+						bases.set(key, { ...base, life });
+					}
+					refresh(key);
 				}
-				refresh(key);
 			}
 			if (attempted.some((operation) => operation.kind !== "discard")) {
 				warnUnstored();
@@ -659,11 +674,7 @@ function onMessage(event: MessageEvent) {
 			unread.add(key);
 			return;
 		}
-		if (sameStored(bases.get(key), stored)) {
-			return;
-		}
-		rebase(key, stored);
-		refresh(key);
+		confirm(key, stored);
 	});
 }
 

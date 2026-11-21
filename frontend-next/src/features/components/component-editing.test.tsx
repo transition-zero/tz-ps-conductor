@@ -1922,24 +1922,75 @@ test("typing a reference cell's own value over it and Enter keeps that value", a
 	await waitFor(() => expect(cell("G1", "bus")).toHaveTextContent("B"));
 });
 
-test("a value entered again after its write failed is stored, as one step for Undo", async () => {
+async function enterUntouched(open: string) {
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+	await userEvent.keyboard(open);
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.keyboard("{Enter}");
+}
+
+test.each([
+	["typed with grouping", () => editCell("Z1 gas", "p_nom", "P nom", "2,000")],
+	["typed exactly", () => editCell("Z1 gas", "p_nom", "P nom", "2000")],
+	["kept by Enter, then Enter", () => enterUntouched("{Enter}")],
+	["kept by F2, then Enter", () => enterUntouched("{F2}")],
+])(
+	"a value entered again after its write failed, %s, is stored as one step for Undo",
+	async (_, enterAgain) => {
+		// Arrange
+		await open();
+		const stopAborts = abortIndexedDbCommits();
+		await editCell("Z1 gas", "p_nom", "P nom", "2000");
+		expect(await stored()).toBeUndefined();
+		stopAborts();
+
+		// Act
+		await enterAgain();
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		});
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		expect(await stored()).toBeUndefined();
+		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+	},
+);
+
+test("Enter after a second character typed over an optional reference while its names load picks nothing", async () => {
 	// Arrange
-	await open();
-	const stopAborts = abortIndexedDbCommits();
-	await editCell("Z1 gas", "p_nom", "P nom", "2000");
-	expect(await stored()).toBeUndefined();
-	stopAborts();
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "line_types") await arrived;
+			return {
+				version_id: "v7",
+				items: params.type === "line_types" ? LINE_TYPES : LINES,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L2", "type"));
+	await userEvent.keyboard("r");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "e");
+	await screen.findByRole("option", { name: "Reset to default" });
 
 	// Act
-	await editCell("Z1 gas", "p_nom", "P nom", "2,000");
+	await userEvent.type(picker, "{Enter}");
 
 	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
-	});
-	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	expect(await stored()).toBeUndefined();
-	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
 test("Enter straight after typing over an optional reference while its names load picks nothing", async () => {

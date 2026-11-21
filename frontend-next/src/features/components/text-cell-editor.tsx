@@ -93,12 +93,14 @@ export function TextCellEditor<T>({
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
+					const checked = check(text);
+					// Unchanged text still commits, so the store retries a write that failed.
 					if (text === initial) {
 						pending.current.settled = true;
+						if ("value" in checked) onCommit(checked.value);
 						close();
 						return;
 					}
-					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);
 						return;
