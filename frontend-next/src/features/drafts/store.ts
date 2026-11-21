@@ -6,8 +6,10 @@ import {
 	type DraftRecord,
 	followCreates,
 	isDraftRecord,
+	type Renames,
 	recordOf,
 	rememberComponentPart,
+	renamesOf,
 	seriesPart,
 	valueCount,
 } from "@/features/drafts/record";
@@ -65,6 +67,8 @@ const logs = new Map<string, Operation[]>();
 // Each draft as shown: its base with its log applied, a Discard only once stored.
 const loaded = new Map<string, { record: DraftRecord | undefined }>();
 const loading = new Map<string, Promise<void>>();
+// Drafts another tab announced that this tab could not read; the next load reads them.
+const unread = new Set<string>();
 const revisions = new Map<string, number>();
 let operations = 0;
 let stamped = 0;
@@ -254,6 +258,7 @@ function settle(
 // one was dropped.
 function rebase(key: string, stored: Stored): boolean {
 	bases.set(key, stored);
+	unread.delete(key);
 	return settle(
 		key,
 		(operation) =>
@@ -272,7 +277,7 @@ function listen(): BroadcastChannel {
 
 function load(key: string): Promise<void> {
 	listen();
-	if (bases.has(key)) {
+	if (bases.has(key) && !unread.has(key)) {
 		return Promise.resolve();
 	}
 	const pending = loading.get(key);
@@ -290,6 +295,8 @@ function load(key: string): Promise<void> {
 		} else if (!loaded.has(key) || !sameStored(bases.get(key), stored)) {
 			rebase(key, stored);
 			refresh(key);
+		} else {
+			unread.delete(key);
 		}
 	});
 	loading.set(key, read);
@@ -313,6 +320,8 @@ function flush(key: string): Promise<void> {
 	const begun = generation;
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
+	// A Discard made after this write was queued has its own write to settle it.
+	const seen = new Set((logs.get(key) ?? []).map(({ id }) => id));
 	let found: Stored | undefined;
 	let captured: Operation[] = [];
 	let written: Stored | undefined;
@@ -393,9 +402,24 @@ function flush(key: string): Promise<void> {
 				),
 			);
 			if (written !== undefined) {
+				const landed = captured.filter((operation) => !outcomes.has(operation));
+				// This tab's draft before the edit holds only what it had read; over any
+				// other record, the Undo takes the edit out of what was written instead.
+				const onView =
+					sameStored(before, found) &&
+					!landed.some((operation) => operation.kind === "discard");
 				for (const operation of logs.get(key) ?? []) {
+					const target = captured.find(({ id }) => id === operation.target);
+					if (target !== undefined && !onView) {
+						const rebuilt = componentPart(
+							landed
+								.filter((each) => each !== target)
+								.reduce((record, each) => each.apply(record), found.record),
+						);
+						operation.apply = rewriting(rebuilt);
+					}
 					if (
-						captured.some(({ id }) => id === operation.target) ||
+						target !== undefined ||
 						(quiet && sameStored(operation.over, before))
 					) {
 						operation.over = written;
@@ -410,7 +434,9 @@ function flush(key: string): Promise<void> {
 			if (begun !== generation) return;
 			const attempted =
 				found === undefined
-					? (logs.get(key) ?? []).filter((operation) => !operation.writing)
+					? (logs.get(key) ?? []).filter(
+							(operation) => !operation.writing && seen.has(operation.id),
+						)
 					: captured;
 			for (const operation of captured) operation.writing = false;
 			// The Discard's caller reports the failure, and the generic warning would
@@ -521,11 +547,14 @@ function onMessage(event: MessageEvent) {
 	}
 	const begun = generation;
 	void readStored(key).then((stored) => {
-		if (
-			begun !== generation ||
-			stored === undefined ||
-			sameStored(bases.get(key), stored)
-		) {
+		if (begun !== generation) {
+			return;
+		}
+		if (stored === undefined) {
+			unread.add(key);
+			return;
+		}
+		if (sameStored(bases.get(key), stored)) {
 			return;
 		}
 		rebase(key, stored);
@@ -562,10 +591,25 @@ export function readDraftRecord(
 function withComponents(
 	current: DraftRecord | undefined,
 	draft: Draft | undefined,
+	renames: Renames = renamesOf(current, draft),
 ): DraftRecord | undefined {
-	const next = followCreates(current, recordOf(draft, seriesPart(current)));
+	const next = followCreates(
+		current,
+		recordOf(draft, seriesPart(current)),
+		renames,
+	);
 	rememberComponentPart(next, draft);
 	return next;
+}
+
+// A whole draft's renames are found in the record its first apply reads, the one it was
+// built from, and carried to each replay over a stored copy.
+function rewriting(draft: Draft | undefined): Change {
+	let renames: Renames | undefined;
+	return (current) => {
+		renames ??= renamesOf(current, draft);
+		return withComponents(current, draft, renames);
+	};
 }
 
 export function writeDraft(
@@ -573,9 +617,7 @@ export function writeDraft(
 	network: string,
 	draft: Draft | undefined,
 ): number | undefined {
-	return change(draftKey(project, network), (current) =>
-		withComponents(current, draft),
-	);
+	return change(draftKey(project, network), rewriting(draft));
 }
 
 // A draft started here holds `baseVersion`, unless the network's draft already holds
@@ -652,7 +694,7 @@ export function undoEdit(
 	const writing = log.some((each) => each.id === operation);
 	const restore = append(key, {
 		kind: "restore",
-		apply: (current) => withComponents(current, draft),
+		apply: rewriting(draft),
 		target: operation,
 		...(writing ? {} : { over: bases.get(key) }),
 	});
@@ -688,6 +730,7 @@ export function forgetLoadedDrafts(): void {
 	logs.clear();
 	loaded.clear();
 	loading.clear();
+	unread.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }
