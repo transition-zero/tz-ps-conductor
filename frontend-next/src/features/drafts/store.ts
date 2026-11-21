@@ -5,6 +5,8 @@ import {
 	type DraftEntry,
 	type EntryKey,
 	emptyDraft,
+	sameValue,
+	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	componentPart,
@@ -738,9 +740,42 @@ function find(entries: Entries, entry: DraftEntry): DraftEntry | undefined {
 		: undefined;
 }
 
+// `current`'s update with the fields `to` changed from `from` set, and those it cleared
+// removed; undefined once no field is left.
+function merged(
+	from: DraftEntry | undefined,
+	to: UpdateEntry | undefined,
+	current: UpdateEntry,
+): UpdateEntry | undefined {
+	const was = from?.op === "update" ? from : undefined;
+	const patch = { ...current.patch };
+	const before = { ...current.before };
+	for (const field of Object.keys(was?.patch ?? {})) {
+		if (to === undefined || !Object.hasOwn(to.patch, field)) {
+			delete patch[field];
+			delete before[field];
+		}
+	}
+	for (const [field, value] of Object.entries(to?.patch ?? {})) {
+		if (
+			was === undefined ||
+			!Object.hasOwn(was.patch, field) ||
+			!sameValue(was.patch[field], value)
+		) {
+			patch[field] = value;
+			before[field] = to?.before[field];
+		}
+	}
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...current, patch, before };
+}
+
 // `to`'s changes from `from`, made over `current`. An entry `to` holds as `from` did
-// keeps `current`'s, and an entry of `current`'s that `to` did not change stays; either
-// is dropped where `to` changed an entry to its name.
+// keeps `current`'s, and an entry of `current`'s that `to` did not change stays; an
+// update both changed takes `to`'s changes field by field. Where `to` changed an entry
+// to the name `current`'s holds, the entry falls back to the one `from` held, and is
+// dropped only when that name is taken too.
 function rebased(
 	from: Draft | undefined,
 	to: Draft | undefined,
@@ -755,20 +790,34 @@ function rebased(
 	);
 	const named = new Set(mine.map(keyOf));
 	const entries: DraftEntry[] = [];
+	const keep = (entry: DraftEntry | undefined) => {
+		if (entry === undefined) return;
+		entries.push(entry);
+		named.add(keyOf(entry));
+	};
 	for (const entry of to?.entries ?? []) {
-		const kept = mine.includes(entry) ? entry : find(now, entry);
-		if (kept !== undefined && (kept === entry || !named.has(keyOf(kept)))) {
-			entries.push(kept);
-			named.add(keyOf(kept));
+		const theirs = find(now, entry);
+		if (mine.includes(entry)) {
+			keep(
+				entry.op === "update" && theirs?.op === "update"
+					? merged(find(before, entry), entry, theirs)
+					: entry,
+			);
+		} else if (theirs !== undefined && !named.has(keyOf(theirs))) {
+			keep(theirs);
+		} else if (theirs !== undefined && !named.has(keyOf(entry))) {
+			keep(entry);
 		}
 	}
 	for (const entry of current?.entries ?? []) {
-		if (
-			find(before, entry) === undefined &&
-			find(written, entry) === undefined &&
-			!named.has(keyOf(entry))
-		)
+		const was = find(before, entry);
+		if (find(written, entry) !== undefined || named.has(keyOf(entry))) continue;
+		if (was === undefined) {
 			entries.push(entry);
+		} else if (entry.op === "update") {
+			const kept = merged(was, undefined, entry);
+			if (kept !== undefined) entries.push(kept);
+		}
 	}
 	if (to === undefined) {
 		return current === undefined || entries.length === 0
@@ -782,18 +831,19 @@ function rebased(
 	return { baseVersion, entries };
 }
 
-// A whole draft is the change from the record its first apply reads, the one it was
-// built from, and each replay over a stored copy makes that change there.
-function rewriting(draft: Draft | undefined): Change {
-	let from: { record: DraftRecord | undefined; renames: Renames } | undefined;
-	return (current) => {
-		from ??= { record: current, renames: renamesOf(current, draft) };
-		return withComponents(
+// A whole draft is the change from `from`, the record shown when it was written, and
+// each replay over a stored copy makes that change there.
+function rewriting(
+	from: DraftRecord | undefined,
+	draft: Draft | undefined,
+): Change {
+	const renames = renamesOf(from, draft);
+	return (current) =>
+		withComponents(
 			current,
-			rebased(componentPart(from.record), draft, componentPart(current)),
-			from.renames,
+			rebased(componentPart(from), draft, componentPart(current)),
+			renames,
 		);
-	};
 }
 
 export function writeDraft(
@@ -801,7 +851,41 @@ export function writeDraft(
 	network: string,
 	draft: Draft | undefined,
 ): number | undefined {
-	return change(draftKey(project, network), rewriting(draft));
+	const key = draftKey(project, network);
+	return change(key, rewriting(loaded.get(key)?.record, draft));
+}
+
+// Each replay runs `edit` again, so a create it makes keeps the id its first run gave
+// it, matched by type and name.
+function keepingCreateIds<A extends unknown[]>(
+	edit: (draft: Draft, ...rest: A) => Draft,
+) {
+	let made: Map<string, string> | undefined;
+	return (draft: Draft, ...rest: A): Draft => {
+		const held = new Set(draft.entries.map(idOf));
+		const next = edit(draft, ...rest);
+		const fresh = (entry: DraftEntry) =>
+			idOf(entry) !== undefined && !held.has(idOf(entry));
+		if (made === undefined) {
+			made = new Map();
+			for (const entry of next.entries) {
+				if (entry.op === "create" && entry.id !== undefined && fresh(entry))
+					made.set(keyOf(entry), entry.id);
+			}
+			return next;
+		}
+		const first = made;
+		const entries = next.entries.map((entry) => {
+			const id = first.get(keyOf(entry));
+			if (entry.op !== "create" || id === undefined || !fresh(entry))
+				return entry;
+			const kept = { ...entry, id };
+			return held.has(idOf(kept)) ? entry : kept;
+		});
+		return entries.every((entry, index) => entry === next.entries[index])
+			? next
+			: { ...next, entries };
+	};
 }
 
 // The life of the network's draft as this tab shows it: undefined while it has none.
@@ -823,12 +907,13 @@ export function updateDraft(
 	settle?: (outcome: WriteOutcome) => void,
 ): number | undefined {
 	const key = draftKey(project, network);
+	const replayed = keepingCreateIds(edit);
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev =
 			componentPart(held.record) ??
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
-		if (edit(prev, held.life) === prev) {
+		if (replayed(prev, held.life) === prev) {
 			settle?.("stored");
 			return undefined;
 		}
@@ -839,7 +924,7 @@ export function updateDraft(
 			const part =
 				componentPart(current) ??
 				emptyDraft(current?.baseVersion ?? baseVersion);
-			const edited = edit(part, life);
+			const edited = replayed(part, life);
 			return edited === part ? current : withComponents(current, edited);
 		},
 		settle,

@@ -1140,15 +1140,27 @@ const renamed = (draft: Draft, from: string, to: string): Draft => ({
 const namesIn = (stored: { entries: DraftEntry[] }) =>
 	stored.entries.map(({ name }) => name);
 
-test("clearing this tab's last change over another tab's unseen write keeps that tab's change", async () => {
+test("clearing this tab's last change over another tab's unseen write keeps that tab's changes, to the same row too", async () => {
 	// Arrange
 	await loadDraft("p", "n");
 	writeDraft("p", "n", edited);
 	await draftsSettled();
-	const theirs = editField(emptyDraft("v8"), G2, "p_nom", 6, undefined);
+	const theirs = editField(
+		editField(emptyDraft("v8"), G1, "marginal_cost", 4, undefined),
+		G2,
+		"p_nom",
+		6,
+		undefined,
+	);
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v8",
-		entries: [...edited.entries, ...theirs.entries],
+		entries: editField(
+			edited,
+			G1,
+			"marginal_cost",
+			4,
+			undefined,
+		).entries.concat(theirs.entries[1] ?? []),
 		series: {},
 		stamp: "another tab",
 	});
@@ -1163,7 +1175,7 @@ test("clearing this tab's last change over another tab's unseen write keeps that
 	expect(readDraft("p", "n")).toEqual(theirs);
 });
 
-test("a rename replayed over another tab's rename of a second create onto the same name keeps one create of the name", async () => {
+test("a rename replayed over another tab's rename of a second create onto the same name keeps that create under the name this tab saw", async () => {
 	// Arrange
 	const a = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
 	const b = createEntry({ type: "generators", name: "B" }, { bus: "b2" });
@@ -1179,12 +1191,15 @@ test("a rename replayed over another tab's rename of a second create onto the sa
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["C", "g3"]);
-	expect(stored.entries[0]).toMatchObject({ id: a.id });
-	expect(stored.series).toEqual(seriesAt({ C: "0.1" }));
+	expect(namesIn(stored)).toEqual(["B", "C", "g3"]);
+	expect(stored.entries.slice(0, 2)).toMatchObject([
+		{ id: b.id },
+		{ id: a.id },
+	]);
+	expect(stored.series).toEqual(seriesAt({ C: "0.1", B: "0.2" }));
 });
 
-test("a create replayed over another tab's rename onto its name keeps one create of the name", async () => {
+test("a create replayed over another tab's rename onto its name keeps that create under the name this tab saw", async () => {
 	// Arrange
 	const x = createEntry({ type: "generators", name: "X" }, { bus: "b1" });
 	const y = createEntry({ type: "generators", name: "Their" }, { bus: "b2" });
@@ -1197,9 +1212,136 @@ test("a create replayed over another tab's rename onto its name keeps one create
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["Their", "g3"]);
-	expect(stored.entries[0]).toMatchObject({ id: y.id });
-	expect(stored.series).toEqual({});
+	expect(namesIn(stored)).toEqual(["X", "Their", "g3"]);
+	expect(stored.entries.slice(0, 2)).toMatchObject([
+		{ id: x.id },
+		{ id: y.id },
+	]);
+	expect(stored.series).toEqual(seriesAt({ X: "0.1" }));
+});
+
+test("a carried create whose name this tab took, and whose earlier name another create now holds, is dropped", async () => {
+	// Arrange
+	const a = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
+	const b = createEntry({ type: "generators", name: "B" }, { bus: "b2" });
+	const c = createEntry({ type: "generators", name: "C" }, { bus: "b3" });
+
+	// Act
+	const stored = await replayOver(
+		{ entries: [b, a, c], series: seriesAt({ A: "0.1", B: "0.2", C: "0.3" }) },
+		(draft) => renamed(draft, "C", "X"),
+		{
+			entries: [{ ...b, name: "A" }, { ...a, name: "X" }, c],
+			series: seriesAt({ A: "0.2", X: "0.1", C: "0.3" }),
+		},
+	);
+
+	// Assert
+	expect(namesIn(stored)).toEqual(["A", "X", "g3"]);
+	expect(stored.entries.slice(0, 2)).toMatchObject([
+		{ id: b.id },
+		{ id: c.id },
+	]);
+	expect(stored.series).toEqual(seriesAt({ A: "0.2", X: "0.3" }));
+});
+
+test("series of a component named __proto__ survive the removal of an unrelated create", async () => {
+	// Arrange
+	const cells = JSON.parse(
+		'{"__proto__": {"0": "0.5"}, "New wind": {"0": "0.4"}}',
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND],
+		series: { generators: { p_max_pu: cells } },
+		values: {
+			generators: {
+				p_set: Object.fromEntries([
+					["__proto__", new Float64Array([1, 2])],
+					["New wind", new Float64Array([3])],
+				]),
+			},
+		},
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	removeNewWind();
+	await draftsSettled();
+
+	// Assert
+	for (const record of [
+		readDraftRecord("p", "n"),
+		storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as ReturnType<
+			typeof readDraftRecord
+		>,
+	]) {
+		expect(Object.entries(record?.series.generators?.p_max_pu ?? {})).toEqual([
+			["__proto__", { "0": "0.5" }],
+		]);
+		expect(
+			Object.entries(record?.values?.generators?.p_set ?? {}).map(
+				([name, values]) => [name, Array.from(values)],
+			),
+		).toEqual([["__proto__", [1, 2]]]);
+	}
+});
+
+test("a create made through updateDraft and renamed before either is stored keeps one create, its id and its series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: WIND_SERIES,
+	});
+	await loadDraft("p", "n");
+	const stop = abortIndexedDbCommits();
+	updateDraft("p", "n", "v7", (draft) => ({
+		...draft,
+		entries: [
+			...draft.entries,
+			createEntry({ type: "generators", name: "New wind" }, { bus: "b1" }),
+		],
+	}));
+	const made = readDraft("p", "n")?.entries[0];
+	if (made?.op !== "create") throw new Error("no create");
+	renameWind("Wind 2");
+	await draftsSettled();
+	stop();
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			{ op: "create", id: made.id, name: "Wind 2" },
+			expect.objectContaining({ name: "g3" }),
+		],
+		series: windSeriesAt("Wind 2"),
+	});
+});
+
+test("a whole draft written before the stored draft is read keeps what was stored", async () => {
+	// Arrange
+	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: theirs.entries,
+		series: {},
+	});
+
+	// Act
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [...edited.entries, ...theirs.entries],
+	});
 });
 
 test("a rename replayed over another tab's record never moves a different create's series onto it by name", async () => {

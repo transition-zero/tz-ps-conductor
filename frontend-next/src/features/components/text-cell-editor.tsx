@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
+
+// Safari reports a composing IME's key by keyCode 229 alone.
+const composing = (event: KeyboardEvent<HTMLInputElement>) =>
+	event.nativeEvent.isComposing || event.keyCode === 229;
 
 export interface TextCellEditorProps<T> {
 	label: string;
@@ -75,11 +85,13 @@ export function TextCellEditor<T>({
 					setError(undefined);
 				}}
 				onKeyDownCapture={(event) => {
-					if (event.key === "Escape") pending.current.settled = true;
+					if (event.key !== "Escape") return;
+					// The grid's popup closes on an Escape that reaches the document.
+					if (composing(event)) event.stopPropagation();
+					else pending.current.settled = true;
 				}}
 				onKeyDown={(event) => {
-					if (event.key !== "Enter") return;
-					if (event.nativeEvent.isComposing) return;
+					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
 					if (text === initial) {
 						pending.current.settled = true;

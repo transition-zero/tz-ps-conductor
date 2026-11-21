@@ -272,23 +272,60 @@ test("a value that does not parse stays in the editor with the reason", async ()
 	expect(await stored()).toBeUndefined();
 });
 
-test("Enter that ends a composition leaves the editor open", async () => {
-	// Arrange
-	await open();
-	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
-	await userEvent.clear(input);
-	await userEvent.type(input, "5");
+// Safari reports a composing IME's key by keyCode 229 alone.
+const COMPOSING = [
+	["a composition", { isComposing: true, keyCode: 229 }],
+	["a composition Safari reports", { keyCode: 229 }],
+] as const;
 
-	// Act
-	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+test.each(COMPOSING)(
+	"Enter that ends %s leaves the editor open",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z1 gas",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, "5");
 
-	// Assert
-	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
-		"5",
-	);
-	expect(await stored()).toBeUndefined();
-});
+		// Act
+		fireEvent.keyDown(input, { key: "Enter", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveValue("5");
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test.each(COMPOSING)(
+	"Escape that ends %s leaves the editor open, and a click elsewhere keeps the edit",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z1 gas",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, "2000");
+
+		// Act
+		fireEvent.keyDown(input, { key: "Escape", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveValue("2000");
+		await userEvent.click(cell("Z2 wind", "name"));
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		});
+	},
+);
 
 test.each([
 	["digits grouped in threes", "p_nom", "P nom", "1,600", 1600],
@@ -861,27 +898,50 @@ test("Enter straight after typing over a selected reference cell picks the first
 	});
 });
 
-test("Enter that ends a composition in a reference cell picks nothing", async () => {
-	// Arrange
-	await open();
-	await userEvent.dblClick(cell("Z1 gas", "bus"));
-	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
-	await userEvent.clear(picker);
-	await userEvent.type(picker, "Z3");
-	await waitFor(() =>
-		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
-	);
+test.each(COMPOSING)(
+	"Enter that ends %s in a reference cell typed over picks nothing",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.click(cell("Z1 gas", "bus"));
+		await userEvent.keyboard("3");
+		const picker = await screen.findByRole("combobox", {
+			name: "Bus of Z1 gas",
+		});
+		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
 
-	// Act
-	fireEvent.keyDown(picker, { key: "Enter", isComposing: true });
+		// Act
+		fireEvent.keyDown(picker, { key: "Enter", ...composing });
 
-	// Assert
-	expect(screen.getByRole("combobox", { name: "Bus of Z1 gas" })).toHaveValue(
-		"Z3",
-	);
-	expect(await stored()).toBeUndefined();
-});
+		// Assert
+		expect(screen.getByRole("combobox", { name: "Bus of Z1 gas" })).toHaveValue(
+			"3",
+		);
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test.each(COMPOSING)(
+	"Escape that ends %s in a reference cell leaves the picker open",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "bus"));
+		const picker = await screen.findByRole("combobox", {
+			name: "Bus of Z1 gas",
+		});
+		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+
+		// Act
+		fireEvent.keyDown(picker, { key: "Escape", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("combobox", { name: "Bus of Z1 gas" }),
+		).toBeVisible();
+		expect(await stored()).toBeUndefined();
+	},
+);
 
 test("a click elsewhere keeps the edit", async () => {
 	// Arrange
@@ -1308,6 +1368,86 @@ test("an editor on a row the draft adds writes nothing once another tab renames 
 
 	// Assert
 	expect(await stored()).toEqual(theirs);
+});
+
+test("an editor on a row the draft adds without an id writes nothing once another tab renames that create and gives its name to one with an id", async () => {
+	// Arrange
+	const solar = {
+		op: "create",
+		type: "generators",
+		name: "Z3 solar",
+		body: { bus: "Z3", p_nom: 300 },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [solar],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...solar, name: "Z3 solar old" },
+			{ ...solar, id: "c2", body: { bus: "Z1", p_nom: 50 } },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
+});
+
+test("Enter on Try again, after typing over a type cell whose catalogue cannot be read, tries again and picks nothing", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		getListFrameworkStandardTypesMockHandler(() => {
+			if (fail)
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "The catalogue is unavailable.",
+					},
+					{ status: 503 },
+				);
+			return { items: [{ name: STANDARD, values: { r_per_length: 0.03 } }] };
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L1", "type"));
+	await userEvent.keyboard("O");
+	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
+	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Own type" });
+	await waitFor(() => expect(picker).toHaveFocus());
+	await userEvent.keyboard("{Tab}");
+	expect(
+		within(failed).getByRole("button", { name: "Try again" }),
+	).toHaveFocus();
+	fail = false;
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("The catalogue is unavailable.")).toBeNull(),
+	);
+	expect(screen.getByRole("combobox", { name: "Type of L1" })).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 test("a reference picker lists names when the results cannot be read", async () => {
