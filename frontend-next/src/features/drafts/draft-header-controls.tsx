@@ -6,6 +6,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -19,7 +20,7 @@ export function DraftHeaderControls({
 	name: string;
 }) {
 	const { t } = useLingui();
-	const count = useDraftRecord(project, name)?.entries.length ?? 0;
+	const count = changeCount(useDraftRecord(project, name));
 	// The Stale band carries Discard while the draft is stale.
 	const stale = useStaleDraft(project, name) !== undefined;
 	const canUndo = useCanUndo(project, name);

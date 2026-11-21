@@ -35,37 +35,36 @@ function useEntryDetail(): (entry: DraftEntry) => string {
 	};
 }
 
+export interface DraftChangeListSeries {
+	type: string;
+	component: string;
+	attribute: string;
+}
+
 export function DraftChangeList({
 	label,
 	rows,
+	series,
 }: {
 	label: string;
 	rows: readonly DraftChangeListRow[];
+	series?: { label: string; rows: readonly DraftChangeListSeries[] };
 }) {
 	const detailOf = useEntryDetail();
+	const withSeries = series !== undefined && series.rows.length > 0;
 	return (
 		<ScrollArea className="max-h-80 min-h-0 rounded-xl border">
-			<ul aria-label={label} className="divide-y">
-				{rows.map(({ entry, detail, muted, action }) => (
-					<li
-						key={`${entry.op}/${entry.type}/${entry.name}`}
-						className={cn(
-							"flex items-center gap-3 px-3 py-2",
-							muted && "opacity-60",
-						)}
-					>
-						<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
-							{typeLabel(entry.type)}
-						</span>
-						<span className="min-w-0 flex-1">
-							<span
-								className={cn(
-									"block truncate text-sm text-foreground",
-									entry.op === "delete" && "line-through",
-								)}
-							>
-								{entry.name}
-							</span>
+			{(rows.length > 0 || !withSeries) && (
+				<ul aria-label={label} className="divide-y">
+					{rows.map(({ entry, detail, muted, action }) => (
+						<DraftChangeListItem
+							key={`${entry.op}/${entry.type}/${entry.name}`}
+							type={entry.type}
+							name={entry.name}
+							removed={entry.op === "delete"}
+							muted={muted}
+							action={action}
+						>
 							{detail === undefined ? (
 								<span className="block truncate text-xs text-muted-foreground tabular-nums">
 									{detailOf(entry)}
@@ -80,11 +79,66 @@ export function DraftChangeList({
 									</span>
 								))
 							)}
-						</span>
-						{action}
-					</li>
-				))}
-			</ul>
+						</DraftChangeListItem>
+					))}
+				</ul>
+			)}
+			{withSeries && (
+				<ul
+					aria-label={series.label}
+					className={cn("divide-y", rows.length > 0 && "border-t")}
+				>
+					{series.rows.map((each) => (
+						<DraftChangeListItem
+							key={JSON.stringify([each.type, each.attribute, each.component])}
+							type={each.type}
+							name={each.component}
+						>
+							<span className="block truncate text-xs text-muted-foreground tabular-nums">
+								{each.attribute}
+							</span>
+						</DraftChangeListItem>
+					))}
+				</ul>
+			)}
 		</ScrollArea>
+	);
+}
+
+function DraftChangeListItem({
+	type,
+	name,
+	removed = false,
+	muted = false,
+	action,
+	children,
+}: {
+	type: string;
+	name: string;
+	removed?: boolean;
+	muted?: boolean;
+	action?: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<li
+			className={cn("flex items-center gap-3 px-3 py-2", muted && "opacity-60")}
+		>
+			<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
+				{typeLabel(type)}
+			</span>
+			<span className="min-w-0 flex-1">
+				<span
+					className={cn(
+						"block truncate text-sm text-foreground",
+						removed && "line-through",
+					)}
+				>
+					{name}
+				</span>
+				{children}
+			</span>
+			{action}
+		</li>
 	);
 }

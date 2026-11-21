@@ -5,15 +5,25 @@ import { Switch } from "@/ui/switch";
 
 export interface ResultsSwitchProps {
 	shown: boolean;
+	disabled: boolean;
 	onChange: (shown: boolean) => void;
 }
 
-export function ResultsSwitch({ shown, onChange }: ResultsSwitchProps) {
+export function ResultsSwitch({
+	shown,
+	disabled,
+	onChange,
+}: ResultsSwitchProps) {
 	const { t } = useLingui();
 	const id = useId();
 	return (
 		<div className="flex shrink-0 items-center gap-2">
-			<Switch id={id} checked={shown} onCheckedChange={onChange} />
+			<Switch
+				id={id}
+				checked={shown}
+				disabled={disabled}
+				onCheckedChange={onChange}
+			/>
 			<Label htmlFor={id} className="cursor-pointer font-normal">
 				{t`Results`}
 			</Label>

@@ -34,7 +34,7 @@ import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import {
-	refuseIndexedDbWrites,
+	abortIndexedDbCommits,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -1492,7 +1492,7 @@ test("a draft the browser will not move stays under the old name, the rename sti
 	updateSucceeds();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: /draft with 1 change/ });
-	refuseIndexedDbWrites(true);
+	const stop = abortIndexedDbCommits();
 
 	// Act
 	await renameTo("zonal-2030");
@@ -1510,7 +1510,7 @@ test("a draft the browser will not move stays under the old name, the rename sti
 	expect(router.state.location.pathname).toBe(
 		"/projects/gb/networks/zonal-2030",
 	);
-	refuseIndexedDbWrites(false);
+	stop();
 	await act(() => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
