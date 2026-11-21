@@ -12,6 +12,7 @@ import {
 import {
 	type CSSProperties,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -263,6 +264,19 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
+	// A remounted grid reports no selection, so a tick on a row a refresh removed would
+	// linger and hold the menu's Delete off the range. A row a filter hides is loaded.
+	const loadedRows = rows.data === undefined ? undefined : draftRows;
+	useEffect(() => {
+		if (loadedRows === undefined) return;
+		const keys = new Set(loadedRows.map((row) => row.key));
+		const prune = (current: string[]) => {
+			const kept = current.filter((key) => keys.has(key));
+			return kept.length === current.length ? current : kept;
+		};
+		setTicked(prune);
+		setShownTicked(prune);
+	}, [loadedRows]);
 	const indexed = seriesIndex.data?.series;
 	const series =
 		indexed !== undefined && Object.hasOwn(indexed, type)

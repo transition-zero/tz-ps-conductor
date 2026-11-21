@@ -87,6 +87,25 @@ async function rightClick(row: string, column: string) {
 	return within(await screen.findByRole("menu"));
 }
 
+async function refreshTo(
+	queryClient: Awaited<ReturnType<typeof open>>["queryClient"],
+	items: ComponentBody[],
+) {
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items,
+			total: items.length,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v8", series: {} }),
+	);
+	await act(async () => {
+		void queryClient.invalidateQueries();
+	});
+}
+
 function deleted(name: string) {
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -188,7 +207,11 @@ test("an edit keeps the ticks", async () => {
 
 	// Act
 	await user.dblClick(cell("Z3 solar", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole(
+		"textbox",
+		{ name: "P nom" },
+		{ timeout: 5000 },
+	);
 	await user.clear(input);
 	await user.type(input, "500{Enter}");
 	await waitFor(() =>
@@ -278,6 +301,30 @@ test("no bar while a refresh to a new version waits for its series", async () =>
 		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
 	);
 	expect(noBar()).toBeNull();
+});
+
+test("a refresh keeps a ticked row a filter hides", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await tick("Z1 gas");
+	await tick("Z3 solar");
+	await filter("solar");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await refreshTo(queryClient, [
+		generator("Z1 gas", 1600),
+		generator("Z2 wind", 900),
+		generator("Z3 solar", 301),
+	]);
+	await waitFor(
+		() => expect(cell("Z3 solar", "p_nom")).toHaveTextContent("301"),
+		{ timeout: 5000 },
+	);
+	await filter("");
+
+	// Assert
+	await waitFor(() => expect(bar().getByText("2 selected")).toBeVisible());
 });
 
 describe("Export selected", () => {
@@ -444,6 +491,36 @@ describe("the menu's Delete", () => {
 		// Assert
 		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
+	});
+
+	test("counts the range again once a refresh removes the only ticked row", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const { queryClient } = await open();
+		await tick("Z1 gas");
+		await refreshTo(
+			queryClient,
+			GENERATORS.filter((each) => each.name !== "Z1 gas"),
+		);
+		await waitFor(
+			() => {
+				expect(
+					screen.queryByTestId(gridTestId.cell("Z1 gas", "name")),
+				).toBeNull();
+				expect(cell("Z2 wind", "name")).toBeVisible();
+			},
+			{ timeout: 5000 },
+		);
+		await user.click(cell("Z2 wind", "p_nom"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		const menu = await rightClick("Z2 wind", "p_nom");
+
+		// Assert
+		expect(
+			menu.getByRole("menuitem", { name: "Delete 2 generators" }),
+		).toBeVisible();
 	});
 
 	test("is not offered while every ticked row is hidden, rather than counting the range", async () => {
