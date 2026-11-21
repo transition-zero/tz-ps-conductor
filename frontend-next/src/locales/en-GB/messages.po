@@ -608,6 +608,10 @@ msgstr "AND"
 msgid "and {more} more"
 msgstr "and {more} more"
 
+#: src/features/drafts/store.ts
+msgid "Another tab changed the draft, so Undo was not applied."
+msgstr "Another tab changed the draft, so Undo was not applied."
+
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
 msgstr "Applies only when {name} is {first} or {second}."

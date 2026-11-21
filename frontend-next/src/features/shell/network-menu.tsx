@@ -87,7 +87,7 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),

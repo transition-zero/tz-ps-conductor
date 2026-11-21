@@ -82,6 +82,14 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
+// `added` holds the types the draft creates a row of, which a when_present type counts
+// as presence though `counts` holds only the saved rows.
+interface TypeSectionsOptions {
+	all: boolean;
+	shown?: string;
+	added?: ReadonlySet<string>;
+}
+
 function inListOrder(
 	declared: readonly ComponentTypeSummary[],
 ): ComponentTypeSummary[] {
@@ -109,22 +117,25 @@ function inListOrder(
 function isListed(
 	{ url_token, display: { visibility } }: ComponentTypeSummary,
 	counts: Readonly<Record<string, number>>,
+	added: ReadonlySet<string> = new Set(),
 ) {
 	return (
 		visibility === "always" ||
-		(visibility === "when_present" && (counts[url_token] ?? 0) > 0)
+		(visibility === "when_present" &&
+			((counts[url_token] ?? 0) > 0 || added.has(url_token)))
 	);
 }
 
 function listedTokens(
 	ordered: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): Set<string> {
 	const listed = new Set(
 		ordered
 			.filter(
-				(type) => all || type.url_token === shown || isListed(type, counts),
+				(type) =>
+					all || type.url_token === shown || isListed(type, counts, added),
 			)
 			.map(({ url_token }) => url_token),
 	);
@@ -146,11 +157,11 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
-	const listed = listedTokens(ordered, counts, { all, shown });
-	const unfolded = listedTokens(ordered, counts, { all: false, shown });
+	const listed = listedTokens(ordered, counts, { all, shown, added });
+	const unfolded = listedTokens(ordered, counts, { all: false, shown, added });
 	const entries = new Map<string, ListedType>();
 	const sections: TypeListSection[] = [];
 	for (const { url_token, display } of ordered) {

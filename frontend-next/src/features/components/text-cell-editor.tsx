@@ -79,11 +79,7 @@ export function TextCellEditor<T>({
 				}}
 				onKeyDown={(event) => {
 					if (event.key !== "Enter") return;
-					// AG Grid's popup wrapper ends the edit on any Enter that reaches it.
-					if (event.nativeEvent.isComposing) {
-						event.stopPropagation();
-						return;
-					}
+					if (event.nativeEvent.isComposing) return;
 					event.preventDefault();
 					if (text === initial) {
 						pending.current.settled = true;
@@ -93,7 +89,6 @@ export function TextCellEditor<T>({
 					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);
-						event.stopPropagation();
 						return;
 					}
 					pending.current.settled = true;

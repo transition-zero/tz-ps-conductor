@@ -1,6 +1,11 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import { type Draft, emptyDraft } from "@/features/drafts/draft";
+import {
+	type Draft,
+	type DraftEntry,
+	type EntryKey,
+	emptyDraft,
+} from "@/features/drafts/draft";
 import {
 	componentPart,
 	type DraftRecord,
@@ -26,6 +31,7 @@ const STAMPS = "stamp";
 const STORES = [DRAFT_STORE, "series-drafts", "meta"];
 const CHANNEL = "conductor.drafts";
 const BLOCKED = "conductor.drafts.blocked";
+const UNDO_DROPPED = "conductor.drafts.undo-dropped";
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
 export const DRAFT_VALUE_CAP = 2_000_000;
@@ -678,13 +684,46 @@ function withComponents(
 	return next;
 }
 
-// A whole draft's renames are found in the record its first apply reads, the one it was
-// built from, and carried to each replay over a stored copy.
+const keyOf = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
+
+// `to`'s changes from `from`, made over `current`: an entry `to` holds as `from` did
+// keeps `current`'s, and an entry only `current` holds stays.
+function rebased(
+	from: Draft | undefined,
+	to: Draft | undefined,
+	current: Draft | undefined,
+): Draft | undefined {
+	if (current?.entries === from?.entries) return to;
+	const before = new Map(from?.entries.map((entry) => [keyOf(entry), entry]));
+	const now = new Map(current?.entries.map((entry) => [keyOf(entry), entry]));
+	const written = new Set(to?.entries.map(keyOf));
+	const entries: DraftEntry[] = [];
+	for (const entry of to?.entries ?? []) {
+		const key = keyOf(entry);
+		const kept = before.get(key) === entry ? now.get(key) : entry;
+		if (kept !== undefined) entries.push(kept);
+	}
+	for (const [key, entry] of now) {
+		if (!before.has(key) && !written.has(key)) entries.push(entry);
+	}
+	const baseVersion =
+		to?.baseVersion !== from?.baseVersion
+			? to?.baseVersion
+			: (current?.baseVersion ?? to?.baseVersion);
+	return baseVersion === undefined ? undefined : { baseVersion, entries };
+}
+
+// A whole draft is the change from the record its first apply reads, the one it was
+// built from, and each replay over a stored copy makes that change there.
 function rewriting(draft: Draft | undefined): Change {
-	let renames: Renames | undefined;
+	let from: { record: DraftRecord | undefined; renames: Renames } | undefined;
 	return (current) => {
-		renames ??= renamesOf(current, draft);
-		return withComponents(current, draft, renames);
+		from ??= { record: current, renames: renamesOf(current, draft) };
+		return withComponents(
+			current,
+			rebased(componentPart(from.record), draft, componentPart(current)),
+			from.renames,
+		);
 	};
 }
 
@@ -796,6 +835,14 @@ export function undoEdit(
 		apply: () => record,
 		target: operation,
 		...(writing ? {} : { over: bases.get(key) }),
+		settle: (outcome) => {
+			if (outcome !== "changed") return;
+			toast.add({
+				id: UNDO_DROPPED,
+				title: t`Another tab changed the draft, so Undo was not applied.`,
+				type: "warning",
+			});
+		},
 	});
 	show(key, restore);
 	void write(key);

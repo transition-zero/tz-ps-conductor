@@ -18,6 +18,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -267,6 +268,24 @@ test("a value that does not parse stays in the editor with the reason", async ()
 	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
 	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
 		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Enter that ends a composition leaves the editor open", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "5");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"5",
 	);
 	expect(await stored()).toBeUndefined();
 });
@@ -530,6 +549,23 @@ test("a reference cell picks from the names its target type holds", async () => 
 		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
 	});
 	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveTextContent("Z3"));
+});
+
+test("Enter picks the name typed into a reference cell", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.type(picker, "Z3{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
 });
 
 test("a series cell reads its steps and opens no editor", async () => {
@@ -1526,4 +1562,86 @@ test("Tab reaches Try again when a reference's names cannot be read, and back", 
 	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
 	expect(picker).toHaveFocus();
 	expect(await stored()).toBeUndefined();
+});
+
+test("Escape on Try again closes the editor, writes nothing and returns to the cell", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses") {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	await waitFor(() => expect(picker).toHaveFocus());
+	await userEvent.keyboard("{Tab}");
+	expect(
+		within(failed).getByRole("button", { name: "Try again" }),
+	).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("combobox", { name: "Bus of Z1 gas" }),
+		).toBeNull(),
+	);
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveFocus());
+	expect(await stored()).toBeUndefined();
+});
+
+test("a type whose only rows the draft adds stays listed, with its badge, on another type", async () => {
+	// Arrange
+	arrange({
+		counts: { generators: 2, links: 0 },
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L1",
+				body: { bus0: "Z1", bus1: "Z2" },
+			},
+		],
+		series: {},
+	});
+	await open(`${NETWORK}/components/links`, "L1");
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
+
+	// Act
+	await userEvent.click(list.getByRole("link", { name: /^Generators/ }));
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Generators" });
+	const links = list.getByRole("link", { name: /^Links/ });
+	expect(links).toHaveTextContent("1 edited in your draft");
+	expect(links).toHaveTextContent(/0$/);
 });

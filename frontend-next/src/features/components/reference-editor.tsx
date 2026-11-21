@@ -106,8 +106,15 @@ export function ReferenceEditor({
 			style={{ width: Math.max(cell.width, 224) }}
 			// Capture, ahead of the grid, which would move to the next cell on Tab; while
 			// the names cannot be read, Tab and Shift+Tab move between the search and
-			// Try again.
+			// Try again. The grid never sees a key pressed in the portal, so Escape
+			// there would close only the popup.
 			onKeyDownCapture={(event) => {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
+					close();
+					return;
+				}
 				if (event.key !== "Tab" || retry.current === null) return;
 				event.preventDefault();
 				event.stopPropagation();
@@ -117,6 +124,7 @@ export function ReferenceEditor({
 			<Combobox<Choice>
 				items={choices}
 				defaultOpen
+				autoHighlight
 				value={picked}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={setQuery}
