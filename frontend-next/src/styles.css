@@ -30,6 +30,7 @@
 	--color-success: var(--success);
 	--color-warning: var(--warning);
 	--color-warning-text: var(--warning-text);
+	--color-draft-mark: var(--draft-mark);
 	--color-info: var(--info);
 	--color-brand: var(--brand);
 	--color-brand-hover: var(--brand-hover);
@@ -154,6 +155,7 @@
 	--success: #038c08;
 	--warning: #b8860b;
 	--warning-text: color-mix(in srgb, var(--warning) 62%, var(--foreground));
+	--draft-mark: color-mix(in srgb, var(--warning) 85%, var(--foreground));
 	--info: #4f74b8;
 	--destructive: #c33717;
 	--border: #e7e5e4;

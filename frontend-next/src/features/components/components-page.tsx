@@ -41,18 +41,24 @@ import {
 	outputValuesBeside,
 	readOnlyNames,
 	type TypeSeries,
+	typedFields,
 	withOutputs,
 } from "@/features/components/utils";
 import {
 	type Draft,
 	type DraftRow,
 	editField,
-	findEntry,
+	findCreate,
+	holdTypedFields,
+	isHeldAsSaved,
+	nameIn,
 	overlayRows,
 	type RenameScope,
 	renameComponent,
 	revertField,
 	revertName,
+	rowCreate,
+	sameValue,
 } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import {
@@ -251,8 +257,7 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
-	const draft = useDraft(project, name);
-	const record = useDraftRecord(project, name);
+	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
 		(state) => state.refused[recordKey] ?? NO_REFUSALS,
@@ -265,22 +270,26 @@ export function ComponentsPageCard({
 		focus.type === type
 			? focus
 			: undefined;
-	const componentType = summary?.component_type ?? "";
 	// An earlier version shows what it saved, without the draft.
+	const draft = useDraft(project, name, version === undefined);
+	const componentType = summary?.component_type ?? "";
 	const draftRows = useMemo(
-		() =>
-			overlayRows(
-				version === undefined ? draft : undefined,
-				type,
-				componentType,
-				items,
-			),
-		[draft, version, type, componentType, items],
+		() => overlayRows(draft, type, componentType, items),
+		[draft, type, componentType, items],
 	);
 	const drafted = useMemo(
 		() =>
 			new Set(
 				draftRows.flatMap((row) => (row.status === undefined ? [] : [row.key])),
+			),
+		[draftRows],
+	);
+	const bodies = useMemo(
+		() =>
+			draftRows.flatMap((row) =>
+				row.saved === undefined || row.saved === row.body
+					? [row.body]
+					: [row.saved, row.body],
 			),
 		[draftRows],
 	);
@@ -293,8 +302,8 @@ export function ComponentsPageCard({
 		() =>
 			description.data === undefined
 				? []
-				: gridFields(description.data, items, series),
-		[description.data, items, series],
+				: gridFields(description.data, bodies, series),
+		[description.data, bodies, series],
 	);
 	const solved = current?.outputs?.status === "succeeded";
 	const outputValues = useMemo(
@@ -326,14 +335,14 @@ export function ComponentsPageCard({
 		[description.data, shownFields],
 	);
 	const defaults = useMemo(() => {
-		const inputs = defaultColumns(fields, items, series);
+		const inputs = defaultColumns(fields, bodies, series);
 		return description.data === undefined
 			? inputs
 			: new Set([
 					...inputs,
 					...defaultOutputs(description.data, withResults, inputs),
 				]);
-	}, [description.data, fields, withResults, items, series]);
+	}, [description.data, fields, withResults, bodies, series]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -403,8 +412,8 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
-	// How often this tab has renamed each created row, so a second rename begun before
-	// the first landed can tell that from another tab taking the create away.
+	// How often this tab has renamed each created row with no id, so a second rename
+	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());
 	const incoming = useMemo(
 		() =>
@@ -418,29 +427,47 @@ export function ComponentsPageCard({
 					),
 		[typeItems, referencedBy],
 	);
-	// Held here so a rename finds them in the cache and writes at once.
+	// Held here so a rename finds them in the cache and writes at once. An earlier
+	// version renames nothing.
 	useQueries({
 		queries: [...new Set(incoming.map((each) => each.type))].map((holder) => ({
 			...componentTypeQueryOptions(framework, holder),
-			enabled: framework !== "",
+			enabled: framework !== "" && version === undefined,
 		})),
 	});
 	const editing = useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined || typeItems === undefined)
-			return undefined;
+		if (version !== undefined || base === undefined) return undefined;
 		const tokens = new Map(
-			typeItems.map((each) => [each.component_type, each.url_token]),
+			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
 		const clear = (row: DraftRow, field: string) =>
 			useSaveVersion
 				.getState()
 				.clearRefusal(draftKey(project, name), type, row.key, field);
-		const write = (change: Parameters<typeof updateDraft>[3]) => {
-			let written: Promise<unknown> = Promise.resolve();
-			useDraftUndo.getState().undoable(project, name, () => {
-				written = updateDraft(project, name, base, change);
+		// Resolves once the edit is stored or taken out of the log. A refused write keeps
+		// it there for the next write, which replays it, and calls `refused`.
+		const write = (
+			change: Parameters<typeof updateDraft>[3],
+			refused?: () => void,
+		) =>
+			new Promise<unknown>((settled) => {
+				useDraftUndo.getState().undoable(project, name, () =>
+					updateDraft(project, name, base, change, (outcome) => {
+						if (outcome === "refused") refused?.();
+						else settled(outcome);
+					}),
+				);
 			});
-			return written;
+		const typed =
+			description.data === undefined ? [] : typedFields(description.data, type);
+		const holding = (record: Draft, next: Draft, row: DraftRow) => {
+			const held = holdTypedFields(
+				next,
+				{ type, name: row.key },
+				row.saved,
+				typed,
+			);
+			return sameValue(held, record) ? record : held;
 		};
 		const taken = (draft: Draft | undefined, key: string) =>
 			new Set(
@@ -449,9 +476,12 @@ export function ComponentsPageCard({
 					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
 			);
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
-		// they began on: in this tab, or a replay of another tab's.
+		// they began on, in this tab or a replay of another tab's, while the row keeps the
+		// name it showed.
+		// `to` is the name the row ends with; a draft that already holds it needs nothing.
 		const renaming = (
 			row: DraftRow,
+			to: string,
 			failed: string,
 			change: (
 				current: Draft,
@@ -460,9 +490,22 @@ export function ComponentsPageCard({
 			) => Draft,
 		) => {
 			const key = { type, name: row.key };
+			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
+			const began = readDraft(project, name);
+			// Another tab can rename the create away and give its name to another, which
+			// only the id tells apart; a create `frontend/` wrote has none.
+			const createId =
+				began && row.status === "created"
+					? findCreate(began, key, undefined)?.id
+					: undefined;
 			const renamedBefore = createRenames.current.get(row.key) ?? 0;
+			// Leaving asks only until a write is refused; the store's warning says the rest.
+			let release = () => {};
+			const guard = new Promise<void>((resolve) => {
+				release = resolve;
+			});
 			const attempt = async (retried: boolean): Promise<void> => {
 				let loaded: LoadedRenameScope;
 				try {
@@ -497,11 +540,13 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft was discarded or replaced while the components that name it were read.`,
 						);
-					if (
-						row.status === "created" &&
-						findEntry(current, key)?.op !== "create"
-					)
-						return (createRenames.current.get(row.key) ?? 0) === renamedBefore
+					const created =
+						row.status === "created"
+							? findCreate(current, key, createId)
+							: undefined;
+					if (row.status === "created" && created === undefined)
+						return createId !== undefined ||
+							(createRenames.current.get(row.key) ?? 0) === renamedBefore
 							? current
 							: refuse(
 									failed,
@@ -512,6 +557,13 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft moved to another version while the components that name it were read.`,
 						);
+					const now = created?.name ?? nameIn(current, key);
+					if (now === to) return current;
+					if (now !== shown)
+						return refuse(
+							failed,
+							t`It was renamed again while the components that name it were read.`,
+						);
 					if (!loaded.covers(current, key)) {
 						if (retried)
 							return refuse(
@@ -521,15 +573,20 @@ export function ComponentsPageCard({
 						stale = true;
 						return current;
 					}
-					const next = change(current, loaded.scope, refuse);
+					const changed = change(current, loaded.scope, refuse);
+					const next =
+						changed === current || refusal !== undefined
+							? changed
+							: holding(current, changed, row);
 					if (row.status === "created" && next !== current)
 						createRenames.current.set(row.key, renamedBefore + 1);
 					return next;
-				});
+				}, release);
 				if (stale) return attempt(true);
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
 			};
-			void holdUnload(attempt(false));
+			void holdUnload(guard);
+			void attempt(false).finally(release);
 		};
 		return {
 			project,
@@ -538,44 +595,75 @@ export function ComponentsPageCard({
 			type,
 			tokens,
 			fields: shownFields,
+			// Checked against the draft the change applies to, which the store can replay it
+			// over: a row the draft added takes no edit once another tab drops the create.
 			edit: (row, field, value) => {
 				clear(row, field);
-				write((record) =>
-					editField(record, { type, name: row.key }, field, value, row.saved),
-				);
+				return write((record) => {
+					const key = { type, name: row.key };
+					if (
+						row.status === "created" &&
+						rowCreate(record, type, row) === undefined
+					) {
+						return record;
+					}
+					return holding(
+						record,
+						editField(record, key, field, value, row.saved),
+						row,
+					);
+				});
 			},
 			revert: (row, field) => {
 				clear(row, field);
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) => revertField(record, key, field));
+					write((record) =>
+						holding(record, revertField(record, key, field), row),
+					);
 					return;
 				}
+				if (typeItems === undefined) return;
 				const component = row.body.name;
 				renaming(
 					row,
+					row.key,
 					t`Couldn't put back the name of ${component}.`,
 					(current, scope) => revertName(current, key, scope),
 				);
 			},
-			rename: (row, to) => {
-				clear(row, "name");
-				const from = row.body.name;
-				renaming(row, t`Couldn't rename ${from}.`, (current, scope, refuse) =>
-					taken(current, row.key).has(to)
-						? refuse(
-								t`${to} is already in use, so the rename of ${from} was not kept.`,
-							)
-						: renameComponent(
-								current,
-								{ type, name: row.key },
-								to,
-								row.saved,
-								scope,
-							),
-				);
-			},
+			...(typeItems !== undefined && {
+				rename: (row: DraftRow, to: string) => {
+					clear(row, "name");
+					const from = row.body.name;
+					renaming(
+						row,
+						to,
+						t`Couldn't rename ${from}.`,
+						(current, scope, refuse) =>
+							taken(current, row.key).has(to)
+								? refuse(
+										t`${to} is already in use, so the rename of ${from} was not kept.`,
+									)
+								: renameComponent(
+										current,
+										{ type, name: row.key },
+										to,
+										row.saved,
+										scope,
+									),
+					);
+				},
+			}),
+			revertible: (row, field) =>
+				!isHeldAsSaved(
+					readDraft(project, name),
+					{ type, name: row.key },
+					field,
+					typed,
+				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			retry: () => void write((record) => record),
 		};
 	}, [
 		version,
@@ -585,6 +673,7 @@ export function ComponentsPageCard({
 		framework,
 		typeItems,
 		incoming,
+		description.data,
 		shownFields,
 		type,
 		componentType,

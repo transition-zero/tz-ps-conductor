@@ -1,3 +1,4 @@
+import type { I18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -10,6 +11,7 @@ import {
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
+import { shownNumber } from "@/lib/format-number";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -145,4 +147,25 @@ export function mapBatchProblem(
 		});
 	}
 	return mapped;
+}
+
+export function shownValue(i18n: I18n, value: unknown): string {
+	if (typeof value === "number") return shownNumber(i18n, value);
+	if (typeof value === "boolean") return value ? t`True` : t`False`;
+	if (typeof value === "object" && value !== null) {
+		const points = Object.keys(value).length;
+		return plural(points, {
+			one: "Curve · # point",
+			other: "Curve · # points",
+		});
+	}
+	return String(value);
+}
+
+// A value a draft's change shows beside another, where no value and empty text both
+// read "empty".
+export function shownOrEmpty(i18n: I18n, value: unknown): string {
+	return value === null || value === undefined || value === ""
+		? t`empty`
+		: shownValue(i18n, value);
 }
