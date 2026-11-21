@@ -117,3 +117,7 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 | Import plans adds, changes and refusals and skips series | upload a CSV; assert the Review step and the draft |
 | An earlier version offers no write | render `versions/$version/components/$type`; no Add, no editor, Export works |
 | Outputs and statistics show only with Results on | toggle Results; assert the columns |
+
+## What this leaves to a later part
+
+- **When `frontend/` is removed, port its `moveOldDrafts` and `migrate`** (`frontend/src/features/components/draft/store.ts`) into `frontend-next/`'s draft store. They carry drafts from the old `composer` database and from localStorage's component drafts and the `series-drafts` store into `drafts`. `frontend-next/` leaves them out while the two apps run on different origins (#2426, Needs decision 5), so a draft still in the old stores when `frontend/` goes is lost.

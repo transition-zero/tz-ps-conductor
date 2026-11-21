@@ -535,6 +535,35 @@ test("Undo of an edit stored over another tab's later change keeps both earlier 
 	await expectChip("V3 · Draft · 2 changes");
 });
 
+test("two Undos of edits stored together over another tab's write leave only that write", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const theirs = [update("g1", "p_nom", null, 30), update("g3", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+	const release = holdIndexedDbWrites();
+	edit("g2", "p_nom", 40);
+	edit("g4", "p_nom", 60);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
+
+	// Act
+	await userEvent.click(undo);
+	await userEvent.click(undo);
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	await expectChip("V3 · Draft · 2 changes");
+});
+
 test("another tab's change leaves nothing to undo", async () => {
 	// Arrange
 	await renderWithRouter({
