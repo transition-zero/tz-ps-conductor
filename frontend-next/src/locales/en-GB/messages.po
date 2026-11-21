@@ -2585,6 +2585,10 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
+#: src/features/runs/run-controls.tsx
+msgid "Series edits cannot be saved yet."
+msgstr "Series edits cannot be saved yet."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -2853,6 +2857,10 @@ msgstr "The solve had finished, so it was not cancelled."
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
+
+#: src/features/runs/solve-form.tsx
+msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
+msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."

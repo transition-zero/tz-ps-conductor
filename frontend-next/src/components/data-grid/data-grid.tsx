@@ -85,14 +85,12 @@ interface DataGridProps<TRow> {
 	// Scrolled to and focused when it is set or changes. A row a column filter hides
 	// is shown first; until its row and column show, it waits.
 	focusCell?: { rowId: string; colId: string };
-	// Called once `focusCell` has been focused.
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
 type FocusTarget = { rowId: string; colId: string };
 
-// True once the cell is focused.
 function focusOn<TRow>(api: GridApi<TRow>, target: FocusTarget): boolean {
 	const node = api.getRowNode(target.rowId);
 	if (node === undefined) return false;

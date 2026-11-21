@@ -62,9 +62,7 @@ export interface Post {
 export interface SaveFirst {
 	heading: string;
 	fields: ReactNode;
-	// The save cannot be sent; Keep editing stays available.
 	disabled: boolean;
-	// The save is in flight.
 	busy: boolean;
 	// Resolves to the version saved, or undefined when nothing was saved.
 	save: () => Promise<string | undefined>;
@@ -183,6 +181,8 @@ function OptionsForm({
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
+	// The save landed but the network moved on before the solve: nothing is left to try.
+	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
 
 	const optionsOf = (method: string) =>
@@ -303,6 +303,13 @@ function OptionsForm({
 					post.key = crypto.randomUUID();
 				}
 				if (problem?.type === "/problems/precondition-failed") {
+					if (saveFirst !== undefined) {
+						setOvertaken(true);
+						setAlert(
+							t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+						);
+						return;
+					}
 					try {
 						const fresh = await queryClient.fetchQuery({
 							...getGetNetworkQueryOptions(project, name),
@@ -349,6 +356,7 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const locked = submitting || saveFirst?.busy === true;
 	const onSubmittingChange = saveFirst?.onSubmittingChange;
 	useEffect(() => {
 		onSubmittingChange?.(submitting);
@@ -425,7 +433,7 @@ function OptionsForm({
 								: [{ message: refusal }]
 						}
 						help={help(option)}
-						disabled={isBlocked(option)}
+						disabled={isBlocked(option) || locked}
 						top={top}
 						onValueChange={(next) => {
 							post.key = crypto.randomUUID();
@@ -486,7 +494,7 @@ function OptionsForm({
 								id="method"
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
-								disabled={submitting}
+								disabled={locked}
 								items={methods.map((each) => ({
 									value: each.name,
 									label: each.label,
@@ -548,7 +556,7 @@ function OptionsForm({
 									type="button"
 									variant="outline"
 									size="lg"
-									disabled={submitting || saveFirst.disabled}
+									disabled={submitting || saveFirst.disabled || overtaken}
 									onClick={saveFirst.onSaveOnly}
 								>
 									{t`Save only`}
@@ -559,6 +567,7 @@ function OptionsForm({
 								size="lg"
 								disabled={
 									submitting ||
+									overtaken ||
 									saveFirst?.disabled === true ||
 									versionId === "" ||
 									unavailable !== undefined ||

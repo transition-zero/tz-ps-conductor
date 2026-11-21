@@ -5,6 +5,7 @@ import {
 	type Draft,
 	type DraftEntry,
 	type EntryKey,
+	findEntry,
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
@@ -59,6 +60,24 @@ export interface BatchRefusal {
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
+	// Whether the batch sent the cell. The server can refuse one it did not, such as a
+	// reference to a missing component.
+	sent: boolean;
+}
+
+function sentCell(
+	draft: Draft,
+	key: EntryKey,
+	field: string | undefined,
+): boolean {
+	const entry = findEntry(draft, key);
+	return (
+		entry !== undefined &&
+		(entry.op !== "update" ||
+			field === undefined ||
+			field === "name" ||
+			field in entry.patch)
+	);
 }
 
 export interface MappedBatchProblem {
@@ -76,7 +95,7 @@ function byTypeAndName(
 	location: string,
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
-): Omit<BatchRefusal, "message"> | undefined {
+): Pick<BatchRefusal, "entry" | "field"> | undefined {
 	const first = location.indexOf(".");
 	const last = location.lastIndexOf(".");
 	const type = tokens.get(location.slice(0, first));
@@ -119,7 +138,11 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
-		mapped.refusals.push({ ...found, message });
+		mapped.refusals.push({
+			...found,
+			message,
+			sent: sentCell(draft, found.entry, found.field),
+		});
 	}
 	return mapped;
 }

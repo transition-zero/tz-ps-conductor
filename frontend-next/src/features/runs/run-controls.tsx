@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { componentPart } from "@/features/drafts/record";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -26,6 +27,7 @@ import {
 	PlayIcon,
 	SaveIcon,
 } from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export function RunControls({
 	project,
@@ -41,10 +43,13 @@ export function RunControls({
 	const close = (open: boolean) => {
 		if (!open) setDialog(undefined);
 	};
-	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	const record = useDraftRecord(project, name);
+	const drafted = changeCount(record) > 0;
+	// Until series are saved, a draft of series alone has nothing to save.
+	const savable = componentPart(record) !== undefined;
 	const openSave = (solve: boolean) =>
 		useSaveVersion.getState().open({ project, name }, solve);
-	useSaveShortcut(() => openSave(false), drafted);
+	useSaveShortcut(() => openSave(false), savable);
 	return (
 		<>
 			{run && (
@@ -61,38 +66,50 @@ export function RunControls({
 				</Link>
 			)}
 			{drafted ? (
-				<span className="inline-flex shrink-0 items-stretch">
-					<Button onClick={() => openSave(true)} className="rounded-e-none">
-						<CustomSavePlay />
-						{t`Save and solve`}
-					</Button>
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button
-									size="icon"
-									aria-label={t`More ways to save`}
-									className="rounded-s-none border-s-primary-foreground/25"
-								/>
-							}
+				<Tooltip disabled={savable}>
+					<TooltipTrigger
+						render={<span className="inline-flex shrink-0 items-stretch" />}
+					>
+						<Button
+							disabled={!savable}
+							onClick={() => openSave(true)}
+							className="rounded-e-none"
 						>
-							<ChevronDownIcon />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="w-70">
-							<DropdownMenuItem onClick={() => openSave(false)}>
-								<SaveIcon />
-								{t`Save version…`}
-								<DropdownMenuShortcut>
-									{ON_MAC ? "⌘S" : "Ctrl+S"}
-								</DropdownMenuShortcut>
-							</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => openSave(true)}>
-								<CustomSavePlay />
-								{t`Save and solve…`}
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</span>
+							<CustomSavePlay />
+							{t`Save and solve`}
+						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										size="icon"
+										disabled={!savable}
+										aria-label={t`More ways to save`}
+										className="rounded-s-none border-s-primary-foreground/25"
+									/>
+								}
+							>
+								<ChevronDownIcon />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="w-70">
+								<DropdownMenuItem onClick={() => openSave(false)}>
+									<SaveIcon />
+									{t`Save version…`}
+									<DropdownMenuShortcut>
+										{ON_MAC ? "⌘S" : "Ctrl+S"}
+									</DropdownMenuShortcut>
+								</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => openSave(true)}>
+									<CustomSavePlay />
+									{t`Save and solve…`}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{t`Series edits cannot be saved yet.`}
+					</TooltipContent>
+				</Tooltip>
 			) : isInFlight(run) ? (
 				<Button variant="outline" onClick={() => setDialog({ cancel: run.id })}>
 					{t`Cancel solve`}

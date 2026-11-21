@@ -102,11 +102,13 @@ const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 
 // Whether the draft still holds what was refused: an edit taken back by Undo, or a
-// field set back, leaves nothing to mark.
+// field set back, leaves nothing to mark. A cell the save did not send stays marked
+// until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry: { type, name }, field }: BatchRefusal,
+	{ entry: { type, name }, field, sent }: BatchRefusal,
 ): boolean {
+	if (!sent) return true;
 	const entry = record?.entries.find(
 		(each) => each.type === type && each.name === name,
 	);
@@ -247,7 +249,7 @@ export function ComponentsPageCard({
 	}, [record, key]);
 	const refusals = useMemo(
 		() =>
-			version !== undefined
+			version !== undefined || record === undefined
 				? NO_REFUSALS
 				: held.filter(
 						(each) => each.entry.type === type && holdsRefused(record, each),
@@ -344,24 +346,34 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
-	// A field the grid has no column for is found on the row's name.
+	const [visible, choose, reveal] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+	);
+	// Undefined until the type's fields have answered. A field the grid has no column
+	// for is found on the row's name.
 	const targetColumn =
-		target === undefined
+		target === undefined || !loaded
 			? undefined
 			: fields.some((each) => each.name === target.field)
 				? target.field
 				: "name";
 	// Go to cell clears the filter and shows the column that would hide its cell.
-	const [seenTarget, setSeenTarget] = useState<typeof target>();
-	if (target !== seenTarget) {
-		setSeenTarget(target);
-		if (target !== undefined && targetColumn !== undefined) {
-			setQuickFilter("");
-			if (!visible.has(targetColumn) && targetColumn !== "name")
-				choose(new Set([...visible, targetColumn]));
-		}
-	}
+	const seenTarget = useRef<typeof target>(undefined);
+	useEffect(() => {
+		if (
+			target === undefined ||
+			targetColumn === undefined ||
+			target === seenTarget.current
+		)
+			return;
+		seenTarget.current = target;
+		setQuickFilter("");
+		if (targetColumn !== "name" && !visible.has(targetColumn))
+			reveal(targetColumn);
+	}, [target, targetColumn, visible, reveal]);
 	const focusCell = useMemo(
 		() =>
 			target === undefined || targetColumn === undefined

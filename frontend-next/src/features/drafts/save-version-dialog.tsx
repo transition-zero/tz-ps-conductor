@@ -22,7 +22,7 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { problemOf } from "@/lib/errors";
@@ -263,6 +263,7 @@ function SaveVersionDialogBody({
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" && outcome.draft === draft;
 	const blank = title.trim() === "";
+	const untitled = blank && draft !== undefined && landed === undefined;
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
@@ -283,9 +284,9 @@ function SaveVersionDialogBody({
 				id="version-title"
 				label={t`Title`}
 				help={undefined}
-				invalid={blank || titleProblem !== undefined}
+				invalid={untitled || titleProblem !== undefined}
 				error={
-					(blank || titleProblem !== undefined) && (
+					(untitled || titleProblem !== undefined) && (
 						<FieldError id="version-title-error" className="text-xs">
 							{titleProblem ?? t`A version needs a title.`}
 						</FieldError>
@@ -297,9 +298,9 @@ function SaveVersionDialogBody({
 					className="h-11.5 rounded-lg px-3"
 					value={title}
 					disabled={busy || landed !== undefined}
-					aria-invalid={blank || titleProblem !== undefined}
+					aria-invalid={untitled || titleProblem !== undefined}
 					aria-describedby={
-						blank || titleProblem !== undefined
+						untitled || titleProblem !== undefined
 							? "version-title-error"
 							: undefined
 					}
@@ -327,7 +328,8 @@ function SaveVersionDialogBody({
 									className="flex items-center gap-3 px-3 py-2"
 								>
 									<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
-										{typeLabel(refusal.entry.type)}
+										{typeSingularLabel(refusal.entry.type) ??
+											typeLabel(refusal.entry.type)}
 									</span>
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-foreground text-sm">

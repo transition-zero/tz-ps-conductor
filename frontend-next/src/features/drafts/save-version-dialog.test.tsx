@@ -25,6 +25,7 @@ import {
 	draftKey,
 	draftsSettled,
 	updateDraft,
+	writeDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -38,6 +39,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { toast } from "@/ui/toast";
 
 const KEY = draftKey("gb", "zonal");
 const BATCH = "*/projects/:project/networks/:name/components\\:batch";
@@ -356,7 +358,13 @@ test("a description is sent once added, and Keep editing sends nothing", async (
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+	expect(batches).toHaveLength(1);
 	expect(batches[0]?.body.description).toBe("Raise Z1");
 });
 
@@ -392,17 +400,16 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	await waitFor(() => expect(solves).toHaveLength(1));
+	await waitFor(
+		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+		{ timeout: 5000 },
+	);
+	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 	expect(batches).toHaveLength(1);
 	expect(batches[0]?.ifMatch).toBe('"v7"');
+	expect(solves).toHaveLength(1);
 	expect(solves[0]?.ifMatch).toBe('"v8"');
-	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
-	);
 	expect(await stored()).toBeUndefined();
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
-	);
 });
 
 test("a refused save lists the refusal with Go to cell, which focuses the cell holding the server's text", async () => {
@@ -417,6 +424,7 @@ test("a refused save lists the refusal with Go to cell, which focuses the cell h
 	expect(
 		refusals.getByText("p_nom: p_nom must be at least 0 (got -5)."),
 	).toBeVisible();
+	expect(refusals.getByText("Generator")).toBeVisible();
 	expect(
 		screen.getByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
@@ -789,7 +797,10 @@ test("a revisit does not focus the refused cell again", async () => {
 
 test("a refusal left by a discarded draft marks nothing after a new edit", async () => {
 	// Arrange
-	refuses([{ location: "operations[0]", message: "Z1 gas is refused." }]);
+	refuses([
+		{ location: "operations[0]", message: "Z1 gas is refused." },
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
 	await open();
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
@@ -799,6 +810,11 @@ test("a refusal left by a discarded draft marks nothing after a new edit", async
 		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).getByTitle(
 			"Z1 gas is refused.",
 		),
+	).toBeInTheDocument();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+		).getByTitle("No carrier nuclear."),
 	).toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
 	await userEvent.click(
@@ -824,6 +840,11 @@ test("a refusal left by a discarded draft marks nothing after a new edit", async
 		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
 			"Z1 gas is refused.",
 		),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+		).queryByTitle("No carrier nuclear."),
 	).toBeNull();
 });
 
@@ -927,4 +948,358 @@ test("one edit reads as one, before the type list has answered", async () => {
 	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
 		"Edit 1 generator",
 	);
+});
+
+test("the refusal list names each component by its type in the singular", async () => {
+	// Arrange
+	refuses();
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("Generator")).toBeVisible();
+	expect(refusals.queryByText("Generators")).toBeNull();
+});
+
+test("a refusal of a cell the save did not send stays until the cell is edited, while one of an edit Undo takes back goes", async () => {
+	// Arrange
+	refuses([
+		{
+			location: "operations[1].p_nom",
+			message: "p_nom must be at most 1000 (got 1200).",
+		},
+		{ location: "Generator.Z1 gas.carrier", message: "No carrier gas." },
+	]);
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
+	);
+	const input = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "1200{Enter}");
+	await stored();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const carrier = () =>
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier"));
+	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await waitFor(() =>
+		expect(
+			within(
+				screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
+			).queryByTitle("p_nom must be at most 1000 (got 1200)."),
+		).toBeNull(),
+	);
+
+	// Assert
+	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
+	await userEvent.dblClick(carrier());
+	const typed = await screen.findByRole("textbox", { name: "Carrier" });
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "coal{Enter}");
+	await waitFor(() =>
+		expect(within(carrier()).queryByTitle("No carrier gas.")).toBeNull(),
+	);
+});
+
+test("a later save that lands takes away a refusal of a cell it did not send", async () => {
+	// Arrange
+	refuses([
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await open();
+	let dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const carrier = () =>
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier"));
+	expect(
+		within(carrier()).getByTitle("No carrier nuclear."),
+	).toBeInTheDocument();
+	saves();
+	dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull();
+});
+
+test("Go to cell on a type not yet visited waits for its fields, then shows the hidden column and focuses the cell", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: FIELDS,
+			buses: [field("v_nom", { unit: "kV", rank: 1 }), field("x")],
+		},
+		rows: {
+			generators: GENERATORS,
+			buses: [{ component_type: "Bus", name: "Z1", v_nom: 400 }],
+		},
+	});
+	server.use(
+		http.get("*/frameworks/:framework/component-types/buses", async () => {
+			await delay(150);
+		}),
+	);
+	storeEntries([
+		update("generators", "Z1 gas", "p_nom", 1600, 2000),
+		update("buses", "Z1", "x", null, -1),
+	]);
+	refuses([{ location: "operations[1].x", message: "x must be at least 0." }]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await screen.findByRole("button", { name: "More ways to save" });
+
+	// Act
+	await refuseAndGoTo();
+
+	// Assert
+	const refused = await screen.findByTestId(
+		gridTestId.cell("Z1", "x"),
+		{},
+		{ timeout: 5000 },
+	);
+	await waitFor(() => expect(refused).toHaveFocus());
+	expect(
+		within(refused).getByTitle("x must be at least 0."),
+	).toBeInTheDocument();
+});
+
+test("after Go to cell, a person who never chose columns still has the defaults for the others", async () => {
+	// Arrange
+	const fields = [...FIELDS, field("x"), field("y")];
+	arrange({ fields: { generators: fields }, rows: { generators: GENERATORS } });
+	storeEntries([update("generators", "Z1 gas", "x", null, -1)]);
+	refuses([{ location: "operations[0].x", message: "x must be at least 0." }]);
+	const { queryClient } = await open();
+	await refuseAndGoTo();
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("Z1 gas", "x"))).toHaveFocus(),
+	);
+	expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "y"))).toBeNull();
+	arrange({
+		fields: { generators: fields },
+		rows: {
+			generators: [
+				GENERATORS[0],
+				{ ...GENERATORS[1], y: 3 },
+			] as ComponentBody[],
+		},
+	});
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("Z2 wind", "y")),
+	).toBeInTheDocument();
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "x")),
+	).toBeInTheDocument();
+	expect(localStorage.getItem("conductor.columns.pypsa/generators")).toBeNull();
+});
+
+test("a solve refused because the network moved on after the save says the version was saved, and offers no retry", async () => {
+	// Arrange
+	saves();
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
+			current = "v9";
+			return HttpResponse.json(
+				{
+					type: "/problems/precondition-failed",
+					title: "Precondition failed",
+					status: 412,
+					detail: "The network has a newer version.",
+				},
+				{ status: 412 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(
+		await dialog.findByText(
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Save only" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(batches).toHaveLength(1);
+	expect(solves).toHaveLength(1);
+});
+
+test("the solve options are locked while the save is sent, and a retry after a failure of unknown outcome sends the same key", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	saves("v8", () => held);
+	const keys: (string | null)[] = [];
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			keys.push(request.headers.get("Idempotency-Key"));
+			if (keys.length === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: current },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(dialog.getByRole("combobox", { name: "Solver" })).toBeDisabled();
+	release();
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+	expect(dialog.getByRole("combobox", { name: "Solver" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).toBe(keys[0]);
+	expect(batches).toHaveLength(1);
+});
+
+test("a draft of series alone cannot be saved yet: Save and solve is off and says why, and ⌘S opens nothing", async () => {
+	// Arrange
+	storeEntries([], { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } });
+	await renderWithRouter({ initialLocation: NETWORK });
+	const button = await screen.findByRole("button", { name: "Save and solve" });
+
+	// Act
+	pressSave();
+	await userEvent.hover(button);
+
+	// Assert
+	expect(button).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: "More ways to save" }),
+	).toBeDisabled();
+	expect(
+		await screen.findByText("Series edits cannot be saved yet."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("a Save dialog whose component edits are taken away shows no title error", async () => {
+	// Arrange
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByText("2 changes")).toBeVisible();
+
+	// Act
+	await act(async () => {
+		writeDraft("gb", "zonal", undefined);
+		await draftsSettled();
+	});
+
+	// Assert
+	expect(await dialog.findByText("1 change")).toBeVisible();
+	expect(dialog.queryByText("A version needs a title.")).toBeNull();
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+});
+
+test("⌘S does nothing while a drawer is open", async () => {
+	// Arrange
+	await open();
+	const drawer = document.createElement("div");
+	drawer.setAttribute("role", "dialog");
+	document.body.append(drawer);
+
+	// Act
+	pressSave();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	drawer.remove();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("⌘S opens Save a new version while a toast shows", async () => {
+	// Arrange
+	await open();
+	act(() => {
+		toast.add({ title: "Exported 2 rows as CSV", type: "success" });
+	});
+	await screen.findByText("Exported 2 rows as CSV");
+
+	// Act
+	pressSave();
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
 });
