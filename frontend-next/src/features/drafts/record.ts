@@ -261,8 +261,11 @@ export function followCreates(
 	}
 	if (
 		after.entries.length === 0 &&
-		Object.keys(series).length === 0 &&
-		Object.keys(values ?? {}).length === 0
+		changedSeries({
+			baseVersion: after.baseVersion,
+			changes: series,
+			...(values === undefined ? {} : { values }),
+		}).length === 0
 	) {
 		return undefined;
 	}

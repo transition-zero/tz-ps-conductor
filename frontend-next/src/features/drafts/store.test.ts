@@ -4,6 +4,8 @@ import { editField, emptyDraft } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
 	DRAFT_VALUE_CAP,
+	discardDraft,
+	draftRevision,
 	draftsSettled,
 	loadDraft,
 	readDraft,
@@ -15,6 +17,9 @@ import {
 import "@/i18n";
 import {
 	abortIndexedDbCommits,
+	failIndexedDbOpens,
+	failIndexedDbReads,
+	heldIndexedDbRequests,
 	holdIndexedDbWrites,
 	indexedDbReads,
 	refuseIndexedDbWrites,
@@ -309,6 +314,7 @@ test("a created component's series follow its rename and leave with its create",
 test("another tab's draft heard while a write is pending does not replace the write the browser then refuses", async () => {
 	// Arrange
 	await loadDraft("p", "n");
+	const before = indexedDbReads();
 	const stop = abortIndexedDbCommits();
 	const release = holdIndexedDbWrites();
 	writeDraft("p", "n", edited);
@@ -318,8 +324,13 @@ test("another tab's draft heard while a write is pending does not replace the wr
 		series: {},
 		stamp: "another tab",
 	});
+	const witness = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => witness.close());
+	const heard = new Promise((resolve) => {
+		witness.onmessage = resolve;
+	});
 	tellThisTab();
-	await new Promise((resolve) => setTimeout(resolve, 20));
+	await heard;
 
 	// Act
 	release();
@@ -327,5 +338,146 @@ test("another tab's draft heard while a write is pending does not replace the wr
 	stop();
 
 	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+	// The write's read and the notification's: a notification heard only after the
+	// refusal reads nothing, and would not test the pending write.
+	expect(indexedDbReads()).toBe(before + 2);
+});
+
+test("a created component's series leave with its create when only empty series are left", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v6",
+		entries: [{ op: "create", type: "generators", name: "New wind", body: {} }],
+		series: {
+			generators: { p_max_pu: { "New wind": { "0": "0.4" }, g2: {} } },
+		},
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	writeDraft("p", "n", undefined);
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		baseVersion: "v7",
+	});
+});
+
+test("a draft is stored once the database opens after it first would not", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	const stop = failIndexedDbOpens();
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	stop();
+
+	// Act
+	writeDraft("p", "n", editField(edited, G2, "p_nom", 6, undefined));
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			expect.objectContaining({ name: "g1" }),
+			expect.objectContaining({ name: "g2" }),
+		],
+	});
+});
+
+test("an edit after another tab discards a draft stored with no stamp does not bring it back", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", undefined);
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	const after = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: after.entries,
+	});
+	expect(readDraft("p", "n")).toEqual(after);
+});
+
+test("an edit made while a Discard is being stored lands on the emptied draft", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const release = holdIndexedDbWrites();
+	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	release();
+
+	// Assert
+	expect(await discarded).toBe("stored");
+	await draftsSettled();
+	const after = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: after.entries,
+	});
+	expect(readDraft("p", "n")).toEqual(after);
+});
+
+test("another tab's notification this tab cannot read leaves the draft as it was", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	await loadDraft("p", "n");
+	const revision = draftRevision("p", "n");
+	const before = indexedDbReads();
+	const stop = failIndexedDbReads();
+
+	// Act
+	tellThisTab();
+	await waitFor(() => expect(indexedDbReads()).toBe(before + 1));
+	await draftsSettled();
+	stop();
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+	expect(draftRevision("p", "n")).toBe(revision);
+});
+
+test("a notification of the write this tab already rests on leaves the revision", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const revision = draftRevision("p", "n");
+	const before = indexedDbReads();
+
+	// Act
+	tellThisTab();
+	await waitFor(() => expect(indexedDbReads()).toBe(before + 1));
+	await draftsSettled();
+
+	// Assert
+	expect(draftRevision("p", "n")).toBe(revision);
 	expect(readDraft("p", "n")).toEqual(edited);
 });

@@ -53,7 +53,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
 		typeof a !== "object" ||
 		typeof b !== "object" ||
 		a === null ||
-		b === null
+		b === null ||
+		Array.isArray(a) !== Array.isArray(b)
 	) {
 		return false;
 	}
