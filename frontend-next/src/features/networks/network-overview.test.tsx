@@ -33,7 +33,11 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -1480,4 +1484,38 @@ test("a draft already held under the new name is kept, the renamed network's dra
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
 	).toMatchObject({ baseVersion: "v2" });
+});
+
+test("a draft the browser will not move stays under the old name, the rename still lands, and the person is told where it is", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	updateSucceeds();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: /draft with 1 change/ });
+	refuseIndexedDbWrites(true);
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This browser would not move your draft to zonal-2030.",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByText("It stays in this browser under the old name, zonal."),
+	).toBeVisible();
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/zonal-2030",
+	);
+	refuseIndexedDbWrites(false);
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
+	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toBeUndefined();
 });

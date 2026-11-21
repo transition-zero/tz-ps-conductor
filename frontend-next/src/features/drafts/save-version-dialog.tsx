@@ -221,6 +221,12 @@ function SaveVersionDialogBody({
 			onDone();
 	}, [record, onDone]);
 
+	useEffect(() => {
+		if (!stale || sending.current) return;
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+	}, [stale, onDone, project, name]);
+
 	const refuse = async (
 		error: unknown,
 		sources: readonly EntryKey[],
@@ -285,7 +291,6 @@ function SaveVersionDialogBody({
 		return undefined;
 	};
 
-	// The network is read again, so the header shows the draft stale.
 	const refusedStale = async () => {
 		await invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();

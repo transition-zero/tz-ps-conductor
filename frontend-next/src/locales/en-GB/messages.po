@@ -69,6 +69,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
+#. placeholder {0}: changeCount(record)
+#: src/features/drafts/use-stale-words.ts
+msgid "{0, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
+msgstr "{0, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
+
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
@@ -242,18 +247,6 @@ msgstr "{count, plural, one {week} other {weeks}}"
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 
-#: src/features/drafts/stale-draft-band.tsx
-msgid "{count, plural, one {Your # change sits on an earlier version.} other {Your # changes sit on an earlier version.}}"
-msgstr "{count, plural, one {Your # change sits on an earlier version.} other {Your # changes sit on an earlier version.}}"
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "{count, plural, one {Your # change sits on v{was}.} other {Your # changes sit on v{was}.}}"
-msgstr "{count, plural, one {Your # change sits on v{was}.} other {Your # changes sit on v{was}.}}"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
-msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
-
 #: src/features/drafts/draft-change-list.tsx
 msgid "{count} fields: {listed}"
 msgstr "{count} fields: {listed}"
@@ -279,8 +272,8 @@ msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "{entryName}.{field} was also changed in {on}; yours wins."
-msgstr "{entryName}.{field} was also changed in {on}; yours wins."
+msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
+msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field}: {before} → {mine} · {on} has {theirs}"
@@ -408,10 +401,6 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 #: src/features/networks/version-history.tsx
 msgid "{number}, {0}"
 msgstr "{number}, {0}"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "{on} also changed {fields}"
-msgstr "{on} also changed {fields}"
 
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
@@ -541,6 +530,10 @@ msgstr "A network named {name} already exists in this project."
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "A newer version was saved, so check your changes again."
+msgstr "A newer version was saved, so check your changes again."
+
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
 msgstr "A project holds your networks and their versions."
@@ -638,7 +631,7 @@ msgstr "already deleted in {on}"
 msgid "already so in {on}"
 msgstr "already so in {on}"
 
-#: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/drafts/use-stale-words.ts
 #: src/features/shell/crumbs.tsx
 msgid "an earlier version"
 msgstr "an earlier version"
@@ -1779,6 +1772,10 @@ msgstr "Invalid"
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
+
+#: src/features/networks/overview-header.tsx
+msgid "It stays in this browser under the old name, {name}."
+msgstr "It stays in this browser under the old name, {name}."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -3007,6 +3004,10 @@ msgstr "The new version was saved after your draft started."
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "The server said your draft is out of date, but {on} is still the latest version."
+msgstr "The server said your draft is out of date, but {on} is still the latest version."
+
 #: src/features/networks/utils.ts
 msgid "The snapshots must be dates and times to set weightings from their spacing."
 msgstr "The snapshots must be dates and times to set weightings from their spacing."
@@ -3042,6 +3043,14 @@ msgstr "Theme"
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
+
+#: src/features/networks/overview-header.tsx
+msgid "This browser would not move your draft to {to}."
+msgstr "This browser would not move your draft to {to}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "This browser would not store the re-applied draft."
+msgstr "This browser would not store the re-applied draft."
 
 #: src/features/drafts/store.ts
 msgid "This browser would not store your draft."
@@ -3216,10 +3225,10 @@ msgstr "Upload CSV"
 msgid "Use a length"
 msgstr "Use a length"
 
-#. placeholder {0}: i18n.number(baseNumber)
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(shown.data.version_number)
-#: src/features/drafts/reapply-draft-dialog.tsx
+#. placeholder {0}: i18n.number(shown.version_number)
+#: src/features/drafts/use-stale-words.ts
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
 #: src/features/networks/network-facts.tsx
@@ -3420,9 +3429,21 @@ msgstr "You can close this. The import carries on and you will be told when it i
 msgid "Your {changes} to {name} are lost. The saved version stays as it is."
 msgstr "Your {changes} to {name} are lost. The saved version stays as it is."
 
+#: src/features/drafts/use-stale-words.ts
+msgid "Your component edits sit on {componentsWere}."
+msgstr "Your component edits sit on {componentsWere}."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."
 msgstr "Your draft changed in another tab, so check it again."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Your draft is as it was. Try again."
+msgstr "Your draft is as it was. Try again."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your series edits sit on {seriesWere}."
+msgstr "Your series edits sit on {seriesWere}."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"

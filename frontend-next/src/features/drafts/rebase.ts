@@ -230,7 +230,6 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 	};
 }
 
-// An item that cannot land on the target until it is dropped.
 // An item that cannot land on the target as it is.
 export const needsChoice = (item: RebaseItem) =>
 	item.gone === true || item.taken !== undefined;
@@ -246,6 +245,9 @@ function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
 		(choice === "keep-name" && canKeepName(item))
 	);
 }
+
+export const leftOut = (item: RebaseItem, choice: Choice | undefined) =>
+	item.outcome === "dropped" || choice === "drop" || !resolved(item, choice);
 
 export function unresolved(rebase: Rebase, choices: Choices): number {
 	return rebase.items.filter(
@@ -289,11 +291,7 @@ export function applyRebase(
 ): DraftRecord | undefined {
 	const entries = rebase.items.flatMap((item) => {
 		const choice = choices.get(entryId(item.entry));
-		if (
-			item.outcome === "dropped" ||
-			choice === "drop" ||
-			!resolved(item, choice)
-		) {
+		if (leftOut(item, choice)) {
 			return [];
 		}
 		const entry = onTarget(item, choice);
