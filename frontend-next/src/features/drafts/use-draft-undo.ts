@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
-import type { DraftRecord } from "@/features/drafts/record";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	draftKey,
 	draftRevision,
-	readDraft,
 	readDraftRecord,
 	subscribeDrafts,
 	undoEdit,
@@ -58,7 +61,7 @@ export const useDraftUndo = create<{
 					project,
 					network,
 					// An emptied draft has nothing to go back to.
-					past: readDraft(project, network) === undefined ? [] : past,
+					past: readDraftRecord(project, network) === undefined ? [] : past,
 					revision: draftRevision(project, network),
 				},
 			},
@@ -69,13 +72,14 @@ export const useDraftUndo = create<{
 			const held = get().histories[draftKey(project, network)];
 			const revision = draftRevision(project, network);
 			const before = readDraftRecord(project, network);
-			const draft = readDraft(project, network);
 			const edit = change();
+			const after = readDraftRecord(project, network);
 			const past = pastAt(held, revision);
 			record(
 				project,
 				network,
-				readDraft(project, network) === draft
+				componentPart(after) === componentPart(before) &&
+					seriesPart(after) === seriesPart(before)
 					? past
 					: [...past.slice(-(STEPS - 1)), { record: before, edit }],
 			);
