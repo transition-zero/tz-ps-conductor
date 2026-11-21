@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -17,6 +18,8 @@ import {
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type SeriesLeftOut,
+	seriesLeftOutCounts,
 	unresolved,
 } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -207,6 +210,35 @@ function ReapplyDraftDialogBody({
 			}),
 		);
 
+	const leftOutWords: Record<SeriesLeftOut, (count: number) => string> = {
+		"axis-changed": (count) =>
+			plural(count, {
+				one: "# series edit is left out: the time axis changed.",
+				other: "# series edits are left out: the time axis changed.",
+			}),
+		"axis-unverified": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its time axis could not be checked.",
+				other:
+					"# series edits are left out: their time axis could not be checked.",
+			}),
+		"component-gone": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its component is gone.",
+				other: "# series edits are left out: their components are gone.",
+			}),
+		"create-dropped": (count) =>
+			plural(count, {
+				one: "# series edit is left out with the component it belongs to.",
+				other:
+					"# series edits are left out with the components they belong to.",
+			}),
+	};
+	const seriesLeftOut = Array.from(
+		rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+		([why, count]) => leftOutWords[why](count),
+	);
+
 	const apply = async () => {
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
@@ -251,8 +283,10 @@ function ReapplyDraftDialogBody({
 				next === undefined
 					? t`Nothing is left to save.`
 					: t`Re-applied on ${on}`,
-			description:
+			description: [
 				clashes.length === 0 ? t`No clashes.` : clashes.slice(0, 2).join(" "),
+				...seriesLeftOut,
+			].join(" "),
 			type: "success",
 		});
 	};
@@ -293,6 +327,17 @@ function ReapplyDraftDialogBody({
 			)}
 			{rows.length > 0 && (
 				<DraftChangeList label={t`Changes to re-apply`} rows={rows} />
+			)}
+			{seriesLeftOut.length > 0 && (
+				<div
+					role="note"
+					aria-label={t`Series edits left out`}
+					className="rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
+				>
+					{seriesLeftOut.map((sentence) => (
+						<p key={sentence}>{sentence}</p>
+					))}
+				</div>
 			)}
 			<DialogFooter>
 				<Button

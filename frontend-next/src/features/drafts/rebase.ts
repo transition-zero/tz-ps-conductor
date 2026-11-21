@@ -17,6 +17,7 @@ import {
 } from "@/features/drafts/record";
 import {
 	type AxisFingerprint,
+	type AxisMatch,
 	changedSeries,
 	type SeriesDraft,
 	withoutSeries,
@@ -29,11 +30,11 @@ export interface AtVersion {
 	axis: AxisFingerprint;
 	// The touched types' components at the target, by url token.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
-	// Whether the time axis changed, and, by `seriesId`, whether the target holds
-	// another series than the base did. A series absent from `changed` could not be
-	// compared.
+	// Whether the time axis is the series part's base's, and, by `seriesId`, whether the
+	// target holds another series than the base did. A series absent from `changed`
+	// could not be compared.
 	series?: {
-		axisChanged: boolean;
+		axis: AxisMatch;
 		changed: ReadonlyMap<string, boolean>;
 	};
 }
@@ -73,9 +74,9 @@ export interface SeriesItem {
 	cells: number;
 	whole: boolean;
 	outcome: "carried" | "dropped" | "flagged";
-	dropped?: "axis-changed" | "already-deleted";
+	dropped?: "axis-changed" | "axis-unverified" | "already-deleted";
 	gone?: boolean;
-	changed?: "differs" | "unknown";
+	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
 }
@@ -171,8 +172,11 @@ function planSeries(
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
 			};
-			if (atVersion.series?.axisChanged) {
+			if (atVersion.series?.axis === "changed") {
 				return { ...item, outcome: "dropped", dropped: "axis-changed" };
+			}
+			if (atVersion.series?.axis === "unverified") {
+				return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 			}
 			const entryKey = { type, name };
 			if (
@@ -190,7 +194,7 @@ function planSeries(
 			}
 			const changed = atVersion.series?.changed.get(seriesId(key));
 			return changed === false
-				? { ...item, outcome: "carried" }
+				? { ...item, outcome: "carried", changed: "same" }
 				: {
 						...item,
 						outcome: "flagged",
@@ -255,12 +259,39 @@ export function unresolved(rebase: Rebase, choices: Choices): number {
 	).length;
 }
 
-function seriesDropped(item: SeriesItem, choices: Choices): boolean {
-	return (
-		item.outcome === "dropped" ||
-		item.gone === true ||
-		(item.create !== undefined && choices.get(entryId(item.create)) === "drop")
-	);
+export type SeriesLeftOut =
+	| "axis-changed"
+	| "axis-unverified"
+	| "component-gone"
+	| "create-dropped";
+
+function seriesLeftOut(
+	item: SeriesItem,
+	choices: Choices,
+): SeriesLeftOut | undefined {
+	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
+		return item.dropped;
+	}
+	if (item.dropped === "already-deleted" || item.gone === true) {
+		return "component-gone";
+	}
+	return item.create !== undefined &&
+		choices.get(entryId(item.create)) === "drop"
+		? "create-dropped"
+		: undefined;
+}
+
+// How many series edits Re-apply leaves out, by why.
+export function seriesLeftOutCounts(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<SeriesLeftOut, number> {
+	const counts = new Map<SeriesLeftOut, number>();
+	for (const item of rebase.series) {
+		const why = seriesLeftOut(item, choices);
+		if (why !== undefined) counts.set(why, (counts.get(why) ?? 0) + 1);
+	}
+	return counts;
 }
 
 function onTarget(item: RebaseItem, choice: Choice | undefined) {
@@ -304,7 +335,7 @@ export function applyRebase(
 		...(record.values === undefined ? {} : { values: record.values }),
 	};
 	for (const item of rebase.series) {
-		if (seriesDropped(item, choices)) {
+		if (seriesLeftOut(item, choices) !== undefined) {
 			series = withoutSeries(series, item.key);
 		}
 	}

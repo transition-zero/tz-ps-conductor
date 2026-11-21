@@ -1,19 +1,26 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBody,
+	ExtendedFloat,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { componentRowsQueryOptions } from "@/features/components/utils";
 import {
 	type AtVersion,
+	entryId,
 	planRebase,
 	type Rebase,
+	seriesId,
 } from "@/features/drafts/rebase";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	changedSeries,
-	sameAxis,
+	matchAxis,
 } from "@/features/drafts/series-draft";
+import { readAttributeSeries } from "@/features/drafts/series-read";
 import { isApiNotFound, isClientError } from "@/lib/errors";
+import { own } from "@/lib/own";
 
 type Place = { project: string; name: string };
 
@@ -21,17 +28,27 @@ type Place = { project: string; name: string };
 // one version, a newer save retires the one just read.
 const READS = 3;
 
-// Whether the time axis moved under the series part's base, label by label. A base
-// the server no longer holds, as on storage that keeps one version, counts as moved
-// unless the draft's stored fingerprint matches the target's. No series is compared
-// yet: each is flagged as one that could not be, and carries the draft's cells.
+const sameValues = (
+	a: readonly ExtendedFloat[],
+	b: readonly ExtendedFloat[],
+): boolean =>
+	a.length === b.length &&
+	a.every((value, index) => Object.is(value, b[index]));
+
+// Reads only the edited series of saved components the target still holds, each at
+// the series part's base and at the target. A base the server no longer holds, as on
+// storage that keeps one version, leaves every series uncompared, and the axis
+// matched against the draft's stored fingerprint.
 async function readSeriesAt(
 	queryClient: QueryClient,
 	{ project, name }: Place,
 	record: DraftRecord,
+	target: string,
 	targetAxis: readonly string[],
+	components: ReadonlyMap<string, readonly ComponentBody[]>,
 ): Promise<AtVersion["series"]> {
-	if (changedSeries(seriesPart(record)).length === 0) {
+	const edited = changedSeries(seriesPart(record));
+	if (edited.length === 0) {
 		return undefined;
 	}
 	const changed = new Map<string, boolean>();
@@ -43,20 +60,71 @@ async function readSeriesAt(
 			throw error;
 		});
 	if (atBase === undefined) {
-		const kept = record.seriesBaseAxis;
 		return {
-			axisChanged:
-				kept === undefined || !sameAxis(kept, axisFingerprint(targetAxis)),
+			axis: matchAxis(record.seriesBaseAxis, axisFingerprint(targetAxis)),
 			changed,
 		};
 	}
 	const baseAxis = atBase.timesteps ?? [];
-	return {
-		axisChanged:
-			baseAxis.length !== targetAxis.length ||
-			baseAxis.some((label, index) => label !== targetAxis[index]),
-		changed,
-	};
+	if (
+		baseAxis.length !== targetAxis.length ||
+		baseAxis.some((label, index) => label !== targetAxis[index])
+	) {
+		return { axis: "changed", changed };
+	}
+	const created = new Set(
+		record.entries.flatMap((entry) =>
+			entry.op === "create" ? [entryId(entry)] : [],
+		),
+	);
+	const groups = new Map<
+		string,
+		{ type: string; attribute: string; names: string[] }
+	>();
+	for (const { type, attribute, component } of edited) {
+		const saved = components.get(type)?.some((body) => body.name === component);
+		if (!saved || created.has(entryId({ type, name: component }))) {
+			continue;
+		}
+		const id = JSON.stringify([type, attribute]);
+		const group = groups.get(id) ?? { type, attribute, names: [] };
+		group.names.push(component);
+		groups.set(id, group);
+	}
+	const baseName = (type: string, component: string) =>
+		own(own(record.seriesBaseNames, type), component) ?? component;
+	await Promise.all(
+		[...groups.values()].map(async ({ type, attribute, names }) => {
+			const read = (version: string, components: readonly string[]) =>
+				readAttributeSeries(
+					{ project, network: name, type, attribute, components, version },
+					targetAxis.length,
+				);
+			const both = await Promise.all([
+				read(
+					base,
+					names.map((each) => baseName(type, each)),
+				),
+				read(target, names),
+			]).catch((error: unknown) => {
+				// Left uncompared: each series is then flagged as one that could not be.
+				if (isClientError(error)) return undefined;
+				throw error;
+			});
+			if (both === undefined) return;
+			const [before, after] = both;
+			for (const component of names) {
+				const was = own(before.series, baseName(type, component));
+				const now = own(after.series, component);
+				changed.set(
+					seriesId({ type, attribute, component }),
+					!(was === undefined && now === undefined) &&
+						!(was !== undefined && now !== undefined && sameValues(was, now)),
+				);
+			}
+		}),
+	);
+	return { axis: "same", changed };
 }
 
 // Reads the network afresh, then every type the draft touches at that version, so the
@@ -90,11 +158,19 @@ export async function readRebase(
 					return [type, page.items];
 				}),
 			);
-			const series = await readSeriesAt(queryClient, place, record, timesteps);
+			const components = new Map(pages);
+			const series = await readSeriesAt(
+				queryClient,
+				place,
+				record,
+				target,
+				timesteps,
+				components,
+			);
 			return planRebase(record, {
 				target,
 				axis: axisFingerprint(timesteps),
-				components: new Map(pages),
+				components,
 				...(series === undefined ? {} : { series }),
 			});
 		} catch (error) {

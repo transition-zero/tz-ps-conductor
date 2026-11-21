@@ -14,6 +14,7 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -91,6 +92,12 @@ beforeEach(() => {
 			copied_from: null,
 			parent_version_id: null,
 			status: "not_run",
+		})),
+		// No component holds a series, at any version.
+		getGetNetworkSeriesMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? current,
+			timesteps: [],
+			series: {},
 		})),
 		http.post(BATCH, async ({ request }) => {
 			batches.push({
@@ -511,7 +518,9 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	});
 });
 
-async function reapply() {
+// Re-applies the draft, checking the series edits it says it leaves out, before and in
+// the toast.
+async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
 	await open();
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
@@ -519,9 +528,19 @@ async function reapply() {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
 	);
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+	const note = dialog.queryByRole("note", { name: "Series edits left out" });
+	if (leftOut === null) {
+		expect(note).toBeNull();
+	} else {
+		expect(note).toHaveTextContent(leftOut);
+	}
+	await userEvent.click(reapplyOn);
+	expect(await screen.findByText(toast)).toBeVisible();
+	if (leftOut !== null) {
+		expect(screen.getByText(leftOut, { exact: false })).toBeVisible();
+	}
 }
 
 const [A, B, C, D] = [
@@ -560,9 +579,10 @@ function axes(atBase: string[] | null, now: string[]) {
 	);
 }
 
-const FINGERPRINT = { count: 3, first: A, last: D };
+// As a draft stored before the fingerprint covered every label.
+const ENDS_ONLY = { count: 3, first: A, last: D };
 
-test("Re-apply leaves out the series edits once the time axis has changed", async () => {
+test("a mixed draft re-applied after the time axis changed says it leaves the series edits out, and why", async () => {
 	// Arrange
 	current = "v8";
 	axes([A, B, D], [A, D]);
@@ -573,9 +593,14 @@ test("Re-apply leaves out the series edits once the time axis has changed", asyn
 	});
 
 	// Act
-	await reapply();
+	await reapply("1 series edit is left out: the time axis changed.");
 
 	// Assert
+	expect(
+		screen.getByText(
+			"Z1 gas.p_nom was 1,800 in v4; yours wins. 1 series edit is left out: the time axis changed.",
+		),
+	).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({ baseVersion: "v8", series: {} }),
 	);
@@ -589,11 +614,11 @@ test("an axis of the same length and ends that differs in between counts as chan
 		baseVersion: "v7",
 		entries: [RAISE_Z1],
 		series: SERIES,
-		seriesBaseAxis: FINGERPRINT,
+		seriesBaseAxis: ENDS_ONLY,
 	});
 
 	// Act
-	await reapply();
+	await reapply("1 series edit is left out: the time axis changed.");
 
 	// Assert
 	expect(await stored()).toEqual(
@@ -601,7 +626,7 @@ test("an axis of the same length and ends that differs in between counts as chan
 	);
 });
 
-test("a base the server no longer holds is compared by the draft's stored axis", async () => {
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked", async () => {
 	// Arrange
 	current = "v8";
 	axes(null, [A, C, D]);
@@ -609,19 +634,52 @@ test("a base the server no longer holds is compared by the draft's stored axis",
 		baseVersion: "v7",
 		entries: [RAISE_Z1],
 		series: SERIES,
-		seriesBaseAxis: FINGERPRINT,
+		seriesBaseAxis: ENDS_ONLY,
 	});
 
 	// Act
-	await reapply();
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
 
 	// Assert
 	expect(await stored()).toEqual(
-		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
 	);
 });
 
-test("Re-apply leaves out the series edits of a component the new version no longer holds", async () => {
+test.each([
+	["carries the series when every label matches", [A, C, D], null, SERIES],
+	[
+		"leaves the series out when a label in between differs",
+		[A, B, D],
+		"1 series edit is left out: the time axis changed.",
+		{},
+	],
+])(
+	"a base the server no longer holds is matched by the stored axis's every label: it %s",
+	async (_, kept, leftOut, series) => {
+		// Arrange
+		current = "v8";
+		axes(null, [A, C, D]);
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [RAISE_Z1],
+			series: SERIES,
+			seriesBaseAxis: axisFingerprint(kept),
+		});
+
+		// Act
+		await reapply(leftOut);
+
+		// Assert
+		expect(await stored()).toEqual(
+			expect.objectContaining({ baseVersion: "v8", series }),
+		);
+	},
+);
+
+test("Re-apply leaves out the series edits of a component the new version no longer holds, and says so", async () => {
 	// Arrange
 	current = "v8";
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -635,13 +693,38 @@ test("Re-apply leaves out the series edits of a component the new version no lon
 	});
 
 	// Act
-	await reapply();
+	await reapply("1 series edit is left out: its component is gone.");
 
 	// Assert
 	expect(await stored()).toEqual(
 		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
 	);
 });
+
+test("a draft of series alone says which edits it leaves out, and that nothing is left", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_nom: { "Z3 coal": { "1": "7" } } } },
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its component is gone.",
+		"Nothing is left to save.",
+	);
+
+	// Assert
+	expect(
+		screen.getByText(
+			"No clashes. 1 series edit is left out: its component is gone.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
 async function openReapply() {
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: /^Re-apply on/ }),

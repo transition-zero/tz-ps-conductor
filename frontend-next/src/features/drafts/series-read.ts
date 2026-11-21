@@ -8,6 +8,8 @@ export interface AttributeAddress {
 	type: string;
 	attribute: string;
 	components: readonly string[];
+	// The latest version when left out.
+	version?: string;
 }
 
 export interface AttributeSeries {
@@ -54,11 +56,18 @@ function seriesParts(names: readonly string[], steps: number): string[][] {
 	return parts;
 }
 
-// One attribute's series across a type at the latest version, every part at the
-// first's version. `steps` is the length of the network's time axis. A part that holds
-// one series longer than PART_VALUES is read in windows of PART_VALUES steps.
+// One attribute's series across a type, every part at the first's version. `steps` is
+// the length of the network's time axis. A part that holds one series longer than
+// PART_VALUES is read in windows of PART_VALUES steps.
 export async function readAttributeSeries(
-	{ project, network, type, attribute, components: named }: AttributeAddress,
+	{
+		project,
+		network,
+		type,
+		attribute,
+		components: named,
+		version: asked,
+	}: AttributeAddress,
 	steps: number,
 ): Promise<AttributeSeries> {
 	const read = async (
@@ -106,7 +115,7 @@ export async function readAttributeSeries(
 		};
 	};
 	const [firstPart = [], ...rest] = seriesParts(named, steps);
-	const first = await readPart(firstPart);
+	const first = await readPart(firstPart, asked);
 	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
 	const joined = Object.entries(first.series);
 	for (const names of rest) {
