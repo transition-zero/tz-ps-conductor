@@ -6,7 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -949,25 +949,160 @@ test("a reference whose type another field names is typed in", async () => {
 });
 
 test.each(["Delete", "Backspace"])(
-	"%s on a drafted cell reverts it, and a later edit survives",
+	"%s clears a cell to its default, drafted or not",
 	async (key) => {
 		// Arrange
 		await open();
-		await editCell("Z1 gas", "carrier", "Carrier", "coal");
-		await editCell("Z2 wind", "carrier", "Carrier", "wind");
-		await userEvent.click(cell("Z1 gas", "carrier"));
+		await editCell("Z1 gas", "p_nom", "P nom", "2000");
+		await stored();
 
 		// Act
+		await userEvent.click(cell("Z1 gas", "p_nom"));
+		await userEvent.keyboard(`{${key}}`);
+		await userEvent.click(cell("Z2 wind", "p_nom_extendable"));
 		await userEvent.keyboard(`{${key}}`);
 
 		// Assert
 		expect(await stored()).toMatchObject({
-			entries: [update("Z2 wind", { carrier: "wind" }, { carrier: null })],
+			entries: [
+				update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+				update(
+					"Z2 wind",
+					{ p_nom_extendable: null },
+					{ p_nom_extendable: true },
+				),
+			],
 		});
-		await waitFor(() => expect(marked("Z1 gas", "carrier")).toBe(false));
-		expect(screen.queryByRole("textbox", { name: "Carrier" })).toBeNull();
+		await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveTextContent("0"));
+		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False");
+		expect(screen.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull();
 	},
 );
+
+test.each([
+	["a required cell", "Z1 gas", "bus"],
+	["a series cell", "Z2 wind", "p_max_pu"],
+])(
+	"Delete on %s changes nothing and warns of nothing",
+	async (_, row, column) => {
+		// Arrange
+		const warn = vi.spyOn(console, "warn");
+		onTestFinished(() => warn.mockRestore());
+		await open();
+		await editCell("Z2 wind", "p_nom", "P nom", "1000");
+		await stored();
+		await userEvent.click(cell(row, column));
+
+		// Act
+		await userEvent.keyboard("{Delete}");
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+		});
+		expect(warn).not.toHaveBeenCalled();
+	},
+);
+
+test("an editor on a row the draft adds writes nothing once another tab discards the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z3 solar",
+				body: { bus: "Z3", p_nom: 300 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, undefined);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
+	);
+});
+
+test("a reference picker lists names when the results cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params, request }) => {
+			if (
+				params.type === "buses" &&
+				new URL(request.url).searchParams.has("outputs")
+			) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Results are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a drafted cell whose saved value is empty text says so", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => ({
+			version_id: "v7",
+			items:
+				params.type === "buses"
+					? BUSES
+					: GENERATORS.map((each) => ({ ...each, carrier: "" })),
+			total: 0,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "carrier", "Carrier", "coal");
+
+	// Assert
+	expect(
+		await within(cell("Z1 gas", "carrier")).findByTitle(
+			"Draft · saved value empty",
+		),
+	).toBeVisible();
+});
 
 test("the open switch shows the value Undo takes it back to", async () => {
 	// Arrange

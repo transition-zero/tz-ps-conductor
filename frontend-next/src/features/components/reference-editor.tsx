@@ -7,7 +7,7 @@ import {
 } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import {
-	componentRowsQueryOptions,
+	referenceRowsQueryOptions,
 	referenceTargets,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
@@ -43,7 +43,7 @@ export function ReferenceEditor({
 	const draft = useDraft(project, name);
 	const rows = useQueries({
 		queries: targets.map((target) =>
-			componentRowsQueryOptions(project, name, target.token),
+			referenceRowsQueryOptions(project, name, target.token),
 		),
 	});
 	const standard = useQueries({

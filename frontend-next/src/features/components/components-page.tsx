@@ -356,13 +356,14 @@ export function ComponentsPageCard({
 		const tokens = new Map(
 			typeItems.map((each) => [each.component_type, each.url_token]),
 		);
-		const write = (change: Parameters<typeof updateDraft>[3]) => {
-			let written: Promise<unknown> = Promise.resolve();
-			useDraftUndo.getState().undoable(project, name, () => {
-				written = updateDraft(project, name, base, change);
+		const write = (change: Parameters<typeof updateDraft>[3]) =>
+			new Promise<unknown>((settled) => {
+				useDraftUndo
+					.getState()
+					.undoable(project, name, () =>
+						updateDraft(project, name, base, change, settled),
+					);
 			});
-			return written;
-		};
 		const taken = (draft: Draft | undefined, key: string) =>
 			new Set(
 				overlayRows(draft, type, componentType, items)
@@ -459,10 +460,19 @@ export function ComponentsPageCard({
 			type,
 			tokens,
 			fields: shownFields,
+			// Checked against the draft the change applies to, which the store can replay it
+			// over: a row the draft added takes no edit once another tab drops the create.
 			edit: (row, field, value) =>
-				write((record) =>
-					editField(record, { type, name: row.key }, field, value, row.saved),
-				),
+				write((record) => {
+					const key = { type, name: row.key };
+					if (
+						row.status === "created" &&
+						findEntry(record, key)?.op !== "create"
+					) {
+						return record;
+					}
+					return editField(record, key, field, value, row.saved);
+				}),
 			revert: (row, field) => {
 				const key = { type, name: row.key };
 				if (field !== "name") {
