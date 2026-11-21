@@ -183,7 +183,8 @@ function DraftedCell({
 		>
 			<DraftMark label={t`Edited in your draft`} />
 			{editing !== undefined &&
-				(field !== "name" || editing.rename !== undefined) && (
+				(field !== "name" || editing.rename !== undefined) &&
+				editing.revertible(row, field) && (
 					<button
 						type="button"
 						tabIndex={-1}

@@ -49,6 +49,7 @@ import {
 	editField,
 	findCreate,
 	holdTypedFields,
+	isHeldAsSaved,
 	nameIn,
 	overlayRows,
 	type RenameScope,
@@ -356,12 +357,16 @@ export function ComponentsPageCard({
 			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
 		// Resolves once the edit is stored or taken out of the log. A refused write keeps
-		// it there for the next write, which replays it.
-		const write = (change: Parameters<typeof updateDraft>[3]) =>
+		// it there for the next write, which replays it, and calls `refused`.
+		const write = (
+			change: Parameters<typeof updateDraft>[3],
+			refused?: () => void,
+		) =>
 			new Promise<unknown>((settled) => {
 				useDraftUndo.getState().undoable(project, name, () =>
 					updateDraft(project, name, base, change, (outcome) => {
-						if (outcome !== "refused") settled(outcome);
+						if (outcome === "refused") refused?.();
+						else settled(outcome);
 					}),
 				);
 			});
@@ -408,6 +413,11 @@ export function ComponentsPageCard({
 					? findCreate(began, key, undefined)?.id
 					: undefined;
 			const renamedBefore = createRenames.current.get(row.key) ?? 0;
+			// Leaving asks only until a write is refused; the store's warning says the rest.
+			let release = () => {};
+			const guard = new Promise<void>((resolve) => {
+				release = resolve;
+			});
 			const attempt = async (retried: boolean): Promise<void> => {
 				let loaded: LoadedRenameScope;
 				try {
@@ -475,15 +485,20 @@ export function ComponentsPageCard({
 						stale = true;
 						return current;
 					}
-					const next = change(current, loaded.scope, refuse);
+					const changed = change(current, loaded.scope, refuse);
+					const next =
+						changed === current || refusal !== undefined
+							? changed
+							: holding(current, changed, row);
 					if (row.status === "created" && next !== current)
 						createRenames.current.set(row.key, renamedBefore + 1);
 					return next;
-				});
+				}, release);
 				if (stale) return attempt(true);
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
 			};
-			void holdUnload(attempt(false));
+			void holdUnload(guard);
+			void attempt(false).finally(release);
 		};
 		return {
 			project,
@@ -548,7 +563,15 @@ export function ComponentsPageCard({
 					);
 				},
 			}),
+			revertible: (row, field) =>
+				!isHeldAsSaved(
+					readDraft(project, name),
+					{ type, name: row.key },
+					field,
+					typed,
+				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			retry: () => void write((record) => record),
 		};
 	}, [
 		version,

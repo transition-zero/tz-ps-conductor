@@ -259,7 +259,7 @@ function rewrite(
 	return rewritten ?? attributes;
 }
 
-// Whether the patch gives the row a type other than its saved one.
+// A change only of case or spaces is not a retype.
 const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
@@ -278,6 +278,23 @@ const isHeld = (
 			namesTheType(attribute, field) &&
 			retyped(entry, field.typeFromField),
 	);
+
+// Whether a Revert of `attribute` would only hold it again: a typed reference a retype
+// holds, at its saved text.
+export function isHeldAsSaved(
+	draft: Draft | undefined,
+	key: EntryKey,
+	attribute: string,
+	fields: readonly IncomingField[],
+): boolean {
+	const entry = draft === undefined ? undefined : findEntry(draft, key);
+	return (
+		entry?.op === "update" &&
+		attribute in entry.patch &&
+		isHeld(entry, attribute, fields) &&
+		sameValue(entry.patch[attribute], entry.before[attribute])
+	);
+}
 
 // `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
 // that `saved` sets is held while the row is retyped, and one at its saved text is let
@@ -352,7 +369,7 @@ function rewriteReferences(
 		return draft;
 	}
 	// A reference the rename brings back to its saved value leaves the patch, but for a
-	// typed reference a retyped row holds. Otherwise a Revert of the name could not find it.
+	// typed reference a retyped row holds.
 	const restoring = to === renamed.name;
 	const namesAsSaved = (entry: UpdateEntry) => (attribute: string) =>
 		restoring && !isHeld(entry, attribute, scope.incoming);

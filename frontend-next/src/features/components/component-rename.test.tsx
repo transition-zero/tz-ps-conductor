@@ -29,6 +29,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
+	failIndexedDbReads,
 	heldIndexedDbRequests,
 	holdIndexedDbReads,
 	holdIndexedDbWrites,
@@ -880,6 +881,84 @@ test("a retyped Shape `frontend/` stored with no idx is left to the server by a 
 		},
 		renamed("Z3", "Z9"),
 	]);
+});
+
+// S-line-z3 renamed to S-z9 over a retype `frontend/` stored with no idx.
+const S_LINE_Z3_RENAMED = {
+	...S_LINE_Z3_ON_BUS,
+	patch: { component: "Bus", name: "S-z9" },
+	before: { component: "Line", name: "S-line-z3" },
+};
+
+test("a rename of a retyped Shape `frontend/` stored with no idx holds its idx, which follows a rename of the component it names", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_LINE_Z3_ON_BUS]);
+	const { router } = await open("shapes", "S-line");
+	await rename("S-line-z3", "S-z9");
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z3", name: "S-z9" },
+			before: { component: "Line", idx: "Z3", name: "S-line-z3" },
+		},
+	]);
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await rename("Z3", "Z9");
+
+	// Assert
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z9", name: "S-z9" },
+			before: { component: "Line", idx: "Z3", name: "S-line-z3" },
+		},
+		renamed("Z3", "Z9"),
+	]);
+});
+
+test("a Revert of the name of a retyped Shape `frontend/` stored with no idx holds its idx", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_LINE_Z3_RENAMED]);
+	await open("shapes", "S-line");
+
+	// Act
+	await revertCell("S-line-z3", "name");
+
+	// Assert
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z3" },
+			before: { component: "Line", idx: "Z3" },
+		},
+	]);
+});
+
+test("a held idx at its saved text keeps its mark but offers no Revert", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line", "Bus");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await waitFor(() => expect(marked("S-line", "idx")).toBe(true));
+	expect(
+		within(cell("S-line", "idx")).queryByRole("button", {
+			name: "Revert Idx of S-line",
+		}),
+	).toBeNull();
+	expect(
+		within(cell("S-line", "component")).getByRole("button", {
+			name: "Revert Component of S-line",
+		}),
+	).toBeInTheDocument();
 });
 
 const S_BUS_ON_LINE = {
@@ -1848,6 +1927,68 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	await waitFor(() =>
 		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined(),
 	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+});
+
+test("Enter on a name whose rename was not stored stores it as one step for Undo, and leaving asks nothing", async () => {
+	// Arrange
+	await open();
+	const stop = abortIndexedDbCommits();
+	await rename("Z3", "Z9");
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	const refused = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(refused);
+	expect(refused.defaultPrevented).toBe(false);
+	await userEvent.click(cell("Z3", "name"));
+	await userEvent.keyboard("{Enter}");
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"Z9",
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+			entries: [renamed("Z3", "Z9")],
+		}),
+	);
+	const leaving = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(leaving);
+	expect(leaving.defaultPrevented).toBe(false);
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("a rename that waits on a read still applies after Undo empties a draft whose first read failed", async () => {
+	// Arrange
+	const stopReads = failIndexedDbReads();
+	const { queryClient, router } = await open("shapes", "S-line");
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z3{Enter}");
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	queryClient.removeQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+	});
+	const answer = holdShapeRows();
+	await rename("Z3", "Z9");
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	stopReads();
 
 	// Act
 	await answer(queryClient);

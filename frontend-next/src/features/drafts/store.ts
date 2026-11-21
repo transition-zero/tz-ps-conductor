@@ -90,6 +90,9 @@ interface Operation {
 
 // The last stored record this tab knows for each draft; absent until a read succeeds.
 const bases = new Map<string, Stored>();
+// The life of a draft an Undo emptied before any read succeeded, which an empty store
+// then takes; a record found stored, or a Discard, ends it.
+const unbased = new Map<string, string>();
 // Each draft's operations not yet known to be stored, in the order they were made.
 const logs = new Map<string, Operation[]>();
 // Each draft as shown: its base with its log applied, a Discard only once stored.
@@ -286,8 +289,26 @@ function view(key: string): Shown {
 			operation.shown = next.record !== shown.record;
 			return next;
 		},
-		{ record: base?.record, life: base?.life },
+		{
+			record: base?.record,
+			life: base === undefined ? unbased.get(key) : base.life,
+		},
 	);
+}
+
+// `stored` as the first base of a draft, with the life an Undo kept while none was known.
+function carried(key: string, stored: Stored): Stored {
+	const life = unbased.get(key);
+	unbased.delete(key);
+	return stored.present || life === undefined ? stored : { ...stored, life };
+}
+
+// As an edit that empties the draft keeps its life, so does taking one back.
+function keepLife(key: string, life: string | undefined) {
+	if (life === undefined || view(key).life !== undefined) return;
+	const base = bases.get(key);
+	if (base === undefined) unbased.set(key, life);
+	else bases.set(key, { ...base, life });
 }
 
 function refresh(key: string) {
@@ -315,7 +336,7 @@ function settle(
 // A restore whose edit the new base no longer holds can never land. Returns whether
 // one was dropped.
 function rebase(key: string, stored: Stored): boolean {
-	bases.set(key, stored);
+	bases.set(key, bases.has(key) ? stored : carried(key, stored));
 	unread.delete(key);
 	return settle(
 		key,
@@ -328,7 +349,7 @@ function rebase(key: string, stored: Stored): boolean {
 // Records a read of the stored draft, and redraws the draft only when it is not the base.
 function confirm(key: string, stored: Stored) {
 	if (rests(bases.get(key), stored)) {
-		bases.set(key, bases.get(key) ?? stored);
+		if (!bases.has(key)) bases.set(key, carried(key, stored));
 		unread.delete(key);
 		return;
 	}
@@ -399,7 +420,11 @@ function flush(key: string): Promise<void> {
 	const proceed = (store: IDBObjectStore, stored: Stored) => {
 		const base = bases.get(key);
 		// The same record as the base, which carries a life an emptied draft kept.
-		found = sameStored(base, stored) ? base : stored;
+		found = sameStored(base, stored)
+			? base
+			: base === undefined && !stored.present
+				? { ...stored, life: unbased.get(key) }
+				: stored;
 		captured = (logs.get(key) ?? []).filter((operation) => !operation.writing);
 		let shown: Shown = { record: found?.record, life: found?.life };
 		const unchanged = shown.record;
@@ -512,6 +537,13 @@ function flush(key: string): Promise<void> {
 					}
 				}
 			}
+			if (
+				captured.some(
+					(operation) =>
+						operation.kind === "discard" && !outcomes.has(operation),
+				)
+			)
+				unbased.delete(key);
 			const dropped = rebase(
 				key,
 				written ??
@@ -565,11 +597,7 @@ function flush(key: string): Promise<void> {
 			} else {
 				if (found !== undefined) confirm(key, found);
 				if (undone.length > 0) {
-					// As `undoEdit` keeps it, over the same empty base.
-					const base = bases.get(key);
-					if (base !== undefined && view(key).life === undefined) {
-						bases.set(key, { ...base, life });
-					}
+					keepLife(key, life);
 					refresh(key);
 				}
 			}
@@ -991,11 +1019,7 @@ export function undoEdit(
 			log.filter((each) => each !== pending),
 		);
 		pending.settle?.("changed");
-		// An Undo that empties the draft keeps its life, as an edit that empties it does.
-		const base = bases.get(key);
-		if (base !== undefined && view(key).life === undefined) {
-			bases.set(key, { ...base, life });
-		}
+		keepLife(key, life);
 		refresh(key);
 		return;
 	}
@@ -1044,6 +1068,7 @@ export function forgetLoadedDrafts(): void {
 	channel?.close();
 	channel = undefined;
 	bases.clear();
+	unbased.clear();
 	for (const log of logs.values()) {
 		for (const operation of log) {
 			if (operation.kind === "edit") operation.settle?.("changed");
