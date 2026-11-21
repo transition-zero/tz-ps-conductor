@@ -39,25 +39,26 @@ export function DraftHeaderControls({
 					{t`Discard`}
 				</Button>
 			)}
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={t`Undo last edit`}
-							disabled={!canUndo}
-							onClick={undo}
-						/>
-					}
-				>
-					<Undo2Icon strokeWidth={1.75} />
-				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{t`Undo last edit`}
-					<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
-				</TooltipContent>
-			</Tooltip>
+			{canUndo && (
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={t`Undo last edit`}
+								onClick={undo}
+							/>
+						}
+					>
+						<Undo2Icon strokeWidth={1.75} />
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{t`Undo last edit`}
+						<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
+					</TooltipContent>
+				</Tooltip>
+			)}
 		</>
 	);
 }
