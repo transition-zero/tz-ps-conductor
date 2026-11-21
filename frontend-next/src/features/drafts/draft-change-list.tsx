@@ -8,8 +8,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 
 export interface DraftChangeListRow {
 	entry: DraftEntry;
-	// In place of the entry's own detail.
-	detail?: string;
+	// In place of the entry's own detail, a line each.
+	detail?: readonly string[];
 	muted?: boolean;
 	action?: ReactNode;
 }
@@ -66,9 +66,20 @@ export function DraftChangeList({
 							>
 								{entry.name}
 							</span>
-							<span className="block truncate text-xs text-muted-foreground tabular-nums">
-								{detail ?? detailOf(entry)}
-							</span>
+							{detail === undefined ? (
+								<span className="block truncate text-xs text-muted-foreground tabular-nums">
+									{detailOf(entry)}
+								</span>
+							) : (
+								detail.map((line) => (
+									<span
+										key={line}
+										className="block text-xs text-muted-foreground tabular-nums break-words"
+									>
+										{line}
+									</span>
+								))
+							)}
 						</span>
 						{action}
 					</li>

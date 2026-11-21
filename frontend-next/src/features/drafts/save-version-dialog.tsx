@@ -222,10 +222,10 @@ function SaveVersionDialogBody({
 	}, [record, onDone]);
 
 	useEffect(() => {
-		if (!stale || sending.current) return;
+		if (!stale || busy || sending.current) return;
 		onDone();
 		useReapplyDraft.getState().open({ project, name });
-	}, [stale, onDone, project, name]);
+	}, [stale, busy, onDone, project, name]);
 
 	const refuse = async (
 		error: unknown,

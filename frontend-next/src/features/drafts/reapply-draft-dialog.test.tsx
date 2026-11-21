@@ -267,6 +267,11 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	const changes = within(
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	);
+	await waitFor(() =>
+		expect(dialog.getByText(/Re-applying replays them/)).toHaveTextContent(
+			"v4 was saved after your draft started. Your 3 changes were drafted on v3. Re-applying replays them on v4; where both changed the same field, yours wins.",
+		),
+	);
 	expect(
 		changes.getByText("p_nom: 1,600 → 2,000 · v4 has 1,800"),
 	).toBeVisible();
@@ -1012,14 +1017,15 @@ test("a clash on several fields shows what the new version holds for each, in th
 	]);
 	await open();
 	const dialog = await openReapply();
-	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	const row = within(
+		within(
+			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		).getByRole("listitem"),
 	);
-	expect(
-		changes.getByText(
-			"carrier: coal → oil · v4 has gas; p_nom: 1,600 → 2,000 · v4 has 1,800",
-		),
-	).toBeVisible();
+	expect(row.getByText("carrier: coal → oil · v4 has gas")).toBeVisible();
+	const second = row.getByText(/v4 has 1,800/);
+	expect(second).toHaveTextContent("p_nom: 1,600 → 2,000 · v4 has 1,800");
+	expect(second).not.toHaveClass("truncate");
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
@@ -1079,6 +1085,18 @@ test("a draft whose series rest on an older version of a network that has not mo
 			/^Stale draft\.Your series edits sit on v3\.Discard/,
 		),
 	);
+	const chip = await screen.findByRole("button", {
+		name: "Version 3, stale draft, open versions",
+	});
+	expect(chip).toHaveTextContent("V3 · Stale");
+	await userEvent.click(chip);
+	await screen.findByRole("menuitem", { name: "Re-apply on v4" });
+	expect(
+		screen
+			.getAllByText("Your series edits sit on v3.")
+			.filter((line) => !shown.contains(line)),
+	).toHaveLength(1);
+	await userEvent.keyboard("{Escape}");
 	const dialog = await openReapply();
 	const description = dialog.getByText(/Re-applying replays them/);
 	await waitFor(() =>
@@ -1159,4 +1177,184 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	expect(await stored()).toBeUndefined();
 	watch.disconnect();
 	expect(seen).toBe(false);
+});
+
+test("an Apply whose read of the network fails writes nothing, keeps the draft and offers Try again", async () => {
+	// Arrange
+	current = "v8";
+	const edit = update("Z1 gas", { p_nom: 1800 }, { p_nom: 1600 });
+	storeDraft([edit]);
+	let down = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			down
+				? HttpResponse.json(
+						{
+							type: "/problems/storage",
+							title: "Down",
+							status: 503,
+							detail: "Storage is down.",
+						},
+						{ status: 503 },
+					)
+				: undefined,
+		),
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			const items =
+				version === "v9" ? [{ ...AT_V8[0], p_nom: 1600 }, AT_V8[1]] : AT_V8;
+			return {
+				version_id: version ?? current,
+				items: items as ComponentBody[],
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("already so in v4")).toBeVisible();
+	current = "v9";
+	down = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("Storage is down.")).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7", entries: [edit] });
+	down = false;
+	await userEvent.click(alert.getByRole("button", { name: "Try again" }));
+	expect(
+		await screen.findByText(
+			"A newer version was saved, so check your changes again.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v7", entries: [edit] });
+});
+
+test("a Re-apply after an edit the browser would not store keeps another tab's newer draft", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	const { queryClient } = await open();
+	refuseIndexedDbWrites(true);
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const carrier = await screen.findByRole("textbox", { name: "Carrier" });
+	await userEvent.clear(carrier);
+	await userEvent.type(carrier, "wind{Enter}");
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, THEIRS);
+	refuseIndexedDbWrites(false);
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	const dialog = await openReapply();
+	await within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	).findByText("Z2 wind");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Your draft changed in another tab."),
+	).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toEqual(THEIRS);
+});
+
+test("a save that fails after the version moved on hands the draft to Re-apply", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		http.post(BATCH, async () => {
+			sent = true;
+			await answered;
+			return HttpResponse.json(
+				{
+					type: "/problems/internal",
+					title: "Broken",
+					status: 500,
+					detail: "Something broke.",
+				},
+				{ status: 500 },
+			);
+		}),
+	);
+	const { queryClient } = await open();
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
+	await waitFor(() => expect(sent).toBe(true));
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await save.findByRole("button", { name: "Save v5" });
+
+	// Act
+	answer();
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a rename onto a taken name also shows its field clashes, each on a line of its own", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([
+		update(
+			"Z1 gas",
+			{ name: "Z2 wind", carrier: "oil", p_nom: 2000 },
+			{ name: "Z1 gas", carrier: "coal", p_nom: 1600 },
+		),
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const row = within(
+		within(
+			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		).getByRole("listitem"),
+	);
+	expect(row.getByText("Z2 wind is taken in v4")).toBeVisible();
+	expect(row.getByText("carrier: coal → oil · v4 has gas")).toBeVisible();
+	expect(row.getByText("p_nom: 1,600 → 2,000 · v4 has 1,800")).toBeVisible();
 });

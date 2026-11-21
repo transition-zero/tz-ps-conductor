@@ -97,20 +97,29 @@ function ReapplyDraftDialogBody({
 		?.version_id;
 	const [read, setRead] = useState<Read>();
 	const [choices, setChoices] = useState<Choices>(new Map());
-	const [attempt, setAttempt] = useState(0);
+	// Why the network could not be read when Apply checked it.
+	const [unchecked, setUnchecked] = useState<string>();
 
+	// A plan stands until the draft changes or the network is seen on another version;
+	// Try again clears `read` to plan again.
 	useEffect(() => {
 		if (record === undefined) {
 			onDone();
 			return;
 		}
-		void attempt;
-		void latest;
+		if (
+			read !== undefined &&
+			read.planned === record &&
+			("error" in read || latest == null || read.rebase.target === latest)
+		) {
+			return;
+		}
 		let cancelled = false;
 		readRebase(queryClient, { project, name }, record).then(
 			(rebase) => {
 				if (cancelled) return;
 				setChoices(new Map());
+				setUnchecked(undefined);
 				setRead({ planned: record, rebase });
 			},
 			(error: unknown) => {
@@ -121,13 +130,18 @@ function ReapplyDraftDialogBody({
 		return () => {
 			cancelled = true;
 		};
-	}, [queryClient, project, name, record, onDone, attempt, latest]);
+	}, [queryClient, project, name, record, onDone, read, latest]);
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
 	const target = rebase?.target ?? latest ?? undefined;
 	const targetNumber = useVersionNumber(project, name, target);
-	const { moved, behind } = useStaleWords(project, name, record, target);
+	const { moved, oneBase, behind, drafted } = useStaleWords(
+		project,
+		name,
+		record,
+		target,
+	);
 	const now =
 		targetNumber === undefined ? undefined : i18n.number(targetNumber);
 	const on = now === undefined ? t`the new version` : t`v${now}`;
@@ -135,24 +149,23 @@ function ReapplyDraftDialogBody({
 		read?.planned === record && (latest == null || rebase?.target === latest);
 	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
 
-	const detail = (item: RebaseItem): string | undefined => {
-		if (item.dropped === "already-deleted") return t`already deleted in ${on}`;
-		if (item.dropped === "already-applied") return t`already so in ${on}`;
-		if (item.gone) return t`no longer in ${on}`;
-		if (item.taken !== undefined) {
-			const taken = item.taken.name;
-			return t`${taken} is taken in ${on}`;
-		}
-		if (item.conflicts.length === 0) return undefined;
-		return item.conflicts
-			.map((conflict) => {
+	const detail = (item: RebaseItem): string[] | undefined => {
+		if (item.dropped === "already-deleted")
+			return [t`already deleted in ${on}`];
+		if (item.dropped === "already-applied") return [t`already so in ${on}`];
+		if (item.gone) return [t`no longer in ${on}`];
+		const taken = item.taken?.name;
+		const lines = [
+			...(taken === undefined ? [] : [t`${taken} is taken in ${on}`]),
+			...item.conflicts.map((conflict) => {
 				const field = conflict.field;
 				const before = shown(conflict.before);
 				const mine = shown(conflict.mine);
 				const theirs = shown(conflict.theirs);
 				return t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
-			})
-			.join("; ");
+			}),
+		];
+		return lines.length === 0 ? undefined : lines;
 	};
 
 	const choose = (id: string, choice: Choice, pressed: boolean) => {
@@ -242,16 +255,24 @@ function ReapplyDraftDialogBody({
 	const apply = async () => {
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
+		setUnchecked(undefined);
 		const current = await queryClient
 			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
 			.then(
-				(network) => network.version_id,
-				() => undefined,
+				(network) => ({ version: network.version_id }),
+				(error: unknown) => ({
+					error:
+						problemOf(error)?.detail ?? t`Could not read the current version.`,
+				}),
 			);
-		if (current != null && current !== rebase.target) {
+		if ("error" in current) {
+			onApplyingChange(false);
+			setUnchecked(current.error);
+			return;
+		}
+		if (current.version != null && current.version !== rebase.target) {
 			onApplyingChange(false);
 			setRead(undefined);
-			setAttempt(attempt + 1);
 			toast.add({
 				title: t`A newer version was saved, so check your changes again.`,
 				type: "warning",
@@ -264,6 +285,13 @@ function ReapplyDraftDialogBody({
 		if (outcome === "changed") {
 			toast.add({
 				title: t`Your draft changed in another tab, so check it again.`,
+				type: "warning",
+			});
+		}
+		if (outcome === "diverged") {
+			toast.add({
+				title: t`Your draft changed in another tab.`,
+				description: t`This tab's edits were never stored, so nothing was re-applied over it. Reload the page to work on the stored draft.`,
 				type: "warning",
 			});
 		}
@@ -299,31 +327,23 @@ function ReapplyDraftDialogBody({
 					{behind === ""
 						? t`The server said your draft is out of date, but ${on} is still the latest version.`
 						: moved
-							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${behind}`
+							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${oneBase ? drafted : behind}`
 							: behind}{" "}
 					{t`Re-applying replays them on ${on}; where both changed the same field, yours wins.`}
 				</DialogDescription>
 			</DialogHeader>
 			{read !== undefined && "error" in read && (
-				<div
-					role="alert"
-					className="flex items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-				>
-					<p className="min-w-0 flex-1">
-						{read.error ?? t`Could not read the current version.`}
-					</p>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => {
-							setRead(undefined);
-							setAttempt(attempt + 1);
-						}}
-					>
-						{t`Try again`}
-					</Button>
-				</div>
+				<ReapplyDraftDialogAlert
+					message={read.error ?? t`Could not read the current version.`}
+					onRetry={() => setRead(undefined)}
+				/>
+			)}
+			{unchecked !== undefined && (
+				<ReapplyDraftDialogAlert
+					message={unchecked}
+					disabled={applying}
+					onRetry={() => void apply()}
+				/>
 			)}
 			{rows.length > 0 && (
 				<DraftChangeList label={t`Changes to re-apply`} rows={rows} />
@@ -359,5 +379,34 @@ function ReapplyDraftDialogBody({
 				</Button>
 			</DialogFooter>
 		</>
+	);
+}
+
+function ReapplyDraftDialogAlert({
+	message,
+	disabled,
+	onRetry,
+}: {
+	message: string;
+	disabled?: boolean;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="alert"
+			className="flex items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+		>
+			<p className="min-w-0 flex-1">{message}</p>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				disabled={disabled}
+				onClick={onRetry}
+			>
+				{t`Try again`}
+			</Button>
+		</div>
 	);
 }

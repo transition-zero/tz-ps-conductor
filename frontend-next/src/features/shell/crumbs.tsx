@@ -17,7 +17,7 @@ import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
-import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
@@ -446,26 +446,23 @@ function DraftBlock({
 	name,
 	number,
 	count,
-	staleOn,
+	staleLine,
 }: {
 	project: string;
 	name: string;
 	number: string;
 	count: number;
-	// "v7", the version the draft was drafted on, while it is stale.
-	staleOn?: string;
+	// While the draft is stale, what its changes rest on.
+	staleLine?: string;
 }) {
 	const { t } = useLingui();
 	const title =
-		staleOn === undefined
+		staleLine === undefined
 			? plural(count, {
 					one: "Draft · # unsaved change",
 					other: "Draft · # unsaved changes",
 				})
-			: plural(count, {
-					one: `# change drafted on ${staleOn}`,
-					other: `# changes drafted on ${staleOn}`,
-				});
+			: staleLine;
 	return (
 		<>
 			<div className="mt-1.5 rounded-lg bg-background p-1">
@@ -474,7 +471,7 @@ function DraftBlock({
 						aria-hidden
 						className={cn(
 							"size-1.5 shrink-0 rounded-full",
-							staleOn === undefined ? "bg-warning" : "bg-destructive",
+							staleLine === undefined ? "bg-warning" : "bg-destructive",
 						)}
 					/>
 					<span className="min-w-0 flex-1 truncate">
@@ -482,20 +479,22 @@ function DraftBlock({
 						<span
 							className={cn(
 								"ms-1",
-								staleOn === undefined && "font-normal text-muted-foreground",
+								staleLine === undefined && "font-normal text-muted-foreground",
 							)}
 						>
-							{staleOn === undefined ? t`· on v${number}` : t`· now v${number}`}
+							{staleLine === undefined
+								? t`· on v${number}`
+								: t`· now v${number}`}
 						</span>
 					</span>
 				</div>
-				{staleOn !== undefined && (
+				{staleLine !== undefined && (
 					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
 						{t`Re-apply them on the newer version, or discard them.`}
 					</p>
 				)}
 				<div className="flex items-center gap-1 ps-4.5">
-					{staleOn !== undefined && (
+					{staleLine !== undefined && (
 						<DropdownMenuItem
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 							className="h-8 w-auto border bg-card px-2.5"
@@ -538,10 +537,11 @@ export function VersionBadge({
 	const draft = useDraftRecord(project, name);
 	const staleDraft = useStaleDraft(project, name);
 	const stale = readOnly === null && staleDraft !== undefined;
-	const drafted = useVersionNumber(
+	const words = useStaleWords(
 		project,
 		name,
-		stale ? draft?.baseVersion : undefined,
+		stale ? staleDraft.record : undefined,
+		staleDraft?.target,
 	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
@@ -554,7 +554,19 @@ export function VersionBadge({
 	// From 1,000 the badge reads "5.2K changes"; its tooltip holds the count.
 	const short = count >= 1000 ? t`${compact} changes` : changes;
 	const staleOn =
-		stale && drafted !== undefined ? i18n.number(drafted) : undefined;
+		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
+	const staleCount = changeCount(draft);
+	const staleLine = !words.oneBase
+		? words.behind
+		: staleOn === undefined
+			? plural(staleCount, {
+					one: "# change drafted on an earlier version",
+					other: "# changes drafted on an earlier version",
+				})
+			: plural(staleCount, {
+					one: `# change drafted on v${staleOn}`,
+					other: `# changes drafted on v${staleOn}`,
+				});
 
 	return (
 		<Switcher
@@ -612,14 +624,8 @@ export function VersionBadge({
 						project={project}
 						name={name}
 						number={shown}
-						count={stale ? changeCount(draft) : count}
-						staleOn={
-							!stale
-								? undefined
-								: staleOn === undefined
-									? t`an earlier version`
-									: t`v${staleOn}`
-						}
+						count={stale ? staleCount : count}
+						staleLine={stale ? staleLine : undefined}
 					/>
 				)
 			}
