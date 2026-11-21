@@ -56,6 +56,8 @@ export interface Post {
 	key: string;
 	versionId?: string;
 	posting?: boolean;
+	// A POST with `key` ended without an answer, so it may have started a run.
+	unconfirmed?: boolean;
 }
 
 // Saves the draft before the solve, which then solves the version it saved.
@@ -187,6 +189,38 @@ function OptionsForm({
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
+
+	const started = async (run: Run) => {
+		const latestKey = latestRunQueryOptions(project, name).queryKey;
+		await queryClient.cancelQueries({ queryKey: latestKey });
+		queryClient.setQueryData(latestKey, {
+			items: [run],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		});
+		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
+		if (!isInFlight(run))
+			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+		(saveFirst?.onSolved ?? onDone)();
+	};
+
+	// The run an unanswered POST may have started on `version`, read again with the
+	// network.
+	const runOn = async (version: string) => {
+		try {
+			const [, runs] = await Promise.all([
+				queryClient.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				}),
+				queryClient.fetchQuery(networkRunsQueryOptions(project, name)),
+			]);
+			return runs.find((run) => run.network?.version_id === version);
+		} catch {
+			return undefined;
+		}
+	};
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
@@ -272,6 +306,7 @@ function OptionsForm({
 			if (post.versionId !== solving) {
 				post.key = crypto.randomUUID();
 				post.versionId = solving;
+				post.unconfirmed = false;
 			}
 			post.posting = true;
 			try {
@@ -282,29 +317,34 @@ function OptionsForm({
 					},
 				});
 				post.key = crypto.randomUUID();
-				const latestKey = latestRunQueryOptions(project, name).queryKey;
-				await queryClient.cancelQueries({ queryKey: latestKey });
-				queryClient.setQueryData(latestKey, {
-					items: [run],
-					total: 1,
-					limit: 1,
-					offset: 0,
-				});
-				void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
-				if (!isInFlight(run))
-					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-				(saveFirst?.onSolved ?? onDone)();
+				post.unconfirmed = false;
+				await started(run);
 			} catch (error) {
 				void queryClient.invalidateQueries({
 					queryKey: latestRunQueryOptions(project, name).queryKey,
 				});
 				const problem = problemOf(error);
+				const unconfirmed = post.unconfirmed === true;
 				if (problem?.status !== undefined && problem.status < 500) {
 					post.key = crypto.randomUUID();
+					post.unconfirmed = false;
+				} else {
+					post.unconfirmed = true;
 				}
 				if (problem?.type === "/problems/precondition-failed") {
 					if (saveFirst !== undefined) {
 						setOvertaken(true);
+						if (unconfirmed) {
+							const run = await runOn(solving);
+							if (run !== undefined) {
+								await started(run);
+								return;
+							}
+							setAlert(
+								t`The version was saved, but whether the solve started could not be confirmed.`,
+							);
+							return;
+						}
 						setAlert(
 							t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
 						);

@@ -10,12 +10,20 @@ import {
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type Draft, emptyDraft, toBatch } from "@/features/drafts/draft";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type Draft,
+	type EntryKey,
+	emptyDraft,
+	toBatch,
+} from "@/features/drafts/draft";
 import { componentPart, type DraftRecord } from "@/features/drafts/record";
-import { clearSaved, draftKey } from "@/features/drafts/store";
+import { clearSaved, draftKey, readDraftRecord } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { useSaveVersion } from "@/features/drafts/use-save-version";
+import {
+	type OpenedSave,
+	useSaveVersion,
+} from "@/features/drafts/use-save-version";
 import {
 	type BatchRefusal,
 	changeCount,
@@ -45,19 +53,46 @@ import { toast } from "@/ui/toast";
 
 type Outcome =
 	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string }
-	| { kind: "failed"; message: string };
+	| { kind: "failed"; messages: string[] };
+
+const SHOWN_WARNINGS = 5;
+
+const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
+	opened !== null && useSaveVersion.getState().network === opened;
 
 export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
-	const close = useSaveVersion((state) => state.close);
 	const [busy, setBusy] = useState(false);
 	const [solving, setSolving] = useState(false);
+	const [shown, setShown] = useState(network);
+	if (shown !== network) {
+		setShown(network);
+		setBusy(false);
+		setSolving(false);
+	}
 	const locked = busy || solving;
+	// Each acts only while the dialog that sent is open, so a late answer cannot unlock
+	// or close another.
+	const onBusyChange = useCallback(
+		(next: boolean) => {
+			if (isOpen(network)) setBusy(next);
+		},
+		[network],
+	);
+	const onSolvingChange = useCallback(
+		(next: boolean) => {
+			if (isOpen(network)) setSolving(next);
+		},
+		[network],
+	);
+	const onDone = useCallback(() => {
+		if (network !== null) useSaveVersion.getState().close(network);
+	}, [network]);
 	return (
 		<Dialog
 			open={network !== null}
 			onOpenChange={(next) => {
-				if (!next && !locked) close();
+				if (!next && !locked) onDone();
 			}}
 		>
 			<DialogContent className="sm:max-w-130" showCloseButton={!locked}>
@@ -68,13 +103,9 @@ export function SaveVersionDialog() {
 						name={network.name}
 						solve={network.solve}
 						busy={busy}
-						onBusyChange={setBusy}
-						onSolvingChange={setSolving}
-						onDone={() => {
-							setBusy(false);
-							setSolving(false);
-							close();
-						}}
+						onBusyChange={onBusyChange}
+						onSolvingChange={onSolvingChange}
+						onDone={onDone}
 					/>
 				)}
 			</DialogContent>
@@ -114,17 +145,16 @@ function SaveVersionDialogBody({
 		...getGetNetworkVersionQueryOptions(project, name, currentId),
 		enabled: currentId !== "",
 	});
-	const { names, tokens } = useMemo(() => {
-		const items = types.data?.items ?? [];
-		return {
-			names: new Map(
-				items.map((each) => [each.url_token, each.component_type]),
+	const names = useMemo(
+		() =>
+			new Map(
+				(types.data?.items ?? []).map((each) => [
+					each.url_token,
+					each.component_type,
+				]),
 			),
-			tokens: new Map(
-				items.map((each) => [each.component_type, each.url_token]),
-			),
-		};
-	}, [types.data]);
+		[types.data],
+	);
 	const draft = componentPart(record);
 	const [typed, setTitle] = useState<string>();
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
@@ -145,20 +175,41 @@ function SaveVersionDialogBody({
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
 
+	// A draft another tab discards while the save is sent waits for its answer.
 	useEffect(() => {
-		if (record === undefined && saved.current === undefined) onDone();
+		if (record === undefined && saved.current === undefined && !sending.current)
+			onDone();
 	}, [record, onDone]);
 
-	const refuse = (
+	const refuse = async (
 		error: unknown,
-		sources: Parameters<typeof mapBatchProblem>[1],
+		sources: readonly EntryKey[],
 		sent: Draft,
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
-			setOutcome({ kind: "failed", message: failed });
+			setOutcome({ kind: "failed", messages: [failed] });
 			return;
 		}
+		// A location by type and name is read through the type list.
+		const typeList =
+			framework === ""
+				? undefined
+				: await queryClient
+						.ensureQueryData(
+							getListFrameworkComponentTypesQueryOptions(framework),
+						)
+						.catch(() => undefined);
+		if (typeList === undefined) {
+			const messages = problem.errors?.length
+				? problem.errors.map((each) => each.message)
+				: [problem.detail || failed];
+			setOutcome({ kind: "failed", messages: [...new Set(messages)] });
+			return;
+		}
+		const tokens = new Map(
+			typeList.items.map((each) => [each.component_type, each.url_token]),
+		);
 		const mapped = mapBatchProblem(problem, sources, sent, tokens);
 		setTitleProblem(mapped.title);
 		if (mapped.refusals.length === 0) {
@@ -167,12 +218,16 @@ function SaveVersionDialogBody({
 					? undefined
 					: {
 							kind: "failed",
-							message: mapped.form || problem.detail || failed,
+							messages: [mapped.form || problem.detail || failed],
 						},
 			);
 			return;
 		}
-		useSaveVersion.getState().refuse(draftKey(project, name), mapped.refusals);
+		if (readDraftRecord(project, name) !== undefined) {
+			useSaveVersion
+				.getState()
+				.refuse(draftKey(project, name), mapped.refusals);
+		}
 		setOutcome({
 			kind: "refused",
 			draft: sent,
@@ -200,12 +255,15 @@ function SaveVersionDialogBody({
 			// The current version back means the batch changed nothing.
 			if (written.version_id === record.baseVersion) {
 				await clearSaved(project, name, sentRecord);
+				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });
 				onDone();
 				return undefined;
 			}
 			saved.current = written.version_id;
 			setLanded({ title: batch.title ?? title, count });
+			setOutcome(undefined);
+			setTitleProblem(undefined);
 			await Promise.all([
 				invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
 				queryClient.invalidateQueries({
@@ -223,22 +281,37 @@ function SaveVersionDialogBody({
 					(version) => version.version_number,
 					() => undefined,
 				);
+			const warned = written.warnings.slice(0, SHOWN_WARNINGS);
+			const more = written.warnings.length - warned.length;
 			toast.add({
 				title:
 					number === undefined
 						? t`Saved a new version`
 						: t`Saved v${i18n.number(number)}`,
 				description:
-					written.warnings.length === 0
-						? batch.title
-						: written.warnings
-								.map((warning) => `${warning.location}: ${warning.message}`)
-								.join(" "),
-				type: written.warnings.length === 0 ? "success" : "warning",
+					warned.length === 0 ? (
+						batch.title
+					) : (
+						<>
+							<span className="block">{batch.title}</span>
+							{warned.map((warning) => (
+								<span
+									key={`${warning.location}/${warning.message}`}
+									className="block"
+								>
+									{`${warning.location}: ${warning.message}`}
+								</span>
+							))}
+							{more > 0 && (
+								<span className="block">{t`and ${i18n.number(more)} more`}</span>
+							)}
+						</>
+					),
+				type: warned.length === 0 ? "success" : "warning",
 			});
 			return written.version_id;
 		} catch (error) {
-			refuse(error, sources, sent);
+			await refuse(error, sources, sent);
 			return undefined;
 		} finally {
 			sending.current = false;
@@ -277,7 +350,11 @@ function SaveVersionDialogBody({
 					role="alert"
 					className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 				>
-					{outcome.message}
+					{outcome.messages.map((message) => (
+						<span key={message} className="block">
+							{message}
+						</span>
+					))}
 				</p>
 			)}
 			<FloatingField
@@ -363,7 +440,7 @@ function SaveVersionDialogBody({
 						autoFocus
 						rows={3}
 						value={description}
-						disabled={busy}
+						disabled={busy || landed !== undefined}
 						placeholder={t`What changed and why`}
 						onChange={(event) => setDescription(event.target.value)}
 					/>
@@ -374,6 +451,7 @@ function SaveVersionDialogBody({
 					variant="ghost"
 					size="sm"
 					className="-mt-1 w-fit text-foreground-secondary"
+					disabled={busy || landed !== undefined}
 					onClick={() => setDescribing(true)}
 				>
 					<PlusIcon />

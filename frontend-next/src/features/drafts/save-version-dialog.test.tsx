@@ -15,6 +15,7 @@ import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generat
 import {
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
+	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -190,6 +191,7 @@ function refuses(
 			message: "p_nom must be at least 0 (got -5).",
 		},
 	],
+	during: () => Promise<void> | void = () => {},
 ) {
 	server.use(
 		http.post(BATCH, async ({ request }) => {
@@ -197,6 +199,7 @@ function refuses(
 				body: (await request.json()) as ComponentBatch,
 				ifMatch: request.headers.get("If-Match"),
 			});
+			await during();
 			return HttpResponse.json(
 				{
 					type: "/problems/invalid-component-attributes",
@@ -763,14 +766,20 @@ test("Go to cell for a field with no column focuses the row's name", async () =>
 		{ location: "operations[0].bus", message: "Bus Z9 does not exist." },
 	]);
 	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("bus: Bus Z9 does not exist.")).toBeVisible();
 
 	// Act
-	await refuseAndGoTo();
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).toHaveFocus(),
-	);
+	const name = await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await waitFor(() => expect(name).toHaveFocus());
+	expect(within(name).getByTitle("Bus Z9 does not exist.")).toBeInTheDocument();
 });
 
 test("a revisit does not focus the refused cell again", async () => {
@@ -1235,7 +1244,7 @@ test("a draft of series alone cannot be saved yet: Save and solve is off and say
 	await userEvent.hover(button);
 
 	// Assert
-	expect(button).toBeDisabled();
+	expect(button).toHaveAttribute("aria-disabled", "true");
 	expect(
 		screen.getByRole("button", { name: "More ways to save" }),
 	).toBeDisabled();
@@ -1302,4 +1311,405 @@ test("⌘S opens Save a new version while a toast shows", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
+});
+
+async function openSaveAndSolve() {
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	return dialog;
+}
+
+function solveRefused(detail = "The solver is busy.") {
+	server.use(
+		http.post(RUNS, () =>
+			HttpResponse.json(
+				{
+					type: "/problems/validation-failed",
+					title: "Refused",
+					status: 422,
+					detail,
+				},
+				{ status: 422 },
+			),
+		),
+	);
+}
+
+function stale() {
+	return HttpResponse.json(
+		{
+			type: "/problems/precondition-failed",
+			title: "Precondition failed",
+			status: 412,
+			detail: "The network has a newer version.",
+		},
+		{ status: 412 },
+	);
+}
+
+// The draft store's channel, as another tab of this browser posts on it.
+async function fromAnotherTab(record: unknown) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, record);
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.postMessage(KEY);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	channel.close();
+}
+
+test("a save that lands after a failed try takes the failure away", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		http.post(BATCH, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	solveRefused();
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(
+		await dialog.findByText("Could not save the version. Try again."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await dialog.findByText("The solver is busy.")).toBeVisible();
+	expect(
+		dialog.queryByText("Could not save the version. Try again."),
+	).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Add description" }),
+	).toBeDisabled();
+});
+
+test("the description is locked once the save lands", async () => {
+	// Arrange
+	saves();
+	solveRefused();
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description" }),
+		"Why",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await dialog.findByText("The solver is busy.")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Description" })).toBeDisabled();
+});
+
+test("a retry refused as stale after a solve whose answer was lost goes to the run that started", async () => {
+	// Arrange
+	saves();
+	let landed: Run | undefined;
+	server.use(
+		http.post(RUNS, () => {
+			if (landed === undefined) {
+				landed = getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v8" },
+				}) as Run;
+				return HttpResponse.error();
+			}
+			current = "v9";
+			return stale();
+		}),
+		getListRunsMockHandler(() => {
+			const items = landed === undefined ? [] : [landed];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(
+		await dialog.findByText("Could not start the solve. Try again."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(
+		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+		{ timeout: 5000 },
+	);
+	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
+	expect(batches).toHaveLength(1);
+});
+
+test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {
+	// Arrange
+	saves();
+	let tries = 0;
+	server.use(
+		http.post(RUNS, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			current = "v9";
+			return stale();
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The version was saved, but whether the solve started could not be confirmed.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText(/nothing was solved/)).toBeNull();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeDisabled();
+});
+
+test("another tab's Discard while the save is sent keeps the dialog locked until the answer, which it then shows", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	refuses(undefined, () => held);
+	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() => expect(batches).toHaveLength(1));
+
+	// Act
+	await fromAnotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeDisabled();
+	release();
+	expect(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	).toBeVisible();
+});
+
+test("a refusal that comes before the type list is linked to its cell once the list answers", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/frameworks/:framework/component-types", async () => {
+			await answered;
+		}),
+	);
+	refuses([
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() => expect(batches).toHaveLength(1));
+
+	// Act
+	answer();
+
+	// Assert
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("carrier: No carrier nuclear.")).toBeVisible();
+	expect(refusals.getByRole("button", { name: "Go to cell" })).toBeVisible();
+});
+
+test("a refusal when the type list cannot be read shows every message the server sent", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "/problems/internal", title: "", status: 500, detail: "" },
+				{ status: 500 },
+			),
+		),
+	);
+	refuses([
+		{ location: "Generator.Z1 gas.carrier", message: "No carrier gas." },
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await dialog.findByText("No carrier gas.")).toBeVisible();
+	expect(dialog.getByText("No carrier nuclear.")).toBeVisible();
+});
+
+test("a refusal of a draft another tab discards while Components is not shown marks nothing on a fresh draft", async () => {
+	// Arrange
+	refuses([
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+		).getByTitle("No carrier nuclear."),
+	).toBeInTheDocument();
+	const tabs = within(screen.getByRole("navigation", { name: "Network" }));
+	await userEvent.click(tabs.getByRole("link", { name: /Overview/ }));
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+	await fromAnotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+	await act(async () => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(
+				draft,
+				{ type: "generators", name: "Z1 gas" },
+				"p_nom",
+				2100,
+				GENERATORS[0],
+			),
+		);
+		await draftsSettled();
+	});
+
+	// Act
+	await userEvent.click(tabs.getByRole("link", { name: /Components/ }));
+
+	// Assert
+	const carrier = await screen.findByTestId(
+		gridTestId.cell("Z2 wind", "carrier"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(within(carrier).queryByTitle("No carrier nuclear.")).toBeNull();
+});
+
+test("a save the server finds unchanged takes away the refusals held from before", async () => {
+	// Arrange
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	});
+	refuses([
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await screen.findByRole("button", { name: "More ways to save" });
+	let dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const carrier = () =>
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier"));
+	expect(
+		within(carrier()).getByTitle("No carrier nuclear."),
+	).toBeInTheDocument();
+	saves("v7");
+	dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeVisible();
+	await waitFor(() =>
+		expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull(),
+	);
+});
+
+test("the toast keeps the version's title first and lists at most five warnings", async () => {
+	// Arrange
+	server.use(
+		http.post(BATCH, () => {
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				removed: [],
+				warnings: Array.from({ length: 7 }, (_, index) => ({
+					type: "unusual-value",
+					location: `generators.G${index}`,
+					message: `Warning ${index}.`,
+				})),
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v4")).toBeVisible();
+	expect(screen.getByText("Edit 1 generator")).toBeVisible();
+	expect(screen.getByText("generators.G4: Warning 4.")).toBeVisible();
+	expect(screen.queryByText("generators.G5: Warning 5.")).toBeNull();
+	expect(screen.getByText("and 2 more")).toBeVisible();
+});
+
+test("the keyboard reaches why a draft of series alone cannot be saved", async () => {
+	// Arrange
+	storeEntries([], { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } });
+	await renderWithRouter({ initialLocation: NETWORK });
+	const button = await screen.findByRole("button", { name: "Save and solve" });
+
+	// Act
+	for (let step = 0; step < 60 && document.activeElement !== button; step++) {
+		await userEvent.tab();
+	}
+
+	// Assert
+	expect(button).toHaveFocus();
+	expect(
+		await screen.findByText("Series edits cannot be saved yet."),
+	).toBeVisible();
+	await userEvent.keyboard("{Enter}");
+	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 });

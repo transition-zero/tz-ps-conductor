@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 
 // Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
-// aside for a key another handler took, a key held down, and while a dialog or drawer
-// is open, the Save dialog among them. A toast is a dialog that is not modal.
+// aside for a key another handler took, a key held down, and while any dialog or
+// popover is open, except a toast, which is a dialog that is not modal.
 const OPEN_DIALOG =
 	"[role=dialog]:not([aria-modal=false]), [role=alertdialog]:not([aria-modal=false])";
 

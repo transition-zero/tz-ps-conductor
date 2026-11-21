@@ -582,6 +582,11 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 msgid "AND"
 msgstr "AND"
 
+#. placeholder {0}: i18n.number(more)
+#: src/features/drafts/save-version-dialog.tsx
+msgid "and {0} more"
+msgstr "and {0} more"
+
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
@@ -2861,6 +2866,10 @@ msgstr "The solve is writing its results, so it was not cancelled."
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
+
+#: src/features/runs/solve-form.tsx
+msgid "The version was saved, but whether the solve started could not be confirmed."
+msgstr "The version was saved, but whether the solve started could not be confirmed."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."

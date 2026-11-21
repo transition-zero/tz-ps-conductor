@@ -47,7 +47,6 @@ export interface ComponentGridProps {
 	onShownChange: (count: number) => void;
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
-	// The last save's refusals of this type, each shown on its cell.
 	refusals?: readonly BatchRefusal[];
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;

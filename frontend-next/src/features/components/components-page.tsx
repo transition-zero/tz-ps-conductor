@@ -243,19 +243,6 @@ export function ComponentsPageCard({
 	const record = useDraftRecord(project, name);
 	const key = draftKey(project, name);
 	const held = useSaveVersion((state) => state.refused[key] ?? NO_REFUSALS);
-	// A discarded or emptied draft takes its refusals with it.
-	useEffect(() => {
-		if (record === undefined) useSaveVersion.getState().refuse(key, []);
-	}, [record, key]);
-	const refusals = useMemo(
-		() =>
-			version !== undefined || record === undefined
-				? NO_REFUSALS
-				: held.filter(
-						(each) => each.entry.type === type && holdsRefused(record, each),
-					),
-		[held, version, record, type],
-	);
 	const focus = useSaveVersion((state) => state.focus);
 	const target =
 		version === undefined &&
@@ -352,14 +339,26 @@ export function ComponentsPageCard({
 		defaults,
 		pinned,
 	);
-	// Undefined until the type's fields have answered. A field the grid has no column
-	// for is found on the row's name.
+	// A field the grid has no column for is found, and marked, on the row's name.
+	const columnOf = useCallback(
+		(field: string | undefined) =>
+			field !== undefined && fields.some((each) => each.name === field)
+				? field
+				: "name",
+		[fields],
+	);
+	const refusals = useMemo(() => {
+		if (version !== undefined || record === undefined) return NO_REFUSALS;
+		const marked = held.filter(
+			(each) => each.entry.type === type && holdsRefused(record, each),
+		);
+		return marked.length === 0
+			? NO_REFUSALS
+			: marked.map((each) => ({ ...each, field: columnOf(each.field) }));
+	}, [held, version, record, type, columnOf]);
+	// Undefined until the type's fields have answered.
 	const targetColumn =
-		target === undefined || !loaded
-			? undefined
-			: fields.some((each) => each.name === target.field)
-				? target.field
-				: "name";
+		target === undefined || !loaded ? undefined : columnOf(target.field);
 	// Go to cell clears the filter and shows the column that would hide its cell.
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {

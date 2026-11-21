@@ -9,13 +9,17 @@ export interface CellTarget extends Network {
 	field: string;
 }
 
-// `refused` holds the last save's refusals by draft key, until an edit clears them.
+export type OpenedSave = Network & { solve: boolean };
+
+// `refused` holds the last save's refusals by draft key, until an edit clears them or a
+// later save replaces them.
 export const useSaveVersion = create<{
-	network: (Network & { solve: boolean }) | null;
+	network: OpenedSave | null;
 	refused: Readonly<Record<string, readonly BatchRefusal[]>>;
 	focus: CellTarget | null;
 	open: (network: Network, solve: boolean) => void;
-	close: () => void;
+	// Closes only the dialog given, so a save that settles late leaves a later one open.
+	close: (opened: OpenedSave) => void;
 	refuse: (key: string, refusals: readonly BatchRefusal[]) => void;
 	// Without a field, clears every refusal of the entry.
 	clearRefusal: (
@@ -32,7 +36,8 @@ export const useSaveVersion = create<{
 	refused: {},
 	focus: null,
 	open: (network, solve) => set({ network: { ...network, solve } }),
-	close: () => set({ network: null }),
+	close: (opened) =>
+		set((state) => (state.network === opened ? { network: null } : {})),
 	refuse: (key, refusals) =>
 		set(({ refused }) => ({ refused: { ...refused, [key]: refusals } })),
 	clearRefusal: (key, type, name, field) =>

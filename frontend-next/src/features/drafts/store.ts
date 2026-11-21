@@ -12,6 +12,7 @@ import {
 	valueCount,
 	withoutSaved,
 } from "@/features/drafts/record";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
@@ -120,6 +121,13 @@ function run<T>(
 	return next;
 }
 
+// A draft gone, from this tab or another, takes the last save's refusals with it.
+function show(key: string, record: DraftRecord | undefined) {
+	loaded.set(key, { record });
+	const { refused, refuse } = useSaveVersion.getState();
+	if (record === undefined && (refused[key]?.length ?? 0) > 0) refuse(key, []);
+}
+
 function notify() {
 	for (const listener of listeners) {
 		listener();
@@ -184,7 +192,7 @@ function load(key: string): Promise<void> {
 		loading.delete(key);
 		if (!loaded.has(key)) {
 			setStamp(key, stampOf(record));
-			loaded.set(key, { record });
+			show(key, record);
 			notify();
 		}
 	});
@@ -234,7 +242,7 @@ function store(
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
 	if (!shownWhenStored) {
-		loaded.set(key, { record });
+		show(key, record);
 		notify();
 	}
 	warnIfLarge(record);
@@ -291,7 +299,7 @@ function store(
 			setStamp(key, written === undefined ? undefined : stamp);
 			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
-				loaded.set(key, { record: written });
+				show(key, written);
 				notify();
 			}
 			listen().postMessage(key);
@@ -301,7 +309,7 @@ function store(
 			unstored.add(key);
 			warnUnstored();
 			if (shownWhenStored && writes.get(key) === count) {
-				loaded.set(key, { record });
+				show(key, record);
 				notify();
 			}
 			return false;
@@ -362,7 +370,7 @@ function onMessage(event: MessageEvent) {
 			}
 			behind.delete(key);
 			setStamp(key, stampOf(value));
-			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
+			show(key, isDraftRecord(value) ? value : undefined);
 			notify();
 		});
 }

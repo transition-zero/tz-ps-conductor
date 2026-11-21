@@ -72,8 +72,9 @@ export function RunControls({
 					>
 						<Button
 							disabled={!savable}
+							focusableWhenDisabled
 							onClick={() => openSave(true)}
-							className="rounded-e-none"
+							className="rounded-e-none aria-disabled:opacity-50"
 						>
 							<CustomSavePlay />
 							{t`Save and solve`}
