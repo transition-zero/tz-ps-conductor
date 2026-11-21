@@ -57,6 +57,7 @@ const waiting = new Set<Promise<unknown>>();
 const unsettled = new Set<Promise<boolean>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
+const discards = new Map<string, number>();
 
 function database(): Promise<IDBDatabase> {
 	opened ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -444,7 +445,14 @@ export function discardDraft(
 	project: string,
 	network: string,
 ): Promise<boolean> {
-	return change(draftKey(project, network), () => undefined, true);
+	const key = draftKey(project, network);
+	discards.set(key, discardCount(project, network) + 1);
+	return change(key, () => undefined, true);
+}
+
+// A change begun before a Discard reads another count once it lands, and is dropped.
+export function discardCount(project: string, network: string): number {
+	return discards.get(draftKey(project, network)) ?? 0;
 }
 
 // Resolves once every write begun so far has been stored or refused.

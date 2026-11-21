@@ -180,6 +180,10 @@ function currentName(entry: DraftEntry): string {
 		: entry.name;
 }
 
+// As the backend matches them, so a `type_from_field` written ` bus ` names `Bus`.
+const sameTypeName = (a: string, b: string) =>
+	a.trim().toLowerCase() === b.trim().toLowerCase();
+
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
 	return incoming.pattern === null
 		? attribute === incoming.field
@@ -200,8 +204,7 @@ function rewrite(
 		if (field.typeFromField === null) return true;
 		const chosen = held[field.typeFromField];
 		return (
-			typeof chosen === "string" &&
-			chosen.toLowerCase() === scope.componentType.toLowerCase()
+			typeof chosen === "string" && sameTypeName(chosen, scope.componentType)
 		);
 	};
 	let rewritten: Attributes | undefined;
@@ -297,21 +300,51 @@ export function renameComponent(
 	);
 }
 
-// `scope` is needed only to revert `name`.
-export function revertField(
+// The types whose saved components a rename of `key` must read: those of a drafted
+// update whose patch names the renamed component in a `typeFromField` field, but not
+// the type that field names.
+export function savedNeeded(
 	draft: Draft,
 	key: EntryKey,
-	field: string,
-	scope?: RenameScope,
+	incoming: readonly IncomingField[],
+): Set<string> {
+	const entry = findEntry(draft, key);
+	const from = entry === undefined ? key.name : currentName(entry);
+	const needed = new Set<string>();
+	for (const each of draft.entries) {
+		if (each.op !== "update" || sameKey(each, key)) continue;
+		const names = incoming.some(
+			(field) =>
+				field.type === each.type &&
+				field.typeFromField !== null &&
+				!(field.typeFromField in each.patch) &&
+				Object.entries(each.patch).some(
+					([attribute, value]) =>
+						value === from && namesTheType(attribute, field),
+				),
+		);
+		if (names) needed.add(each.type);
+	}
+	return needed;
+}
+
+export function revertName(
+	draft: Draft,
+	key: EntryKey,
+	scope: RenameScope,
 ): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || !("name" in entry.patch)) {
+		return draft;
+	}
+	return renameComponent(draft, key, key.name, undefined, scope);
+}
+
+// A rename is taken back with `revertName`, which takes its references back too.
+export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	const entry = findEntry(draft, key);
 	if (entry?.op !== "update" || !(field in entry.patch)) {
 		return draft;
-	}
-	if (field === "name") {
-		return scope === undefined
-			? draft
-			: renameComponent(draft, key, key.name, undefined, scope);
 	}
 	return replaceEntry(
 		draft,

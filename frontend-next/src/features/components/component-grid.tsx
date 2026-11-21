@@ -435,6 +435,14 @@ export function ComponentGrid({
 						...(editable && {
 							editable: (row: DraftRow) => row.status !== "deleted",
 							editor: NameEditor,
+							onClear: (row: DraftRow) => {
+								const revert = scope.current?.revert;
+								if (revert === undefined || !row.changed.includes("name")) {
+									return false;
+								}
+								revert(row, "name");
+								return true;
+							},
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],

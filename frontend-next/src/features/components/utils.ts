@@ -19,7 +19,13 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { IncomingField, RenameScope } from "@/features/drafts/draft";
+import {
+	type Draft,
+	type EntryKey,
+	type IncomingField,
+	type RenameScope,
+	savedNeeded,
+} from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -528,7 +534,6 @@ export function referenceTargets(
 	});
 }
 
-// The fields of other types, by url token, that can name a component of this type.
 export function incomingFields(
 	referencedBy: readonly IncomingReference[],
 	tokens: ReadonlyMap<string, string>,
@@ -548,9 +553,15 @@ export function incomingFields(
 	});
 }
 
-// Reads what a rename of a `componentType` needs: each incoming field's
-// `typeFromField`, from its type's description, and the saved components of each type
-// that has one.
+export interface LoadedRenameScope {
+	scope: RenameScope;
+	// Whether `scope` still holds every saved component a rename of `key` in `draft`
+	// needs: they were read at the draft's base, which another tab may have moved.
+	covers: (draft: Draft, key: EntryKey) => boolean;
+}
+
+// The descriptions come from the cache the page fills, so most renames read nothing.
+// Saved components are read only for the types `savedNeeded` names, at the draft's base.
 export async function loadRenameScope(
 	queryClient: QueryClient,
 	{
@@ -560,10 +571,12 @@ export async function loadRenameScope(
 	}: { project: string; name: string; framework: string },
 	componentType: string,
 	incoming: readonly IncomingField[],
-): Promise<RenameScope> {
+	draft: Draft | undefined,
+	key: EntryKey,
+): Promise<LoadedRenameScope> {
 	const typed = await Promise.all(
 		incoming.map(async (each) => {
-			const description = await queryClient.fetchQuery(
+			const description = await queryClient.ensureQueryData(
 				componentTypeQueryOptions(framework, each.type),
 			);
 			const reference =
@@ -576,21 +589,33 @@ export async function loadRenameScope(
 			return { ...each, typeFromField: reference?.type_from_field ?? null };
 		}),
 	);
+	const read =
+		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
+	const readAt = draft?.baseVersion;
 	const saved = new Map<string, ComponentBody>();
-	for (const type of new Set(
-		typed
-			.filter((each) => each.typeFromField !== null)
-			.map((each) => each.type),
-	)) {
-		const page = await queryClient.fetchQuery(
-			componentRowsQueryOptions(project, name, type),
-		);
-		for (const body of page.items)
-			saved.set(JSON.stringify([type, body.name]), body);
-	}
+	await Promise.all(
+		[...read].map(async (type) => {
+			const page = await queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, readAt),
+			);
+			for (const body of page.items)
+				saved.set(JSON.stringify([type, body.name]), body);
+		}),
+	);
 	return {
-		incoming: typed,
-		componentType,
-		savedOf: (type, component) => saved.get(JSON.stringify([type, component])),
+		scope: {
+			incoming: typed,
+			componentType,
+			savedOf: (type, component) =>
+				saved.get(JSON.stringify([type, component])),
+		},
+		covers: (current, renamed) => {
+			const needed = [...savedNeeded(current, renamed, typed)];
+			return (
+				needed.length === 0 ||
+				(current.baseVersion === readAt &&
+					needed.every((type) => read.has(type)))
+			);
+		},
 	};
 }
