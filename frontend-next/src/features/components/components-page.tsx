@@ -40,6 +40,7 @@ import {
 	outputValuesBeside,
 	readOnlyNames,
 	type TypeSeries,
+	typedFields,
 	withOutputs,
 } from "@/features/components/utils";
 import {
@@ -47,11 +48,14 @@ import {
 	type DraftRow,
 	editField,
 	findEntry,
+	nameIn,
 	overlayRows,
+	pinTypedFields,
 	type RenameScope,
 	renameComponent,
 	revertField,
 	revertName,
+	sameValue,
 } from "@/features/drafts/draft";
 import {
 	draftLife,
@@ -363,6 +367,18 @@ export function ComponentsPageCard({
 						updateDraft(project, name, base, change, settled),
 					);
 			});
+		const typed =
+			description.data === undefined ? [] : typedFields(description.data, type);
+		const withPins = (record: Draft, next: Draft, row: DraftRow) => {
+			const held = pinTypedFields(
+				next,
+				{ type, name: row.key },
+				row.saved,
+				typed,
+				tokens,
+			);
+			return sameValue(held, record) ? record : held;
+		};
 		const taken = (draft: Draft | undefined, key: string) =>
 			new Set(
 				overlayRows(draft, type, componentType, items)
@@ -370,7 +386,8 @@ export function ComponentsPageCard({
 					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
 			);
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
-		// they began on: in this tab, or a replay of another tab's.
+		// they began on, in this tab or a replay of another tab's, while the row keeps the
+		// name it showed.
 		const renaming = (
 			row: DraftRow,
 			failed: string,
@@ -381,6 +398,7 @@ export function ComponentsPageCard({
 			) => Draft,
 		) => {
 			const key = { type, name: row.key };
+			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
 			const renamedBefore = createRenames.current.get(row.key) ?? 0;
@@ -389,7 +407,7 @@ export function ComponentsPageCard({
 				try {
 					loaded = await loadRenameScope(
 						queryClient,
-						{ project, name, framework },
+						{ project, name, framework, tokens },
 						componentType,
 						incoming,
 						readDraft(project, name),
@@ -433,6 +451,11 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft moved to another version while the components that name it were read.`,
 						);
+					if (nameIn(current, key) !== shown)
+						return refuse(
+							failed,
+							t`It was renamed again while the components that name it were read.`,
+						);
 					if (!loaded.covers(current, key)) {
 						if (retried)
 							return refuse(
@@ -470,12 +493,18 @@ export function ComponentsPageCard({
 					) {
 						return record;
 					}
-					return editField(record, key, field, value, row.saved);
+					return withPins(
+						record,
+						editField(record, key, field, value, row.saved),
+						row,
+					);
 				}),
 			revert: (row, field) => {
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) => revertField(record, key, field));
+					write((record) =>
+						withPins(record, revertField(record, key, field), row),
+					);
 					return;
 				}
 				if (typeItems === undefined) return;
@@ -517,6 +546,7 @@ export function ComponentsPageCard({
 		framework,
 		typeItems,
 		incoming,
+		description.data,
 		shownFields,
 		type,
 		componentType,

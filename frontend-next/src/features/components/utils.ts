@@ -633,6 +633,30 @@ export function incomingFields(
 	});
 }
 
+// The type's own references whose type a sibling field holds, as a Shape's `idx`.
+export function typedFields(
+	description: ComponentTypeDescription,
+	type: string,
+): IncomingField[] {
+	return [
+		...description.fields.map((each) => ({
+			field: each.name,
+			pattern: null,
+			references: each.references,
+		})),
+		...description.port_families.map((each) => ({
+			field: each.name,
+			pattern: each.pattern,
+			references: each.references,
+		})),
+	].flatMap(({ field, pattern, references }) => {
+		const typeFromField = references?.type_from_field;
+		return typeof typeFromField === "string"
+			? [{ type, field, pattern, typeFromField }]
+			: [];
+	});
+}
+
 export interface LoadedRenameScope {
 	scope: RenameScope;
 	// Whether `scope` still holds every saved component a rename of `key` in `draft`
@@ -649,7 +673,13 @@ export async function loadRenameScope(
 		project,
 		name,
 		framework,
-	}: { project: string; name: string; framework: string },
+		tokens,
+	}: {
+		project: string;
+		name: string;
+		framework: string;
+		tokens: ReadonlyMap<string, string>;
+	},
 	componentType: string,
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
@@ -695,6 +725,7 @@ export async function loadRenameScope(
 			componentType,
 			savedOf: (type, component) =>
 				saved.get(JSON.stringify([type, component])),
+			tokens,
 		},
 		covers: (current, renamed) => {
 			const needed = [...savedNeeded(current, renamed, typed, componentType)];

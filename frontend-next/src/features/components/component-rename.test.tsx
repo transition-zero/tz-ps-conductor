@@ -132,6 +132,24 @@ async function storedBecomes(expected: object) {
 	await waitFor(async () => expect(await stored()).toMatchObject(expected));
 }
 
+// Each entry's fields as given, compared whole, so a pin left in a patch fails.
+async function entriesBecome(expected: object[]) {
+	await waitFor(async () =>
+		expect(
+			((await stored()) as { entries?: unknown[] } | undefined)?.entries,
+		).toEqual(expected.map((each) => expect.objectContaining(each))),
+	);
+}
+
+async function retype(row: string, to: string) {
+	await userEvent.dblClick(cell(row, "component"));
+	const input = await screen.findByRole("textbox", {
+		name: `Component of ${row}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, `${to}{Enter}`);
+}
+
 const SHAPE_ROWS = "*/projects/:project/networks/:name/components/shapes";
 
 let openHeldRead = () => {};
@@ -493,18 +511,16 @@ test("a rename follows a Shape whose patch retargets only its type onto the rena
 			name: "Revert Name of Z3",
 		}),
 	);
-	await storedBecomes({
-		entries: [
-			{
-				name: "S-line-z3",
-				patch: { component: "Bus", idx: "Z3" },
-				before: { component: "Line", idx: "Z3" },
-			},
-		],
-	});
+	await entriesBecome([
+		{
+			name: "S-line-z3",
+			patch: { component: "Bus" },
+			before: { component: "Line" },
+		},
+	]);
 });
 
-test("a rename holds a Shape whose patch retargets only its type away from the renamed one, and a Revert keeps it", async () => {
+test("a rename holds a Shape whose patch retargets only its type away from the renamed one, and a Revert lets it go", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -540,15 +556,172 @@ test("a rename holds a Shape whose patch retargets only its type away from the r
 			name: "Revert Name of Z1",
 		}),
 	);
-	await storedBecomes({
-		entries: [
-			{
-				name: "S-bus",
-				patch: { component: "Line", idx: "Z1" },
-				before: { component: "Bus", idx: "Z1" },
-			},
-		],
+	await entriesBecome([
+		{
+			name: "S-bus",
+			patch: { component: "Line" },
+			before: { component: "Bus" },
+		},
+	]);
+});
+
+const S_BUS_ON_LINE_PINNED = {
+	op: "update",
+	type: "shapes",
+	name: "S-bus",
+	patch: { component: "Line", idx: "Z1" },
+	before: { component: "Bus", idx: "Z1" },
+};
+
+async function retypeAfterRename() {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [renamed("Z1", "Z8")],
+		series: {},
 	});
+	const rendered = await open("shapes", "S-line");
+	await retype("S-bus", "Line");
+	await entriesBecome([renamed("Z1", "Z8"), S_BUS_ON_LINE_PINNED]);
+	return rendered;
+}
+
+test("a Shape retyped off a type after a rename there holds its idx", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [renamed("Z1", "Z8")],
+		series: {},
+	});
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-bus", "Line");
+
+	// Assert
+	await entriesBecome([renamed("Z1", "Z8"), S_BUS_ON_LINE_PINNED]);
+});
+
+test("a Revert of an idx a rename holds keeps it held", async () => {
+	// Arrange
+	await retypeAfterRename();
+
+	// Act
+	await userEvent.click(
+		within(cell("S-bus", "idx")).getByRole("button", {
+			name: "Revert Idx of S-bus",
+		}),
+	);
+
+	// Assert
+	await act(() => draftsSettled());
+	await entriesBecome([renamed("Z1", "Z8"), S_BUS_ON_LINE_PINNED]);
+});
+
+test("a Revert of the type lets go of the idx a rename held", async () => {
+	// Arrange
+	await retypeAfterRename();
+
+	// Act
+	await userEvent.click(
+		within(cell("S-bus", "component")).getByRole("button", {
+			name: "Revert Component of S-bus",
+		}),
+	);
+
+	// Assert
+	await entriesBecome([renamed("Z1", "Z8")]);
+});
+
+test("a Revert of the name lets go of the idx a retype held", async () => {
+	// Arrange
+	const { router } = await retypeAfterRename();
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
+	);
+
+	// Assert
+	await entriesBecome([
+		{
+			name: "S-bus",
+			patch: { component: "Line" },
+			before: { component: "Bus" },
+		},
+	]);
+});
+
+test("an idx the user sets over a pin stays theirs through a Revert of the name", async () => {
+	// Arrange
+	const { router } = await retypeAfterRename();
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "L1{Enter}");
+	const theirs = {
+		name: "S-bus",
+		patch: { component: "Line", idx: "L1" },
+		before: { component: "Bus", idx: "Z1" },
+	};
+	await entriesBecome([renamed("Z1", "Z8"), theirs]);
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z1"));
+	await entriesBecome([theirs]);
+});
+
+test("a Shape retyped onto a type after a rename there follows it", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			buses: BUSES,
+			shapes: [
+				...SHAPES,
+				{
+					component_type: "Shape",
+					name: "S-line-z3",
+					component: "Line",
+					idx: "Z3",
+				},
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [renamed("Z3", "Z9")],
+		series: {},
+	});
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line-z3", "Bus");
+
+	// Assert
+	await entriesBecome([
+		renamed("Z3", "Z9"),
+		{
+			name: "S-line-z3",
+			patch: { component: "Bus", idx: "Z9" },
+			before: { component: "Line", idx: "Z3" },
+		},
+	]);
 });
 
 test("a rename survives a reload", async () => {
@@ -1165,6 +1338,45 @@ test("a rename that waits on a read is refused once another tab starts a new dra
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
+test("a rename that waits on a read is refused once another tab renames the component", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const theirs = [
+		{ ...SHAPE_NAMING_Z3, patch: { idx: "Z8" } },
+		renamed("Z3", "Z8"),
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "second",
+		life: "first",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z8"));
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ entries: theirs });
+	expect(cell("Z3", "name")).toHaveTextContent("Z8");
+});
+
 test("a rename that waits on a read still applies after Undo empties the draft", async () => {
 	// Arrange
 	const { queryClient, router } = await open("shapes", "S-line");
@@ -1221,32 +1433,51 @@ test("a rename that waits on a read is refused once an edit in another tab empti
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
-test("a rename that waits on a read still applies after Undo takes back an edit not yet stored", async () => {
-	// Arrange
-	const { queryClient, router } = await open("shapes", "S-line");
-	const releaseReads = holdIndexedDbReads();
-	await userEvent.dblClick(cell("S-bus", "idx"));
-	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
-	await userEvent.clear(input);
-	await userEvent.type(input, "Z3{Enter}");
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
-	await screen.findByTestId(gridTestId.cell("Z3", "name"));
-	queryClient.removeQueries({
-		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
-	});
-	const answer = holdShapeRows();
-	await rename("Z3", "Z9");
-	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
-	releaseReads();
+test.each([
+	["not yet stored", holdIndexedDbReads],
+	[
+		"whose write aborts",
+		() => {
+			const release = holdIndexedDbWrites();
+			const stop = abortIndexedDbCommits();
+			return () => {
+				release();
+				stop();
+			};
+		},
+	],
+])(
+	"a rename that waits on a read still applies after Undo takes back an edit %s",
+	async (_, hold) => {
+		// Arrange
+		const { queryClient, router } = await open("shapes", "S-line");
+		const release = hold();
+		await userEvent.dblClick(cell("S-bus", "idx"));
+		const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+		await userEvent.clear(input);
+		await userEvent.type(input, "Z3{Enter}");
+		await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+		await screen.findByTestId(gridTestId.cell("Z3", "name"));
+		queryClient.removeQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7")
+				.queryKey,
+		});
+		const answer = holdShapeRows();
+		await rename("Z3", "Z9");
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		release();
 
-	// Act
-	await answer(queryClient);
+		// Act
+		await answer(queryClient);
 
-	// Assert
-	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
-	expect(screen.queryByText(DISCARDED)).toBeNull();
-	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
-});
+		// Assert
+		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+		expect(screen.queryByText(DISCARDED)).toBeNull();
+		expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+	},
+);
 
 test("leaving the page asks first while a rename waits on a read", async () => {
 	// Arrange

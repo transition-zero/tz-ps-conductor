@@ -515,9 +515,17 @@ function flush(key: string): Promise<void> {
 			for (const operation of log) {
 				if (!left.includes(operation)) operation.settle?.("changed");
 			}
+			const life = loaded.get(key)?.life;
 			logs.set(key, left);
 			if (found !== undefined && !sameStored(bases.get(key), found)) {
 				rebase(key, found);
+				refresh(key);
+			} else if (undone.length > 0) {
+				// As `undoEdit` keeps it, over the same empty base.
+				const base = bases.get(key);
+				if (base !== undefined && view(key).life === undefined) {
+					bases.set(key, { ...base, life });
+				}
 				refresh(key);
 			}
 			if (attempted.some((operation) => operation.kind !== "discard")) {
