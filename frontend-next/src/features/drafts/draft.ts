@@ -22,6 +22,10 @@ export interface UpdateEntry extends EntryKey {
 
 export interface CreateEntry extends EntryKey {
 	op: "create";
+	// Kept through every rename, so a create is told from another renamed onto its old
+	// name. Absent from a record `frontend/` wrote; such a create is matched by its name,
+	// or through a rename by its `body` object.
+	id?: string;
 	body: Attributes;
 }
 
@@ -36,6 +40,10 @@ export type DraftEntry = UpdateEntry | CreateEntry | DeleteEntry;
 export interface Draft {
 	baseVersion: string;
 	entries: readonly DraftEntry[];
+}
+
+export function createEntry(key: EntryKey, body: Attributes): CreateEntry {
+	return { op: "create", ...key, id: crypto.randomUUID(), body };
 }
 
 export function emptyDraft(baseVersion: string): Draft {
@@ -92,6 +100,22 @@ export function currentName(entry: DraftEntry): string {
 		: entry.name;
 }
 
+// Given its `id`, the create wherever a rename has moved it; otherwise the one at `key`.
+export function findCreate(
+	draft: Draft,
+	key: EntryKey,
+	id: string | undefined,
+): CreateEntry | undefined {
+	const entry =
+		id === undefined
+			? findEntry(draft, key)
+			: draft.entries.find(
+					(each) =>
+						each.op === "create" && each.type === key.type && each.id === id,
+				);
+	return entry?.op === "create" ? entry : undefined;
+}
+
 export function sameValue(a: unknown, b: unknown): boolean {
 	if (a === b) {
 		return true;
@@ -100,7 +124,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
 		typeof a !== "object" ||
 		typeof b !== "object" ||
 		a === null ||
-		b === null
+		b === null ||
+		Array.isArray(a) !== Array.isArray(b)
 	) {
 		return false;
 	}
@@ -108,11 +133,13 @@ export function sameValue(a: unknown, b: unknown): boolean {
 	const bKeys = Object.keys(b);
 	return (
 		aKeys.length === bKeys.length &&
-		aKeys.every((key) =>
-			sameValue(
-				(a as Record<string, unknown>)[key],
-				(b as Record<string, unknown>)[key],
-			),
+		aKeys.every(
+			(key) =>
+				Object.hasOwn(b, key) &&
+				sameValue(
+					(a as Record<string, unknown>)[key],
+					(b as Record<string, unknown>)[key],
+				),
 		)
 	);
 }
@@ -264,6 +291,7 @@ export function editFields(
 // it, absent for one the draft creates.
 export interface DraftRow {
 	key: string;
+	id?: string;
 	body: ComponentBody;
 	saved?: ComponentBody;
 	status?: "created" | "updated" | "deleted";
@@ -290,9 +318,20 @@ export interface RenameScope {
 	savedOf: (type: string, name: string) => ComponentBody | undefined;
 }
 
+// The name the draft gives the component `key`.
+export function nameIn(draft: Draft, key: EntryKey): string {
+	const entry = findEntry(draft, key);
+	return entry === undefined ? key.name : currentName(entry);
+}
+
 // As the backend matches them, so a `type_from_field` written ` bus ` names `Bus`.
 const sameTypeName = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const sameType = (a: unknown, b: unknown) =>
+	typeof a === "string" && typeof b === "string"
+		? sameTypeName(a, b)
+		: sameValue(a, b);
 
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
 	return incoming.pattern === null
@@ -332,9 +371,95 @@ function rewrite(
 	return rewritten ?? attributes;
 }
 
-function withoutNoOps(entry: UpdateEntry, patch: Attributes): UpdateEntry[] {
+// A change only of case or spaces is not a retype.
+const retyped = (entry: UpdateEntry, typeFromField: string) =>
+	typeFromField in entry.patch &&
+	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
+
+// Whether `attribute` is a typed reference of a row the patch retypes. The server's
+// cascade follows the saved type, so the draft holds it, even at its saved text.
+const isHeld = (
+	entry: UpdateEntry,
+	attribute: string,
+	fields: readonly IncomingField[],
+) =>
+	fields.some(
+		(field) =>
+			field.type === entry.type &&
+			field.typeFromField !== null &&
+			namesTheType(attribute, field) &&
+			retyped(entry, field.typeFromField),
+	);
+
+// Whether a Revert of `attribute` would only hold it again: a typed reference a retype
+// holds, at its saved text.
+export function isHeldAsSaved(
+	draft: Draft | undefined,
+	key: EntryKey,
+	attribute: string,
+	fields: readonly IncomingField[],
+): boolean {
+	const entry = draft === undefined ? undefined : findEntry(draft, key);
+	return (
+		entry?.op === "update" &&
+		attribute in entry.patch &&
+		isHeld(entry, attribute, fields) &&
+		sameValue(entry.patch[attribute], entry.before[attribute])
+	);
+}
+
+// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
+// that `saved` sets is held while the row is retyped, and one at its saved text is let
+// go once it is not.
+export function holdTypedFields(
+	draft: Draft,
+	key: EntryKey,
+	saved: ComponentBody | undefined,
+	fields: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || saved === undefined) return draft;
+	const patch = { ...entry.patch };
+	const before = { ...entry.before };
+	const attributes = new Set([...Object.keys(saved), ...Object.keys(patch)]);
+	for (const attribute of attributes) {
+		const typed = fields.some(
+			(field) =>
+				field.type === entry.type &&
+				field.typeFromField !== null &&
+				namesTheType(attribute, field),
+		);
+		if (!typed) continue;
+		const value = saved[attribute];
+		if (isHeld(entry, attribute, fields)) {
+			if (attribute in patch || value === undefined || value === null) continue;
+			patch[attribute] = value;
+			before[attribute] = value;
+		} else if (
+			attribute in patch &&
+			sameValue(patch[attribute], before[attribute])
+		) {
+			delete patch[attribute];
+			delete before[attribute];
+		}
+	}
+	return replaceEntry(
+		draft,
+		key,
+		Object.keys(patch).length === 0 ? undefined : { ...entry, patch, before },
+	);
+}
+
+function withoutNoOps(
+	entry: UpdateEntry,
+	patch: Attributes,
+	namesAsSaved: (attribute: string) => boolean,
+): UpdateEntry[] {
 	const kept = Object.entries(patch).filter(
-		([field, value]) => !sameValue(value, entry.before[field]),
+		([field, value]) =>
+			value === entry.patch[field] ||
+			!sameValue(value, entry.before[field]) ||
+			!namesAsSaved(field),
 	);
 	if (kept.length === 0) {
 		return [];
@@ -355,6 +480,11 @@ function rewriteReferences(
 	if (from === to) {
 		return draft;
 	}
+	// A reference the rename brings back to its saved value leaves the patch, but for a
+	// typed reference a retyped row holds.
+	const restoring = to === renamed.name;
+	const namesAsSaved = (entry: UpdateEntry) => (attribute: string) =>
+		restoring && !isHeld(entry, attribute, scope.incoming);
 	return {
 		...draft,
 		entries: draft.entries.flatMap((entry) => {
@@ -378,7 +508,9 @@ function rewriteReferences(
 					...entry.patch,
 				};
 				const patch = rewrite(entry.patch, entry.type, from, to, scope, held);
-				return patch === entry.patch ? [entry] : withoutNoOps(entry, patch);
+				return patch === entry.patch
+					? [entry]
+					: withoutNoOps(entry, patch, namesAsSaved(entry));
 			}
 			return [entry];
 		}),
@@ -400,13 +532,38 @@ export function renameComponent(
 	}
 	const from = entry === undefined ? key.name : currentName(entry);
 	const rewritten = rewriteReferences(draft, key, from, newName, scope);
-	if (entry?.op === "create") {
-		return replaceEntry(rewritten, key, { ...entry, name: newName });
-	}
-	return replaceEntry(
-		rewritten,
-		key,
-		withField(entry, key, "name", newName, saved),
+	return entry?.op === "create"
+		? replaceEntry(rewritten, key, { ...entry, name: newName })
+		: replaceEntry(
+				rewritten,
+				key,
+				withField(entry, key, "name", newName, saved),
+			);
+}
+
+// The fields of `incoming` in which another entry of the draft names the component `key`
+// is renamed from: the only ones a rename of it can rewrite.
+export function fieldsNaming(
+	draft: Draft,
+	key: EntryKey,
+	incoming: readonly IncomingField[],
+): IncomingField[] {
+	const entry = findEntry(draft, key);
+	const from = entry === undefined ? key.name : currentName(entry);
+	return incoming.filter((field) =>
+		draft.entries.some((each) => {
+			if (each.type !== field.type || sameKey(each, key)) return false;
+			const attributes =
+				each.op === "create"
+					? each.body
+					: each.op === "update"
+						? each.patch
+						: {};
+			return Object.entries(attributes).some(
+				([attribute, value]) =>
+					value === from && namesTheType(attribute, field),
+			);
+		}),
 	);
 }
 
@@ -448,6 +605,17 @@ export function revertName(
 		return draft;
 	}
 	return renameComponent(draft, key, key.name, undefined, scope);
+}
+
+// The create a row the draft adds was drawn from, still under the row's name: the ids
+// must match, so neither a create given that name with an id nor one without is it.
+export function rowCreate(
+	draft: Draft,
+	type: string,
+	row: DraftRow,
+): CreateEntry | undefined {
+	const entry = findEntry(draft, { type, name: row.key });
+	return entry?.op === "create" && entry.id === row.id ? entry : undefined;
 }
 
 // A rename is taken back with `revertName`, which takes its references back too.
@@ -511,6 +679,8 @@ const unchanged = (body: ComponentBody): DraftRow => ({
 	saved: body,
 });
 
+// Indexed once per call, so a type of thousands of rows does not scan the draft for
+// each.
 export function overlayRows(
 	draft: Draft | undefined,
 	type: string,
@@ -520,12 +690,20 @@ export function overlayRows(
 	if (draft === undefined) {
 		return saved.map(unchanged);
 	}
-	const created = draft.entries
-		.filter((entry): entry is CreateEntry => entry.op === "create")
-		.filter((entry) => entry.type === type)
-		.map(
-			(entry): DraftRow => ({
+	const created: DraftRow[] = [];
+	const updates = new Map<string, UpdateEntry>();
+	const deleted = new Set<string>();
+	for (const entry of draft.entries) {
+		if (entry.op === "delete" && entry.cascade) {
+			for (const referrer of entry.referrers) {
+				if (referrer.type === type) deleted.add(referrer.name);
+			}
+		}
+		if (entry.type !== type) continue;
+		if (entry.op === "create") {
+			created.push({
 				key: entry.name,
+				...(entry.id === undefined ? {} : { id: entry.id }),
 				status: "created",
 				changed: [],
 				body: {
@@ -533,12 +711,15 @@ export function overlayRows(
 					name: entry.name,
 					...entry.body,
 				},
-			}),
-		);
+			});
+		} else if (entry.op === "update") {
+			updates.set(entry.name, entry);
+		} else {
+			deleted.add(entry.name);
+		}
+	}
 	const overlaid = saved.map((body): DraftRow => {
-		const key = { type, name: body.name };
-		const entry = findEntry(draft, key);
-		if (deletedBy(draft, key) !== undefined) {
+		if (deleted.has(body.name)) {
 			return {
 				key: body.name,
 				status: "deleted",
@@ -547,7 +728,8 @@ export function overlayRows(
 				saved: body,
 			};
 		}
-		if (entry?.op === "update") {
+		const entry = updates.get(body.name);
+		if (entry !== undefined) {
 			return {
 				key: body.name,
 				status: "updated",
@@ -586,27 +768,53 @@ function toOperation(entry: DraftEntry): ComponentOperation {
 	}
 }
 
-// Renames go first so that every reference the batch carries already uses the new
-// names, and deletes last, when the server checks referrers. `sources[n]` is the entry
-// operation n came from.
+// Name-only operations go first, so the server's rename cascade runs over the saved
+// rows and every other patch lands under the new names; deletes go last, when the
+// server checks referrers. `sources[n]` is the entry operation n came from.
 export function toBatch(
 	draft: Draft,
 	title: string,
 	description: string,
 ): { batch: ComponentBatch; sources: EntryKey[] } {
-	const ordered = [
-		...draft.entries.filter(isRename),
-		...draft.entries.filter(
-			(entry) => entry.op !== "delete" && !isRename(entry),
-		),
-		...draft.entries.filter((entry) => entry.op === "delete"),
+	const renames = draft.entries.filter(isRename);
+	const ordered: { entry: DraftEntry; operation: ComponentOperation }[] = [
+		...renames.map((entry) => ({
+			entry,
+			operation: {
+				op: "update" as const,
+				type: entry.type,
+				name: entry.name,
+				body: { name: (entry as UpdateEntry).patch.name },
+			} as ComponentOperation,
+		})),
+		...draft.entries.flatMap((entry) => {
+			if (entry.op === "delete") return [];
+			if (!isRename(entry)) return [{ entry, operation: toOperation(entry) }];
+			const { name: renamedTo, ...rest } = (entry as UpdateEntry).patch;
+			return Object.keys(rest).length === 0
+				? []
+				: [
+						{
+							entry,
+							operation: {
+								op: "update" as const,
+								type: entry.type,
+								name: String(renamedTo),
+								body: rest,
+							} as ComponentOperation,
+						},
+					];
+		}),
+		...draft.entries
+			.filter((entry) => entry.op === "delete")
+			.map((entry) => ({ entry, operation: toOperation(entry) })),
 	];
 	return {
 		batch: {
 			title,
 			...(description.trim() === "" ? {} : { description }),
-			operations: ordered.map(toOperation),
+			operations: ordered.map(({ operation }) => operation),
 		},
-		sources: ordered.map(({ type, name }) => ({ type, name })),
+		sources: ordered.map(({ entry: { type, name } }) => ({ type, name })),
 	};
 }

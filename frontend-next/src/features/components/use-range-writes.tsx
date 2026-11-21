@@ -263,19 +263,6 @@ export function useRangeWrites({
 
 	return {
 		clear: (range) => {
-			// One drafted cell is put back, as Delete on a cell does without a range.
-			const [rowId, ...otherRows] = range.rowIds;
-			const [colId, ...otherCols] = range.colIds;
-			const lone = rows.find((row) => row.key === rowId);
-			if (
-				otherRows.length === 0 &&
-				otherCols.length === 0 &&
-				colId !== undefined &&
-				lone?.changed.includes(colId)
-			) {
-				editing.revert(lone, colId);
-				return;
-			}
 			warn(write(allCells(range, "")).skipped);
 		},
 		set,

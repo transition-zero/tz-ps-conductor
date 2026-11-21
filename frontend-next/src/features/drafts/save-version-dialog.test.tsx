@@ -21,7 +21,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { editField } from "@/features/drafts/draft";
 import {
@@ -257,10 +257,7 @@ async function stored() {
 
 // Every record the draft store puts, as it puts it.
 function watchPuts(puts: { baseVersion?: string }[]) {
-	const open = indexedDB.open.bind(indexedDB);
-	return vi.spyOn(indexedDB, "open").mockImplementation((...args) => {
-		const opening = open(...args);
-		const db = opening.result;
+	const watch = (db: IDBDatabase) => {
 		const transaction = db.transaction.bind(db);
 		db.transaction = ((...given: Parameters<typeof db.transaction>) => {
 			const begun = transaction(...given);
@@ -276,8 +273,27 @@ function watchPuts(puts: { baseVersion?: string }[]) {
 			};
 			return begun;
 		}) as typeof db.transaction;
+	};
+	const open = indexedDB.open.bind(indexedDB);
+	const spy = vi.spyOn(indexedDB, "open").mockImplementation((...args) => {
+		const opening = open(...args);
+		// A request has no result until it succeeds, so the connection is wrapped there.
+		let succeeded: IDBOpenDBRequest["onsuccess"] = null;
+		Object.defineProperty(opening, "onsuccess", {
+			get: () => succeeded,
+			set: (handler: IDBOpenDBRequest["onsuccess"]) => {
+				succeeded =
+					handler === null
+						? null
+						: (event) => {
+								watch(opening.result);
+								return handler.call(opening, event);
+							};
+			},
+		});
 		return opening;
 	});
+	onTestFinished(() => spy.mockRestore());
 }
 
 function storeEntries(entries: unknown[], series: object = {}) {
@@ -475,7 +491,7 @@ test("a refused save lists the refusal with Go to cell, which focuses the cell h
 test("a save leaves an edit it did not send on the old base, and never stores the sent entries on the new version", async () => {
 	// Arrange
 	const puts: { baseVersion?: string }[] = [];
-	const watching = watchPuts(puts);
+	watchPuts(puts);
 	saves("v8", () =>
 		updateDraft("gb", "zonal", "v7", (draft) =>
 			editField(
@@ -506,7 +522,6 @@ test("a save leaves an edit it did not send on the old base, and never stores th
 	});
 	expect(puts.filter((record) => record.baseVersion === "v8")).toEqual([]);
 	expect(puts.length).toBeGreaterThan(0);
-	watching.mockRestore();
 });
 
 test("a solve refused after the save landed is tried again on the saved version, without a second save", async () => {
@@ -690,7 +705,7 @@ test("the toast names the version the server wrote, past a gap in the numbers", 
 	expect(await screen.findByText("Saved v5")).toBeVisible();
 });
 
-test("a save the server finds unchanged says so and starts no solve", async () => {
+test("a save the server finds unchanged says so and still solves the base version", async () => {
 	// Arrange
 	saves("v7");
 	await open();
@@ -708,7 +723,8 @@ test("a save the server finds unchanged says so and starts no solve", async () =
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
-	expect(solves).toEqual([]);
+	await waitFor(() => expect(solves).toHaveLength(1));
+	expect(solves[0]?.ifMatch).toBe('"v7"');
 	expect(await stored()).toBeUndefined();
 });
 
@@ -865,7 +881,9 @@ test("a refusal left by a discarded draft marks nothing after a new edit", async
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
 	);
-	const input = await screen.findByRole("textbox", { name: "Carrier" });
+	const input = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "coal{Enter}");
 
@@ -897,7 +915,9 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
 	);
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "1200{Enter}");
 	await stored();
@@ -1017,7 +1037,9 @@ test("a refusal of a cell the save did not send stays until the cell is edited, 
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
 	);
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "1200{Enter}");
 	await stored();
@@ -1042,7 +1064,9 @@ test("a refusal of a cell the save did not send stays until the cell is edited, 
 	// Assert
 	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
 	await userEvent.dblClick(carrier());
-	const typed = await screen.findByRole("textbox", { name: "Carrier" });
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
 	await userEvent.clear(typed);
 	await userEvent.type(typed, "coal{Enter}");
 	await waitFor(() =>
@@ -1359,8 +1383,13 @@ function stale() {
 }
 
 // The draft store's channel, as another tab of this browser posts on it.
-async function fromAnotherTab(record: unknown) {
-	storeInIndexedDb("conductor", DRAFT_STORE, KEY, record);
+async function fromAnotherTab(record: object | undefined) {
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		KEY,
+		record && { ...record, stamp: "another tab" },
+	);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -1792,6 +1821,37 @@ function seriesWrites() {
 	);
 	return patches;
 }
+
+test("a save that keeps a reference naming no component shows the server's warning", async () => {
+	// Arrange
+	server.use(
+		http.post(BATCH, () => {
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				removed: [],
+				warnings: [
+					{
+						type: "unresolved-advisory-reference",
+						location: "shapes.S-bus.idx",
+						message: "idx names no Bus.",
+					},
+				],
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("shapes.S-bus.idx: idx names no Bus."),
+	).toBeVisible();
+});
 
 test("a draft holding series saves them with its components, and its series part is cleared", async () => {
 	// Arrange

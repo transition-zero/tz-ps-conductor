@@ -209,7 +209,7 @@ test("an edit keeps the ticks", async () => {
 	await user.dblClick(cell("Z3 solar", "p_nom"));
 	const input = await screen.findByRole(
 		"textbox",
-		{ name: "P nom" },
+		{ name: "P nom of Z3 solar" },
 		{ timeout: 5000 },
 	);
 	await user.clear(input);
@@ -581,7 +581,7 @@ describe("the menu's Delete", () => {
 			).toBeVisible();
 		});
 
-		test("is not offered while the type list is read again, as the grid writes nothing then", async () => {
+		test("is still offered, disabled, while the type list is read again", async () => {
 			// Arrange
 			const user = userEvent.setup();
 			const { queryClient } = await openWidgets();
@@ -603,7 +603,12 @@ describe("the menu's Delete", () => {
 
 			// Assert
 			expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
-			expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
+			expect(
+				menu.getByRole("menuitem", { name: "Set selected cells…" }),
+			).toBeVisible();
+			expect(
+				menu.getByRole("menuitem", { name: "Delete 1 power widget" }),
+			).toBeVisible();
 		});
 	});
 
@@ -640,6 +645,8 @@ describe("the grid", () => {
 		revert: () => {},
 		editCells: () => undefined,
 		revertCells: () => {},
+		revertible: () => false,
+		retry: () => {},
 		rename: () => {},
 		namesInUse: () => new Set(),
 	};

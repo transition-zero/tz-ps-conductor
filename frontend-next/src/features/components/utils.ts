@@ -1,3 +1,4 @@
+import type { I18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -24,11 +25,13 @@ import {
 	type Draft,
 	type DraftRow,
 	type EntryKey,
+	fieldsNaming,
 	type IncomingField,
 	type RenameScope,
 	sameValue,
 	savedNeeded,
 } from "@/features/drafts/draft";
+import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -42,6 +45,15 @@ export function componentRowsQueryOptions(
 		outputs: true,
 		...(version === undefined ? {} : { version }),
 	});
+}
+
+// Without the outputs, so a reference lists its names when the results cannot be read.
+export function referenceRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+) {
+	return getListComponentsQueryOptions(project, name, type);
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
@@ -73,6 +85,14 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
+// `added` holds the types the draft creates a row of, which a when_present type counts
+// as presence though `counts` holds only the saved rows.
+interface TypeSectionsOptions {
+	all: boolean;
+	shown?: string;
+	added?: ReadonlySet<string>;
+}
+
 function inListOrder(
 	declared: readonly ComponentTypeSummary[],
 ): ComponentTypeSummary[] {
@@ -100,22 +120,25 @@ function inListOrder(
 function isListed(
 	{ url_token, display: { visibility } }: ComponentTypeSummary,
 	counts: Readonly<Record<string, number>>,
+	added: ReadonlySet<string> = new Set(),
 ) {
 	return (
 		visibility === "always" ||
-		(visibility === "when_present" && (counts[url_token] ?? 0) > 0)
+		(visibility === "when_present" &&
+			((counts[url_token] ?? 0) > 0 || added.has(url_token)))
 	);
 }
 
 function listedTokens(
 	ordered: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): Set<string> {
 	const listed = new Set(
 		ordered
 			.filter(
-				(type) => all || type.url_token === shown || isListed(type, counts),
+				(type) =>
+					all || type.url_token === shown || isListed(type, counts, added),
 			)
 			.map(({ url_token }) => url_token),
 	);
@@ -137,11 +160,11 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
-	const listed = listedTokens(ordered, counts, { all, shown });
-	const unfolded = listedTokens(ordered, counts, { all: false, shown });
+	const listed = listedTokens(ordered, counts, { all, shown, added });
+	const unfolded = listedTokens(ordered, counts, { all: false, shown, added });
 	const entries = new Map<string, ListedType>();
 	const sections: TypeListSection[] = [];
 	for (const { url_token, display } of ordered) {
@@ -524,6 +547,24 @@ function takesNonFinite(field: FieldDescription): boolean {
 	);
 }
 
+// A default of NaN reads as no default, as `frontend/` shows it.
+export function shownDefault(
+	i18n: I18n,
+	field: FieldDescription,
+): string | undefined {
+	const fallback = field.default;
+	return fallback === null || fallback === "" || fallback === "NaN"
+		? undefined
+		: shownValue(i18n, fallback);
+}
+
+export function resetLabel(i18n: I18n, field: FieldDescription): string {
+	const shown = shownDefault(i18n, field);
+	return shown === undefined
+		? t`Reset to default`
+		: t`Reset to default (${shown})`;
+}
+
 // Text left empty resets the field to its default, which a required field refuses.
 export function parseValue(
 	field: FieldDescription,
@@ -798,6 +839,30 @@ export function incomingFields(
 	});
 }
 
+// The type's own references whose type a sibling field holds, as a Shape's `idx`.
+export function typedFields(
+	description: ComponentTypeDescription,
+	type: string,
+): IncomingField[] {
+	return [
+		...description.fields.map((each) => ({
+			field: each.name,
+			pattern: null,
+			references: each.references,
+		})),
+		...description.port_families.map((each) => ({
+			field: each.name,
+			pattern: each.pattern,
+			references: each.references,
+		})),
+	].flatMap(({ field, pattern, references }) => {
+		const typeFromField = references?.type_from_field;
+		return typeof typeFromField === "string"
+			? [{ type, field, pattern, typeFromField }]
+			: [];
+	});
+}
+
 export interface LoadedRenameScope {
 	scope: RenameScope;
 	// Whether `scope` still holds every saved component a rename of `key` in `draft`
@@ -805,22 +870,28 @@ export interface LoadedRenameScope {
 	covers: (draft: Draft, key: EntryKey) => boolean;
 }
 
-// The descriptions come from the cache the page fills, so most renames read nothing.
-// Saved components are read only for the types `savedNeeded` names, at the draft's base.
+// Descriptions are read only for the fields `fieldsNaming` finds, from the cache the page
+// fills, so most renames read nothing. Saved components are read only for the types
+// `savedNeeded` names, at the draft's base.
 export async function loadRenameScope(
 	queryClient: QueryClient,
 	{
 		project,
 		name,
 		framework,
-	}: { project: string; name: string; framework: string },
+	}: {
+		project: string;
+		name: string;
+		framework: string;
+	},
 	componentType: string,
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
 ): Promise<LoadedRenameScope> {
+	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
-		incoming.map(async (each) => {
+		naming.map(async (each) => {
 			const description = await queryClient.ensureQueryData(
 				componentTypeQueryOptions(framework, each.type),
 			);
@@ -857,9 +928,12 @@ export async function loadRenameScope(
 		covers: (current, renamed) => {
 			const needed = [...savedNeeded(current, renamed, typed)];
 			return (
-				needed.length === 0 ||
-				(current.baseVersion === readAt &&
-					needed.every((type) => read.has(type)))
+				fieldsNaming(current, renamed, incoming).every((each) =>
+					naming.includes(each),
+				) &&
+				(needed.length === 0 ||
+					(current.baseVersion === readAt &&
+						needed.every((type) => read.has(type))))
 			);
 		},
 	};

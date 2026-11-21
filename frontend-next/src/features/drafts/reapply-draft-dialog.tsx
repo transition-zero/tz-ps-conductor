@@ -1,8 +1,15 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
+import {
+	componentRowsQueryOptions,
+	componentSeriesQueryOptions,
+} from "@/features/components/utils";
 import {
 	DraftChangeList,
 	type DraftChangeListRow,
@@ -31,6 +38,7 @@ import { useShownValue } from "@/features/drafts/use-shown-value";
 import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -256,6 +264,10 @@ function ReapplyDraftDialogBody({
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
+		// Read with the network so the grid can show the target's rows once written.
+		const indexed = queryClient.prefetchQuery(
+			componentSeriesQueryOptions(project, name, rebase.target),
+		);
 		const current = await queryClient
 			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
 			.then(
@@ -265,6 +277,7 @@ function ReapplyDraftDialogBody({
 						problemOf(error)?.detail ?? t`Could not read the current version.`,
 				}),
 			);
+		await indexed;
 		if ("error" in current) {
 			onApplyingChange(false);
 			setUnchecked(current.error);
@@ -305,6 +318,19 @@ function ReapplyDraftDialogBody({
 		if (outcome !== "stored") return;
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
+		// The grid shows the rows the plan read at once, so no row the target removed
+		// stays to be edited; the rest are read again.
+		for (const type of new Set(read.planned.entries.map((each) => each.type))) {
+			const landed = queryClient.getQueryData(
+				componentRowsQueryOptions(project, name, type, rebase.target).queryKey,
+			);
+			if (landed !== undefined)
+				queryClient.setQueryData(
+					componentRowsQueryOptions(project, name, type).queryKey,
+					landed,
+				);
+		}
+		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		toast.add({
 			title:

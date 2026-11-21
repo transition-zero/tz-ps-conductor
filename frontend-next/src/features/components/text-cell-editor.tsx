@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
+
+// Safari reports a composing IME's key by keyCode 229 alone.
+const composing = (event: KeyboardEvent<HTMLInputElement>) =>
+	event.nativeEvent.isComposing || event.keyCode === 229;
 
 export interface TextCellEditorProps<T> {
 	label: string;
@@ -14,6 +24,9 @@ export interface TextCellEditorProps<T> {
 	onCommit: (value: T) => void;
 	// Ctrl/Cmd+Enter: the checked text set into the range the cell is in.
 	onCommitRange?: (text: string) => void;
+	// Enter on the text the editor opened with; it must change nothing, but has the
+	// store retry a write that failed.
+	onKeep: () => void;
 	close: () => void;
 }
 
@@ -30,6 +43,7 @@ export function TextCellEditor<T>({
 	check,
 	onCommit,
 	onCommitRange,
+	onKeep,
 	close,
 }: TextCellEditorProps<T>) {
 	const [text, setText] = useState(typed ?? initial);
@@ -79,27 +93,25 @@ export function TextCellEditor<T>({
 					setError(undefined);
 				}}
 				onKeyDownCapture={(event) => {
-					if (event.key === "Escape") pending.current.settled = true;
+					if (event.key !== "Escape") return;
+					// The grid's popup closes on an Escape that reaches the document.
+					if (composing(event)) event.stopPropagation();
+					else pending.current.settled = true;
 				}}
 				onKeyDown={(event) => {
-					if (event.key !== "Enter") return;
-					// AG Grid's popup wrapper ends the edit on any Enter that reaches it.
-					if (event.nativeEvent.isComposing) {
-						event.stopPropagation();
-						return;
-					}
+					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
 					const toRange =
 						event.ctrlKey || event.metaKey ? onCommitRange : undefined;
 					if (text === initial && toRange === undefined) {
 						pending.current.settled = true;
+						onKeep();
 						close();
 						return;
 					}
 					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);
-						event.stopPropagation();
 						return;
 					}
 					pending.current.settled = true;

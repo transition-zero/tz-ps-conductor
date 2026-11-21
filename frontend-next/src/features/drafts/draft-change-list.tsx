@@ -1,8 +1,9 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
 import { useShownValue } from "@/features/drafts/use-shown-value";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -15,7 +16,7 @@ export interface DraftChangeListRow {
 }
 
 function useEntryDetail(): (entry: DraftEntry) => string {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const shown = useShownValue();
 	return (entry) => {
 		if (entry.op === "create") return t`Added`;
@@ -27,11 +28,16 @@ function useEntryDetail(): (entry: DraftEntry) => string {
 			const after = shown(entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
-		const count = i18n.number(fields.length);
 		const listed = fields.slice(0, 3).join(", ");
 		return fields.length > 3
-			? t`${count} fields: ${listed}…`
-			: t`${count} fields: ${listed}`;
+			? t`${plural(fields.length, {
+					one: `# field: ${listed}…`,
+					other: `# fields: ${listed}…`,
+				})}`
+			: t`${plural(fields.length, {
+					one: `# field: ${listed}`,
+					other: `# fields: ${listed}`,
+				})}`;
 	};
 }
 
@@ -125,7 +131,7 @@ function DraftChangeListItem({
 			className={cn("flex items-center gap-3 px-3 py-2", muted && "opacity-60")}
 		>
 			<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
-				{typeLabel(type)}
+				{typeSingularLabel(type) ?? typeLabel(type)}
 			</span>
 			<span className="min-w-0 flex-1">
 				<span

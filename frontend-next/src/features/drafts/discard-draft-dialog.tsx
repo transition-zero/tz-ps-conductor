@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useParams } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { DraftChangeList } from "@/features/drafts/draft-change-list";
 import { seriesPart } from "@/features/drafts/record";
@@ -28,6 +29,17 @@ export function DiscardDraftDialog() {
 	const network = useDiscardDraft((state) => state.network);
 	const close = useDiscardDraft((state) => state.close);
 	const [discarding, setDiscarding] = useState(false);
+	const page = useParams({ strict: false });
+	// The shell stays mounted, so Back can leave the network the draft belongs to.
+	const elsewhere =
+		network !== null &&
+		(network.project !== page.project ||
+			network.name !== page.name ||
+			page.version !== undefined);
+	useEffect(() => {
+		if (elsewhere && !discarding) close();
+	}, [elsewhere, discarding, close]);
+	useEffect(() => () => close(), [close]);
 	return (
 		<Dialog
 			open={network !== null}
@@ -42,7 +54,7 @@ export function DiscardDraftDialog() {
 						name={network.name}
 						discarding={discarding}
 						onDiscardingChange={setDiscarding}
-						onDone={close}
+						onDone={() => close(network)}
 					/>
 				)}
 			</DialogContent>

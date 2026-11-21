@@ -5,10 +5,21 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { componentRowsQueryOptions } from "@/features/components/utils";
+import {
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
+} from "@/features/components/utils";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -17,7 +28,12 @@ import {
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
+	abortIndexedDbCommits,
 	deleteInIndexedDb,
+	failIndexedDbReads,
+	heldIndexedDbRequests,
+	holdIndexedDbReads,
+	holdIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -118,14 +134,40 @@ async function storedBecomes(expected: object) {
 	await waitFor(async () => expect(await stored()).toMatchObject(expected));
 }
 
+// Each entry's fields as given, compared whole, so a field left in a patch fails.
+async function entriesBecome(expected: object[]) {
+	await waitFor(async () =>
+		expect(
+			((await stored()) as { entries?: unknown[] } | undefined)?.entries,
+		).toEqual(expected.map((each) => expect.objectContaining(each))),
+	);
+}
+
+async function retype(row: string, to: string) {
+	await userEvent.dblClick(cell(row, "component"));
+	const input = await screen.findByRole("textbox", {
+		name: `Component of ${row}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, `${to}{Enter}`);
+}
+
 const SHAPE_ROWS = "*/projects/:project/networks/:name/components/shapes";
+
+let openHeldRead = () => {};
+
+// Runs before setup's afterEach, which waits for every rename to settle: a test that
+// fails before it answers the held read would otherwise time out that hook.
+afterEach(() => {
+	openHeldRead();
+	openHeldRead = () => {};
+});
 
 // The saved Shapes at v7 are read only once the returned function runs, which resolves
 // when that read has answered and every rename waiting on it has settled.
 function holdShapeRows() {
-	let open = () => {};
 	const gate = new Promise<void>((resolve) => {
-		open = resolve;
+		openHeldRead = resolve;
 	});
 	server.use(
 		http.get(SHAPE_ROWS, async () => {
@@ -133,7 +175,7 @@ function holdShapeRows() {
 		}),
 	);
 	return async (queryClient: QueryClient) => {
-		open();
+		openHeldRead();
 		await waitFor(
 			() =>
 				expect(
@@ -154,6 +196,23 @@ const anotherTab = (record: object | undefined) => {
 	channel.postMessage(KEY);
 	channel.close();
 };
+
+// The framework's types are read again after the page has drawn, and never answer.
+async function holdTypes(queryClient: QueryClient) {
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answered");
+		}),
+	);
+	// The query tells the page on a timer, so the page draws without the types only after.
+	await act(async () => {
+		void queryClient.resetQueries({
+			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+}
 
 // A drafted Shape whose patch names Z3 but not its type, which only its saved row holds.
 const SHAPE_NAMING_Z3 = {
@@ -232,7 +291,38 @@ test("a rename changes the references to it in the draft's other entries", async
 	});
 });
 
-test("a reference back to its saved value leaves the draft", async () => {
+test("a reference a Revert of the name takes back to its saved value leaves the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z1", "Z5"),
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { bus: "Z5" },
+				before: { bus: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z5"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z1"));
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("a reference a rename takes to its saved value, which named another component, stays for a Revert", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -248,12 +338,740 @@ test("a reference back to its saved value leaves the draft", async () => {
 		series: {},
 	});
 	await open();
+	await rename("Z3", "Z9");
+	await storedBecomes({
+		entries: [{ name: "Z1 gas", patch: { bus: "Z9" } }, renamed("Z3", "Z9")],
+	});
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "Z1 gas", patch: { bus: "Z3" }, before: { bus: "Z9" } }],
+	});
+});
+
+test("a Revert of one name leaves a reference another rename kept for its own Revert", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z1", "Z5"),
+			{
+				op: "update",
+				type: "links",
+				name: "Z1-Z3",
+				patch: { bus0: "Z3", bus1: "Z5" },
+				before: { bus0: "Z9", bus1: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z5"));
+	await rename("Z3", "Z9");
+	await storedBecomes({
+		entries: [
+			renamed("Z1", "Z5"),
+			{ name: "Z1-Z3", patch: { bus0: "Z9", bus1: "Z5" } },
+			renamed("Z3", "Z9"),
+		],
+	});
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
+	);
+	await storedBecomes({
+		entries: [
+			{ name: "Z1-Z3", patch: { bus0: "Z9" }, before: { bus0: "Z9" } },
+			renamed("Z3", "Z9"),
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "Z1-Z3", patch: { bus0: "Z3" }, before: { bus0: "Z9" } }],
+	});
+});
+
+test("a Shape's idx a rename takes to its saved value, under another type, stays for a Revert", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line",
+				patch: { component: "Bus", idx: "Z3" },
+				before: { component: "Line", idx: "L1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await rename("Z3", "L1");
+	await storedBecomes({
+		entries: [
+			{ name: "S-line", patch: { component: "Bus", idx: "L1" } },
+			renamed("Z3", "L1"),
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "S-line", patch: { component: "Bus", idx: "Z3" } }],
+	});
+});
+
+test("a Shape's idx a Revert takes back to its saved value, under another type, stays", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z3", "Z5"),
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line-z3",
+				patch: { component: "Bus", idx: "Z5" },
+				before: { component: "Line", idx: "Z3" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z5"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "S-line-z3", patch: { component: "Bus", idx: "Z3" } }],
+	});
+});
+
+// The spec's table of a typed reference on a retyped row. Saved: S-line on Line L1,
+// S-bus on Bus Z1, S-line-z3 on Line Z3, and Line L1; a Shape's idx names a Bus, a
+// Line or a Link.
+function arrangeTyped(earlierShapes?: ComponentBody[]) {
+	const rows = {
+		buses: BUSES,
+		lines: [{ component_type: "Line", name: "L1" }] as ComponentBody[],
+		links: [],
+		shapes: [
+			...SHAPES,
+			{
+				component_type: "Shape",
+				name: "S-line-z3",
+				component: "Line",
+				idx: "Z3",
+			},
+		] as ComponentBody[],
+	};
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			lines: [field("length", { unit: "km", default: 0, rank: 1 })],
+			links: [field("efficiency", { default: 1, rank: 1 })],
+			shapes: [
+				...SHAPE_FIELDS,
+				field("carrier", { value_type: "string", rank: 3 }),
+			],
+		},
+		rows,
+		...(earlierShapes && { versionRows: { ...rows, shapes: earlierShapes } }),
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+			lines: [{ component_type: "Shape", field: "idx", pattern: null }],
+			links: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+}
+
+function storeEntries(entries: object[], baseVersion = "v7") {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion,
+		entries,
+		series: {},
+	});
+}
+
+async function goTo(
+	router: Awaited<ReturnType<typeof open>>["router"],
+	type: string,
+	first: string,
+) {
+	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
+	await screen.findByTestId(
+		gridTestId.cell(first, "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
+async function editIdx(row: string, to: string) {
+	await userEvent.dblClick(cell(row, "idx"));
+	const input = await screen.findByRole("textbox", { name: `Idx of ${row}` });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${to}{Enter}`);
+}
+
+async function revertCell(row: string, column: "component" | "idx" | "name") {
+	const label = { component: "Component", idx: "Idx", name: "Name" }[column];
+	await userEvent.click(
+		within(cell(row, column)).getByRole("button", {
+			name: `Revert ${label} of ${row}`,
+		}),
+	);
+}
+
+const BUS_L1 = { op: "create", type: "buses", name: "L1", id: "cb", body: {} };
+const LINK_Z9 = { op: "create", type: "links", name: "Z9", id: "ck", body: {} };
+const LINE_L1_TO_L7 = {
+	op: "update",
+	type: "lines",
+	name: "L1",
+	patch: { name: "L7" },
+};
+
+// S-line as the draft holds it once retyped to `component`.
+const sLineOn = (component: string, idx: string) => ({
+	op: "update",
+	type: "shapes",
+	name: "S-line",
+	patch: { component, idx },
+	before: { component: "Line", idx: "L1" },
+});
+
+// S-line retyped to Bus over a created Bus L1, which is then renamed to Z9.
+async function retypedOntoRenamedCreate(more: object[] = []) {
+	arrangeTyped();
+	storeEntries([BUS_L1, ...more]);
+	const rendered = await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([BUS_L1, ...more, sLineOn("Bus", "L1")]);
+	await goTo(rendered.router, "buses", "Z1");
+	await rename("L1", "Z9");
+	await entriesBecome([
+		{ ...BUS_L1, name: "Z9" },
+		...more,
+		sLineOn("Bus", "Z9"),
+	]);
+	return rendered;
+}
+
+test("a retyped Shape holds its idx, though it is the saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line", "Bus");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	expect(cell("S-line", "idx")).toHaveTextContent("L1");
+});
+
+test("a rename of the saved component a retyped Shape named leaves its held idx", async () => {
+	// Arrange
+	arrangeTyped();
+	const { router } = await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await goTo(router, "lines", "L1");
+
+	// Act
+	await rename("L1", "L7");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1"), LINE_L1_TO_L7]);
+});
+
+test("a held idx follows each rename of a created component of the row's new type", async () => {
+	// Arrange
+	await retypedOntoRenamedCreate();
+
+	// Act
+	await rename("Z9", "Z10");
+
+	// Assert
+	await entriesBecome([{ ...BUS_L1, name: "Z10" }, sLineOn("Bus", "Z10")]);
+});
+
+test("a held idx does not follow a rename of a component of another type with its name", async () => {
+	// Arrange
+	const { router } = await retypedOntoRenamedCreate([LINK_Z9]);
+	await goTo(router, "links", "Z9");
+
+	// Act
+	await rename("Z9", "Z5");
+
+	// Assert
+	await entriesBecome([
+		{ ...BUS_L1, name: "Z9" },
+		{ ...LINK_Z9, name: "Z5" },
+		sLineOn("Bus", "Z9"),
+	]);
+});
+
+test("a held idx keeps its text when the Shape is retyped again", async () => {
+	// Arrange
+	const { router } = await retypedOntoRenamedCreate([LINK_Z9]);
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await retype("S-line", "Link");
+
+	// Assert
+	await entriesBecome([
+		{ ...BUS_L1, name: "Z9" },
+		LINK_Z9,
+		sLineOn("Link", "Z9"),
+	]);
+	expect(cell("S-line", "idx")).toHaveTextContent("Z9");
+});
+
+test("a Revert of the type lets go of an idx held at its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+
+	// Act
+	await revertCell("S-line", "component");
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("after a Revert of the type, a rename of the saved component is left to the server", async () => {
+	// Arrange
+	arrangeTyped();
+	const { router } = await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await revertCell("S-line", "component");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await goTo(router, "lines", "L1");
+
+	// Act
+	await rename("L1", "L7");
+
+	// Assert
+	await entriesBecome([LINE_L1_TO_L7]);
+});
+
+test("a Revert of the type keeps a held idx a rename moved, as the user's value", async () => {
+	// Arrange
+	const { router } = await retypedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await revertCell("S-line", "component");
+
+	// Assert
+	await entriesBecome([
+		{ ...BUS_L1, name: "Z9" },
+		{ name: "S-line", patch: { idx: "Z9" }, before: { idx: "L1" } },
+	]);
+});
+
+test("an idx the user sets on a retyped Shape is held", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+
+	// Act
+	await editIdx("S-line", "L2");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L2")]);
+});
+
+test("an idx the user sets back to its saved text on a retyped Shape stays held", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await editIdx("S-line", "L2");
+	await entriesBecome([sLineOn("Bus", "L2")]);
+
+	// Act
+	await editIdx("S-line", "L1");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+});
+
+test("an idx set back to its saved text on a Shape of its saved type leaves the draft", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await editIdx("S-line", "L2");
+	await entriesBecome([
+		{ name: "S-line", patch: { idx: "L2" }, before: { idx: "L1" } },
+	]);
+
+	// Act
+	await editIdx("S-line", "L1");
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("a Revert of the idx on a retyped Shape holds its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await editIdx("S-line", "L2");
+	await entriesBecome([sLineOn("Bus", "L2")]);
+
+	// Act
+	await revertCell("S-line", "idx");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await waitFor(() => expect(cell("S-line", "idx")).toHaveTextContent("L1"));
+});
+
+test("a Shape retyped onto a type after a rename there holds the text it showed", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([renamed("Z3", "Z9")]);
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line-z3", "Bus");
+
+	// Assert
+	await entriesBecome([
+		renamed("Z3", "Z9"),
+		{
+			name: "S-line-z3",
+			patch: { component: "Bus", idx: "Z3" },
+			before: { component: "Line", idx: "Z3" },
+		},
+	]);
+});
+
+const S_BUS_CASE_ONLY = {
+	op: "update",
+	type: "shapes",
+	name: "S-bus",
+	patch: { component: "bus" },
+	before: { component: "Bus" },
+};
+
+test("a change only of case in a Shape's type holds no idx", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-bus", "bus");
+
+	// Assert
+	await entriesBecome([S_BUS_CASE_ONLY]);
+});
+
+test("a rename waits on no read for a Shape whose type changed only in case", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_BUS_CASE_ONLY]);
+	holdShapeRows();
+	await open();
 
 	// Act
 	await rename("Z3", "Z9");
 
 	// Assert
-	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+	await entriesBecome([S_BUS_CASE_ONLY, renamed("Z3", "Z9")]);
+});
+
+test("edits and Reverts hold a retyped Shape's idx while the framework's types are read", async () => {
+	// Arrange
+	arrangeTyped();
+	const { queryClient } = await open("shapes", "S-line");
+	await holdTypes(queryClient);
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await editIdx("S-line", "L2");
+	await entriesBecome([sLineOn("Bus", "L2")]);
+
+	// Act
+	await revertCell("S-line", "idx");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+});
+
+test("a retyped Shape on a draft of an older base holds the saved text the grid shows", async () => {
+	// Arrange
+	arrangeTyped([
+		{ component_type: "Shape", name: "S-line", component: "Line", idx: "L0" },
+	]);
+	storeEntries([renamed("Z2", "Z8")], "v6");
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line", "Bus");
+
+	// Assert
+	await entriesBecome([renamed("Z2", "Z8"), sLineOn("Bus", "L1")]);
+});
+
+const S_LINE_Z3_ON_BUS = {
+	op: "update",
+	type: "shapes",
+	name: "S-line-z3",
+	patch: { component: "Bus" },
+	before: { component: "Line" },
+};
+
+test("a retyped Shape `frontend/` stored with no idx is left to the server by a rename, and held by its next edit", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_LINE_Z3_ON_BUS]);
+	const { router } = await open();
+	await rename("Z3", "Z9");
+	await entriesBecome([S_LINE_Z3_ON_BUS, renamed("Z3", "Z9")]);
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await userEvent.click(cell("S-line-z3", "component"));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "Component of S-line-z3" });
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z3" },
+			before: { component: "Line", idx: "Z3" },
+		},
+		renamed("Z3", "Z9"),
+	]);
+});
+
+// S-line-z3 renamed to S-z9 over a retype `frontend/` stored with no idx.
+const S_LINE_Z3_RENAMED = {
+	...S_LINE_Z3_ON_BUS,
+	patch: { component: "Bus", name: "S-z9" },
+	before: { component: "Line", name: "S-line-z3" },
+};
+
+test("a rename of a retyped Shape `frontend/` stored with no idx holds its idx, which follows a rename of the component it names", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_LINE_Z3_ON_BUS]);
+	const { router } = await open("shapes", "S-line");
+	await rename("S-line-z3", "S-z9");
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z3", name: "S-z9" },
+			before: { component: "Line", idx: "Z3", name: "S-line-z3" },
+		},
+	]);
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await rename("Z3", "Z9");
+
+	// Assert
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z9", name: "S-z9" },
+			before: { component: "Line", idx: "Z3", name: "S-line-z3" },
+		},
+		renamed("Z3", "Z9"),
+	]);
+});
+
+test("a Revert of the name of a retyped Shape `frontend/` stored with no idx holds its idx", async () => {
+	// Arrange
+	arrangeTyped();
+	storeEntries([S_LINE_Z3_RENAMED]);
+	await open("shapes", "S-line");
+
+	// Act
+	await revertCell("S-line-z3", "name");
+
+	// Assert
+	await entriesBecome([
+		{
+			...S_LINE_Z3_ON_BUS,
+			patch: { component: "Bus", idx: "Z3" },
+			before: { component: "Line", idx: "Z3" },
+		},
+	]);
+});
+
+test("a held idx at its saved text keeps its mark but offers no Revert", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-line", "Bus");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+	await waitFor(() => expect(marked("S-line", "idx")).toBe(true));
+	expect(
+		within(cell("S-line", "idx")).queryByRole("button", {
+			name: "Revert Idx of S-line",
+		}),
+	).toBeNull();
+	expect(
+		within(cell("S-line", "component")).getByRole("button", {
+			name: "Revert Component of S-line",
+		}),
+	).toBeInTheDocument();
+});
+
+const S_BUS_ON_LINE = {
+	op: "update",
+	type: "shapes",
+	name: "S-bus",
+	patch: { component: "Line", idx: "Z1" },
+	before: { component: "Bus", idx: "Z1" },
+};
+
+async function retypeAfterRename() {
+	storeEntries([renamed("Z1", "Z8")]);
+	const rendered = await open("shapes", "S-line");
+	await retype("S-bus", "Line");
+	await entriesBecome([renamed("Z1", "Z8"), S_BUS_ON_LINE]);
+	return rendered;
+}
+
+test("a Shape retyped off a type after a rename there holds its idx", async () => {
+	// Arrange
+	storeEntries([renamed("Z1", "Z8")]);
+	await open("shapes", "S-line");
+
+	// Act
+	await retype("S-bus", "Line");
+
+	// Assert
+	await entriesBecome([renamed("Z1", "Z8"), S_BUS_ON_LINE]);
+});
+
+test("a Revert of the name leaves a retyped Shape's idx held", async () => {
+	// Arrange
+	const { router } = await retypeAfterRename();
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await revertCell("Z1", "name");
+
+	// Assert
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z1"));
+	await entriesBecome([S_BUS_ON_LINE]);
+});
+
+test("an idx the user sets on a retyped Shape stays theirs through a Revert of the name", async () => {
+	// Arrange
+	const { router } = await retypeAfterRename();
+	await editIdx("S-bus", "L1");
+	const theirs = { ...S_BUS_ON_LINE, patch: { component: "Line", idx: "L1" } };
+	await entriesBecome([renamed("Z1", "Z8"), theirs]);
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await revertCell("Z1", "name");
+
+	// Assert
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z1"));
+	await entriesBecome([theirs]);
+});
+
+test("a held idx stays through an edit of another of the Shape's fields", async () => {
+	// Arrange
+	const { router } = await retypedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await userEvent.dblClick(cell("S-line", "carrier"));
+	const input = await screen.findByRole("textbox", {
+		name: "Carrier of S-line",
+	});
+	await userEvent.type(input, "AC{Enter}");
+
+	// Assert
+	const held = sLineOn("Bus", "Z9");
+	await entriesBecome([
+		{ ...BUS_L1, name: "Z9" },
+		{
+			...held,
+			patch: { ...held.patch, carrier: "AC" },
+			before: { ...held.before, carrier: null },
+		},
+	]);
+});
+
+test("an idx the user sets on a retyped Shape follows a rename of the component it names", async () => {
+	// Arrange
+	arrangeTyped();
+	const { router } = await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await editIdx("S-line", "Z2");
+	await entriesBecome([sLineOn("Bus", "Z2")]);
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await rename("Z2", "Z8");
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "Z8"), renamed("Z2", "Z8")]);
+	await goTo(router, "shapes", "S-line");
+	await waitFor(() => expect(cell("S-line", "idx")).toHaveTextContent("Z8"));
+});
+
+test("a held idx stays through a change of case in the Shape's new type", async () => {
+	// Arrange
+	const { router } = await retypedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await retype("S-line", "bus");
+
+	// Assert
+	await entriesBecome([{ ...BUS_L1, name: "Z9" }, sLineOn("bus", "Z9")]);
+	expect(cell("S-line", "idx")).toHaveTextContent("Z9");
 });
 
 test("a rename survives a reload", async () => {
@@ -296,7 +1114,9 @@ test("a renamed name's Revert puts the saved name back", async () => {
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -325,7 +1145,9 @@ test("a renamed name's Revert takes the references to it back too", async () => 
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -442,7 +1264,7 @@ test("a Shape's idx, whose type its component field names, takes a typed value",
 
 	// Act
 	await userEvent.dblClick(cell("S-line", "idx"));
-	const input = await screen.findByRole("textbox", { name: "Idx" });
+	const input = await screen.findByRole("textbox", { name: "Idx of S-line" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "L2{Enter}");
 
@@ -567,7 +1389,49 @@ test("a row the draft deletes opens no name editor", async () => {
 	expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 });
 
-test("a rename is in the draft at once, while a read of what refers to it is slow", async () => {
+test("an earlier version reads no referring type's description", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS },
+		rows: { buses: BUSES, shapes: SHAPES },
+		versionRows: { buses: BUSES },
+		referencedBy: {
+			buses: [
+				{ component_type: "Generator", field: "bus", pattern: null },
+				{ component_type: "Link", field: "bus", pattern: "^bus\\d+$" },
+				{ component_type: "Shape", field: "idx", pattern: null },
+			],
+		},
+	});
+	const read = new Set<string>();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) => {
+			read.add(String(params.type));
+			return undefined;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/buses`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect([...read]).toContain("buses");
+	expect(
+		[...read].filter((each) =>
+			["generators", "links", "shapes"].includes(each),
+		),
+	).toEqual([]);
+});
+
+test("the current version reads each referring type's description up front, so a rename is in the draft at once while a later read is slow", async () => {
 	// Arrange
 	const read = new Set<string>();
 	let slow = false;
@@ -591,6 +1455,76 @@ test("a rename is in the draft at once, while a read of what refers to it is slo
 	// Assert
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+});
+
+test.each(["failing", "held"])(
+	"a rename from an empty draft lands at once while a referrer's description is %s",
+	async (state) => {
+		// Arrange
+		const { queryClient } = await open();
+		const gate = new Promise<void>((resolve) => {
+			openHeldRead = resolve;
+		});
+		server.use(
+			http.get(
+				"*/frameworks/:framework/component-types/:type",
+				async ({ params }) => {
+					if (params.type !== "generators") return undefined;
+					if (state === "failing")
+						return HttpResponse.json({}, { status: 500 });
+					await gate;
+					return undefined;
+				},
+			),
+		);
+		queryClient.removeQueries({
+			queryKey: componentTypeQueryOptions("pypsa", "generators").queryKey,
+		});
+
+		// Act
+		await rename("Z3", "Z9");
+
+		// Assert
+		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+		await waitFor(() =>
+			expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+				entries: [renamed("Z3", "Z9")],
+			}),
+		);
+		expect(
+			screen.queryByText("The components that name it could not be read."),
+		).toBeNull();
+	},
+);
+
+test("a rename replayed on another tab's draft that names it in another field reads that field first", async () => {
+	// Arrange
+	await open();
+	const release = holdIndexedDbReads();
+	await rename("Z3", "Z9");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { bus: "Z3" },
+				before: { bus: "Z1" },
+			},
+		],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	release();
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "Z1 gas", patch: { bus: "Z9" } }, renamed("Z3", "Z9")],
+	});
 });
 
 const DISCARDED =
@@ -624,6 +1558,79 @@ test("a rename that waits on a read is refused by a Discard", async () => {
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
+async function discardHeld(failing: boolean) {
+	const release = holdIndexedDbWrites();
+	const stop = abortIndexedDbCommits();
+	if (!failing) stop();
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	stop();
+	return release;
+}
+
+test("a rename whose read answers while a Discard is stored applies once the Discard is refused", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const release = await discardHeld(true);
+
+	// Act
+	const answered = answer(queryClient);
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	release();
+	await answered;
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft could not be discarded. It is still in this browser.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [{ name: "S-bus", patch: { idx: "Z9" } }, renamed("Z3", "Z9")],
+	});
+});
+
+test("a rename whose read answers while a Discard is stored is refused once the Discard lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const release = await discardHeld(false);
+
+	// Act
+	const answered = answer(queryClient);
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(
+				componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+			)?.status,
+		).toBe("success"),
+	);
+	release();
+	await answered;
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
 test("a rename that waits on a read is refused by a Discard in another tab", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -646,6 +1653,50 @@ test("a rename that waits on a read is refused by a Discard in another tab", asy
 	expect(await screen.findByText(DISCARDED)).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("a rename that waits on a read writes nothing back once another tab discards over a refused write", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			SHAPE_NAMING_Z3,
+			{
+				op: "update",
+				type: "buses",
+				name: "Z2",
+				patch: { v_nom: 132 },
+				before: { v_nom: 400 },
+			},
+		],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const stop = abortIndexedDbCommits();
+	await userEvent.click(
+		within(cell("Z2", "v_nom")).getByRole("button", {
+			name: "Revert V nom of Z2",
+		}),
+	);
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	anotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+	expect(cell("Z2", "v_nom")).toHaveTextContent("400");
 });
 
 test("a rename that waits on a read is refused once another tab starts a new draft", async () => {
@@ -678,6 +1729,349 @@ test("a rename that waits on a read is refused once another tab starts a new dra
 	expect(await stored()).toMatchObject({ entries: [renamed("Z1", "Z5")] });
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
+
+test("a rename that waits on a read is refused once another tab renames the component", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const theirs = [
+		{ ...SHAPE_NAMING_Z3, patch: { idx: "Z8" } },
+		renamed("Z3", "Z8"),
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "second",
+		life: "first",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z8"));
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ entries: theirs });
+	expect(cell("Z3", "name")).toHaveTextContent("Z8");
+});
+
+test("a rename that waits on a read settles quietly once another tab gives the component the same name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const theirs = [
+		{ ...SHAPE_NAMING_Z3, patch: { idx: "Z9" } },
+		renamed("Z3", "Z9"),
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "second",
+		life: "first",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(screen.queryByText("Couldn't rename Z3.")).toBeNull();
+	expect(await stored()).toMatchObject({ entries: theirs });
+	expect(cell("Z3", "name")).toHaveTextContent("Z9");
+});
+
+test("a name Revert that waits on a read settles quietly once another tab puts the name back", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{ ...SHAPE_NAMING_Z3, patch: { idx: "Z9" } },
+			renamed("Z3", "Z9"),
+		],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+	anotherTab({
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "second",
+		life: "first",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(screen.queryByText("Couldn't put back the name of Z9.")).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [SHAPE_NAMING_Z3] });
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("a rename that waits on a read still applies after a Revert empties the draft before its first write", async () => {
+	// Arrange
+	const { queryClient, router } = await open("shapes", "S-line");
+	const release = holdIndexedDbReads();
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z3{Enter}");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	queryClient.removeQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+	});
+	const answer = holdShapeRows();
+	await rename("Z3", "Z9");
+	await act(() => router.navigate({ href: `${NETWORK}/components/shapes` }));
+	await screen.findByTestId(gridTestId.cell("S-bus", "idx"));
+	await userEvent.click(
+		within(cell("S-bus", "idx")).getByRole("button", {
+			name: "Revert Idx of S-bus",
+		}),
+	);
+	release();
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(0));
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+});
+
+test("a rename whose first write fails reads the referrer another tab adds before writes recover", async () => {
+	// Arrange
+	await open();
+	const stop = abortIndexedDbCommits();
+	await rename("Z3", "Z9");
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	anotherTab({
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "another-tab",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
+
+	// Act
+	await userEvent.dblClick(cell("Z1", "v_nom"));
+	const input = await screen.findByRole("textbox", { name: "V nom of Z1" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "132{Enter}");
+
+	// Assert
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(await stored()).toMatchObject({
+		entries: expect.arrayContaining([
+			expect.objectContaining({ name: "S-bus", patch: { idx: "Z9" } }),
+			expect.objectContaining(renamed("Z3", "Z9")),
+			expect.objectContaining({ name: "Z1", patch: { v_nom: 132 } }),
+		]),
+	});
+});
+
+test("a rename that waits on a read still applies after Undo empties the draft", async () => {
+	// Arrange
+	const { queryClient, router } = await open("shapes", "S-line");
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z3{Enter}");
+	await storedBecomes({ entries: [SHAPE_NAMING_Z3] });
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	queryClient.removeQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+	});
+	const answer = holdShapeRows();
+	await rename("Z3", "Z9");
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await waitFor(() =>
+		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined(),
+	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+});
+
+test("Enter on a name whose rename was not stored stores it as one step for Undo, and leaving asks nothing", async () => {
+	// Arrange
+	await open();
+	const stop = abortIndexedDbCommits();
+	await rename("Z3", "Z9");
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	const refused = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(refused);
+	expect(refused.defaultPrevented).toBe(false);
+	await userEvent.click(cell("Z3", "name"));
+	await userEvent.keyboard("{Enter}");
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"Z9",
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+			entries: [renamed("Z3", "Z9")],
+		}),
+	);
+	const leaving = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(leaving);
+	expect(leaving.defaultPrevented).toBe(false);
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("a rename that waits on a read still applies after Undo empties a draft whose first read failed", async () => {
+	// Arrange
+	const stopReads = failIndexedDbReads();
+	const { queryClient, router } = await open("shapes", "S-line");
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z3{Enter}");
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	queryClient.removeQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+	});
+	const answer = holdShapeRows();
+	await rename("Z3", "Z9");
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	stopReads();
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+});
+
+test("a rename that waits on a read is refused once an edit in another tab empties the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	// The other tab's Revert of the last entry stores no draft, and so no life.
+	anotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test.each([
+	["not yet stored", holdIndexedDbReads],
+	[
+		"whose write aborts",
+		() => {
+			const release = holdIndexedDbWrites();
+			const stop = abortIndexedDbCommits();
+			return () => {
+				release();
+				stop();
+			};
+		},
+	],
+])(
+	"a rename that waits on a read still applies after Undo takes back an edit %s",
+	async (_, hold) => {
+		// Arrange
+		const { queryClient, router } = await open("shapes", "S-line");
+		const release = hold();
+		await userEvent.dblClick(cell("S-bus", "idx"));
+		const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
+		await userEvent.clear(input);
+		await userEvent.type(input, "Z3{Enter}");
+		await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+		await screen.findByTestId(gridTestId.cell("Z3", "name"));
+		queryClient.removeQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7")
+				.queryKey,
+		});
+		const answer = holdShapeRows();
+		await rename("Z3", "Z9");
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		release();
+
+		// Act
+		await answer(queryClient);
+
+		// Assert
+		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+		expect(screen.queryByText(DISCARDED)).toBeNull();
+		expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+	},
+);
 
 test("leaving the page asks first while a rename waits on a read", async () => {
 	// Arrange
@@ -766,6 +2160,118 @@ test("a rename of a component the draft adds is dropped once another tab takes t
 	expect(await stored()).toEqual(
 		expect.objectContaining({ entries: [namingZ4] }),
 	);
+});
+
+const ADDED_Z4 = {
+	op: "create",
+	type: "buses",
+	name: "Z4",
+	id: "c1",
+	body: { v_nom: 132 },
+};
+const ADDED_Z7 = {
+	op: "create",
+	type: "buses",
+	name: "Z7",
+	id: "c2",
+	body: { v_nom: 33 },
+};
+const NAMING_Z4 = { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } };
+
+test("two quick renames of a component the draft adds, made while a read is held, land on its create or are refused with their toast", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7, NAMING_Z4],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	await rename("Z4", "Z6");
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	await entriesBecome([
+		{ ...ADDED_Z4, name: "Z5" },
+		ADDED_Z7,
+		{ name: "S-bus", patch: { idx: "Z5" } },
+	]);
+});
+
+test("a rename of a component the draft adds, waiting on a read, is refused once another tab renames it away and gives its name to another add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7, NAMING_Z4],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	const theirs = [
+		{ ...ADDED_Z4, name: "Z6" },
+		{ ...ADDED_Z7, name: "Z4" },
+		{ ...SHAPE_NAMING_Z3, patch: { idx: "Z6" } },
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	await entriesBecome(theirs);
+});
+
+test("an edit to a component the draft adds writes nothing once another tab renames it away and gives its name to another add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z4", "v_nom"));
+	const input = await screen.findByRole("textbox", { name: "V nom of Z4" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "66");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...ADDED_Z4, name: "Z6" },
+			{ ...ADDED_Z7, name: "Z4" },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
 });
 
 test("a rename reads the saved rows it needs at the draft's base version", async () => {
@@ -964,27 +2470,48 @@ test("a renamed row stays shown under the saved name ?only= picked", async () =>
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 });
 
-test("a name opens no editor while the framework's types are read", async () => {
+test("a name opens no editor while the framework's types are read, and a value edits", async () => {
 	// Arrange
-	const { queryClient } = await open();
-	server.use(
-		http.get("*/frameworks/:framework/component-types", () =>
-			delay("infinite"),
-		),
-	);
-	void queryClient.resetQueries({
-		queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [renamed("Z2", "Z8")],
+		series: {},
 	});
+	const { queryClient } = await open();
+	await holdTypes(queryClient);
 
 	// Act
 	await userEvent.dblClick(cell("Z3", "name"));
+	const named = screen.queryByRole("textbox", { name: "Name" });
+	await userEvent.keyboard("{Escape}");
+	await userEvent.dblClick(cell("Z1", "v_nom"));
+	const input = await screen.findByRole("textbox", { name: "V nom of Z1" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "132{Enter}");
 
 	// Assert
-	expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+	expect(named).toBeNull();
+	expect(
+		within(cell("Z2", "name")).queryByRole("button", {
+			name: "Revert Name of Z2",
+		}),
+	).toBeNull();
+	await storedBecomes({
+		entries: [
+			renamed("Z2", "Z8"),
+			{
+				op: "update",
+				type: "buses",
+				name: "Z1",
+				patch: { v_nom: 132 },
+				before: { v_nom: 400 },
+			},
+		],
+	});
 });
 
 test.each(["Delete", "Backspace"])(
-	"%s on a renamed name puts it back, and the references to it",
+	"%s on a renamed name changes nothing, nor the references to it",
 	async (key) => {
 		// Arrange
 		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1002,32 +2529,50 @@ test.each(["Delete", "Backspace"])(
 		});
 		await open();
 		await rename("Z3", "Z9");
-		await storedBecomes({
-			entries: [{ name: "Z1 gas", patch: { bus: "Z9" } }, renamed("Z3", "Z9")],
-		});
+		const renamedEntries = {
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z1 gas",
+					patch: { bus: "Z9" },
+					before: { bus: "Z1" },
+				},
+				renamed("Z3", "Z9"),
+			],
+		};
+		await storedBecomes(renamedEntries);
 		await userEvent.click(cell("Z3", "name"));
 
 		// Act
 		await userEvent.keyboard(`{${key}}`);
 
 		// Assert
-		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
-		await waitFor(async () =>
-			expect(await stored()).toEqual(
-				expect.objectContaining({
-					entries: [
-						{
-							op: "update",
-							type: "generators",
-							name: "Z1 gas",
-							patch: { bus: "Z3" },
-							before: { bus: "Z1" },
-						},
-					],
-				}),
-			),
-		);
+		expect(await stored()).toEqual(expect.objectContaining(renamedEntries));
+		expect(cell("Z3", "name")).toHaveTextContent("Z9");
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+	},
+);
+
+test.each(["Delete", "Backspace"])(
+	"%s on a name that was not renamed changes nothing and warns of nothing",
+	async (key) => {
+		// Arrange
+		const warn = vi.spyOn(console, "warn");
+		onTestFinished(() => warn.mockRestore());
+		await open();
+		await rename("Z3", "Z9");
+		await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+		await userEvent.click(cell("Z1", "name"));
+
+		// Act
+		await userEvent.keyboard(`{${key}}`);
+
+		// Assert
+		expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+		expect(cell("Z1", "name")).toHaveTextContent("Z1");
+		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+		expect(warn).not.toHaveBeenCalled();
 	},
 );
 
@@ -1049,7 +2594,9 @@ test("a name Revert whose reads fail says so", async () => {
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -1145,5 +2692,43 @@ test("Save waits for a rename still reading what names it, and sends it", async 
 	expect(batches[0]?.operations).toEqual([
 		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
 		{ op: "update", type: "shapes", name: "S-bus", body: { idx: "Z9" } },
+	]);
+});
+
+test("Save sends every name-only operation first, then the rest of a renamed row under its new name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				...SHAPE_NAMING_Z3,
+				patch: { name: "S-new", component: "Bus", idx: "Z3" },
+				before: { name: "S-bus", component: "Line", idx: "Z1" },
+			},
+			renamed("Z3", "Z9"),
+		],
+		series: {},
+	});
+	const batches = savesBatches();
+	await open();
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches[0]?.operations).toEqual([
+		{ op: "update", type: "shapes", name: "S-bus", body: { name: "S-new" } },
+		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-new",
+			body: { component: "Bus", idx: "Z3" },
+		},
 	]);
 });

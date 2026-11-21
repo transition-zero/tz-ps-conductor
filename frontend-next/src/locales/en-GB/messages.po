@@ -48,6 +48,16 @@ msgstr "{0, plural, one {# component added} other {# components added}}"
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -166,16 +176,12 @@ msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
 #: src/features/shell/crumbs.tsx
-msgid "{changes} on v{shown}"
-msgstr "{changes} on v{shown}"
+msgid "{changes} on v{draftedOn}"
+msgstr "{changes} on v{draftedOn}"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
-
-#: src/features/shell/crumbs.tsx
-msgid "{compact} changes"
-msgstr "{compact} changes"
 
 #: src/features/drafts/utils.ts
 msgid "{component} {attribute} has no value at {at}."
@@ -204,6 +210,10 @@ msgstr "{components} · {axis}, {from} to {to}"
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
+msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
 #: src/features/drafts/utils.ts
 msgid "{count, plural, one {# {one}} other {# {other}}}"
@@ -294,14 +304,6 @@ msgstr "{count, plural, one {Your # change to {name} is lost.} other {Your # cha
 msgid "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
 msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
 
-#: src/features/drafts/draft-change-list.tsx
-msgid "{count} fields: {listed}"
-msgstr "{count} fields: {listed}"
-
-#: src/features/drafts/draft-change-list.tsx
-msgid "{count} fields: {listed}…"
-msgstr "{count} fields: {listed}…"
-
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
@@ -368,6 +370,8 @@ msgid "{label} is required."
 msgstr "{label} is required."
 
 #: src/features/components/bool-editor.tsx
+#: src/features/components/reference-editor.tsx
+#: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
@@ -489,7 +493,7 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
@@ -534,9 +538,9 @@ msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
 
-#: src/features/networks/overview-header.tsx
-msgid "{to} already had a draft in this browser, so the draft made on {name} was not moved."
-msgstr "{to} already had a draft in this browser, so the draft made on {name} was not moved."
+#: src/features/drafts/move-on-rename.ts
+msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
+msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
 #: src/features/components/components-page.tsx
 msgid "{to} is already in use, so the rename of {from} was not kept."
@@ -599,6 +603,10 @@ msgstr "{word}, current version, {date}"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
+
+#: src/features/drafts/draft-header-controls.tsx
+msgid "⌘Z"
+msgstr "⌘Z"
 
 #: src/features/history/version-panel.tsx
 msgid "2 picked"
@@ -701,6 +709,10 @@ msgstr "Add option"
 msgid "Added"
 msgstr "Added"
 
+#: src/features/components/component-grid.tsx
+msgid "Added in your draft"
+msgstr "Added in your draft"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
 msgstr "Advanced"
@@ -760,6 +772,10 @@ msgstr "and {0} more"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
+
+#: src/features/drafts/store.ts
+msgid "Another tab changed the draft, so Undo was not applied."
+msgstr "Another tab changed the draft, so Undo was not applied."
 
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
@@ -1290,6 +1306,10 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
+#: src/features/drafts/draft-header-controls.tsx
+msgid "Ctrl+Z"
+msgstr "Ctrl+Z"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -1341,8 +1361,8 @@ msgid "Default"
 msgstr "Default"
 
 #: src/features/components/value-editor.tsx
-msgid "default {shownDefault}"
-msgstr "default {shownDefault}"
+msgid "default {shown}"
+msgstr "default {shown}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -1538,6 +1558,10 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/component-grid.tsx
+msgid "Edited in your draft"
+msgstr "Edited in your draft"
+
 #: src/features/components/use-group-labels.ts
 msgid "Electrical"
 msgstr "Electrical"
@@ -1546,8 +1570,7 @@ msgstr "Electrical"
 msgid "Emissions"
 msgstr "Emissions"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/use-shown-value.ts
+#: src/features/drafts/utils.ts
 msgid "empty"
 msgstr "empty"
 
@@ -1686,7 +1709,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
 
@@ -1951,9 +1974,9 @@ msgstr "Invalid"
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 
-#: src/features/networks/overview-header.tsx
-msgid "It stays in this browser under the old name, {name}."
-msgstr "It stays in this browser under the old name, {name}."
+#: src/features/drafts/move-on-rename.ts
+msgid "It stays in this browser under the old name, {from}."
+msgstr "It stays in this browser under the old name, {from}."
 
 #: src/features/components/components-page.tsx
 msgid "It was renamed again while the components that name it were read."
@@ -2789,10 +2812,13 @@ msgstr "Required"
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
-#: src/features/components/bool-editor.tsx
-#: src/features/components/reference-editor.tsx
+#: src/features/components/utils.ts
 msgid "Reset to default"
 msgstr "Reset to default"
+
+#: src/features/components/utils.ts
+msgid "Reset to default ({shown})"
+msgstr "Reset to default ({shown})"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
@@ -2828,8 +2854,8 @@ msgid "Retry"
 msgstr "Retry"
 
 #: src/features/components/component-grid.tsx
-msgid "Revert {label}"
-msgstr "Revert {label}"
+msgid "Revert {label} of {component}"
+msgstr "Revert {label} of {component}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -3365,7 +3391,7 @@ msgstr "Theme"
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
-#: src/features/networks/overview-header.tsx
+#: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft to {to}."
 msgstr "This browser would not move your draft to {to}."
 
@@ -3497,7 +3523,7 @@ msgstr "Transformers"
 msgid "true"
 msgstr "true"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
 
