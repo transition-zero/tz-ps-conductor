@@ -15,6 +15,7 @@ import {
 	type DraftEntry,
 	deletedBy,
 	type EntryKey,
+	findEntry,
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@/features/drafts/series-draft";
 import { readAttributeSeries } from "@/features/drafts/series-read";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -44,9 +46,12 @@ function counted(
 	count: number,
 ) {
 	const componentType = typeNames.get(type);
-	return count === 1 && componentType !== undefined
-		? `1 ${singular(componentType)}`
-		: `${count} ${type.replaceAll("_", " ")}`;
+	const one = (
+		typeSingularLabel(type) ??
+		(componentType === undefined ? typeLabel(type) : singular(componentType))
+	).toLowerCase();
+	const other = typeLabel(type).toLowerCase();
+	return plural(count, { one: `# ${one}`, other: `# ${other}` });
 }
 
 function seriesTitle(
@@ -103,6 +108,24 @@ export interface BatchRefusal {
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
+	// Whether the batch sent the cell. The server can refuse one it did not, such as a
+	// reference to a missing component.
+	sent: boolean;
+}
+
+function sentCell(
+	draft: Draft,
+	key: EntryKey,
+	field: string | undefined,
+): boolean {
+	const entry = findEntry(draft, key);
+	return (
+		entry !== undefined &&
+		(entry.op !== "update" ||
+			field === undefined ||
+			field === "name" ||
+			field in entry.patch)
+	);
 }
 
 export interface MappedBatchProblem {
@@ -120,7 +143,7 @@ function byTypeAndName(
 	location: string,
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
-): Omit<BatchRefusal, "message"> | undefined {
+): Pick<BatchRefusal, "entry" | "field"> | undefined {
 	const first = location.indexOf(".");
 	const last = location.lastIndexOf(".");
 	const type = tokens.get(location.slice(0, first));
@@ -136,12 +159,14 @@ function byTypeAndName(
 }
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
-// maps each `component_type` to its url token.
+// maps each `component_type` to its url token. `series` is the series sent, keyed by
+// the draft's keys.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
+	series?: SeriesPatch,
 ): MappedBatchProblem {
 	const mapped: MappedBatchProblem = { refusals: [] };
 	const detail = problem.detail ?? "";
@@ -163,7 +188,15 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
-		mapped.refusals.push({ ...found, message });
+		mapped.refusals.push({
+			...found,
+			message,
+			sent:
+				sentCell(draft, found.entry, found.field) ||
+				(found.field !== undefined &&
+					series?.[found.entry.type]?.[found.field]?.[found.entry.name] !==
+						undefined),
+		});
 	}
 	return mapped;
 }

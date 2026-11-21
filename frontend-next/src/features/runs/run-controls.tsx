@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -25,10 +26,6 @@ import {
 	PlayIcon,
 	SaveIcon,
 } from "@/ui/icons";
-
-const ON_MAC =
-	typeof navigator !== "undefined" &&
-	/Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function RunControls({
 	project,
