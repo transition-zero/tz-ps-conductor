@@ -21,7 +21,9 @@ import {
 	type SeriesChanges,
 	type SeriesDraft,
 	type SeriesValues,
+	seriesAt,
 } from "@/features/drafts/series-draft";
+import { own } from "@/lib/own";
 
 // One network's draft: the component entries, and the series edits keyed by each
 // component's entry key, so a series follows its component through a rename. The
@@ -320,7 +322,7 @@ function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
 		for (const [type, attributes] of Object.entries(byType)) {
 			for (const key of Object.values(attributes).flatMap(Object.keys)) {
 				const to = savedName(sent, { type, name: key });
-				const was = series.baseNames?.[type]?.[key] ?? key;
+				const was = own(own(series.baseNames, type), key) ?? key;
 				if (to !== undefined && to !== was) {
 					names[type] = { ...names[type], [to]: was };
 				}
@@ -376,25 +378,21 @@ export function withoutSaved(
 	const entries = current.entries.filter(
 		(entry) => !sentEntries.has(JSON.stringify(entry)),
 	);
+	const kept = new Set(entries);
 	const sentUpdates: Draft = {
 		baseVersion: current.baseVersion,
 		entries: current.entries.filter(
-			(entry) => entry.op === "update" && !entries.includes(entry),
+			(entry) => entry.op === "update" && !kept.has(entry),
 		),
 	};
 	const series = seriesPart(current);
 	const keptCells: [SeriesAddress, SeriesCells][] = [];
 	const keptValues: [SeriesAddress, Float64Array][] = [];
 	for (const item of changedSeries(series)) {
-		const at = (byType: ByComponent<unknown> | undefined) =>
-			byType?.[item.type]?.[item.attribute]?.[item.component];
-		const keepsValues = !sameArray(
-			item.values,
-			at(saved.values) as Float64Array | undefined,
-		);
+		const keepsValues = !sameArray(item.values, seriesAt(saved.values, item));
 		const cells = keepsValues
 			? item.cells
-			: unsentCells(item.cells, at(saved.series) as SeriesCells | undefined);
+			: unsentCells(item.cells, seriesAt(saved.series, item));
 		if (Object.keys(cells).length > 0) {
 			keptCells.push([item, cells]);
 		}

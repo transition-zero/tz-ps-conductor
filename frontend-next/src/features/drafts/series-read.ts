@@ -1,5 +1,6 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { getNetworkSeries } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { own } from "@/lib/own";
 
 export interface AttributeAddress {
 	project: string;
@@ -75,7 +76,7 @@ export async function readAttributeSeries(
 		return {
 			version_id: answer.version_id,
 			timesteps: answer.timesteps,
-			series: { ...answer.series[type]?.[attribute] },
+			series: { ...own(own(answer.series, type), attribute) },
 		};
 	};
 	const readPart = async (
@@ -88,7 +89,7 @@ export async function readAttributeSeries(
 		}
 		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
 		const timesteps = [...first.timesteps];
-		const values = [...(first.series[only] ?? [])];
+		const values = [...(own(first.series, only) ?? [])];
 		let last = first;
 		while (last.timesteps.length === PART_VALUES) {
 			last = await read(names, first.version_id, {
@@ -96,7 +97,7 @@ export async function readAttributeSeries(
 				limit: PART_VALUES,
 			});
 			append(timesteps, last.timesteps);
-			append(values, last.series[only] ?? []);
+			append(values, own(last.series, only) ?? []);
 		}
 		return {
 			version_id: first.version_id,
@@ -106,9 +107,17 @@ export async function readAttributeSeries(
 	};
 	const [firstPart = [], ...rest] = seriesParts(named, steps);
 	const first = await readPart(firstPart);
-	const series = first.series;
+	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
+	const joined = Object.entries(first.series);
 	for (const names of rest) {
-		Object.assign(series, (await readPart(names, first.version_id)).series);
+		append(
+			joined,
+			Object.entries((await readPart(names, first.version_id)).series),
+		);
 	}
-	return { version_id: first.version_id, timesteps: first.timesteps, series };
+	return {
+		version_id: first.version_id,
+		timesteps: first.timesteps,
+		series: Object.fromEntries(joined),
+	};
 }

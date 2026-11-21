@@ -45,12 +45,13 @@ import {
 	revertField,
 } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
+import { seriesAt } from "@/features/drafts/series-draft";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import type { BatchRefusal } from "@/features/drafts/utils";
+import { type BatchRefusal, sentCell } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	networkOverviewQueryOptions,
@@ -83,28 +84,21 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 
-// Whether the draft still holds what was refused: an edit taken back by Undo, or a
-// field set back, leaves nothing to mark. A cell the save did not send stays marked
-// until it is edited.
+// Whether the draft part that sent what was refused still holds it: an edit taken back
+// by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
+// stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry: { type, name }, field, sent }: BatchRefusal,
+	{ entry, field, part }: BatchRefusal,
 ): boolean {
-	if (!sent) return true;
-	const series =
-		field !== undefined &&
-		(record?.series[type]?.[field]?.[name] !== undefined ||
-			record?.values?.[type]?.[field]?.[name] !== undefined);
-	const entry = record?.entries.find(
-		(each) => each.type === type && each.name === name,
-	);
-	if (entry === undefined) return series;
+	if (part === undefined) return true;
+	if (record === undefined) return false;
+	if (part === "components") return sentCell(record, entry, field);
+	if (field === undefined) return false;
+	const at = { type: entry.type, attribute: field, component: entry.name };
 	return (
-		series ||
-		entry.op !== "update" ||
-		field === undefined ||
-		field === "name" ||
-		field in entry.patch
+		seriesAt(record.series, at) !== undefined ||
+		seriesAt(record.values, at) !== undefined
 	);
 }
 

@@ -53,3 +53,45 @@ test("a series longer than a part is read in windows and joined", {
 	expect(read.series["Z2 wind"]).toHaveLength(STEPS);
 	expect(read.series["Z2 wind"]?.at(-1)).toBe(0.5);
 });
+
+test("a component named __proto__ in a later part is kept as its own key", async () => {
+	// Arrange
+	const names = [
+		...Array.from({ length: 500 }, (_, index) => `G${index}`),
+		"__proto__",
+	];
+	let parts = 0;
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			parts += 1;
+			const asked = new URL(request.url).searchParams.getAll("component");
+			return {
+				version_id: "v7",
+				timesteps: ["0"],
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(asked.map((each) => [each, [0.5]])),
+					},
+				},
+			};
+		}),
+	);
+
+	// Act
+	const read = await readAttributeSeries(
+		{
+			project: "gb",
+			network: "zonal",
+			type: "generators",
+			attribute: "p_max_pu",
+			components: names,
+		},
+		1,
+	);
+
+	// Assert
+	expect(parts).toBeGreaterThan(1);
+	expect(Object.hasOwn(read.series, "__proto__")).toBe(true);
+	expect(Object.getPrototypeOf(read.series)).toBe(Object.prototype);
+	expect(Object.keys(read.series)).toHaveLength(names.length);
+});

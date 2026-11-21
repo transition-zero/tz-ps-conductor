@@ -2,6 +2,7 @@ import type {
 	ExtendedFloat,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { own } from "@/lib/own";
 
 // url token -> attribute -> component -> timestep index -> the text typed into it.
 export type SeriesCells = Record<string, string>;
@@ -77,6 +78,15 @@ export type SeriesAddress = Pick<
 	ChangedSeries,
 	"type" | "attribute" | "component"
 >;
+
+export function seriesAt<T>(
+	byType:
+		| Readonly<Record<string, Record<string, Record<string, T>>>>
+		| undefined,
+	{ type, attribute, component }: SeriesAddress,
+): T | undefined {
+	return own(own(own(byType, type), attribute), component);
+}
 
 // Built once, by `fromEntries`: a spread per item is quadratic, and an assignment to a
 // component named `__proto__` sets the prototype instead.

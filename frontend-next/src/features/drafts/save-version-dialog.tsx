@@ -285,6 +285,15 @@ function SaveVersionDialogBody({
 		};
 		const stale = () =>
 			fail([t`The network version changed. Your draft is kept.`]);
+		const movedOn = async () => {
+			const latest = await queryClient
+				.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				})
+				.catch(() => undefined);
+			return latest !== undefined && latest.version_id !== record.baseVersion;
+		};
 		if (!restsOn(record, record.baseVersion)) return stale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -301,16 +310,7 @@ function SaveVersionDialogBody({
 				);
 			} catch (error) {
 				// A read at a base version that is gone fails as not found.
-				if (isApiNotFound(error)) {
-					const latest = await queryClient
-						.fetchQuery({
-							...getGetNetworkQueryOptions(project, name),
-							staleTime: 0,
-						})
-						.catch(() => undefined);
-					if (latest !== undefined && latest.version_id !== record.baseVersion)
-						return stale();
-				}
+				if (isApiNotFound(error) && (await movedOn())) return stale();
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
 				]);
@@ -330,13 +330,13 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		};
+		const write: Write | undefined =
+			batch.operations.length > 0
+				? { route: "batch", batch, series: patch }
+				: patch === undefined
+					? undefined
+					: { route: "series", batch, series: patch };
 		try {
-			const write: Write | undefined =
-				batch.operations.length > 0
-					? { route: "batch", batch, series: patch }
-					: patch === undefined
-						? undefined
-						: { route: "series", batch, series: patch };
 			if (write === undefined) return await nothingChanged();
 			const written = await send(write, record.baseVersion);
 			// The current version back means the save changed nothing.
@@ -395,6 +395,14 @@ function SaveVersionDialogBody({
 			return written.version_id;
 		} catch (error) {
 			if (isStale(error)) return stale();
+			// The series route can refuse a series for a component that a newer version no
+			// longer holds, rather than answer the If-Match as stale.
+			if (
+				write?.route === "series" &&
+				problemOf(error)?.type === "/problems/invalid-uploaded-series" &&
+				(await movedOn())
+			)
+				return stale();
 			await refuse(error, sources, sent, sentSeries, { draft, series });
 			return undefined;
 		} finally {

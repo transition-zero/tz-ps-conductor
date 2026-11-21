@@ -27,6 +27,7 @@ import {
 	fallbackOf,
 	type SeriesAddress,
 	type SeriesDraft,
+	seriesAt,
 } from "@/features/drafts/series-draft";
 import { readAttributeSeries } from "@/features/drafts/series-read";
 import {
@@ -34,6 +35,7 @@ import {
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
+import { own } from "@/lib/own";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -111,12 +113,12 @@ export interface BatchRefusal {
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
-	// Whether the batch sent the cell. The server can refuse one it did not, such as a
-	// reference to a missing component.
-	sent: boolean;
+	// The draft part that sent the cell; undefined for one the save did not send, which
+	// the server can refuse too, such as a reference to a missing component.
+	part: "components" | "series" | undefined;
 }
 
-function sentCell(
+export function sentCell(
 	draft: Draft,
 	key: EntryKey,
 	field: string | undefined,
@@ -127,7 +129,7 @@ function sentCell(
 		(entry.op !== "update" ||
 			field === undefined ||
 			field === "name" ||
-			field in entry.patch)
+			Object.hasOwn(entry.patch, field))
 	);
 }
 
@@ -139,6 +141,8 @@ export interface MappedBatchProblem {
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
 const BODY_OPERATION = /^body\.operations\.(\d+)/;
+// As the JSON batch, the multipart batch and the series route each name the title.
+const TITLE = new Set(["body.title", "body.batch.title", "query.title"]);
 
 // A location by type and name uses the type's singular name and the component's name
 // after the batch, which may itself hold dots: `Bus.ES3.north.carrier`.
@@ -177,7 +181,7 @@ export function mapBatchProblem(
 		? problem.errors
 		: [{ location: detail, message: detail }];
 	for (const { location, message } of errors) {
-		if (location === "body.title") {
+		if (TITLE.has(location)) {
 			mapped.title ??= message;
 			continue;
 		}
@@ -191,14 +195,23 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
+		// A series is located only by type and name, never by operation.
+		const bySeries =
+			match === null &&
+			found.field !== undefined &&
+			seriesAt(series, {
+				type: found.entry.type,
+				attribute: found.field,
+				component: found.entry.name,
+			}) !== undefined;
 		mapped.refusals.push({
 			...found,
 			message,
-			sent:
-				sentCell(draft, found.entry, found.field) ||
-				(found.field !== undefined &&
-					series?.[found.entry.type]?.[found.field]?.[found.entry.name] !==
-						undefined),
+			part: bySeries
+				? "series"
+				: sentCell(draft, found.entry, found.field)
+					? "components"
+					: undefined,
 		});
 	}
 	return mapped;
@@ -282,7 +295,7 @@ export async function draftPatch(
 					problems.push(t`${component} is no longer in ${name}.`);
 					continue;
 				}
-				const before = held?.series[component];
+				const before = own(held?.series, component);
 				const values = editedSeries(
 					whole === undefined ? before : Array.from(whole, extendedFloat),
 					held?.timesteps.length ?? timesteps.length,
