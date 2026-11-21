@@ -14,11 +14,19 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftLife,
+	draftsSettled,
+	forgetLoadedDrafts,
+	updateDraft,
+} from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
+	deleteInIndexedDb,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -70,7 +78,15 @@ let batches: { body: ComponentBatch; ifMatch: string | null }[];
 beforeEach(() => {
 	current = "v7";
 	batches = [];
-	arrange({ fields: { generators: FIELDS }, rows: { generators: AT_V8 } });
+	serve();
+});
+
+function serve(arrangement: Parameters<typeof arrange>[0] = {}) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: AT_V8 },
+		...arrangement,
+	});
 	server.use(
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({
@@ -106,7 +122,7 @@ beforeEach(() => {
 			});
 		}),
 	);
-});
+}
 
 function storeDraft(entries: unknown[]) {
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1143,4 +1159,223 @@ test("a rename onto a taken name also shows its field clashes, each on a line of
 	expect(row.getByText("Z2 wind is taken in v4")).toBeVisible();
 	expect(row.getByText("carrier: coal → oil · v4 has gas")).toBeVisible();
 	expect(row.getByText("p_nom: 1,600 → 2,000 · v4 has 1,800")).toBeVisible();
+});
+
+async function saveFromMenu(button: string) {
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(save.getByRole("button", { name: button }));
+}
+
+test("Keep the old name also takes back the references the rename moved, so Save points nothing at the new version's component of that name", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "north" }, AT_V8[1]] as ComponentBody[],
+			buses: [
+				{ component_type: "Bus", name: "north" },
+				{ component_type: "Bus", name: "south" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "north",
+			patch: { name: "south" },
+			before: { name: "north" },
+		},
+		update(
+			"Z1 gas",
+			{ bus: "south", p_nom: 2000 },
+			{ bus: "north", p_nom: 1800 },
+		),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "Z1 gas",
+			body: { p_nom: 2000 },
+		},
+	]);
+});
+
+test("a draft another tab discarded after the plan, without a word, is not written back by Apply", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Your draft changed in another tab, so check it again.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Undo has nothing to take back once Re-apply has moved the draft", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	const { queryClient } = await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
+	);
+	const capacity = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.clear(capacity);
+	await userEvent.type(capacity, "950{Enter}");
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
+	await waitFor(() => expect(undo).toBeEnabled());
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(await stored()).toMatchObject({ baseVersion: "v8" });
+});
+
+test("Re-apply keeps the draft's life, so another tab's rename begun on that draft is not refused as one on a replaced draft", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: {},
+		stamp: "their-stamp",
+		life: "their-life",
+	});
+	await open();
+	// The life another tab's rename holds as it begins.
+	const begunOn = draftLife("gb", "zonal");
+	expect(begunOn).toBe("their-life");
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await act(() => draftsSettled());
+	// That tab reads the stored draft as its rename lands.
+	forgetLoadedDrafts();
+	let landsOn: string | undefined;
+
+	// Act
+	await act(() =>
+		updateDraft("gb", "zonal", "v8", (draft, life) => {
+			landsOn = life;
+			return draft;
+		}),
+	);
+
+	// Assert
+	expect(landsOn).toBe(begunOn);
+});
+
+test("after Re-apply the grid shows the rows of the version it landed on, so a component that version removed cannot be edited", async () => {
+	// Arrange
+	const atV7 = [
+		...AT_V8,
+		{ component_type: "Generator", name: "Z3 coal", carrier: "coal" },
+	] as ComponentBody[];
+	server.use(
+		getListComponentsMockHandler(({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			const items = version === "v7" ? atV7 : AT_V8;
+			return {
+				version_id: version,
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	storeDraft([RAISE_Z1]);
+	const { queryClient } = await open();
+	expect(screen.getByTestId(gridTestId.cell("Z3 coal", "name"))).toBeVisible();
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	expect(screen.getByTestId(gridTestId.cell("Z3 coal", "name"))).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z3 coal", "name"))).toBeNull(),
+	);
+});
+
+test("a stale draft's chip names the version it was drafted on in its tooltip too", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft(
+		Array.from({ length: 1234 }, (_, index) =>
+			update(`g${index}`, { p_nom: 2 }, { p_nom: 1 }),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Version 3, stale draft, open versions",
+		}),
+	).toHaveAttribute("title", "1,234 changes on v3");
 });

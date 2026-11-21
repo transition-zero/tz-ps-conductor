@@ -32,7 +32,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftLife,
+	draftsSettled,
+} from "@/features/drafts/store";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -318,6 +323,7 @@ test("a new network under a renamed one's old name does not show the renamed one
 	await screen.findByRole("button", { name: "Cancel solve" });
 	await renameTo("zonal-2030");
 	await screen.findByRole("heading", { level: 1, name: "zonal-2030" });
+	await screen.findByText("Network renamed");
 	renamed = true;
 	current = { ...current, name: "zonal", version_id: "v1" };
 
@@ -1543,4 +1549,49 @@ test("a draft another tab discarded before the rename moves nothing to the new n
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toBeUndefined();
 	expect(screen.queryByRole("button", { name: /draft with/ })).toBeNull();
+});
+
+test("a first draft another tab stored after this tab read none moves with the rename", async () => {
+	// Arrange
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: /^Version/ });
+	await act(() => draftsSettled());
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
+	).toBeUndefined();
+});
+
+test("a moved draft keeps its life under the new name, so a rename begun on it in another tab still lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		...DRAFT,
+		stamp: "their-stamp",
+		life: "their-life",
+	});
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: /draft with 1 change/ });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(draftLife("gb", "zonal-2030")).toBe("their-life");
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toMatchObject({ life: "their-life" });
 });

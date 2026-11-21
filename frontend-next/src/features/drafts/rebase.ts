@@ -2,8 +2,12 @@ import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	currentName,
 	type DeleteEntry,
+	type Draft,
 	type DraftEntry,
 	type EntryKey,
+	findEntry,
+	type RenameScope,
+	revertName,
 	sameValue,
 	type UpdateEntry,
 } from "@/features/drafts/draft";
@@ -44,6 +48,8 @@ export interface RebaseItem {
 	conflicts: FieldConflict[];
 	gone?: boolean;
 	taken?: { name: string };
+	// For a rename that can keep its old name: what taking it back must rewrite.
+	scope?: RenameScope;
 }
 
 export interface Rebase {
@@ -173,15 +179,18 @@ export function unresolved(rebase: Rebase, choices: Choices): number {
 	).length;
 }
 
-function onTarget(item: RebaseItem, choice: Choice | undefined) {
-	const { entry } = item;
-	if (entry.op !== "update") {
+function onTarget(
+	item: RebaseItem,
+	entry: DraftEntry | undefined,
+	choice: Choice | undefined,
+) {
+	if (entry?.op !== "update") {
 		return entry;
 	}
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
 	for (const conflict of item.conflicts) {
-		before[conflict.field] = conflict.theirs;
+		if (conflict.field in patch) before[conflict.field] = conflict.theirs;
 	}
 	if (choice === "keep-name") {
 		delete patch.name;
@@ -200,12 +209,26 @@ export function applyRebase(
 	rebase: Rebase,
 	choices: Choices,
 ): DraftRecord | undefined {
+	// A kept name takes back the references the rename moved onto the new name, which
+	// the target gives to another component.
+	let named: Draft = {
+		baseVersion: rebase.target,
+		entries: rebase.items.map((item) => item.entry),
+	};
+	for (const item of rebase.items) {
+		if (
+			item.scope !== undefined &&
+			canKeepName(item) &&
+			choices.get(entryId(item.entry)) === "keep-name"
+		)
+			named = revertName(named, item.entry, item.scope);
+	}
 	const entries = rebase.items.flatMap((item) => {
 		const choice = choices.get(entryId(item.entry));
 		if (leftOut(item, choice)) {
 			return [];
 		}
-		const entry = onTarget(item, choice);
+		const entry = onTarget(item, findEntry(named, item.entry), choice);
 		return entry === undefined ? [] : [entry];
 	});
 	const series: SeriesDraft = {
