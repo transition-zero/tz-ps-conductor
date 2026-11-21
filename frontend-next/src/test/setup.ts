@@ -7,6 +7,7 @@ import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
 import {
 	clearIndexedDb,
 	installIndexedDb,
+	releaseIndexedDbReads,
 	releaseIndexedDbWrites,
 } from "@/test/indexed-db";
 import { server } from "@/test/server";
@@ -66,6 +67,7 @@ afterEach(async () => {
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();
+	releaseIndexedDbReads();
 	releaseIndexedDbWrites();
 	await draftsSettled();
 	clearIndexedDb();

@@ -41,6 +41,14 @@ const writes = new Map<string, number>();
 const stamps = new Map<string, string>();
 // Drafts whose stored record holds another tab's write that this tab has not shown.
 const behind = new Set<string>();
+// Drafts resting on a stored record with no stamp, which `frontend/`'s migration writes.
+const bare = new Set<string>();
+// While this tab holds edits the browser refused, a Discard over another tab's write
+// keeps them and asks again; a Discard confirmed at the revision it left drops them.
+const asked = new Map<string, number>();
+// The draft a refused write left after applying its change to the stored record, for a
+// write queued behind it to apply its own change to instead.
+const rebases = new Map<string, DraftRecord | undefined>();
 const revisions = new Map<string, number>();
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -60,7 +68,10 @@ const unsettled = new Set<Promise<unknown>>();
 let queue: Promise<unknown> = Promise.resolve();
 
 function database(): Promise<IDBDatabase> {
-	opened ??= new Promise<IDBDatabase>((resolve, reject) => {
+	if (opened !== undefined) {
+		return opened;
+	}
+	const attempt = new Promise<IDBDatabase>((resolve, reject) => {
 		const request = indexedDB.open(DATABASE, VERSION);
 		request.onupgradeneeded = () => {
 			for (const store of STORES) {
@@ -96,7 +107,11 @@ function database(): Promise<IDBDatabase> {
 		};
 		request.onerror = () => reject(request.error);
 	});
-	return opened;
+	opened = attempt;
+	attempt.catch(() => {
+		if (opened === attempt) opened = undefined;
+	});
+	return attempt;
 }
 
 function run<T>(
@@ -184,7 +199,7 @@ function load(key: string): Promise<void> {
 		}
 		loading.delete(key);
 		if (!loaded.has(key)) {
-			setStamp(key, stampOf(record));
+			rest(key, record);
 			loaded.set(key, { record });
 			bump(key);
 			notify();
@@ -216,11 +231,17 @@ function stampOf(value: unknown): string | undefined {
 		: undefined;
 }
 
-function setStamp(key: string, stamp: string | undefined) {
+function rest(key: string, record: unknown) {
+	const stamp = stampOf(record);
 	if (stamp === undefined) {
 		stamps.delete(key);
 	} else {
 		stamps.set(key, stamp);
+	}
+	if (record !== undefined && stamp === undefined) {
+		bare.add(key);
+	} else {
+		bare.delete(key);
 	}
 }
 
@@ -253,6 +274,7 @@ function store(
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
 	let written = record;
+	let rebased = false;
 	let found: { record: unknown } | undefined;
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
 		const refuse = (stored: unknown) => {
@@ -275,19 +297,22 @@ function store(
 			const read = store.get(key);
 			read.onsuccess = () => {
 				const theirs = stampOf(read.result);
-				// `frontend/`'s migration stores a record with no stamp.
 				const moved =
 					behind.has(key) ||
 					theirs !== stamps.get(key) ||
 					(theirs === undefined &&
-						read.result !== undefined &&
-						held === undefined);
+						(read.result !== undefined) !== bare.has(key));
 				if (onlyOverOwn && moved) {
 					refuse(read.result);
 					return;
 				}
-				if (!unstored.has(key) && moved) {
+				if (rebases.has(key)) {
+					rebased = true;
+					written = next(rebases.get(key));
+					rebases.delete(key);
+				} else if (!unstored.has(key) && moved) {
 					behind.add(key);
+					rebased = true;
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
 				}
 				put();
@@ -314,30 +339,46 @@ function store(
 		(): WriteOutcome => {
 			if (found !== undefined) {
 				if (writes.get(key) === count) {
-					if (unstored.has(key)) {
-						// Edits the browser refused live only here; the stored record stays
-						// the other tab's.
-						loaded.set(key, { record: held });
+					// Edits the browser refused live only here; the stored record stays
+					// the other tab's until a Discard confirmed a second time drops them.
+					const keep =
+						unstored.has(key) &&
+						(revision === undefined || asked.get(key) !== revision);
+					if (keep) {
+						loaded.set(key, {
+							record: rebases.has(key) ? rebases.get(key) : held,
+						});
 					} else {
 						behind.delete(key);
 						unstored.delete(key);
-						setStamp(key, stampOf(found.record));
+						rest(key, found.record);
 						loaded.set(key, {
 							record: isDraftRecord(found.record) ? found.record : undefined,
 						});
 					}
+					rebases.delete(key);
 					bump(key);
+					if (keep && revision !== undefined) {
+						asked.set(key, revisions.get(key) ?? 0);
+					} else {
+						asked.delete(key);
+					}
 					notify();
 				}
 				return "changed";
 			}
 			unstored.delete(key);
-			setStamp(key, written === undefined ? undefined : stamp);
-			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
-				behind.delete(key);
-				loaded.set(key, { record: written });
-				bump(key);
-				notify();
+			rest(key, written === undefined ? undefined : { stamp });
+			if (behind.has(key) || shownWhenStored) {
+				if (writes.get(key) === count) {
+					behind.delete(key);
+					loaded.set(key, { record: written });
+					bump(key);
+					notify();
+				} else {
+					// A later write began from the draft as shown before this one.
+					behind.add(key);
+				}
 			}
 			listen().postMessage(key);
 			return "stored";
@@ -347,6 +388,21 @@ function store(
 			// reports the failure, and the generic warning would say the opposite.
 			if (shownWhenStored) return "refused";
 			unstored.add(key);
+			// A write whose read failed never applied its change to the draft a refused
+			// write left. An Undo there would have been refused, so it applies nothing.
+			if (!rebased && !onlyOverOwn && rebases.has(key)) {
+				rebased = true;
+				written = next(rebases.get(key));
+				rebases.delete(key);
+			}
+			if (rebased && writes.get(key) === count) {
+				behind.delete(key);
+				loaded.set(key, { record: written });
+				bump(key);
+				notify();
+			} else if (rebased) {
+				rebases.set(key, written);
+			}
 			warnUnstored();
 			return "refused";
 		},
@@ -400,19 +456,29 @@ function onMessage(event: MessageEvent) {
 		return;
 	}
 	const before = writes.get(key);
-	void run<unknown>(DRAFT_STORE, "readonly", (store) => store.get(key))
-		.catch(() => undefined)
-		.then((value) => {
+	void run<unknown>(DRAFT_STORE, "readonly", (store) => store.get(key)).then(
+		(value) => {
 			// A write pending when the message came may have been refused since.
 			if (writes.get(key) !== before || unstored.has(key)) {
 				return;
 			}
+			// A later notification can find the write an earlier one already showed.
+			const stamp = stampOf(value);
+			if (
+				stamp !== undefined &&
+				stamp === stamps.get(key) &&
+				!behind.has(key)
+			) {
+				return;
+			}
 			behind.delete(key);
-			setStamp(key, stampOf(value));
+			rest(key, value);
 			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
 			bump(key);
 			notify();
-		});
+		},
+		() => undefined,
+	);
 }
 
 export function subscribeDrafts(listener: () => void): () => void {
@@ -545,6 +611,9 @@ export function forgetLoadedDrafts(): void {
 	unstored.clear();
 	stamps.clear();
 	behind.clear();
+	bare.clear();
+	asked.clear();
+	rebases.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }
