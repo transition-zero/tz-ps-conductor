@@ -208,19 +208,18 @@ function rekeyed<T>(
 		if (attributes === undefined) {
 			continue;
 		}
-		const next: Record<string, Record<string, T>> = {};
-		for (const [attribute, components] of Object.entries(attributes)) {
-			const moved: Record<string, T> = {};
-			for (const [key, value] of Object.entries(components)) {
-				const to = names.has(key) ? names.get(key) : key;
-				if (to !== undefined) {
-					moved[to] = value;
-				}
-			}
-			if (Object.keys(moved).length > 0) {
-				next[attribute] = moved;
-			}
-		}
+		// Built by `fromEntries`: assigning a component named `__proto__` sets the prototype.
+		const next = Object.fromEntries(
+			Object.entries(attributes).flatMap(([attribute, components]) => {
+				const moved = Object.entries(components).flatMap(([key, value]) => {
+					const to = names.has(key) ? names.get(key) : key;
+					return to === undefined ? [] : [[to, value] as const];
+				});
+				return moved.length === 0
+					? []
+					: [[attribute, Object.fromEntries(moved)] as const];
+			}),
+		);
 		result = { ...result, [type]: next };
 		if (Object.keys(next).length === 0) {
 			delete result[type];
