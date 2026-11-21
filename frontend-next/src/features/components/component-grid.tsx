@@ -1,4 +1,5 @@
 import type { I18n } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
@@ -49,7 +50,7 @@ export interface ComponentGridProps {
 	quickFilter: string;
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number) => void;
+	onShownChange: (count: number, filtered: boolean) => void;
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	ref?: Ref<DataGridHandle>;
@@ -75,12 +76,13 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-function hasNoValue(value: unknown) {
+// A number field's "NaN" is the framework's word for no value; a text field's is text.
+function hasNoValue(field: FieldDescription, value: unknown) {
 	return (
 		value === null ||
 		value === undefined ||
-		value === "NaN" ||
-		(typeof value === "number" && Number.isNaN(value))
+		(isNumeric(field) &&
+			(value === "NaN" || (typeof value === "number" && Number.isNaN(value))))
 	);
 }
 
@@ -96,7 +98,7 @@ function shownOf(
 	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(value)) return { kind: "none" };
+	if (hasNoValue(field, value)) return { kind: "none" };
 	const text =
 		typeof value === "number"
 			? shownNumber(i18n, value)
@@ -137,8 +139,16 @@ function exportValue(
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
-	const header = (field.name.length + (field.unit?.length ?? 0)) * 7 + 64;
-	return Math.max(header, Object.hasOwn(series, field.name) ? 190 : 136);
+	return Math.max(
+		headerWidth(field),
+		Object.hasOwn(series, field.name) ? 190 : 136,
+	);
+}
+
+// The header's name, unit, padding and filter button: fitting a column to its content
+// measures the cells, as the header renders after it.
+function headerWidth(field: FieldDescription): number {
+	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
 function DraftMark() {
@@ -258,14 +268,10 @@ export function ComponentGrid({
 		const words: Words = {
 			yes: t`True`,
 			no: t`False`,
-			series: (steps) => {
-				const count = i18n.number(steps);
-				return t`Series · ${count} steps`;
-			},
-			curve: (points) => {
-				const count = i18n.number(points);
-				return t`Curve · ${count} points`;
-			},
+			series: (steps) =>
+				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			curve: (points) =>
+				plural(points, { one: "Curve · # point", other: "Curve · # points" }),
 		};
 		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
@@ -315,13 +321,13 @@ export function ComponentGrid({
 					const changed = data.changed.includes(field.name);
 					const value =
 						cell.kind === "none" ? (
-							<span className="text-muted-foreground">—</span>
+							<span className="text-foreground-faint">—</span>
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
 									cell.kind === "series" && "text-foreground-secondary",
-									cell.kind === "default" && "text-muted-foreground italic",
+									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>
 								{cell.text}
@@ -349,6 +355,7 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series),
+				minWidth: headerWidth(field),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: canEdit,
@@ -395,6 +402,7 @@ export function ComponentGrid({
 				groupId: "identity",
 				headerName: t`Identity`,
 				band: GREY_BAND,
+				muted: true,
 				children: [
 					{
 						colId: "name",
@@ -431,6 +439,7 @@ export function ComponentGrid({
 						pinned: "left",
 						filter: "text",
 						initialWidth: 170,
+						minWidth: 160,
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) => row.status !== "deleted",
@@ -457,6 +466,7 @@ export function ComponentGrid({
 				ref={ref}
 				aria-label={label}
 				look="sheet"
+				fitContent
 				framed={false}
 				columns={columns}
 				rows={shownRows}

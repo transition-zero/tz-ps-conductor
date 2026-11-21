@@ -200,7 +200,10 @@ export function arrange({
 				}),
 			};
 		}),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v7", series }),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? "v7",
+			series,
+		})),
 		getGetNetworkSnapshotWeightingsMockHandler({
 			version_id: "v7",
 			weightings: {},

@@ -1,10 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
-import { discardDraft } from "@/features/drafts/store";
+import { seriesPart } from "@/features/drafts/record";
+import { changedSeries } from "@/features/drafts/series-draft";
+import {
+	discardDraft,
+	draftRevision,
+	subscribeDrafts,
+	type WriteOutcome,
+} from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { typeLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -59,11 +67,21 @@ function DiscardDraftDialogBody({
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
-	const entries = useDraftRecord(project, name)?.entries ?? [];
-	const changes = plural(entries.length, {
-		one: "# change",
-		other: "# changes",
-	});
+	const [outcome, setOutcome] = useState<WriteOutcome>();
+	const record = useDraftRecord(project, name);
+	const revision = useSyncExternalStore(subscribeDrafts, () =>
+		draftRevision(project, name),
+	);
+	const entries = record?.entries ?? [];
+	const series = changedSeries(seriesPart(record));
+	const count = changeCount(record);
+	useEffect(() => {
+		if (count === 0 && !discarding) onDone();
+	}, [count, discarding, onDone]);
+	const lost = t`${plural(count, {
+		one: `Your # change to ${name} is lost.`,
+		other: `Your # changes to ${name} are lost.`,
+	})}`;
 	const shown = (value: unknown) =>
 		value === null || value === undefined || value === ""
 			? t`empty`
@@ -88,46 +106,65 @@ function DiscardDraftDialogBody({
 	};
 	const discard = async () => {
 		onDiscardingChange(true);
-		const stored = await discardDraft(project, name);
+		const settled = await discardDraft(project, name, revision);
 		onDiscardingChange(false);
+		setOutcome(settled);
+		if (settled !== "stored") return;
 		onDone();
-		if (stored) toast.add({ title: t`Draft discarded`, type: "success" });
+		toast.add({ title: t`Draft discarded`, type: "success" });
 	};
 	return (
 		<>
 			<DialogHeader>
 				<DialogTitle>{t`Discard the draft?`}</DialogTitle>
 				<DialogDescription>
-					{t`Your ${changes} to ${name} are lost. The saved version stays as it is.`}
+					{lost} {t`The saved version stays as it is.`}
 				</DialogDescription>
 			</DialogHeader>
 			<ScrollArea className="max-h-80 min-h-0 rounded-xl border">
-				<ul aria-label={t`Changes to discard`} className="divide-y">
-					{entries.map((entry) => (
-						<li
-							key={`${entry.op}/${entry.type}/${entry.name}`}
-							className="flex items-center gap-3 px-3 py-2"
-						>
-							<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
-								{typeLabel(entry.type)}
-							</span>
-							<span className="min-w-0 flex-1">
-								<span
-									className={cn(
-										"block truncate text-sm text-foreground",
-										entry.op === "delete" && "line-through",
-									)}
-								>
-									{entry.name}
-								</span>
-								<span className="block truncate text-xs text-muted-foreground tabular-nums">
-									{detail(entry)}
-								</span>
-							</span>
-						</li>
-					))}
-				</ul>
+				{entries.length > 0 && (
+					<ul aria-label={t`Changes to discard`} className="divide-y">
+						{entries.map((entry) => (
+							<DiscardDraftDialogRow
+								key={`${entry.op}/${entry.type}/${entry.name}`}
+								type={entry.type}
+								name={entry.name}
+								detail={detail(entry)}
+								removed={entry.op === "delete"}
+							/>
+						))}
+					</ul>
+				)}
+				{series.length > 0 && (
+					<ul
+						aria-label={t`Series to discard`}
+						className={cn("divide-y", entries.length > 0 && "border-t")}
+					>
+						{series.map((each) => (
+							<DiscardDraftDialogRow
+								key={JSON.stringify([
+									each.type,
+									each.attribute,
+									each.component,
+								])}
+								type={each.type}
+								name={each.component}
+								detail={each.attribute}
+							/>
+						))}
+					</ul>
+				)}
 			</ScrollArea>
+			{outcome !== undefined && outcome !== "stored" && (
+				<p
+					role="alert"
+					className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+				>
+					{outcome === "changed"
+						? t`The draft has changed. Check the changes, then discard again.`
+						: t`The draft could not be discarded. It is still in this browser.`}
+				</p>
+			)}
 			<DialogFooter>
 				<Button
 					type="button"
@@ -145,9 +182,42 @@ function DiscardDraftDialogBody({
 					disabled={discarding}
 					onClick={() => void discard()}
 				>
-					{t`Discard changes`}
+					{outcome === "refused" ? t`Try again` : t`Discard changes`}
 				</Button>
 			</DialogFooter>
 		</>
+	);
+}
+
+function DiscardDraftDialogRow({
+	type,
+	name,
+	detail,
+	removed = false,
+}: {
+	type: string;
+	name: string;
+	detail: string;
+	removed?: boolean;
+}) {
+	return (
+		<li className="flex items-center gap-3 px-3 py-2">
+			<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
+				{typeLabel(type)}
+			</span>
+			<span className="min-w-0 flex-1">
+				<span
+					className={cn(
+						"block truncate text-sm text-foreground",
+						removed && "line-through",
+					)}
+				>
+					{name}
+				</span>
+				<span className="block truncate text-xs text-muted-foreground tabular-nums">
+					{detail}
+				</span>
+			</span>
+		</li>
 	);
 }

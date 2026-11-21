@@ -58,7 +58,8 @@ export const noRowsGridTheme = gridTheme.withParams({
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
-.ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }`,
+.ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
+.ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
 });
 
 export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
