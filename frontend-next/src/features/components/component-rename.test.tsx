@@ -4,8 +4,9 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { componentRowsQueryOptions } from "@/features/components/utils";
 import {
@@ -16,7 +17,10 @@ import {
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
+	abortIndexedDbCommits,
 	deleteInIndexedDb,
+	heldIndexedDbRequests,
+	holdIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -119,12 +123,20 @@ async function storedBecomes(expected: object) {
 
 const SHAPE_ROWS = "*/projects/:project/networks/:name/components/shapes";
 
+let openShapeRows = () => {};
+
+// Runs before setup's afterEach, which waits for every rename to settle: a test that
+// fails before it answers the held read would otherwise time out that hook.
+afterEach(() => {
+	openShapeRows();
+	openShapeRows = () => {};
+});
+
 // The saved Shapes at v7 are read only once the returned function runs, which resolves
 // when that read has answered and every rename waiting on it has settled.
 function holdShapeRows() {
-	let open = () => {};
 	const gate = new Promise<void>((resolve) => {
-		open = resolve;
+		openShapeRows = resolve;
 	});
 	server.use(
 		http.get(SHAPE_ROWS, async () => {
@@ -132,7 +144,7 @@ function holdShapeRows() {
 		}),
 	);
 	return async (queryClient: QueryClient) => {
-		open();
+		openShapeRows();
 		await waitFor(
 			() =>
 				expect(
@@ -231,7 +243,36 @@ test("a rename changes the references to it in the draft's other entries", async
 	});
 });
 
-test("a reference back to its saved value leaves the draft", async () => {
+test("a reference a Revert of the name takes back to its saved value leaves the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z1", "Z5"),
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { bus: "Z5" },
+				before: { bus: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z5"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", { name: "Revert Name" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z1"));
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("a reference a rename takes to its saved value, which named another component, stays for a Revert", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -247,12 +288,85 @@ test("a reference back to its saved value leaves the draft", async () => {
 		series: {},
 	});
 	await open();
+	await rename("Z3", "Z9");
+	await storedBecomes({
+		entries: [{ name: "Z1 gas", patch: { bus: "Z9" } }, renamed("Z3", "Z9")],
+	});
 
 	// Act
-	await rename("Z3", "Z9");
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+	);
 
 	// Assert
-	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+	await storedBecomes({
+		entries: [{ name: "Z1 gas", patch: { bus: "Z3" }, before: { bus: "Z9" } }],
+	});
+});
+
+test("a Shape's idx a rename takes to its saved value, under another type, stays for a Revert", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line",
+				patch: { component: "Bus", idx: "Z3" },
+				before: { component: "Line", idx: "L1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await rename("Z3", "L1");
+	await storedBecomes({
+		entries: [
+			{ name: "S-line", patch: { component: "Bus", idx: "L1" } },
+			renamed("Z3", "L1"),
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "S-line", patch: { component: "Bus", idx: "Z3" } }],
+	});
+});
+
+test("a Shape's idx a Revert takes back to its saved value, under another type, stays", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z3", "Z5"),
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line-z3",
+				patch: { component: "Bus", idx: "Z5" },
+				before: { component: "Line", idx: "Z3" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z5"));
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "S-line-z3", patch: { component: "Bus", idx: "Z3" } }],
+	});
 });
 
 test("a rename survives a reload", async () => {
@@ -623,6 +737,79 @@ test("a rename that waits on a read is refused by a Discard", async () => {
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
+async function discardHeld(failing: boolean) {
+	const release = holdIndexedDbWrites();
+	const stop = abortIndexedDbCommits();
+	if (!failing) stop();
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	stop();
+	return release;
+}
+
+test("a rename whose read answers while a Discard is stored applies once the Discard is refused", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const release = await discardHeld(true);
+
+	// Act
+	const answered = answer(queryClient);
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	release();
+	await answered;
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft could not be discarded. It is still in this browser.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [{ name: "S-bus", patch: { idx: "Z9" } }, renamed("Z3", "Z9")],
+	});
+});
+
+test("a rename whose read answers while a Discard is stored is refused once the Discard lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const release = await discardHeld(false);
+
+	// Act
+	const answered = answer(queryClient);
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(
+				componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+			)?.status,
+		).toBe("success"),
+	);
+	release();
+	await answered;
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
 test("a rename that waits on a read is refused by a Discard in another tab", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -967,9 +1154,10 @@ test("a name opens no editor while the framework's types are read", async () => 
 	// Arrange
 	const { queryClient } = await open();
 	server.use(
-		http.get("*/frameworks/:framework/component-types", () =>
-			delay("infinite"),
-		),
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answered");
+		}),
 	);
 	void queryClient.resetQueries({
 		queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),

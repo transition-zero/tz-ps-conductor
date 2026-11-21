@@ -310,10 +310,11 @@ function store(
 	// change leaves its record as it is and nothing is written.
 	let storedStamp: string | undefined = stamp;
 	const heldLife = lives.get(key);
-	// Set at once, even for a write shown only once stored, so a change that lands
-	// before a Discard is stored still sees it.
 	let life = record === undefined ? undefined : (heldLife ?? freshToken());
-	setLife(key, life);
+	// A write shown only once stored, such as a Discard, keeps the life shown with the
+	// draft: a change made meanwhile is checked again on the stored record when it lands
+	// behind it, so a refused Discard does not refuse it too.
+	if (!shownWhenStored) setLife(key, life);
 	let rebased = false;
 	const rebase = () => {
 		const left = rebases.get(key);
@@ -445,10 +446,7 @@ function store(
 		(): WriteOutcome => {
 			// The stored record is as it was, so the draft on screen stays; the caller
 			// reports the failure, and the generic warning would say the opposite.
-			if (shownWhenStored) {
-				if (writes.get(key) === count) setLife(key, heldLife);
-				return "refused";
-			}
+			if (shownWhenStored) return "refused";
 			unstored.add(key);
 			// A write whose read failed never applied its change to the draft a refused
 			// write left. An Undo there would have been refused, so it applies nothing.

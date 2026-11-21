@@ -223,9 +223,14 @@ function rewrite(
 	return rewritten ?? attributes;
 }
 
-function withoutNoOps(entry: UpdateEntry, patch: Attributes): UpdateEntry[] {
+function withoutNoOps(
+	entry: UpdateEntry,
+	patch: Attributes,
+	namesAsSaved: (attribute: string) => boolean,
+): UpdateEntry[] {
 	const kept = Object.entries(patch).filter(
-		([field, value]) => !sameValue(value, entry.before[field]),
+		([field, value]) =>
+			!sameValue(value, entry.before[field]) || !namesAsSaved(field),
 	);
 	if (kept.length === 0) {
 		return [];
@@ -246,6 +251,26 @@ function rewriteReferences(
 	if (from === to) {
 		return draft;
 	}
+	// A reference the rename brings back to its saved value leaves the patch only where
+	// that value named this component: the rename gives back its saved name, and a typed
+	// field's saved type is its type. Otherwise a Revert of the name could not find it.
+	const restoring = to === renamed.name;
+	const namesAsSaved = (entry: UpdateEntry) => (attribute: string) =>
+		restoring &&
+		scope.incoming.every((field) => {
+			if (
+				field.type !== entry.type ||
+				field.typeFromField === null ||
+				!(field.typeFromField in entry.patch) ||
+				!namesTheType(attribute, field)
+			)
+				return true;
+			const savedType = entry.before[field.typeFromField];
+			return (
+				typeof savedType === "string" &&
+				sameTypeName(savedType, scope.componentType)
+			);
+		});
 	return {
 		...draft,
 		entries: draft.entries.flatMap((entry) => {
@@ -269,7 +294,9 @@ function rewriteReferences(
 					...entry.patch,
 				};
 				const patch = rewrite(entry.patch, entry.type, from, to, scope, held);
-				return patch === entry.patch ? [entry] : withoutNoOps(entry, patch);
+				return patch === entry.patch
+					? [entry]
+					: withoutNoOps(entry, patch, namesAsSaved(entry));
 			}
 			return [entry];
 		}),
