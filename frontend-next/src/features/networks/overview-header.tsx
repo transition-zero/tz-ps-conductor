@@ -112,6 +112,14 @@ export function OverviewHeader({
 				type: "warning",
 			});
 		}
+		if (moved === "refused") {
+			const to = renamed.name;
+			toast.add({
+				title: t`This browser would not move your draft to ${to}.`,
+				description: t`It stays in this browser under the old name, ${name}.`,
+				type: "warning",
+			});
+		}
 		const overview = "/projects/$project/networks/$name" as const;
 		await followRename(
 			{ to: overview, params: { project, name } },

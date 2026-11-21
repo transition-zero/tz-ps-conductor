@@ -1,4 +1,3 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -14,6 +13,7 @@ import {
 	type Choices,
 	canKeepName,
 	entryId,
+	leftOut,
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
@@ -25,8 +25,8 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { useShownValue } from "@/features/drafts/use-shown-value";
+import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
-import { changeCount } from "@/features/drafts/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -96,7 +96,6 @@ function ReapplyDraftDialogBody({
 	const [choices, setChoices] = useState<Choices>(new Map());
 	const [attempt, setAttempt] = useState(0);
 
-	// Read again when the draft, or the version it would land on, changes.
 	useEffect(() => {
 		if (record === undefined) {
 			onDone();
@@ -123,20 +122,12 @@ function ReapplyDraftDialogBody({
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
-	const targetNumber = useVersionNumber(
-		project,
-		name,
-		rebase?.target ?? latest ?? undefined,
-	);
-	const baseNumber = useVersionNumber(project, name, record?.baseVersion);
+	const target = rebase?.target ?? latest ?? undefined;
+	const targetNumber = useVersionNumber(project, name, target);
+	const { moved, behind } = useStaleWords(project, name, record, target);
 	const now =
 		targetNumber === undefined ? undefined : i18n.number(targetNumber);
 	const on = now === undefined ? t`the new version` : t`v${now}`;
-	const was =
-		baseNumber === undefined
-			? t`an earlier version`
-			: t`v${i18n.number(baseNumber)}`;
-	const count = changeCount(record);
 	const planned =
 		read?.planned === record && (latest == null || rebase?.target === latest);
 	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
@@ -149,20 +140,16 @@ function ReapplyDraftDialogBody({
 			const taken = item.taken.name;
 			return t`${taken} is taken in ${on}`;
 		}
-		const [conflict] = item.conflicts;
-		if (conflict === undefined) return undefined;
-		const theirs = shown(conflict.theirs);
-		if (
-			item.entry.op === "update" &&
-			Object.keys(item.entry.patch).length === 1
-		) {
-			const before = shown(conflict.before);
-			const mine = shown(conflict.mine);
-			const field = conflict.field;
-			return t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
-		}
-		const fields = item.conflicts.map((each) => each.field).join(", ");
-		return t`${on} also changed ${fields}`;
+		if (item.conflicts.length === 0) return undefined;
+		return item.conflicts
+			.map((conflict) => {
+				const field = conflict.field;
+				const before = shown(conflict.before);
+				const mine = shown(conflict.mine);
+				const theirs = shown(conflict.theirs);
+				return t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
+			})
+			.join("; ");
 	};
 
 	const choose = (id: string, choice: Choice, pressed: boolean) => {
@@ -209,23 +196,49 @@ function ReapplyDraftDialogBody({
 		};
 	});
 
-	const clashes = (rebase?.items ?? []).flatMap((item) =>
-		item.conflicts.map((conflict) => {
-			const entryName = item.entry.name;
-			const field = conflict.field;
-			return t`${entryName}.${field} was also changed in ${on}; yours wins.`;
-		}),
-	);
+	const clashes = (rebase?.items ?? [])
+		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
+		.flatMap((item) =>
+			item.conflicts.map((conflict) => {
+				const entryName = item.entry.name;
+				const field = conflict.field;
+				const theirs = shown(conflict.theirs);
+				return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
+			}),
+		);
 
 	const apply = async () => {
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
+		const current = await queryClient
+			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
+			.then(
+				(network) => network.version_id,
+				() => undefined,
+			);
+		if (current != null && current !== rebase.target) {
+			onApplyingChange(false);
+			setRead(undefined);
+			setAttempt(attempt + 1);
+			toast.add({
+				title: t`A newer version was saved, so check your changes again.`,
+				type: "warning",
+			});
+			return;
+		}
 		const next = applyRebase(read.planned, rebase, choices);
 		const outcome = await replaceDraft(project, name, read.planned, next);
 		onApplyingChange(false);
 		if (outcome === "changed") {
 			toast.add({
 				title: t`Your draft changed in another tab, so check it again.`,
+				type: "warning",
+			});
+		}
+		if (outcome === "refused") {
+			toast.add({
+				title: t`This browser would not store the re-applied draft.`,
+				description: t`Your draft is as it was. Try again.`,
 				type: "warning",
 			});
 		}
@@ -249,13 +262,11 @@ function ReapplyDraftDialogBody({
 			<DialogHeader>
 				<DialogTitle>{t`Re-apply your changes on ${on}`}</DialogTitle>
 				<DialogDescription>
-					{now === undefined
-						? t`The new version was saved after your draft started.`
-						: t`v${now} was saved after your draft started.`}{" "}
-					{plural(count, {
-						one: `Your # change was drafted on ${was}.`,
-						other: `Your # changes were drafted on ${was}.`,
-					})}{" "}
+					{behind === ""
+						? t`The server said your draft is out of date, but ${on} is still the latest version.`
+						: moved
+							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${behind}`
+							: behind}{" "}
 					{t`Re-applying replays them on ${on}; where both changed the same field, yours wins.`}
 				</DialogDescription>
 			</DialogHeader>
