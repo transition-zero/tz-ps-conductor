@@ -541,7 +541,9 @@ function drawChart(
 			cursor: compact
 				? { show: false }
 				: {
-						drag: { x: true, y: false, setScale: false },
+						// uPlot's own click guard stops any click whose pointer moved at all, so the
+						// plot's click handler applies MIN_DRAG instead.
+						drag: { x: true, y: false, setScale: false, click: () => {} },
 						points: {
 							size: 7,
 							fill: (_u: uPlot, index: number) =>

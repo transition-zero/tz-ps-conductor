@@ -378,18 +378,31 @@ function AddComponentForm({
 		network.timesteps ?? NO_TIMESTEPS,
 	);
 	const [copiedSeries, setCopiedSeries] = useState<HeldSeries>(NO_SERIES);
+	const [notCopied, setNotCopied] = useState<readonly string[]>([]);
 	// Copied once there is something to copy, so an index read after the sheet opened
-	// still copies; a series loaded by hand meanwhile is kept.
+	// still copies. A series loaded by hand meanwhile is kept, and a field whose value
+	// was typed meanwhile takes no series. What failed then stays named, though a later
+	// read of it succeeds.
 	useEffect(() => {
 		if (
 			sourceSeries.state === "read" &&
 			copiedSeries === NO_SERIES &&
 			Object.keys(sourceSeries.series).length > 0
 		) {
-			setSeriesValues((current) => ({ ...sourceSeries.series, ...current }));
-			setCopiedSeries(sourceSeries.series);
+			const untouched = Object.fromEntries(
+				Object.entries(sourceSeries.series).filter(
+					([attribute]) =>
+						(texts[attribute] ?? "") === (initial[attribute] ?? "") &&
+						Object.values(separate[attribute] ?? {}).every(
+							(text) => text === "",
+						),
+				),
+			);
+			setSeriesValues((current) => ({ ...untouched, ...current }));
+			setCopiedSeries(untouched);
+			setNotCopied(sourceSeries.failed);
 		}
-	}, [sourceSeries, copiedSeries]);
+	}, [sourceSeries, copiedSeries, texts, initial, separate]);
 	const [seriesDialog, setSeriesDialog] = useState<{
 		field: FieldDescription;
 		via: "load" | "copy";
@@ -922,7 +935,10 @@ function AddComponentForm({
 						<HeldNote
 							label="Series could not be copied"
 							fields={fields.filter((field) =>
-								sourceSeries.failed.includes(field.name),
+								(copiedSeries === NO_SERIES
+									? sourceSeries.failed
+									: notCopied
+								).includes(field.name),
 							)}
 						/>
 					)}

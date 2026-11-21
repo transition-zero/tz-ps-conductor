@@ -31,6 +31,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -889,7 +890,8 @@ test("a duplicated row's series that cannot be read is named, and Add still adds
 		}),
 		http.get(
 			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
-			() => new HttpResponse(null, { status: 500 }),
+			() =>
+				problemResponse(500, "internal-error", "The series could not be read."),
 		),
 	);
 	await renderComponentGrid();

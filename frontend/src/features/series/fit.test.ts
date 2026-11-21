@@ -859,3 +859,11 @@ test("a second row with a time no calendar has stays data, so the fit refuses it
 	expect(read.rows).toHaveLength(4);
 	expect(exactFit(read, axis)).toBeUndefined();
 });
+
+test("a first row with a spreadsheet's date under the time column is data, wherever that column sits", () => {
+	// Act
+	const read = table("#N/A;13/01/2030 00:00\n1;13/01/2030 01:00");
+
+	// Assert
+	expect(tableHeaders(read)).toBeUndefined();
+});

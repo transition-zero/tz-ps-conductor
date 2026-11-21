@@ -337,8 +337,16 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 
 /** The first row's names, when it holds no value and no time. */
 export function tableHeaders(table: CsvTable): string[] | undefined {
-	const first = table.rows[0];
-	return first !== undefined && isHeader(first.cells, table.delimiter)
+	const [first, second] = table.rows;
+	// A date under the second row's time column makes the first row data, wherever
+	// that column sits; a component named like a date heads a value column instead.
+	const time =
+		second?.cells.findIndex((_, index) =>
+			readsAsTime(cell(second.cells, index)),
+		) ?? -1;
+	return first !== undefined &&
+		isHeader(first.cells, table.delimiter) &&
+		!(time >= 0 && isDateShaped(cell(first.cells, time)))
 		? Array.from({ length: table.columns }, (_, index) =>
 				cell(first.cells, index),
 			)

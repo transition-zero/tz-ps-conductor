@@ -508,6 +508,54 @@ test("a duplicate made when the series index cannot be read copies each series t
 	).toBeDefined();
 });
 
+test("a duplicate's field given a value while its series is read takes that value, not the series", async () => {
+	// Arrange
+	arrangeSeries();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			async () => {
+				await held;
+				return HttpResponse.json({
+					version_id: "v-7",
+					timesteps: LABELS,
+					values: [0.5, 0.6, 0.7],
+				});
+			},
+		),
+	);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	await userEvent.type(
+		await form.findByRole("textbox", { name: /^P Max Pu/ }),
+		"0.3",
+	);
+
+	// Act
+	release();
+	const add = form.getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(
+		readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.values?.generators
+			?.p_max_pu?.["ES1-solar 2"],
+	).toBeUndefined();
+});
+
 test("a held series is drawn as a chart in the sheet", async () => {
 	// Arrange
 	arrangeSeries();
