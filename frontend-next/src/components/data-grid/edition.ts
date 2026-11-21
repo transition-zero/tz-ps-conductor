@@ -2,6 +2,7 @@ import {
 	CellStyleModule,
 	ClientSideRowModelModule,
 	ColumnApiModule,
+	ColumnAutoSizeModule,
 	CsvExportModule,
 	CustomEditorModule,
 	DateFilterModule,
@@ -36,6 +37,7 @@ export async function loadGridEdition(): Promise<GridEdition> {
 		modules: [
 			ClientSideRowModelModule,
 			ColumnApiModule,
+			ColumnAutoSizeModule,
 			TextFilterModule,
 			NumberFilterModule,
 			DateFilterModule,

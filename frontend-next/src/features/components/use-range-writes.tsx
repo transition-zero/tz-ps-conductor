@@ -173,13 +173,14 @@ export function useRangeWrites({
 		});
 	};
 	// One toast for a write: its count, any cells it left out, and an Undo bound to
-	// its own step.
+	// its own step. A write that empties the draft has no Undo, as any edit that
+	// empties it.
 	const announce = (
 		title: string,
-		{ undo, skipped }: Written,
+		{ count, undo, skipped }: Written,
 		note?: string,
 	) => {
-		if (undo === undefined) {
+		if (count === 0) {
 			warn(skipped, note);
 			return;
 		}
@@ -200,20 +201,24 @@ export function useRangeWrites({
 						description: note,
 						...(note !== undefined && { type: "warning" }),
 					}),
-			actionProps: {
-				children: t`Undo`,
-				onClick: () => {
-					if (!undos.current.has(id)) return;
-					close(id);
-					undo.undo();
+			...(undo !== undefined && {
+				actionProps: {
+					children: t`Undo`,
+					onClick: () => {
+						if (!undos.current.has(id)) return;
+						close(id);
+						undo.undo();
+					},
 				},
-			},
-			onClose: () => forget(id),
+				onClose: () => forget(id),
+			}),
 		});
-		undos.current.set(
-			id,
-			undo.onStale(() => close(id)),
-		);
+		if (undo !== undefined) {
+			undos.current.set(
+				id,
+				undo.onStale(() => close(id)),
+			);
+		}
 	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
@@ -235,6 +240,19 @@ export function useRangeWrites({
 
 	return {
 		clear: (range) => {
+			// One drafted cell is put back, as Delete on a cell does without a range.
+			const [rowId, ...otherRows] = range.rowIds;
+			const [colId, ...otherCols] = range.colIds;
+			const lone = rows.find((row) => row.key === rowId);
+			if (
+				otherRows.length === 0 &&
+				otherCols.length === 0 &&
+				colId !== undefined &&
+				lone?.changed.includes(colId)
+			) {
+				editing.revert(lone, colId);
+				return;
+			}
 			warn(write(allCells(range, "")).skipped);
 		},
 		set,

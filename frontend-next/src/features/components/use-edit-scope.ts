@@ -17,6 +17,9 @@ export interface EditScope {
 	key: string;
 	project: string;
 	name: string;
+	framework: string;
+	// The url token of the type the grid shows.
+	type: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];
@@ -30,6 +33,10 @@ export interface EditScope {
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
 	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
+	rename: (row: DraftRow, name: string) => void;
+	// The names a rename of the row keyed `key` may not take: every other row's name,
+	// and the saved name a rename gave up, which stays taken until the save.
+	namesInUse: (key: string) => ReadonlySet<string>;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

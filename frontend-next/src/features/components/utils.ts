@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type ComponentOutputs,
@@ -8,15 +9,56 @@ import {
 	type ComponentTypeSummary,
 	type FieldDescription,
 	type FieldReference,
+	type IncomingReference,
 	type Network,
 	ParameterGroup,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { CellRange } from "@/components/data-grid";
-import { type DraftRow, sameValue } from "@/features/drafts/draft";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import {
+	type Draft,
+	type DraftRow,
+	type EntryKey,
+	type IncomingField,
+	type RenameScope,
+	sameValue,
+	savedNeeded,
+} from "@/features/drafts/draft";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
+
+export function componentRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+	version?: string,
+) {
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
+}
+
+export function componentTypeQueryOptions(framework: string, type: string) {
+	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
+		descriptions: true,
+	});
+}
+
+// Read at the version the rows came from, so a version landing between the two reads
+// cannot pair one version's rows with another's series.
+export function componentSeriesQueryOptions(
+	project: string,
+	name: string,
+	version: string,
+) {
+	return getGetNetworkSeriesIndexQueryOptions(project, name, { version });
+}
 
 export interface ListedType {
 	token: string;
@@ -38,15 +80,21 @@ function inListOrder(
 		a.display.section.rank - b.display.section.rank ||
 		a.display.rank - b.display.rank;
 	const tokens = new Set(declared.map((type) => type.url_token));
-	const childOf = (type: ComponentTypeSummary, parent: string) =>
-		type.display.parent === parent;
-	return [...declared]
-		.filter(({ display: { parent } }) => parent === null || !tokens.has(parent))
-		.sort(byRank)
-		.flatMap((type) => [
-			type,
-			...declared.filter((each) => childOf(each, type.url_token)).sort(byRank),
-		]);
+	const under = (parent: string | null) =>
+		declared
+			.filter((type) =>
+				parent === null
+					? type.display.parent === null || !tokens.has(type.display.parent)
+					: type.display.parent === parent,
+			)
+			.sort(byRank);
+	const withDescendants = (
+		type: ComponentTypeSummary,
+	): ComponentTypeSummary[] => [
+		type,
+		...under(type.url_token).flatMap(withDescendants),
+	];
+	return under(null).flatMap(withDescendants);
 }
 
 function isListed(
@@ -71,9 +119,14 @@ function listedTokens(
 			)
 			.map(({ url_token }) => url_token),
 	);
-	for (const { url_token, display } of ordered) {
-		if (listed.has(url_token) && display.parent !== null) {
-			listed.add(display.parent);
+	const parentOf = new Map(
+		ordered.map(({ url_token, display }) => [url_token, display.parent]),
+	);
+	for (const token of [...listed]) {
+		let parent = parentOf.get(token);
+		while (parent && !listed.has(parent)) {
+			listed.add(parent);
+			parent = parentOf.get(parent);
 		}
 	}
 	return listed;
@@ -259,13 +312,15 @@ export function defaultColumns(
 // The `only` values of a search as typed: a link writes a value the router would read
 // as a number or a boolean in quotes, and a hand-typed one has none, so `1e3` stays
 // `1e3` rather than becoming 1000. Under a base path the router rewrites the URL as it
-// mounts, writing several values as one JSON array.
+// mounts, writing several values as one JSON array, so a lone array is expanded; one
+// among several is a literal name.
 export function readOnlyNames(searchStr: string): string[] {
-	return new URLSearchParams(searchStr).getAll("only").flatMap((raw) => {
+	const given = new URLSearchParams(searchStr).getAll("only");
+	return given.flatMap((raw) => {
 		try {
 			const parsed: unknown = JSON.parse(raw);
 			if (typeof parsed === "string") return [parsed];
-			if (Array.isArray(parsed)) {
+			if (Array.isArray(parsed) && given.length === 1) {
 				return parsed.map((each) =>
 					typeof each === "string" ? each : JSON.stringify(each),
 				);
@@ -314,36 +369,74 @@ export type OutputValues = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
-// The outputs by component then attribute, and the lengths of the longer ones by
-// attribute then component, leaving out the components in `skip`.
-export function outputsBeside(
+// The outputs by component then attribute, leaving out the components in `skip`.
+export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
-): { values: OutputValues; series: TypeSeries } {
+): OutputValues {
 	const values: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
+	return values;
+}
+
+// The lengths of the longer outputs by attribute then component.
+export function outputSeriesOf(
+	outputs: ComponentOutputs | undefined,
+): TypeSeries {
 	const series: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
-		if (skip.has(name)) continue;
 		for (const [attribute, length] of Object.entries(held)) {
-			series[attribute] = { ...series[attribute], [name]: length };
+			let lengths = series[attribute];
+			if (lengths === undefined) {
+				lengths = Object.create(null) as Record<string, number>;
+				series[attribute] = lengths;
+			}
+			lengths[name] = length;
 		}
 	}
-	return { values, series };
+	return series;
 }
 
 export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
-	return [
-		...Object.values(outputs?.values ?? {}).flatMap(Object.keys),
-		...Object.values(outputs?.series ?? {}).flatMap(Object.keys),
-	];
+	const keys = new Set<string>();
+	for (const held of [
+		...Object.values(outputs?.values ?? {}),
+		...Object.values(outputs?.series ?? {}),
+	]) {
+		for (const key of Object.keys(held)) keys.add(key);
+	}
+	return [...keys];
+}
+
+// The input an output sits beside: for a member of an output family, the member of
+// its paired input's family held for the same label when `inputs` has it, else the
+// paired input itself.
+function pairOf(
+	description: ComponentTypeDescription,
+	output: FieldDescription,
+	inputs: ReadonlySet<string>,
+): string | null {
+	const paired = output.paired_input;
+	if (paired === null) return null;
+	if (description.fields.some((each) => each.name === output.name))
+		return paired;
+	const family = description.port_families.find(
+		(each) => !each.input && new RegExp(each.pattern).test(output.name),
+	);
+	const pairedFamily = description.port_families.find(
+		(each) => each.input && each.base === paired,
+	);
+	if (family === undefined || pairedFamily === undefined) return paired;
+	const member = pairedFamily.name + memberSuffix(family.name, output.name);
+	return inputs.has(member) ? member : paired;
 }
 
 // `inputs` from `gridFields` with the type's outputs among them: each output, then the
-// members of its port family that `keys` names, straight after the input it pairs
-// with and that input's members; an output with no such input last in its group.
+// members of its port family that `keys` names, beside the input it pairs with (a
+// member straight after its input member, the rest after the input's whole family);
+// an output with no such input last in its group.
 export function withOutputs(
 	description: ComponentTypeDescription,
 	inputs: readonly FieldDescription[],
@@ -362,7 +455,7 @@ export function withOutputs(
 		const pattern = new RegExp(family.pattern);
 		return [
 			output,
-			...[...new Set(keys)]
+			...keys
 				.filter((key) => pattern.test(key))
 				.map((key) => ({ key, suffix: memberSuffix(family.name, key) }))
 				.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
@@ -373,14 +466,14 @@ export function withOutputs(
 		];
 	};
 	const named = new Set(inputs.map((each) => each.name));
-	const paired = new Map<string, FieldDescription[]>();
-	const loose: FieldDescription[][] = [];
-	for (const output of outputs) {
-		const input = output.paired_input;
+	const beside = new Map<string, FieldDescription[]>();
+	const loose: FieldDescription[] = [];
+	for (const each of outputs.flatMap(runOf)) {
+		const input = pairOf(description, each, named);
 		if (input !== null && named.has(input)) {
-			paired.set(input, [...(paired.get(input) ?? []), ...runOf(output)]);
+			beside.set(input, [...(beside.get(input) ?? []), each]);
 		} else {
-			loose.push(runOf(output));
+			loose.push(each);
 		}
 	}
 	const families = description.port_families.map((family) => ({
@@ -390,16 +483,20 @@ export function withOutputs(
 	const owner = (each: FieldDescription) =>
 		description.fields.some((one) => one.name === each.name)
 			? each.name
-			: families.find(({ pattern }) => pattern.test(each.name))?.base;
+			: (families.find(({ pattern }) => pattern.test(each.name))?.base ?? "");
 	const placed = inputs.flatMap((each, index) => {
 		const next = inputs[index + 1];
 		const ends = next === undefined || owner(next) !== owner(each);
-		return ends ? [each, ...(paired.get(owner(each) ?? "") ?? [])] : [each];
+		const base = owner(each);
+		return [
+			each,
+			...(each.name === base ? [] : (beside.get(each.name) ?? [])),
+			...(ends ? (beside.get(base) ?? []) : []),
+		];
 	});
-	for (const run of loose) {
-		const group = run[0]?.group;
-		const last = placed.map((each) => each.group).lastIndexOf(group ?? null);
-		placed.splice(last < 0 ? placed.length : last + 1, 0, ...run);
+	for (const each of loose) {
+		const last = placed.map((one) => one.group).lastIndexOf(each.group);
+		placed.splice(last < 0 ? placed.length : last + 1, 0, each);
 	}
 	return placed;
 }
@@ -448,9 +545,13 @@ export function parseValue(
 		}
 		case "int": {
 			const digits = withoutGrouping(trimmed);
-			return digits !== undefined && /^[+-]?\d+$/.test(digits)
-				? { value: Number(digits) }
-				: { error: t`Enter a whole number.` };
+			if (digits === undefined || !/^[+-]?\d+$/.test(digits)) {
+				return { error: t`Enter a whole number.` };
+			}
+			const number = Number(digits);
+			return Number.isSafeInteger(number)
+				? { value: number }
+				: { error: t`That number is too large to keep exactly.` };
 		}
 		case "float": {
 			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
@@ -676,4 +777,112 @@ export function revertedCells(
 			.filter((field) => colIds.includes(field))
 			.map((field) => ({ row, field }));
 	});
+}
+
+export function incomingFields(
+	referencedBy: readonly IncomingReference[],
+	tokens: ReadonlyMap<string, string>,
+): IncomingField[] {
+	return referencedBy.flatMap((reference) => {
+		const holder = tokens.get(reference.component_type);
+		return holder === undefined
+			? []
+			: [
+					{
+						type: holder,
+						field: reference.field,
+						pattern: reference.pattern,
+						typeFromField: null,
+					},
+				];
+	});
+}
+
+export interface LoadedRenameScope {
+	scope: RenameScope;
+	// Whether `scope` still holds every saved component a rename of `key` in `draft`
+	// needs: they were read at the draft's base, which another tab may have moved.
+	covers: (draft: Draft, key: EntryKey) => boolean;
+}
+
+// The descriptions come from the cache the page fills, so most renames read nothing.
+// Saved components are read only for the types `savedNeeded` names, at the draft's base.
+export async function loadRenameScope(
+	queryClient: QueryClient,
+	{
+		project,
+		name,
+		framework,
+	}: { project: string; name: string; framework: string },
+	componentType: string,
+	incoming: readonly IncomingField[],
+	draft: Draft | undefined,
+	key: EntryKey,
+): Promise<LoadedRenameScope> {
+	const typed = await Promise.all(
+		incoming.map(async (each) => {
+			const description = await queryClient.ensureQueryData(
+				componentTypeQueryOptions(framework, each.type),
+			);
+			const reference =
+				each.pattern === null
+					? description.fields.find((field) => field.name === each.field)
+							?.references
+					: description.port_families.find(
+							(family) => family.name === each.field,
+						)?.references;
+			return { ...each, typeFromField: reference?.type_from_field ?? null };
+		}),
+	);
+	const read =
+		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
+	const readAt = draft?.baseVersion;
+	const saved = new Map<string, ComponentBody>();
+	await Promise.all(
+		[...read].map(async (type) => {
+			const page = await queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, readAt),
+			);
+			for (const body of page.items)
+				saved.set(JSON.stringify([type, body.name]), body);
+		}),
+	);
+	return {
+		scope: {
+			incoming: typed,
+			componentType,
+			savedOf: (type, component) =>
+				saved.get(JSON.stringify([type, component])),
+		},
+		covers: (current, renamed) => {
+			const needed = [...savedNeeded(current, renamed, typed)];
+			return (
+				needed.length === 0 ||
+				(current.baseVersion === readAt &&
+					needed.every((type) => read.has(type)))
+			);
+		},
+	};
+}
+
+// The ranked outputs; where the type ranks none, each one whose input among `fields`
+// it pairs with is in `inputs`.
+export function defaultOutputs(
+	description: ComponentTypeDescription,
+	fields: readonly FieldDescription[],
+	inputs: ReadonlySet<string>,
+): string[] {
+	const outputs = fields.filter((each) => each.is_output);
+	const ranked = outputs.filter((each) => each.default_rank !== null);
+	const held = new Set(
+		fields.filter((each) => !each.is_output).map((each) => each.name),
+	);
+	return (
+		ranked.length > 0
+			? ranked
+			: outputs.filter((each) => {
+					const input = pairOf(description, each, held);
+					return input !== null && inputs.has(input);
+				})
+	).map((each) => each.name);
 }
