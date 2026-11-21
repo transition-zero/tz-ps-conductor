@@ -341,6 +341,7 @@ export function ComponentsPageCard({
 					updateDraft(project, name, base, change),
 				);
 		return {
+			key: JSON.stringify([project, name, type, base]),
 			project,
 			name,
 			tokens: new Map(

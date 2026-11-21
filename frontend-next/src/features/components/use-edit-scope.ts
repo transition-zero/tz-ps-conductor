@@ -12,6 +12,9 @@ export interface WriteUndo {
 // What an editor in the grid writes through. Each write goes to the draft by the
 // row's key and the field, never as the row body the grid shows, which holds outputs.
 export interface EditScope {
+	// The network, component type and base version written to. A scope rebuilt for the
+	// same three, as when Results is toggled, keeps it.
+	key: string;
 	project: string;
 	name: string;
 	// component_type -> url token

@@ -10,6 +10,7 @@ import {
 	type CellCoord,
 	cellCoordFromEvent,
 	cellRangeStore,
+	onCellItself,
 	type Rectangle,
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
@@ -448,7 +449,10 @@ export function useCellRange<TRow>({
 			} = latest.current;
 			// A single cell's Space is the cell's own, as a true/false cell flips with it.
 			const spaced =
-				space !== undefined && !command && event.key === " "
+				space !== undefined &&
+				!command &&
+				event.key === " " &&
+				onCellItself(event.target)
 					? rangeOf(grid, shown())
 					: undefined;
 			if (command && key === "a") {
@@ -554,14 +558,30 @@ export function useCellRange<TRow>({
 					range,
 				};
 			},
-			// Whether every cell is still on a shown row, in a column that takes a range.
-			shows(cells: readonly { rowId: string; colId: string }[]): boolean {
+			// Whether the rows and columns the cells use still sit side by side from the
+			// target's anchor, in the order it took them.
+			shows(
+				{ at, rows, columns }: PasteTarget,
+				cells: readonly { rowId: string; colId: string }[],
+			): boolean {
 				const grid = api();
-				if (grid === undefined) return false;
+				const top = grid?.getRowNode(at.rowId)?.rowIndex;
+				if (grid === undefined || top == null) return false;
 				const ids = rangeColumnIds(grid);
-				return cells.every(
-					({ rowId, colId }) =>
-						ids.includes(colId) && grid.getRowNode(rowId)?.rowIndex != null,
+				const left = ids.indexOf(at.colId);
+				const rowsUsed = new Set(cells.map(({ rowId }) => rowId));
+				const columnsUsed = new Set(cells.map(({ colId }) => colId));
+				return (
+					left >= 0 &&
+					rows
+						.slice(0, rowsUsed.size)
+						.every(
+							(rowId, index) =>
+								grid.getDisplayedRowAtIndex(top + index)?.id === rowId,
+						) &&
+					columns
+						.slice(0, columnsUsed.size)
+						.every((colId, index) => ids[left + index] === colId)
 				);
 			},
 			// The selected rectangle alone, never the focused cell in its place.

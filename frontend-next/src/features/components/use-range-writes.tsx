@@ -20,7 +20,6 @@ import type {
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import {
-	type CellWrite,
 	filledCells,
 	type GridCell,
 	isTrueFalse,
@@ -120,8 +119,8 @@ export function useRangeWrites({
 }): RangeWrites | undefined {
 	const { t } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
-	// A menu Paste writes once the clipboard is read, through the scope still shown
-	// then, if it is the one it started in, and onto the rows and fields shown then.
+	// A menu Paste writes once the clipboard is read, through the scope shown then if
+	// its key is the one it started in, and onto the rows and fields shown then.
 	const shown = useRef({ editing, rows, fields, series });
 	useLayoutEffect(() => {
 		shown.current = { editing, rows, fields, series };
@@ -159,28 +158,27 @@ export function useRangeWrites({
 	}, [editable]);
 	if (editing === undefined) return undefined;
 
-	const commit = (
-		writes: readonly CellWrite[],
-		skipped: SkippedCells[] = [],
-	): Written => ({
-		count: writes.length,
-		undo: writes.length > 0 ? editing.editCells(writes) : undefined,
-		skipped,
-	});
 	const write = (
 		cells: readonly GridCell[],
 		fromSource: readonly SkippedCells[] = [],
 		checkboxesOnly = false,
-	) => {
+	): Written => {
 		const now = shown.current;
-		const planned = planCells(
+		const { writes, skipped } = planCells(
 			cells,
 			now.rows,
 			now.fields,
 			now.series,
 			checkboxesOnly,
 		);
-		return commit(planned.writes, [...fromSource, ...planned.skipped]);
+		return {
+			count: writes.length,
+			undo:
+				writes.length > 0
+					? (now.editing ?? editing).editCells(writes)
+					: undefined,
+			skipped: [...fromSource, ...skipped],
+		};
 	};
 	const warn = (skipped: readonly SkippedCells[], note?: string) => {
 		if (skipped.length === 0) {
@@ -277,7 +275,7 @@ export function useRangeWrites({
 			);
 		},
 		paste: (cells, dropped) => {
-			if (shown.current.editing !== editing) return;
+			if (shown.current.editing?.key !== editing.key) return;
 			const written = write(cells);
 			const { count } = written;
 			announce(

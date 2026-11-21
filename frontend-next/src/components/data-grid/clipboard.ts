@@ -1,13 +1,12 @@
 const quoted = (cell: string) =>
 	/[\t\n\r"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 
-// A last row of one empty cell is quoted, since `fromTsv` reads a bare closing line
-// break as no row.
+// A last row of one empty cell ends with a line break, as a spreadsheet's copy does,
+// since `fromTsv` reads a bare closing line break as no row.
 export function toTsv(rows: readonly (readonly string[])[]): string {
-	const lines = rows.map((row) => row.map(quoted).join("\t"));
+	const text = rows.map((row) => row.map(quoted).join("\t")).join("\n");
 	const last = rows.at(-1);
-	if (last?.length === 1 && last[0] === "") lines[lines.length - 1] = '""';
-	return lines.join("\n");
+	return last?.length === 1 && last[0] === "" ? `${text}\n` : text;
 }
 
 // The copy command needs no clipboard permission, only the key press that is still
