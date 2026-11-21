@@ -122,22 +122,20 @@ function ReapplyDraftDialogBody({
 		) {
 			return;
 		}
-		let cancelled = false;
-		readRebase(queryClient, { project, name }, record).then(
+		const reading = new AbortController();
+		readRebase(queryClient, { project, name }, record, reading.signal).then(
 			(rebase) => {
-				if (cancelled) return;
+				if (reading.signal.aborted) return;
 				setChoices(new Map());
 				setUnchecked(undefined);
 				setRead({ planned: record, rebase });
 			},
 			(error: unknown) => {
-				if (cancelled) return;
+				if (reading.signal.aborted) return;
 				setRead({ planned: record, error: problemOf(error)?.detail });
 			},
 		);
-		return () => {
-			cancelled = true;
-		};
+		return () => reading.abort();
 	}, [queryClient, project, name, record, onDone, read, latest]);
 
 	const rebase =

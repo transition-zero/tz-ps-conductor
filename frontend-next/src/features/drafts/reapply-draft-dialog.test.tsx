@@ -10,6 +10,7 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
+	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -605,6 +606,110 @@ function axes(atBase: string[] | null, now: string[]) {
 // v7's [A, B, D] as `frontend/` stores it, and a draft stored before the fingerprint
 // covered every label.
 const ENDS_ONLY = { count: 3, first: A, last: D };
+
+test("a series edit carried onto a version that changed the series saves the edited step over the new version's series", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_max_pu", {
+					group: "operation",
+					default: 1,
+					series: "optional",
+					rank: 3,
+				}),
+			],
+		},
+	});
+	axes([A, B, C], [A, B, C]);
+	const held: Record<string, number[]> = {
+		v7: [1, 0.9, 0.8],
+		v8: [1, 0.6, 0.6],
+	};
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			return {
+				version_id: version,
+				timesteps: [A, B, C],
+				series: {
+					generators: { p_max_pu: { "Z2 wind": held[version] ?? [] } },
+				},
+			};
+		}),
+	);
+	const writes: { body: unknown; ifMatch: string | null }[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			writes.push({
+				body: await request.json(),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v9";
+			return {
+				version_id: "v9",
+				version_number: 5,
+				title: "Edit p_max_pu for 1 generator",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint([A, B, C]),
+	});
+	await reapply(null);
+
+	// Act
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toEqual({
+		body: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.6, 0.6] } } },
+		ifMatch: '"v8"',
+	});
+});
+
+test("closing Re-apply while it reads the series stops the reads", async () => {
+	// Arrange
+	current = "v8";
+	axes([A, B, C], [A, B, C]);
+	const reads: AbortSignal[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("type")) {
+				reads.push(request.signal);
+				await delay("infinite");
+			}
+			return { version_id: current, timesteps: [A, B, C], series: {} };
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+	await open();
+	const dialog = await openReapply();
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.every((signal) => signal.aborted)).toBe(true),
+	);
+});
 
 test("a mixed draft re-applied after the time axis changed says it leaves the series edits out, and why", async () => {
 	// Arrange

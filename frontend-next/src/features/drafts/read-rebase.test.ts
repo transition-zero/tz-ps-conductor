@@ -6,10 +6,11 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { delay, HttpResponse } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { readRebase } from "@/features/drafts/read-rebase";
 import type { DraftRecord } from "@/features/drafts/record";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import { server } from "@/test/server";
 
 // Each component's p_max_pu at the draft's base and at the target. Z2's changed at v8;
@@ -290,4 +291,414 @@ test("the series of many attributes are read a few at a time, not all at once", 
 	// Assert
 	expect(most).toBeGreaterThan(1);
 	expect(most).toBeLessThanOrEqual(4);
+});
+
+function unreadable() {
+	return HttpResponse.json(
+		{
+			type: "/problems/unreadable-network",
+			title: "Unreadable network",
+			status: 500,
+			detail: "A stored network cannot be read by this deployment's model.",
+		},
+		{ status: 500 },
+	);
+}
+
+test("a base this deployment cannot read is matched by the stored axis, and its series left uncompared", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") throw unreadable();
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseAxis: axisFingerprint(["a", "b"]) },
+	);
+
+	// Assert
+	expect(rebase.series.map((item) => item.dropped)).toEqual([
+		undefined,
+		undefined,
+		undefined,
+	]);
+	expect(marks(rebase)).toEqual({
+		Z1: "unknown",
+		Z2: "unknown",
+		Z4: "unknown",
+	});
+});
+
+test("series this deployment cannot read at the base are left unknown", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v7") {
+				throw unreadable();
+			}
+			return {
+				version_id: "v8",
+				timesteps: ["a", "b"],
+				series: { generators: { p_max_pu: { ...HELD.v8 } } },
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({
+		Z1: "unknown",
+		Z2: "unknown",
+		Z4: "unknown",
+	});
+});
+
+test("series the server fails to read at the target fail the plan", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v8") {
+				throw unreadable();
+			}
+			return {
+				version_id: "v7",
+				timesteps: ["a", "b"],
+				series: { generators: { p_max_pu: { ...HELD.v7 } } },
+			};
+		}),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 500 });
+});
+
+// Ten attributes of one series each; the target read of `a0` fails at once, every
+// other read answers after 30ms or when its request is aborted.
+function oneAttributeFails(log: {
+	started: string[];
+	inFlight: number;
+	most: number;
+}) {
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const attribute = asked.get("attribute") ?? "";
+			const version = asked.get("version") ?? "v8";
+			log.started.push(attribute);
+			log.inFlight += 1;
+			log.most = Math.max(log.most, log.inFlight);
+			try {
+				if (attribute === "a0" && version === "v8") throw unreadable();
+				await Promise.race([
+					delay(30),
+					new Promise((resolve) =>
+						request.signal.addEventListener("abort", resolve),
+					),
+				]);
+				return { version_id: version, timesteps: ["a", "b"], series: {} };
+			} finally {
+				log.inFlight -= 1;
+			}
+		}),
+	);
+}
+
+const TEN_ATTRIBUTES: DraftRecord = {
+	baseVersion: "v7",
+	entries: [],
+	series: {
+		generators: Object.fromEntries(
+			Array.from({ length: 10 }, (_, index) => [
+				`a${index}`,
+				{ Z1: { "0": "9" } },
+			]),
+		),
+	},
+};
+
+test("a plan whose read of one attribute fails starts no further read, and leaves none in flight for a retry to overlap", async () => {
+	// Arrange
+	const log = { started: [] as string[], inFlight: 0, most: 0 };
+	oneAttributeFails(log);
+	const place = { project: "gb", name: "zonal" };
+
+	// Act
+	await expect(
+		readRebase(new QueryClient(), place, TEN_ATTRIBUTES),
+	).rejects.toMatchObject({ status: 500 });
+	const startedByFailed = [...new Set(log.started)];
+	const inFlightAfterFailure = log.inFlight;
+	await delay(100);
+
+	// Assert
+	expect(inFlightAfterFailure).toBe(0);
+	expect(startedByFailed).toEqual(["a0", "a1"]);
+	expect([...new Set(log.started)]).toEqual(["a0", "a1"]);
+});
+
+test("a plan's reads stop when its signal aborts", async () => {
+	// Arrange
+	const log = { started: [] as string[], inFlight: 0, most: 0 };
+	oneAttributeFails(log);
+	const record: DraftRecord = {
+		...TEN_ATTRIBUTES,
+		series: {
+			generators: Object.fromEntries(
+				Object.entries(TEN_ATTRIBUTES.series.generators ?? {}).filter(
+					([attribute]) => attribute !== "a0",
+				),
+			),
+		},
+	};
+	const controller = new AbortController();
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+		controller.signal,
+	);
+	await waitForRequests(log, 1);
+	controller.abort();
+	await expect(reading).rejects.toBeDefined();
+	await delay(100);
+
+	// Assert
+	expect(new Set(log.started).size).toBeLessThanOrEqual(2);
+});
+
+async function waitForRequests(log: { started: string[] }, count: number) {
+	while (log.started.length < count) await delay(1);
+}
+
+test("a zero and a negative zero are the same value", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v8";
+			// As text: JSON.stringify writes -0 as 0, and the server writes -0.0.
+			return new HttpResponse(
+				`{"version_id":"${version}","timesteps":["a","b"],"series":{"generators":{"p_max_pu":{"Z1":[${version === "v7" ? "0.0" : "-0.0"},2]}}}}`,
+				{ headers: { "Content-Type": "application/json" } },
+			);
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, series: { generators: { p_max_pu: { Z1: { "0": "9" } } } } },
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({ Z1: "same" });
+});
+
+test("series whose base is the target are all the same, read from nowhere", async () => {
+	// Arrange
+	let reads = 0;
+	const asked: (string | null)[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			reads += 1;
+			return { version_id: "v8", timesteps: ["a", "b"], series: {} };
+		}),
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			asked.push(version);
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseVersion: "v8", seriesBaseNames: undefined },
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "same", Z4: "same" });
+	expect(reads).toBe(0);
+	expect(asked).toEqual([null]);
+});
+
+test("a type the draft edits only the series of is read without its results, so unreadable results cannot fail the plan", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("outputs") === "true") {
+				throw unreadable();
+			}
+			const items = ["Z1", "Z2", "Z4"].map(
+				(name) => ({ component_type: "Generator", name }) as ComponentBody,
+			);
+			return {
+				version_id: "v8",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "differs", Z4: "same" });
+});
+
+// 120 components a save renamed from a name four times as long, so the base names
+// alone would split into more parts than the target names.
+const LONG = "x".repeat(150);
+const MANY = Array.from({ length: 120 }, (_, index) => `G${index}`);
+const RENAMED: DraftRecord = {
+	baseVersion: "v7",
+	entries: [],
+	series: {
+		generators: {
+			p_max_pu: Object.fromEntries(MANY.map((name) => [name, { "0": "9" }])),
+		},
+	},
+	seriesBaseNames: {
+		generators: Object.fromEntries(
+			MANY.map((name) => [name, `${LONG}${name}`]),
+		),
+	},
+};
+
+function serveMany(
+	parts: { version: string; count: number }[],
+	hold: (version: string, part: number) => Promise<void> = async () => {},
+) {
+	server.use(
+		getListComponentsMockHandler(() => {
+			const items = MANY.map(
+				(name) => ({ component_type: "Generator", name }) as ComponentBody,
+			);
+			return {
+				version_id: "v8",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const version = asked.get("version") ?? "v8";
+			const names = asked.getAll("component");
+			const part = parts.filter((each) => each.version === version).length;
+			parts.push({ version, count: names.length });
+			await hold(version, part);
+			return {
+				version_id: version,
+				timesteps: ["a", "b"],
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							names.map((each) => [
+								each,
+								version === "v8" && each === "G7" ? [1, 3] : [1, 2],
+							]),
+						),
+					},
+				},
+			};
+		}),
+	);
+}
+
+test("the base and the target are read in the same parts, and each series is compared as before", async () => {
+	// Arrange
+	const parts: { version: string; count: number }[] = [];
+	serveMany(parts);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RENAMED,
+	);
+
+	// Assert
+	const counts = (version: string) =>
+		parts.filter((each) => each.version === version).map((each) => each.count);
+	expect(counts("v7").length).toBeGreaterThan(1);
+	expect(counts("v8")).toEqual(counts("v7"));
+	expect(marks(rebase)).toEqual(
+		Object.fromEntries(
+			MANY.map((name) => [name, name === "G7" ? "differs" : "same"]),
+		),
+	);
+});
+
+test("a part is compared and released before the next is read", async () => {
+	// Arrange
+	const parts: { version: string; count: number }[] = [];
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	serveMany(parts, (version, part) =>
+		version === "v8" && part === 0 ? released : Promise.resolve(),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RENAMED,
+	);
+	while (parts.length < 2) await delay(1);
+	await delay(50);
+	const whileHeld = parts.length;
+	release();
+	await reading;
+
+	// Assert
+	expect(whileHeld).toBe(2);
 });

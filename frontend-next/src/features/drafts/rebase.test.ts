@@ -5,6 +5,7 @@ import {
 	applyRebase,
 	planRebase,
 	seriesId,
+	seriesLeftOutCounts,
 } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
@@ -95,4 +96,30 @@ test("a series edit to a component the target no longer holds is dropped as gone
 	// Assert
 	const gone = rebase.series.find((item) => item.key.component === "G1");
 	expect(gone).toMatchObject({ outcome: "dropped", dropped: "component-gone" });
+});
+
+test("a series edit to a component the draft itself deletes is left out uncounted", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G1: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("same"));
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
+	expect(next).toBeUndefined();
 });

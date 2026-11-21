@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
 	ExtendedFloat,
@@ -10,6 +11,7 @@ import {
 	componentTypeQueryOptions,
 	incomingFields,
 	loadRenameScope,
+	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import {
 	type AtVersion,
@@ -26,7 +28,10 @@ import {
 	changedSeries,
 	matchAxis,
 } from "@/features/drafts/series-draft";
-import { readAttributeSeries } from "@/features/drafts/series-read";
+import {
+	readAttributeSeries,
+	seriesParts,
+} from "@/features/drafts/series-read";
 import { isApiNotFound, isClientError } from "@/lib/errors";
 import { own } from "@/lib/own";
 
@@ -44,13 +49,26 @@ const sameValues = (
 	a: readonly ExtendedFloat[],
 	b: readonly ExtendedFloat[],
 ): boolean =>
-	a.length === b.length &&
-	a.every((value, index) => Object.is(value, b[index]));
+	a.length === b.length && a.every((value, index) => value === b[index]);
 
-// Reads only the edited series of saved components the target still holds, each at
-// the series part's base and at the target. A base the server no longer holds, as on
-// storage that keeps one version, leaves every series uncompared, and the axis
-// matched against the draft's stored fingerprint.
+// What the server will not read at a base: a version it no longer holds, or one stored
+// by a model this deployment cannot read, as a draft kept across an app update can be.
+const unreadableBase = (error: unknown) =>
+	isClientError(error) || (error instanceof ApiError && error.status === 500);
+
+// Both settled before either's failure is thrown, so no read outlives the plan.
+async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
+	const [first, second] = await Promise.allSettled([a, b]);
+	if (first.status === "rejected") throw first.reason;
+	if (second.status === "rejected") throw second.reason;
+	return [first.value, second.value];
+}
+
+// Reads only the edited series of saved components the target still holds, at the
+// series part's base and at the target in the same parts, keeping of each part only
+// whether each series differs. A base the server will not read leaves every series
+// uncompared, and the axis matched against the draft's stored fingerprint. The first
+// failure stops every read before it is thrown.
 async function readSeriesAt(
 	queryClient: QueryClient,
 	{ project, name }: Place,
@@ -58,6 +76,7 @@ async function readSeriesAt(
 	target: string,
 	targetAxis: readonly string[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
+	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
 	const edited = changedSeries(seriesPart(record));
 	if (edited.length === 0) {
@@ -65,10 +84,14 @@ async function readSeriesAt(
 	}
 	const changed = new Map<string, boolean>();
 	const base = record.seriesBaseVersion ?? record.baseVersion;
+	if (base === target) {
+		for (const key of edited) changed.set(seriesId(key), false);
+		return { axis: "same", changed };
+	}
 	const atBase = await queryClient
 		.fetchQuery(getGetNetworkQueryOptions(project, name, { version: base }))
 		.catch((error: unknown) => {
-			if (isClientError(error)) return undefined;
+			if (unreadableBase(error)) return undefined;
 			throw error;
 		});
 	if (atBase === undefined) {
@@ -115,6 +138,10 @@ async function readSeriesAt(
 	}
 	const baseName = (type: string, component: string) =>
 		own(own(record.seriesBaseNames, type), component) ?? component;
+	const stop = new AbortController();
+	const abort = () => stop.abort(signal?.reason);
+	signal?.addEventListener("abort", abort);
+	if (signal?.aborted) abort();
 	const pending = [...groups.values()];
 	const readGroup = async ({
 		type,
@@ -125,45 +152,69 @@ async function readSeriesAt(
 			readAttributeSeries(
 				{ project, network: name, type, attribute, components, version },
 				targetAxis.length,
+				stop.signal,
 			);
-		// Left uncompared: each series is then flagged as one that could not be.
-		const uncompared = (error: unknown) => {
-			if (isClientError(error)) return undefined;
-			throw error;
-		};
-		const [before, after] = await Promise.all([
-			read(
-				base,
-				names.map((each) => baseName(type, each)),
-			).catch(uncompared),
-			// A target retired under the read plans again on the version after it.
-			read(target, names).catch((error: unknown) => {
-				if (isApiNotFound(error)) throw error;
-				return uncompared(error);
-			}),
+		const pairs = names.map((now) => ({ was: baseName(type, now), now }));
+		const parts = seriesParts(pairs, targetAxis.length, ({ was, now }) => [
+			was,
+			now,
 		]);
-		if (before === undefined || after === undefined) return;
-		for (const component of names) {
-			const was = own(before.series, baseName(type, component));
-			const now = own(after.series, component);
-			changed.set(
-				seriesId({ type, attribute, component }),
-				!(was === undefined && now === undefined) &&
-					!(was !== undefined && now !== undefined && sameValues(was, now)),
+		for (const part of parts) {
+			if (stop.signal.aborted) return;
+			const [before, after] = await both(
+				read(
+					base,
+					part.map((pair) => pair.was),
+				).catch((error: unknown) => {
+					if (unreadableBase(error)) return undefined;
+					throw error;
+				}),
+				// A target retired under the read plans again on the version after it.
+				read(
+					target,
+					part.map((pair) => pair.now),
+				).catch((error: unknown) => {
+					if (isApiNotFound(error) || !isClientError(error)) throw error;
+					return undefined;
+				}),
 			);
+			// Left uncompared: each series is then flagged as one that could not be.
+			if (before === undefined || after === undefined) return;
+			for (const { was: baseKey, now: component } of part) {
+				const was = own(before.series, baseKey);
+				const now = own(after.series, component);
+				changed.set(
+					seriesId({ type, attribute, component }),
+					!(was === undefined && now === undefined) &&
+						!(was !== undefined && now !== undefined && sameValues(was, now)),
+				);
+			}
 		}
 	};
+	let failure: { error: unknown } | undefined;
 	let next = 0;
 	const worker = async () => {
-		while (next < pending.length) {
+		while (!stop.signal.aborted && next < pending.length) {
 			const group = pending[next];
 			next += 1;
-			if (group !== undefined) await readGroup(group);
+			if (group === undefined) continue;
+			try {
+				await readGroup(group);
+			} catch (error) {
+				failure ??= { error };
+				stop.abort();
+			}
 		}
 	};
-	await Promise.all(
-		Array.from({ length: ATTRIBUTES_IN_FLIGHT }, () => worker()),
-	);
+	try {
+		await Promise.all(
+			Array.from({ length: ATTRIBUTES_IN_FLIGHT }, () => worker()),
+		);
+	} finally {
+		signal?.removeEventListener("abort", abort);
+	}
+	if (failure !== undefined) throw failure.error;
+	signal?.throwIfAborted();
 	return { axis: "same", changed };
 }
 
@@ -173,6 +224,7 @@ export async function readRebase(
 	queryClient: QueryClient,
 	place: Place,
 	record: DraftRecord,
+	signal?: AbortSignal,
 ): Promise<Rebase> {
 	const { project, name } = place;
 	const types = [
@@ -182,6 +234,7 @@ export async function readRebase(
 			...Object.keys(record.values ?? {}),
 		]),
 	];
+	const entryTypes = new Set(record.entries.map((entry) => entry.type));
 	for (let read = 1; ; read += 1) {
 		const network = await queryClient.fetchQuery({
 			...getGetNetworkQueryOptions(project, name),
@@ -192,8 +245,12 @@ export async function readRebase(
 		try {
 			const pages = await Promise.all(
 				types.map(async (type): Promise<[string, ComponentBody[]]> => {
+					// An edited type's rows land in the grid with their results; a type
+					// whose series alone are edited needs only its names.
 					const page = await queryClient.fetchQuery(
-						componentRowsQueryOptions(project, name, type, target),
+						entryTypes.has(type)
+							? componentRowsQueryOptions(project, name, type, target)
+							: referenceRowsQueryOptions(project, name, type, target),
 					);
 					return [type, page.items];
 				}),
@@ -206,6 +263,7 @@ export async function readRebase(
 				target,
 				timesteps,
 				components,
+				signal,
 			);
 			const rebase = planRebase(record, {
 				target,
@@ -224,7 +282,9 @@ export async function readRebase(
 				),
 			};
 		} catch (error) {
-			if (read >= READS || !isApiNotFound(error)) throw error;
+			if (read >= READS || !isApiNotFound(error) || signal?.aborted) {
+				throw error;
+			}
 		}
 	}
 }

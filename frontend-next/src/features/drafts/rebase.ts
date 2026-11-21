@@ -287,7 +287,7 @@ function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "already-deleted" || item.dropped === "component-gone") {
+	if (item.dropped === "component-gone") {
 		return "component-gone";
 	}
 	return item.create !== undefined &&
@@ -296,7 +296,6 @@ function seriesLeftOut(
 		: undefined;
 }
 
-// How many series edits Re-apply leaves out, by why.
 export function seriesLeftOutCounts(
 	rebase: Rebase,
 	choices: Choices,
@@ -362,7 +361,9 @@ export function applyRebase(
 	});
 	const dropped = new Set(
 		rebase.series.flatMap((item) =>
-			seriesLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+			item.dropped === undefined && seriesLeftOut(item, choices) === undefined
+				? []
+				: [seriesId(item.key)],
 		),
 	);
 	const kept = <T>(
