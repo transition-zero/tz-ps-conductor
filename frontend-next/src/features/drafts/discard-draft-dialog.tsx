@@ -42,6 +42,7 @@ export function DiscardDraftDialog() {
 	useEffect(() => {
 		if (elsewhere && !discarding) close();
 	}, [elsewhere, discarding, close]);
+	useEffect(() => () => close(), [close]);
 	return (
 		<Dialog
 			open={network !== null}
@@ -56,7 +57,7 @@ export function DiscardDraftDialog() {
 						name={network.name}
 						discarding={discarding}
 						onDiscardingChange={setDiscarding}
-						onDone={close}
+						onDone={() => close(network)}
 					/>
 				)}
 			</DialogContent>
@@ -103,11 +104,16 @@ function DiscardDraftDialogBody({
 			const after = shownOrEmpty(i18n, entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
-		const count = i18n.number(fields.length);
 		const listed = fields.slice(0, 3).join(", ");
 		return fields.length > 3
-			? t`${count} fields: ${listed}…`
-			: t`${count} fields: ${listed}`;
+			? t`${plural(fields.length, {
+					one: `# field: ${listed}…`,
+					other: `# fields: ${listed}…`,
+				})}`
+			: t`${plural(fields.length, {
+					one: `# field: ${listed}`,
+					other: `# fields: ${listed}`,
+				})}`;
 	};
 	const discard = async () => {
 		onDiscardingChange(true);
