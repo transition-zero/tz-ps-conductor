@@ -1295,3 +1295,35 @@ test("an edit undone while the stored draft cannot be read is not stored once it
 	});
 	await expectChip("V3 · Draft · 2 changes");
 });
+
+test("an edit stored once reads recover, with nothing stored, keeps the Undo history", async () => {
+	// Arrange
+	const stopReads = failIndexedDbReads();
+	const first = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	stopReads();
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+	await act(() => draftsSettled());
+
+	// Assert
+	await expectChip("V3 · Draft · 1 change");
+	first.unmount();
+	forgetLoadedDrafts();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 1 change");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", null, 30)],
+	});
+});

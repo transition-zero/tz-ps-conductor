@@ -15,7 +15,11 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -1888,4 +1892,85 @@ test("a type whose only rows the draft adds stays listed, with its badge, on ano
 	const links = list.getByRole("link", { name: /^Links/ });
 	expect(links).toHaveTextContent("1 edited in your draft");
 	expect(links).toHaveTextContent(/0$/);
+});
+
+test("typing a reference cell's own value over it and Enter keeps that value", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				{ component_type: "Generator", name: "G1", bus: "B", carrier: "gas" },
+			] as ComponentBody[],
+			buses: [
+				{ component_type: "Bus", name: "A" },
+				{ component_type: "Bus", name: "B" },
+			] as ComponentBody[],
+		},
+	});
+	await open(`${NETWORK}/components/generators`, "G1");
+	await userEvent.click(cell("G1", "bus"));
+	await userEvent.keyboard("B");
+	const picker = await screen.findByRole("combobox", { name: "Bus of G1" });
+	await screen.findByRole("option", { name: "B" }, { timeout: 5000 });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() => expect(cell("G1", "bus")).toHaveTextContent("B"));
+});
+
+test("a value entered again after its write failed is stored, as one step for Undo", async () => {
+	// Arrange
+	await open();
+	const stopAborts = abortIndexedDbCommits();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	expect(await stored()).toBeUndefined();
+	stopAborts();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "2,000");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("Enter straight after typing over an optional reference while its names load picks nothing", async () => {
+	// Arrange
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "line_types") await arrived;
+			return {
+				version_id: "v7",
+				items: params.type === "line_types" ? LINE_TYPES : LINES,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L1", "type"));
+	await userEvent.keyboard("e");
+	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
+	await screen.findByRole("option", { name: STANDARD }, { timeout: 5000 });
+	await screen.findByText("Loading…");
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
 });

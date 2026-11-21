@@ -454,8 +454,11 @@ function flush(key: string): Promise<void> {
 		() => {
 			if (begun !== generation || found === undefined) return;
 			const before = bases.get(key);
+			// With nothing read before, an empty store is what this tab's draft assumed.
+			const known =
+				before === undefined ? !found.present : sameStored(before, found);
 			const quiet =
-				sameStored(before, found) &&
+				known &&
 				outcomes.size === 0 &&
 				!captured.some((operation) => operation.kind === "discard");
 			for (const operation of captured) {
@@ -474,8 +477,7 @@ function flush(key: string): Promise<void> {
 				// other record, the Undo takes the edit out of what was written instead,
 				// and with it every edit an earlier Undo in the log took out.
 				const onView =
-					sameStored(before, found) &&
-					!landed.some((operation) => operation.kind === "discard");
+					known && !landed.some((operation) => operation.kind === "discard");
 				const undone = new Set<number>();
 				for (const operation of logs.get(key) ?? []) {
 					const target = captured.find(({ id }) => id === operation.target);
@@ -914,6 +916,9 @@ export function updateDraft(
 			componentPart(held.record) ??
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
 		if (replayed(prev, held.life) === prev) {
+			// An edit an earlier write failed to store is stored now, as the user asked.
+			if (logs.get(key)?.some((operation) => !operation.writing))
+				void write(key);
 			settle?.("stored");
 			return undefined;
 		}
