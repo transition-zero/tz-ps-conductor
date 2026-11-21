@@ -37,6 +37,11 @@ mac:
       arch: [arm64]
   identity: "-"
   hardenedRuntime: false
+  # DuckDB appends its own signature to an extension, after the Mach-O, so codesign
+  # refuses the file, and DuckDB refuses one codesign has changed. Its linker signature
+  # lets it load, and the bundle's seal still covers its bytes.
+  signIgnore:
+    - "/duckdb-extensions/"
   # The payload's newest binaries (numpy, scipy, netCDF4, pyproj wheels) are built for 14.
   minimumSystemVersion: "14.0"
   category: public.app-category.productivity
