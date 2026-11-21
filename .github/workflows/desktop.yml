@@ -233,6 +233,35 @@ jobs:
         if: runner.os == 'Windows'
         run: uv tool install py-spy==0.4.2
 
+      # The runner image's own PostgreSQL, stopped until now, for the smoke test that keeps
+      # the projects there. The password is a throwaway, set only on this runner.
+      - name: Start PostgreSQL with an empty database
+        if: runner.os != 'macOS'
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            # The image installs the service disabled.
+            pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+            bin="$PGBIN/"
+          else
+            sudo systemctl start postgresql.service
+            bin=""
+          fi
+          # One pg_isready answers at once while the server is still starting.
+          for _ in {1..30}; do "${bin}pg_isready" -h localhost -q && break; sleep 2; done
+          "${bin}pg_isready" -h localhost
+          if [[ $RUNNER_OS == Windows ]]; then
+            export PGUSER=postgres PGPASSWORD=root
+            "${bin}createdb" -h localhost conductor
+          else
+            sudo -u postgres psql -c "CREATE ROLE conductor LOGIN PASSWORD 'conductor'"
+            sudo -u postgres createdb -O conductor conductor
+            PGUSER=conductor PGPASSWORD=conductor
+          fi
+          {
+            echo "DESKTOP_POSTGRESQL_URL=postgresql+asyncpg://$PGUSER@localhost:5432/conductor"
+            echo "PGPASSWORD=$PGPASSWORD"
+          } >> "$GITHUB_ENV"
+
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.
       - name: Smoke-test the built app
