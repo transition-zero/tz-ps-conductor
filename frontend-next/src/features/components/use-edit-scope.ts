@@ -7,11 +7,18 @@ import type { DraftRow } from "@/features/drafts/draft";
 export interface EditScope {
 	project: string;
 	name: string;
+	framework: string;
+	// The url token of the type the grid shows.
+	type: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	revert: (row: DraftRow, field: string) => void;
+	rename: (row: DraftRow, name: string) => void;
+	// The names a rename of the row keyed `key` may not take: every other row's name,
+	// and the saved name a rename gave up, which stays taken until the save.
+	namesInUse: (key: string) => ReadonlySet<string>;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

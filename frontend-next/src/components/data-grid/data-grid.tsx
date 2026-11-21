@@ -2,6 +2,7 @@ import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
+	IRowNode,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
@@ -24,6 +25,7 @@ import {
 	type DataGridColumnOrGroup,
 	leafColumns,
 	toColDefs,
+	withColumnIds,
 } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
@@ -68,8 +70,11 @@ interface DataGridProps<TRow> {
 	look?: "list" | "sheet";
 	// Shows only the rows whose cells' text holds it, ignoring case.
 	quickFilter?: string;
-	// How many rows the grid shows, after each filter or change of rows.
-	onShownChange?: (count: number) => void;
+	// How many rows the grid shows, and whether any filter is set, after each filter or
+	// change of rows.
+	onShownChange?: (count: number, filtered: boolean) => void;
+	// Opens each column at its content's width, and Reset column widths fits them again.
+	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
@@ -88,6 +93,9 @@ interface DataGridProps<TRow> {
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
+
+// AG Grid's own width for a column that sets none, which Reset column widths restores.
+const DEFAULT_WIDTH = 200;
 
 type FocusTarget = { rowId: string; colId: string };
 
@@ -125,6 +133,7 @@ export function DataGrid<TRow>({
 	look = "list",
 	quickFilter,
 	onShownChange,
+	fitContent = false,
 	rowFilter,
 	rowClasses,
 	onRowOpen,
@@ -138,6 +147,7 @@ export function DataGrid<TRow>({
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
+	const identified = useMemo(() => withColumnIds(columns), [columns]);
 	const grid = useRef<AgGridReact<TRow>>(null);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -154,16 +164,18 @@ export function DataGrid<TRow>({
 		},
 		exportCsv: ({ fileName, allColumns }) => {
 			const api = grid.current?.api;
-			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
+			if (api) exportCsv(api, leafColumns(identified), fileName, allColumns);
 		},
 		resetColumnWidths: () => {
+			if (fitContent) {
+				grid.current?.api?.autoSizeAllColumns();
+				return;
+			}
 			grid.current?.api?.applyColumnState({
-				state: leafColumns(columns).flatMap((column) => {
-					const width = column.initialWidth ?? column.width;
-					return width === undefined
-						? []
-						: [{ colId: columnId(column), width }];
-				}),
+				state: leafColumns(identified).map((column) => ({
+					colId: columnId(column),
+					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
+				})),
 			});
 		},
 	}));
@@ -189,6 +201,16 @@ export function DataGrid<TRow>({
 		tryFocus(grid.current?.api);
 	}, [focusCell, tryFocus]);
 
+	// New callbacks on every render would have the grid read the filter afresh each time.
+	const externalFilter = useMemo(
+		() =>
+			rowFilter && {
+				present: () => true,
+				passes: ({ data }: IRowNode<TRow>) =>
+					data !== undefined && rowFilter(data),
+			},
+		[rowFilter],
+	);
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
@@ -203,7 +225,7 @@ export function DataGrid<TRow>({
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			toColDefs(columns, edition, (def) => {
+			toColDefs(identified, edition, (def) => {
 				return controlled
 					? {
 							...def,
@@ -216,7 +238,7 @@ export function DataGrid<TRow>({
 						}
 					: def;
 			}),
-		[columns, edition, controlled, sortOnClient, sortColId, sortDirection],
+		[identified, edition, controlled, sortOnClient, sortColId, sortDirection],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -261,13 +283,19 @@ export function DataGrid<TRow>({
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
 				suppressMovableColumns={look === "sheet"}
+				// Only a rendered header can be measured to fit its column.
+				suppressColumnVirtualisation={fitContent ? true : undefined}
+				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
+				// grid that renders no header in time is left hidden.
+				onFirstDataRendered={({ api }) => {
+					if (fitContent) api.autoSizeAllColumns();
+					tryFocus(api);
+				}}
 				quickFilterText={quickFilter}
-				isExternalFilterPresent={rowFilter && (() => true)}
-				doesExternalFilterPass={
-					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
-				}
+				isExternalFilterPresent={externalFilter?.present}
+				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
-					onShownChange?.(api.getDisplayedRowCount());
+					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
 					tryFocus(api);
 				}}
 				onDisplayedColumnsChanged={({ api }) => tryFocus(api)}
@@ -282,7 +310,6 @@ export function DataGrid<TRow>({
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
-				onFirstDataRendered={({ api }) => tryFocus(api)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
 				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
 				onSelectionChanged={
@@ -325,7 +352,8 @@ export function DataGrid<TRow>({
 					})
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
-				// or moves focus into its other control, before it opens the row.
+				// or moves focus into its other control, before it opens the row. A
+				// control taken out of the tab order is not the cell's to press.
 				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -336,7 +364,9 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = target.querySelector(OWN_CLICK);
+					const control = [...target.querySelectorAll(OWN_CLICK)].find(
+						(each) => each.getAttribute("tabindex") !== "-1",
+					);
 					if (control instanceof HTMLElement) {
 						if (control.matches("a, button")) {
 							control.click();
