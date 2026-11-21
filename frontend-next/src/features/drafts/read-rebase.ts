@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { componentRowsQueryOptions } from "@/features/components/components-page";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import { planRebase, type Rebase } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";

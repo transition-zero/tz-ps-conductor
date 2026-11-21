@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCallback } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -9,10 +10,6 @@ import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-
-const ON_MAC =
-	typeof navigator !== "undefined" &&
-	/Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function DraftHeaderControls({
 	project,

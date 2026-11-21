@@ -366,6 +366,83 @@ test.each([
 	},
 );
 
+test("a refusal's mark stays through a stale answer and the band, and goes once Re-apply moves the draft", async () => {
+	// Arrange
+	const refused = "p_nom must be at most 1900.";
+	let tries = 0;
+	server.use(
+		http.post(BATCH, () => {
+			tries += 1;
+			if (tries === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/invalid-component-attributes",
+						title: "Invalid component attributes",
+						status: 422,
+						detail: "One component is invalid.",
+						errors: [{ location: "operations[0].p_nom", message: refused }],
+					},
+					{ status: 422 },
+				);
+			}
+			current = "v8";
+			return HttpResponse.json(
+				{
+					type: "/problems/precondition-failed",
+					title: "Changed",
+					status: 412,
+					detail: "The network changed.",
+				},
+				{ status: 412 },
+			);
+		}),
+	);
+	storeDraft([RAISE_Z1]);
+	await open();
+	const openSave = async () => {
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to save" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: /Save version/ }),
+		);
+		return within(
+			await screen.findByRole("dialog", { name: "Save a new version" }),
+		);
+	};
+	const first = await openSave();
+	await userEvent.click(first.getByRole("button", { name: "Save v4" }));
+	await first.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(first.getByRole("button", { name: "Keep editing" }));
+	const mark = () =>
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).queryByTitle(
+			refused,
+		);
+	expect(mark()).toBeInTheDocument();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const carrier = await screen.findByRole("textbox", { name: "Carrier" });
+	await userEvent.clear(carrier);
+	await userEvent.type(carrier, "wind{Enter}");
+	await stored();
+	const second = await openSave();
+	await userEvent.click(second.getByRole("button", { name: "Save v4" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+	);
+	expect(await band()).toBeVisible();
+	expect(mark()).toBeInTheDocument();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	await waitFor(() => expect(mark()).toBeNull());
+	expect(await stored()).toMatchObject({ baseVersion: "v8" });
+});
+
 const SERIES = { generators: { p_nom: { "Z2 wind": { "0": "0.5" } } } };
 
 test("a save whose series were read at a newer version shows the draft stale and opens Re-apply", async () => {

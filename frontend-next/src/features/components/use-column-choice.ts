@@ -26,8 +26,11 @@ function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
 	}
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. Choosing undefined goes back to the defaults.
+// always shows. Choosing undefined goes back to the defaults. A revealed column shows
+// beside the defaults without storing them as a choice the person never made.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -38,20 +41,32 @@ export function useColumnChoice(
 	const [chosen, setChosen] = useState(() => ({
 		key,
 		visible: readChoice(key),
+		revealed: NONE,
 	}));
 	let current = chosen.visible;
+	let revealed = chosen.revealed;
 	if (chosen.key !== key) {
 		current = readChoice(key);
-		setChosen({ key, visible: current });
+		revealed = NONE;
+		setChosen({ key, visible: current, revealed });
 	}
 	const choose = (visible: ReadonlySet<string> | undefined) => {
 		writeChoice(key, visible);
-		setChosen({ key, visible: visible && new Set(visible) });
+		setChosen({ key, visible: visible && new Set(visible), revealed: NONE });
+	};
+	const reveal = (column: string) => {
+		if (current !== undefined) choose(new Set([...current, column]));
+		else
+			setChosen({
+				key,
+				visible: undefined,
+				revealed: new Set([...revealed, column]),
+			});
 	};
 	const shown = current ?? defaults;
 	const withPinned = useMemo(
-		() => new Set([...shown, ...pinned]),
-		[shown, pinned],
+		() => new Set([...shown, ...revealed, ...pinned]),
+		[shown, revealed, pinned],
 	);
-	return [withPinned, choose] as const;
+	return [withPinned, choose, reveal] as const;
 }

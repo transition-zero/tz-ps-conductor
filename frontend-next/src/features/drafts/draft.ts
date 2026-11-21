@@ -45,8 +45,45 @@ export function emptyDraft(baseVersion: string): Draft {
 export const sameKey = (a: EntryKey, b: EntryKey) =>
 	a.type === b.type && a.name === b.name;
 
+type ByKey<T> = Map<string, Map<string, T>>;
+
+interface DraftIndex {
+	entries: ByKey<DraftEntry>;
+	deletes: ByKey<DeleteEntry>;
+}
+
+// Built once per entries array, which an edit replaces rather than changes, so a save
+// looking up thousands of keys does not scan the entries for each.
+const indexes = new WeakMap<readonly DraftEntry[], DraftIndex>();
+
+function addFirst<T>(into: ByKey<T>, { type, name }: EntryKey, value: T) {
+	const names = into.get(type) ?? new Map<string, T>();
+	into.set(type, names);
+	if (!names.has(name)) names.set(name, value);
+}
+
+function indexOf(draft: Draft): DraftIndex {
+	const known = indexes.get(draft.entries);
+	if (known !== undefined) return known;
+	const index: DraftIndex = { entries: new Map(), deletes: new Map() };
+	for (const entry of draft.entries) {
+		addFirst(index.entries, entry, entry);
+		if (entry.op === "delete") addFirst(index.deletes, entry, entry);
+	}
+	// Cascades second: a component's own delete wins over a cascade that also takes it.
+	for (const entry of draft.entries) {
+		if (entry.op === "delete" && entry.cascade) {
+			for (const referrer of entry.referrers) {
+				addFirst(index.deletes, referrer, entry);
+			}
+		}
+	}
+	indexes.set(draft.entries, index);
+	return index;
+}
+
 export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
-	return draft.entries.find((entry) => sameKey(entry, key));
+	return indexOf(draft).entries.get(key.type)?.get(key.name);
 }
 
 export function currentName(entry: DraftEntry): string {
@@ -176,17 +213,7 @@ export function deletedBy(
 	draft: Draft,
 	key: EntryKey,
 ): DeleteEntry | undefined {
-	const deletes = draft.entries.filter(
-		(entry): entry is DeleteEntry => entry.op === "delete",
-	);
-	return (
-		deletes.find((entry) => sameKey(entry, key)) ??
-		deletes.find(
-			(entry) =>
-				entry.cascade &&
-				entry.referrers.some((referrer) => sameKey(referrer, key)),
-		)
-	);
+	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
 const unchanged = (body: ComponentBody): DraftRow => ({

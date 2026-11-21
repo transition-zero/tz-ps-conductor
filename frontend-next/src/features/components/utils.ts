@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type ComponentOutputs,
@@ -12,9 +13,30 @@ import {
 	ParameterGroup,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
+
+export function componentRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+	version?: string,
+) {
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
+}
+
+export function componentTypeQueryOptions(framework: string, type: string) {
+	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
+		descriptions: true,
+	});
+}
 
 export interface ListedType {
 	token: string;

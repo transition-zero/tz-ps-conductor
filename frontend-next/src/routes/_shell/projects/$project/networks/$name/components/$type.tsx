@@ -1,11 +1,13 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
 	ComponentsPage,
-	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
 } from "@/features/components/components-page";
-import { loadComponentTypes } from "@/features/components/utils";
+import {
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
+	loadComponentTypes,
+} from "@/features/components/utils";
 import { readComponentTypeSearch } from "@/features/shell/tab-links";
 
 export const Route = createFileRoute(

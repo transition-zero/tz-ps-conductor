@@ -20,9 +20,10 @@ import {
 	unresolved,
 } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
-import { replaceDraft } from "@/features/drafts/store";
+import { draftKey, replaceDraft } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { useShownValue } from "@/features/drafts/use-shown-value";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { changeCount } from "@/features/drafts/utils";
@@ -229,6 +230,8 @@ function ReapplyDraftDialogBody({
 			});
 		}
 		if (outcome !== "stored") return;
+		// The refusals answered the draft on the version it left.
+		useSaveVersion.getState().refuse(draftKey(project, name), []);
 		onDone();
 		toast.add({
 			title:

@@ -2,16 +2,13 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -30,6 +27,8 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
+	componentRowsQueryOptions,
+	componentTypeQueryOptions,
 	defaultColumns,
 	gridFields,
 	inDeclaredOrder,
@@ -45,14 +44,19 @@ import {
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
+import { seriesAt } from "@/features/drafts/series-draft";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import type { BatchRefusal } from "@/features/drafts/utils";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { type BatchRefusal, sentCell } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+} from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -65,24 +69,6 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-
-export function componentRowsQueryOptions(
-	project: string,
-	name: string,
-	type: string,
-	version?: string,
-) {
-	return getListComponentsQueryOptions(project, name, type, {
-		outputs: true,
-		...(version === undefined ? {} : { version }),
-	});
-}
-
-export function componentTypeQueryOptions(framework: string, type: string) {
-	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
-		descriptions: true,
-	});
-}
 
 // Read at the version the rows came from, so a version landing between the two reads
 // cannot pair one version's rows with another's series.
@@ -97,6 +83,24 @@ export function componentSeriesQueryOptions(
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+
+// Whether the draft part that sent what was refused still holds it: an edit taken back
+// by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
+// stays marked until it is edited.
+function holdsRefused(
+	record: DraftRecord | undefined,
+	{ entry, field, part }: BatchRefusal,
+): boolean {
+	if (part === undefined) return true;
+	if (record === undefined) return false;
+	if (part === "components") return sentCell(record, entry, field);
+	if (field === undefined) return false;
+	const at = { type: entry.type, attribute: field, component: entry.name };
+	return (
+		seriesAt(record.series, at) !== undefined ||
+		seriesAt(record.values, at) !== undefined
+	);
+}
 
 export interface ComponentsPageProps {
 	project: string;
@@ -214,27 +218,18 @@ export function ComponentsPageCard({
 		seriesIndex.data !== undefined;
 	const items = rows.data?.items ?? NO_ROWS;
 	const draft = useDraft(project, name);
-	const held = useSaveVersion(
-		(state) => state.refused[draftKey(project, name)] ?? NO_REFUSALS,
-	);
-	const refusals = useMemo(
-		() =>
-			version !== undefined || draft === undefined
-				? NO_REFUSALS
-				: held.filter((each) => each.entry.type === type),
-		[held, version, draft, type],
-	);
+	// The whole record, since a draft of series alone has no component part.
+	const record = useDraftRecord(project, name);
+	const key = draftKey(project, name);
+	const held = useSaveVersion((state) => state.refused[key] ?? NO_REFUSALS);
 	const focus = useSaveVersion((state) => state.focus);
-	const focusCell = useMemo(
-		() =>
-			version === undefined &&
-			focus?.project === project &&
-			focus.name === name &&
-			focus.type === type
-				? { rowId: focus.key, colId: focus.field }
-				: undefined,
-		[focus, version, project, name, type],
-	);
+	const target =
+		version === undefined &&
+		focus?.project === project &&
+		focus.name === name &&
+		focus.type === type
+			? focus
+			: undefined;
 	const componentType = summary?.component_type ?? "";
 	// An earlier version shows what it saved, without the draft.
 	const draftRows = useMemo(
@@ -317,7 +312,53 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	const [visible, choose, reveal] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+	);
+	// A field the grid has no column for is found, and marked, on the row's name.
+	const columnOf = useCallback(
+		(field: string | undefined) =>
+			field !== undefined && fields.some((each) => each.name === field)
+				? field
+				: "name",
+		[fields],
+	);
+	const refusals = useMemo(() => {
+		if (version !== undefined || record === undefined) return NO_REFUSALS;
+		const marked = held.filter(
+			(each) => each.entry.type === type && holdsRefused(record, each),
+		);
+		return marked.length === 0
+			? NO_REFUSALS
+			: marked.map((each) => ({ ...each, field: columnOf(each.field) }));
+	}, [held, version, record, type, columnOf]);
+	// Undefined until the type's fields have answered.
+	const targetColumn =
+		target === undefined || !loaded ? undefined : columnOf(target.field);
+	// Go to cell clears the filter and shows the column that would hide its cell.
+	const seenTarget = useRef<typeof target>(undefined);
+	useEffect(() => {
+		if (
+			target === undefined ||
+			targetColumn === undefined ||
+			target === seenTarget.current
+		)
+			return;
+		seenTarget.current = target;
+		setQuickFilter("");
+		if (targetColumn !== "name" && !visible.has(targetColumn))
+			reveal(targetColumn);
+	}, [target, targetColumn, visible, reveal]);
+	const focusCell = useMemo(
+		() =>
+			target === undefined || targetColumn === undefined
+				? undefined
+				: { rowId: target.key, colId: targetColumn },
+		[target, targetColumn],
+	);
 	const base = rows.data?.version_id;
 	const typeItems = types.data?.items;
 	const editing = useMemo((): EditScope | undefined => {
@@ -505,6 +546,7 @@ export function ComponentsPageCard({
 					editing={editing}
 					refusals={refusals}
 					focusCell={focusCell}
+					onFocusCellUsed={useSaveVersion.getState().consumeFocus}
 					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}

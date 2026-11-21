@@ -2,7 +2,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { componentRowsQueryOptions } from "@/features/components/components-page";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import { arrange, CALLIOPE, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
 	act,
