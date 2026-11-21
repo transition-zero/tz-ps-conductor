@@ -141,13 +141,16 @@ function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
-function DraftMark() {
+function DraftMark({ label }: { label: string }) {
 	return (
-		<span
-			aria-hidden
-			data-drafted=""
-			className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
-		/>
+		<>
+			<span
+				aria-hidden
+				data-drafted=""
+				className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
+			/>
+			<span className="sr-only">{label}</span>
+		</>
 	);
 }
 
@@ -168,6 +171,7 @@ function DraftedCell({
 }) {
 	const { t } = useLingui();
 	const editing = use(EditScopeContext);
+	const component = row.key;
 	return (
 		<span
 			title={saved}
@@ -176,12 +180,12 @@ function DraftedCell({
 				numeric && "justify-end",
 			)}
 		>
-			<DraftMark />
+			<DraftMark label={t`Edited in your draft`} />
 			{editing !== undefined && (
 				<button
 					type="button"
 					tabIndex={-1}
-					aria-label={t`Revert ${label}`}
+					aria-label={t`Revert ${label} of ${component}`}
 					onClick={(event) => {
 						event.stopPropagation();
 						editing.revert(row, field);
@@ -246,9 +250,9 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
-	// The columns read only whether the grid edits, so a new scope rebuilds none of
-	// them and an open editor stays open; a cell reads the scope from context, and
-	// Space, Delete and Backspace from `scope`.
+	// The columns read only whether the grid edits, not the scope; a cell reads the
+	// scope from context, and Space, Delete and Backspace from `scope`. They are still
+	// rebuilt whenever `fields` is a new array, as it is after every edit.
 	const editable = editing !== undefined;
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
@@ -387,7 +391,9 @@ export function ComponentGrid({
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) =>
 							data === undefined ? null : (
 								<>
-									{data.status === "created" && <DraftMark />}
+									{data.status === "created" && (
+										<DraftMark label={t`Added in your draft`} />
+									)}
 									{data.body.name}
 								</>
 							),

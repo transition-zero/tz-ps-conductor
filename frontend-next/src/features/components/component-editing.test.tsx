@@ -64,6 +64,12 @@ const FIELDS: FieldDescription[] = [
 		default: 0,
 		rank: 6,
 	}),
+	field("p_nom_max", {
+		group: "capacity",
+		unit: "MW",
+		default: "Infinity",
+		rank: 7,
+	}),
 ];
 
 const LINE_FIELDS: FieldDescription[] = [
@@ -229,6 +235,9 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 		within(cell("Z1 gas", "p_nom")).getByTitle("Draft · saved value 1,600"),
 	).toBeVisible();
 	expect(marked("Z1 gas", "p_nom")).toBe(true);
+	expect(
+		within(cell("Z1 gas", "p_nom")).getByText("Edited in your draft"),
+	).toHaveClass("sr-only");
 	expect(marked("Z2 wind", "p_nom")).toBe(false);
 	expect(
 		screen.getByRole("button", { name: /^Version 3, draft with 1 change/ }),
@@ -252,6 +261,44 @@ test("a value that does not parse stays in the editor with the reason", async ()
 	// Assert
 	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
 	expect(screen.getByRole("textbox", { name: "P nom" })).toHaveValue("lots");
+	expect(await stored()).toBeUndefined();
+});
+
+test.each([
+	["digits grouped in threes", "p_nom", "P nom", "1,600", 1600],
+	[
+		"Infinity, where the default is not finite",
+		"p_nom_max",
+		"P nom max",
+		"Infinity",
+		"Infinity",
+	],
+])("a number cell takes %s", async (_, column, label, text, value) => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", column, label, text);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { [column]: value }, {})],
+	});
+});
+
+test.each([
+	["digits grouped wrongly", "1,60"],
+	["Infinity, where the default is finite", "Infinity"],
+])("a number cell refuses %s", async (_, text) => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", text);
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom" })).toHaveValue(text);
 	expect(await stored()).toBeUndefined();
 });
 
@@ -311,7 +358,7 @@ test("a changed cell's Revert takes it out of the draft", async () => {
 	// Act
 	await userEvent.click(
 		within(cell("Z1 gas", "carrier")).getByRole("button", {
-			name: "Revert Carrier",
+			name: "Revert Carrier of Z1 gas",
 		}),
 	);
 
@@ -435,6 +482,7 @@ test("a set true/false cell resets to its default", async () => {
 	await waitFor(() =>
 		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False"),
 	);
+	expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus();
 });
 
 test("an unset true/false cell offers no reset", async () => {
@@ -526,7 +574,13 @@ test("a component the draft adds shows as a marked row", async () => {
 		expect(cell("Z3 solar", "p_nom")).toHaveTextContent("300"),
 	);
 	expect(marked("Z3 solar", "name")).toBe(true);
+	expect(
+		within(cell("Z3 solar", "name")).getByText("Added in your draft"),
+	).toHaveClass("sr-only");
 	expect(marked("Z1 gas", "name")).toBe(false);
+	expect(
+		within(cell("Z1 gas", "name")).queryByText("Added in your draft"),
+	).toBeNull();
 });
 
 test("a port only a component the draft adds holds gets its column", async () => {
@@ -1036,6 +1090,51 @@ test("an editor on a row the draft adds writes nothing once another tab discards
 			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
 		).toBeNull(),
 	);
+});
+
+test("an editor on a row another tab's draft no longer adds leaves that draft as stored and tells no tab", async () => {
+	// Arrange
+	const heard: unknown[] = [];
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => otherTab.close());
+	otherTab.onmessage = (event) => heard.push(event.data);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z3 solar",
+				body: { bus: "Z3", p_nom: 300 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(heard).toEqual([]);
 });
 
 test("a reference picker lists names when the results cannot be read", async () => {

@@ -37,6 +37,11 @@ export function BoolEditor({
 
 	if (field === undefined) return null;
 	const set = (next: boolean | null) => edit(row, field.name, next);
+	// The button leaves once the value is the default, and focus would leave the editor.
+	const resetToDefault = () => {
+		control.current?.focus();
+		set(null);
+	};
 	const label = field.display_name;
 	const component = row.key;
 
@@ -56,10 +61,8 @@ export function BoolEditor({
 				event.preventDefault();
 				event.stopPropagation();
 				if (inside) (onReset ? control.current : reset.current)?.focus();
-				else if (onReset) {
-					control.current?.focus();
-					set(null);
-				} else close();
+				else if (onReset) resetToDefault();
+				else close();
 			}}
 		>
 			<Switch
@@ -74,7 +77,7 @@ export function BoolEditor({
 					type="button"
 					aria-label={t`Reset to default`}
 					title={t`Reset to default`}
-					onClick={() => set(null)}
+					onClick={resetToDefault}
 					className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<EraserIcon className="size-3.5" />

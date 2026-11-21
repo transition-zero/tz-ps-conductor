@@ -330,7 +330,7 @@ function flush(key: string): Promise<void> {
 		found = stored;
 		captured = (logs.get(key) ?? []).filter((operation) => !operation.writing);
 		let record = stored.record;
-		let changed = false;
+		let discarded = false;
 		for (const operation of captured) {
 			operation.writing = true;
 			const lands =
@@ -341,12 +341,15 @@ function flush(key: string): Promise<void> {
 					revisions.get(key) === operation.revision);
 			if (lands) {
 				record = operation.apply(record);
-				changed = true;
+				discarded ||= operation.kind === "discard";
 			} else {
 				outcomes.set(operation, "changed");
 			}
 		}
-		if (!changed) return undefined;
+		// A change replayed to no effect keeps the record as stored, with its stamp.
+		if (record === stored.record && !(discarded && stored.present)) {
+			return undefined;
+		}
 		written = {
 			record,
 			stamp: record === undefined ? undefined : stamp,
@@ -636,15 +639,12 @@ export function updateDraft(
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
 		if (edit(prev) === prev) return undefined;
 	}
-	return change(key, (current) =>
-		withComponents(
-			current,
-			edit(
-				componentPart(current) ??
-					emptyDraft(current?.baseVersion ?? baseVersion),
-			),
-		),
-	);
+	return change(key, (current) => {
+		const prev =
+			componentPart(current) ?? emptyDraft(current?.baseVersion ?? baseVersion);
+		const next = edit(prev);
+		return next === prev ? current : withComponents(current, next);
+	});
 }
 
 // Deletes the draft only as it stood at `revision`, the one its confirmation showed, and
