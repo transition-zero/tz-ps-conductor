@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
 import { changeCount } from "@/features/drafts/utils";
+import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -39,26 +40,42 @@ export function DraftHeaderControls({
 					{t`Discard`}
 				</Button>
 			)}
-			{canUndo && (
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={t`Undo last edit`}
-								onClick={undo}
-							/>
-						}
-					>
-						<Undo2Icon strokeWidth={1.75} />
-					</TooltipTrigger>
-					<TooltipContent side="bottom">
-						{t`Undo last edit`}
-						<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
-					</TooltipContent>
-				</Tooltip>
-			)}
+			{canUndo && <UndoButton onUndo={undo} />}
 		</>
+	);
+}
+
+function UndoButton({ onUndo }: { onUndo: () => void }) {
+	const { t } = useLingui();
+	const ref = useRef<HTMLButtonElement>(null);
+	// A layout cleanup runs before the button leaves the page, while it still holds focus.
+	useLayoutEffect(() => {
+		const button = ref.current;
+		return () => {
+			if (button !== null && button === document.activeElement) {
+				document.getElementById(VERSION_CHIP_ID)?.focus();
+			}
+		};
+	}, []);
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				ref={ref}
+				render={
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t`Undo last edit`}
+						onClick={onUndo}
+					/>
+				}
+			>
+				<Undo2Icon strokeWidth={1.75} />
+			</TooltipTrigger>
+			<TooltipContent side="bottom">
+				{t`Undo last edit`}
+				<Kbd>{ON_MAC ? "⌘Z" : t`Ctrl+Z`}</Kbd>
+			</TooltipContent>
+		</Tooltip>
 	);
 }
