@@ -394,7 +394,7 @@ function AddComponentForm({
 					([attribute]) =>
 						(texts[attribute] ?? "") === (initial[attribute] ?? "") &&
 						Object.values(separate[attribute] ?? {}).every(
-							(text) => text === "",
+							(text) => text === (initial[attribute] ?? ""),
 						),
 				),
 			);

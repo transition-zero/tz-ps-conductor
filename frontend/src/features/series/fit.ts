@@ -321,12 +321,11 @@ function cell(cells: readonly string[], column: number): string {
 	return unguardFormula((cells[column] ?? "").trim());
 }
 
-// A component may be named like a date, so only the first cell, where the time
-// column's heading sits, is checked for a spreadsheet's date.
+// A component may be named like a spreadsheet's date, so those count as names here;
+// the callers rule out a date under the time column.
 function isHeader(cells: readonly string[], delimiter: string): boolean {
 	return (
 		cells.some((text) => text.trim() !== "") &&
-		!readsAsTime(cell(cells, 0)) &&
 		cells.every(
 			(text) =>
 				readValue(text, delimiter) === undefined &&

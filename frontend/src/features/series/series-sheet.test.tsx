@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
@@ -8,6 +9,7 @@ import {
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
+import { component, componentPage } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
@@ -553,6 +555,69 @@ test("a duplicate's field given a value while its series is read takes that valu
 	expect(
 		readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.values?.generators
 			?.p_max_pu?.["ES1-solar 2"],
+	).toBeUndefined();
+});
+
+test("a duplicate's field whose separate values are all cleared while its series is read takes no series", async () => {
+	// Arrange
+	arrangeSeries();
+	server.use(
+		getListComponentsMockHandler(
+			componentPage([
+				component("Generator", "ES1-solar", { bus: "ES1", p_max_pu: 0.8 }),
+			]),
+		),
+	);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			async () => {
+				await held;
+				return HttpResponse.json({
+					version_id: "v-7",
+					timesteps: LABELS,
+					values: [0.5, 0.6, 0.7],
+				});
+			},
+		),
+	);
+	await renderComponentGrid();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	await userEvent.click(form.getByRole("button", { name: "Add another name" }));
+	const second = form.getByRole("textbox", { name: "Name 2" });
+	await userEvent.clear(second);
+	await userEvent.type(second, "ES1-solar 3");
+	await userEvent.click(
+		form.getByRole("button", { name: "Separate values for P Max Pu" }),
+	);
+	for (const name of ["ES1-solar 2", "ES1-solar 3"]) {
+		await userEvent.clear(
+			form.getByRole("textbox", { name: `P Max Pu for ${name}` }),
+		);
+	}
+
+	// Act
+	release();
+	const add = form.getByRole("button", { name: "Add 2 generators to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(
+		readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.values?.generators
+			?.p_max_pu,
 	).toBeUndefined();
 });
 

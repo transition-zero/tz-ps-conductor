@@ -867,3 +867,13 @@ test("a first row with a spreadsheet's date under the time column is data, where
 	// Assert
 	expect(tableHeaders(read)).toBeUndefined();
 });
+
+test("a component named like a date heads its column though the time column comes after it", () => {
+	// Act
+	const read = table(
+		"01/02/2030;timestep\n1;13/01/2030 00:00\n2;13/01/2030 01:00",
+	);
+
+	// Assert
+	expect(tableHeaders(read)).toEqual(["01/02/2030", "timestep"]);
+});
