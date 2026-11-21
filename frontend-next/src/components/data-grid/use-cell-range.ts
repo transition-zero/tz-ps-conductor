@@ -44,13 +44,12 @@ function takesRange(column: Column): boolean {
 	);
 }
 
+function rangeColumns(api: GridApi | undefined): Column[] {
+	return api?.getAllDisplayedColumns().filter(takesRange) ?? [];
+}
+
 function rangeColumnIds(api: GridApi | undefined): string[] {
-	return (
-		api
-			?.getAllDisplayedColumns()
-			.filter(takesRange)
-			.map((column) => column.getColId()) ?? []
-	);
+	return rangeColumns(api).map((column) => column.getColId());
 }
 
 function awayFromCells(target: EventTarget | null): boolean {
@@ -162,7 +161,9 @@ const NO_HEADS: readonly string[] = [];
 
 interface Shown extends Rectangle {
 	columns: ReadonlySet<string>;
-	cells: number;
+	// Every column but a pinned one, such as the name column, which the design's
+	// "every column" leaves out.
+	allColumns: boolean;
 }
 
 export function useCellRange<TRow>({
@@ -185,6 +186,7 @@ export function useCellRange<TRow>({
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
+	const dragged = useRef(false);
 	const [heads, setHeads] = useState(NO_HEADS);
 
 	const tools = useMemo(() => {
@@ -196,24 +198,19 @@ export function useCellRange<TRow>({
 		function shown(): Shown | undefined {
 			if (cached === null) {
 				const rectangle = store.rectangle();
+				const columns = new Set(rectangle?.colIds);
 				cached =
 					rectangle === undefined
 						? undefined
 						: {
 								...rectangle,
-								columns: new Set(rectangle.colIds),
-								cells:
-									(rectangle.bottom - rectangle.top + 1) *
-									rectangle.colIds.length,
+								columns,
+								allColumns: rangeColumns(api())
+									.filter((column) => !column.isPinned())
+									.every((column) => columns.has(column.getColId())),
 							};
 			}
 			return cached;
-		}
-
-		// A single cell shows only the grid's own focus, as in a spreadsheet.
-		function painted(): Shown | undefined {
-			const at = shown();
-			return at !== undefined && at.cells > 1 ? at : undefined;
 		}
 
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
@@ -227,7 +224,7 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid === undefined || grid.isDestroyed()) return;
 				grid.refreshCells({ force: true });
-				const at = painted();
+				const at = shown();
 				const lit = at === undefined || at.allColumns ? NO_HEADS : at.colIds;
 				if (lit.join("\n") !== litHeads) {
 					litHeads = lit.join("\n");
@@ -267,7 +264,7 @@ export function useCellRange<TRow>({
 		}
 
 		function shownAt({ node, column }: CellClassParams) {
-			const at = painted();
+			const at = shown();
 			const colId = column.getColId();
 			if (
 				at === undefined ||
@@ -345,6 +342,7 @@ export function useCellRange<TRow>({
 				return;
 			}
 			dragging.current = true;
+			dragged.current = false;
 			if (!event.shiftKey) {
 				changed(store.startAt(coord));
 				return;
@@ -363,11 +361,18 @@ export function useCellRange<TRow>({
 
 		function onMouseOver(event: MouseEvent) {
 			const coord = dragging.current ? rangeCell(event) : undefined;
-			if (coord !== undefined) changed(store.extendTo(coord));
+			if (coord !== undefined && store.extendTo(coord)) {
+				dragged.current = true;
+				repaint();
+			}
 		}
 
+		// As Shift+Arrow does, so a key after the drag acts from the moving corner.
 		function onMouseUp() {
+			const end = dragged.current ? store.current()?.focus : undefined;
 			dragging.current = false;
+			dragged.current = false;
+			if (end !== undefined) api()?.setFocusedCell(end.rowIndex, end.colId);
 		}
 
 		function onKeyDown(event: KeyboardEvent) {

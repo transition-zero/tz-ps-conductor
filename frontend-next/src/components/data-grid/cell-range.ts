@@ -22,7 +22,6 @@ export interface Rectangle {
 	bottom: number;
 	colIds: string[];
 	end: CellCoord;
-	allColumns: boolean;
 }
 
 export interface ShownRows {
@@ -97,7 +96,6 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			bottom: Math.max(shown.anchor.rowIndex, shown.focus.rowIndex),
 			colIds,
 			end: shown.focus,
-			allColumns: colIds.length === ids.length,
 		};
 	}
 

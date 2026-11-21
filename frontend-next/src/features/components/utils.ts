@@ -485,11 +485,16 @@ export function referenceTargets(
 	});
 }
 
-export interface GridCell {
-	rowId: string;
-	colId: string;
-	text: string;
-}
+// `text` is parsed as a person typed it; `value` is written as it is.
+export type GridCell = { rowId: string; colId: string } & (
+	| { text: string }
+	| { value: unknown }
+);
+
+const blank = (value: unknown) =>
+	value === null ||
+	value === undefined ||
+	(typeof value === "string" && value.trim() === "");
 
 export interface CellWrite {
 	row: DraftRow;
@@ -531,9 +536,9 @@ export function planCells(
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
 	const deleted = new Map<string, SkippedCells>();
-	for (const { rowId, colId, text } of cells) {
-		const row = rowsByKey.get(rowId);
-		const field = fieldsByName.get(colId);
+	for (const cell of cells) {
+		const row = rowsByKey.get(cell.rowId);
+		const field = fieldsByName.get(cell.colId);
 		if (row === undefined || field === undefined || field.is_output) continue;
 		const name = field.name;
 		const skip = (reason: string) =>
@@ -550,10 +555,16 @@ export function planCells(
 			}
 		} else if (apart !== undefined) {
 			skip(apart);
-		} else if (text.trim() === "" && field.required === true) {
+		} else if (
+			field.required === true &&
+			blank("text" in cell ? cell.text : cell.value)
+		) {
 			skip(t`${name} is required`);
 		} else {
-			const parsed = parseValue(field, text);
+			const parsed =
+				"text" in cell
+					? parseValue(field, cell.text)
+					: { value: cell.value ?? null };
 			if ("error" in parsed) skip(`${name}: ${parsed.error}`);
 			else if (!sameValue(parsed.value, row.body[name] ?? null)) {
 				writes.push({ row, field: name, value: parsed.value });
@@ -598,8 +609,7 @@ export function filledCells(
 			continue;
 		}
 		const value = source.body[field.name];
-		const text = value === null || value === undefined ? "" : String(value);
-		for (const rowId of below) cells.push({ rowId, colId: field.name, text });
+		for (const rowId of below) cells.push({ rowId, colId: field.name, value });
 	}
 	return { cells, skipped };
 }

@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { useEffect, useRef } from "react";
 import type { CellRange } from "@/components/data-grid";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import {
@@ -49,6 +50,18 @@ export function useRangeWrites({
 	  }
 	| undefined {
 	const { t } = useLingui();
+	// A fill's Undo is closed with the grid that made it: on an earlier version, or
+	// another page, it would take back a change the person can no longer see.
+	const undoToasts = useRef(new Set<string>());
+	const editable = editing !== undefined;
+	useEffect(() => {
+		if (!editable) return;
+		const shown = undoToasts.current;
+		return () => {
+			for (const id of shown) toast.close(id);
+			shown.clear();
+		};
+	}, [editable]);
 	if (editing === undefined) return undefined;
 	const write = (
 		cells: readonly GridCell[],
@@ -83,7 +96,7 @@ export function useRangeWrites({
 			const { cells, skipped } = filledCells(range, rows, fields, series);
 			const { count, undo } = write(cells, skipped);
 			if (undo === undefined) return;
-			const shown = toast.add({
+			const shown: string = toast.add({
 				title: plural(count, {
 					one: "Filled # cell",
 					other: "Filled # cells",
@@ -95,7 +108,11 @@ export function useRangeWrites({
 						undo();
 					},
 				},
+				onClose: () => {
+					undoToasts.current.delete(shown);
+				},
 			});
+			undoToasts.current.add(shown);
 		},
 	};
 }
