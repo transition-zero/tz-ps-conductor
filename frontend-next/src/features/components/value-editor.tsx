@@ -96,12 +96,14 @@ export function ValueEditor({
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
+					const checked = parseValue(field, text);
+					// Unchanged text still edits, so the store retries a write that failed.
 					if (text === initial) {
 						pending.current.settled = true;
+						if ("value" in checked) edit(row, field.name, checked.value);
 						close();
 						return;
 					}
-					const checked = parseValue(field, text);
 					if ("error" in checked) {
 						setError(checked.error);
 						return;
