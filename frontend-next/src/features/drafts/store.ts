@@ -766,11 +766,17 @@ export function undoEdit(
 	const log = logs.get(key) ?? [];
 	const pending = log.find((each) => each.id === operation && !each.writing);
 	if (pending !== undefined) {
+		const life = loaded.get(key)?.life;
 		logs.set(
 			key,
 			log.filter((each) => each !== pending),
 		);
 		pending.settle?.("changed");
+		// An Undo that empties the draft keeps its life, as an edit that empties it does.
+		const base = bases.get(key);
+		if (base !== undefined && view(key).life === undefined) {
+			bases.set(key, { ...base, life });
+		}
 		refresh(key);
 		return;
 	}

@@ -429,15 +429,15 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
+							// Always handled, as an input's is: a name is never cleared.
 							onClear: (row: DraftRow) => {
 								const current = scope.current;
 								if (
-									current?.rename === undefined ||
-									!row.changed.includes("name")
+									current?.rename !== undefined &&
+									row.changed.includes("name")
 								) {
-									return false;
+									current.revert(row, "name");
 								}
-								current.revert(row, "name");
 								return true;
 							},
 						}),

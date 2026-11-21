@@ -635,7 +635,10 @@ export async function loadRenameScope(
 	draft: Draft | undefined,
 	key: EntryKey,
 ): Promise<LoadedRenameScope> {
-	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
+	const naming =
+		draft === undefined
+			? []
+			: fieldsNaming(draft, key, incoming, componentType);
 	const typed = await Promise.all(
 		naming.map(async (each) => {
 			const description = await queryClient.ensureQueryData(
@@ -652,7 +655,9 @@ export async function loadRenameScope(
 		}),
 	);
 	const read =
-		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
+		draft === undefined
+			? new Set<string>()
+			: savedNeeded(draft, key, typed, componentType);
 	const readAt = draft?.baseVersion;
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
@@ -672,9 +677,9 @@ export async function loadRenameScope(
 				saved.get(JSON.stringify([type, component])),
 		},
 		covers: (current, renamed) => {
-			const needed = [...savedNeeded(current, renamed, typed)];
+			const needed = [...savedNeeded(current, renamed, typed, componentType)];
 			return (
-				fieldsNaming(current, renamed, incoming).every((each) =>
+				fieldsNaming(current, renamed, incoming, componentType).every((each) =>
 					naming.includes(each),
 				) &&
 				(needed.length === 0 ||

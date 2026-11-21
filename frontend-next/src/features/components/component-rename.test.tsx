@@ -6,7 +6,14 @@ import type {
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
 	componentRowsQueryOptions,
@@ -429,6 +436,118 @@ test("a Shape's idx a Revert takes back to its saved value, under another type, 
 	// Assert
 	await storedBecomes({
 		entries: [{ name: "S-line-z3", patch: { component: "Bus", idx: "Z3" } }],
+	});
+});
+
+test("a rename follows a Shape whose patch retargets only its type onto the renamed one, and a Revert takes it back", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			buses: BUSES,
+			shapes: [
+				...SHAPES,
+				{
+					component_type: "Shape",
+					name: "S-line-z3",
+					component: "Line",
+					idx: "Z3",
+				},
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line-z3",
+				patch: { component: "Bus" },
+				before: { component: "Line" },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await rename("Z3", "Z9");
+
+	// Assert
+	await storedBecomes({
+		entries: [
+			{
+				name: "S-line-z3",
+				patch: { component: "Bus", idx: "Z9" },
+				before: { component: "Line", idx: "Z3" },
+			},
+			renamed("Z3", "Z9"),
+		],
+	});
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
+	);
+	await storedBecomes({
+		entries: [
+			{
+				name: "S-line-z3",
+				patch: { component: "Bus", idx: "Z3" },
+				before: { component: "Line", idx: "Z3" },
+			},
+		],
+	});
+});
+
+test("a rename holds a Shape whose patch retargets only its type away from the renamed one, and a Revert keeps it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-bus",
+				patch: { component: "Line" },
+				before: { component: "Bus" },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await rename("Z1", "Z8");
+
+	// Assert
+	await storedBecomes({
+		entries: [
+			{
+				name: "S-bus",
+				patch: { component: "Line", idx: "Z1" },
+				before: { component: "Bus", idx: "Z1" },
+			},
+			renamed("Z1", "Z8"),
+		],
+	});
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
+	);
+	await storedBecomes({
+		entries: [
+			{
+				name: "S-bus",
+				patch: { component: "Line", idx: "Z1" },
+				before: { component: "Bus", idx: "Z1" },
+			},
+		],
 	});
 });
 
@@ -1075,6 +1194,60 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
 });
 
+test("a rename that waits on a read is refused once an edit in another tab empties the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	// The other tab's Revert of the last entry stores no draft, and so no life.
+	anotherTab(undefined);
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Discard" })).toBeNull(),
+	);
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText(DISCARDED)).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
+});
+
+test("a rename that waits on a read still applies after Undo takes back an edit not yet stored", async () => {
+	// Arrange
+	const { queryClient, router } = await open("shapes", "S-line");
+	const releaseReads = holdIndexedDbReads();
+	await userEvent.dblClick(cell("S-bus", "idx"));
+	const input = await screen.findByRole("textbox", { name: "Idx" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z3{Enter}");
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z3", "name"));
+	queryClient.removeQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+	});
+	const answer = holdShapeRows();
+	await rename("Z3", "Z9");
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	releaseReads();
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(screen.queryByText(DISCARDED)).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+});
+
 test("leaving the page asks first while a rename waits on a read", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1453,6 +1626,28 @@ test.each(["Delete", "Backspace"])(
 			),
 		);
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+	},
+);
+
+test.each(["Delete", "Backspace"])(
+	"%s on a name that was not renamed changes nothing and warns of nothing",
+	async (key) => {
+		// Arrange
+		const warn = vi.spyOn(console, "warn");
+		onTestFinished(() => warn.mockRestore());
+		await open();
+		await rename("Z3", "Z9");
+		await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+		await userEvent.click(cell("Z1", "name"));
+
+		// Act
+		await userEvent.keyboard(`{${key}}`);
+
+		// Assert
+		expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
+		expect(cell("Z1", "name")).toHaveTextContent("Z1");
+		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+		expect(warn).not.toHaveBeenCalled();
 	},
 );
 
