@@ -566,7 +566,10 @@ export function VersionBadge({
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
-	const short = count >= 1000 ? t`${compact} changes` : changes;
+	const short =
+		count >= 1000
+			? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`
+			: changes;
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
 	const draftedOn = stale ? (staleOn ?? shown) : shown;

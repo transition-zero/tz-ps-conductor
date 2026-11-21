@@ -39,6 +39,7 @@ export function DiscardDraftDialog() {
 	useEffect(() => {
 		if (elsewhere && !discarding) close();
 	}, [elsewhere, discarding, close]);
+	useEffect(() => () => close(), [close]);
 	return (
 		<Dialog
 			open={network !== null}
@@ -53,7 +54,7 @@ export function DiscardDraftDialog() {
 						name={network.name}
 						discarding={discarding}
 						onDiscardingChange={setDiscarding}
-						onDone={close}
+						onDone={() => close(network)}
 					/>
 				)}
 			</DialogContent>

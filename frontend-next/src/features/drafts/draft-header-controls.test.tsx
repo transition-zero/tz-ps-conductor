@@ -590,8 +590,14 @@ test("another tab's change leaves nothing to undo", async () => {
 	await expectChip("V3 · Draft · 2 changes");
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	fireEvent.keyDown(document.body, { key: "z", metaKey: true });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 	await act(() => draftsSettled());
 	await expectChip("V3 · Draft · 2 changes");
+	expect(
+		screen.queryByText(
+			"Another tab changed the draft, so Undo was not applied.",
+		),
+	).toBeNull();
 });
 
 test("Undo of removing the last change to a component, on a draft that holds series, brings it back and keeps the series", async () => {
@@ -1492,4 +1498,94 @@ test("a Discard of an edit made before reads recover deletes it", async () => {
 	expect(screen.queryByRole("alert")).toBeNull();
 	await expectChip(/^V3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
+function missingNetwork() {
+	server.use(
+		http.get("*/projects/gb/networks/gone", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Not Found", status: 404 },
+				{ status: 404 },
+			),
+		),
+	);
+}
+
+test("the Discard confirmation does not reopen when Back returns from a page the shell does not draw", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	missingNetwork();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components",
+			params: { project: "gb", name: "gone" },
+		}),
+	);
+	await screen.findByRole("heading", { name: "Page not found" });
+
+	// Act
+	await act(async () => router.history.back());
+
+	// Assert
+	await screen.findByRole("button", { name: "Discard" });
+	expect(
+		screen.queryByRole("dialog", { name: "Discard the draft?" }),
+	).toBeNull();
+});
+
+test("a Discard finishing after the page moved on does not close another network's confirmation", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "other"), {
+		baseVersion: "v7",
+		entries: [update("g1", "p_nom", 10, 20)],
+		series: {},
+	});
+	await loadDraft("gb", "other");
+	missingNetwork();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const first = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const release = holdIndexedDbWrites();
+	await userEvent.click(
+		within(first).getByRole("button", { name: "Discard changes" }),
+	);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components",
+			params: { project: "gb", name: "gone" },
+		}),
+	);
+	await screen.findByRole("heading", { name: "Page not found" });
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components",
+			params: { project: "gb", name: "other" },
+		}),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+
+	// Act
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+	expect(
+		screen.getByRole("dialog", { name: "Discard the draft?" }),
+	).toBeVisible();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "other")),
+	).toBeDefined();
 });

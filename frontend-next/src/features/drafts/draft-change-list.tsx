@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { DraftEntry } from "@/features/drafts/draft";
@@ -15,7 +16,7 @@ export interface DraftChangeListRow {
 }
 
 function useEntryDetail(): (entry: DraftEntry) => string {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const shown = useShownValue();
 	return (entry) => {
 		if (entry.op === "create") return t`Added`;
@@ -27,11 +28,16 @@ function useEntryDetail(): (entry: DraftEntry) => string {
 			const after = shown(entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
-		const count = i18n.number(fields.length);
 		const listed = fields.slice(0, 3).join(", ");
 		return fields.length > 3
-			? t`${count} fields: ${listed}…`
-			: t`${count} fields: ${listed}`;
+			? t`${plural(fields.length, {
+					one: `# field: ${listed}…`,
+					other: `# fields: ${listed}…`,
+				})}`
+			: t`${plural(fields.length, {
+					one: `# field: ${listed}`,
+					other: `# fields: ${listed}`,
+				})}`;
 	};
 }
 
