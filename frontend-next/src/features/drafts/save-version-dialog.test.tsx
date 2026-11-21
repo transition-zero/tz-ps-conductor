@@ -2413,6 +2413,140 @@ test("a series write the server finds unchanged says Nothing changed.", async ()
 	expect(patches).toHaveLength(1);
 });
 
+test("a series write the server answers with a newer version than the draft's base keeps the draft as stale", async () => {
+	// Arrange
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => ({
+			version_id: "v8",
+			version_number: 4,
+			title: "A version",
+			created_at: "2026-11-20T09:30:00Z",
+			created: false,
+			changed: [],
+			unchanged: [],
+		})),
+	);
+	storeDraft([]);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(await stored()).toMatchObject({ series: SERIES });
+});
+
+test("a solve that fails after a series write the server found unchanged is tried again on the base version", async () => {
+	// Arrange
+	seriesWrites();
+	storeDraft([]);
+	const sent: (string | null)[] = [];
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			sent.push(request.headers.get("If-Match"));
+			if (sent.length === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v7" },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toEqual(['"v7"', '"v7"']);
+});
+
+test("a partial edit of a port-family member series falls back on the member's own value", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("efficiency", { default: 1, series: "optional", rank: 2 }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "efficiency",
+					base: "efficiency",
+					input: true,
+					pattern: "^efficiency[2-9]$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{ component_type: "Link", name: "L1", bus0: "Z1", efficiency2: 0.8 },
+			] as ComponentBody[],
+		},
+	});
+	const patches = seriesWrites();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { links: { efficiency2: { L1: { "0": "0.7" } } } },
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler({
+			version_id: "v7",
+			timesteps: STEPS,
+			series: {},
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		links: { efficiency2: { L1: [0.7, 0.8, 0.8] } },
+	});
+});
+
 test("a series cell that is no number keeps the dialog open with the timestep it leaves empty", async () => {
 	// Arrange
 	const patches = seriesWrites();

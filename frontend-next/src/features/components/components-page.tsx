@@ -266,7 +266,6 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
-	// The whole record, since a draft of series alone has no component part.
 	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(

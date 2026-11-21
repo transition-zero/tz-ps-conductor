@@ -35,7 +35,7 @@ function seriesParts(names: readonly string[], steps: number): string[][] {
 	let characters = 0;
 	let values = 0;
 	for (const name of names) {
-		const cost = encodeURIComponent(name).length + "&component=".length;
+		const cost = new URLSearchParams({ component: name }).toString().length + 1;
 		const part = parts.at(-1);
 		if (
 			part === undefined ||

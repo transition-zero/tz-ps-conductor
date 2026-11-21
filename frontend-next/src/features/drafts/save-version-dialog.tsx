@@ -387,10 +387,11 @@ function SaveVersionDialogBody({
 		try {
 			if (write === undefined) return await nothingChanged();
 			const written = await send(write, settled.baseVersion);
-			// The current version back means the save changed nothing.
-			if (!written.created || written.version_id === settled.baseVersion) {
+			// The current version back means the save changed nothing; a newer one without
+			// a new version means another writer already made this change.
+			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
-			}
+			if (!written.created) return stale();
 			saved.current = written.version_id;
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);

@@ -95,3 +95,31 @@ test("a component named __proto__ in a later part is kept as its own key", async
 	expect(Object.getPrototypeOf(read.series)).toBe(Object.prototype);
 	expect(Object.keys(read.series)).toHaveLength(names.length);
 });
+
+test("names that the request escapes longer than encodeURIComponent keep each read's query within the budget", async () => {
+	// Arrange
+	const names = Array.from({ length: 400 }, (_, index) => `~~~~~~~~~~${index}`);
+	const queries: number[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			queries.push(new URL(request.url).search.length);
+			return { version_id: "v7", timesteps: ["0"], series: {} };
+		}),
+	);
+
+	// Act
+	await readAttributeSeries(
+		{
+			project: "gb",
+			network: "zonal",
+			type: "generators",
+			attribute: "p_max_pu",
+			components: names,
+		},
+		1,
+	);
+
+	// Assert
+	expect(queries.length).toBeGreaterThan(1);
+	for (const length of queries) expect(length).toBeLessThanOrEqual(6100);
+});

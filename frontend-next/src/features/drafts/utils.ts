@@ -9,6 +9,7 @@ import type {
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
+	gridFields,
 } from "@/features/components/utils";
 import {
 	currentName,
@@ -285,8 +286,20 @@ export async function draftPatch(
 		const kept = (component: string) =>
 			components === undefined ||
 			deletedBy(components, { type, name: component }) === undefined;
+		const fields = gridFields(
+			description,
+			[
+				...rows.items,
+				...[...created].map(([component, body]) => ({
+					...body,
+					component_type: type,
+					name: component,
+				})),
+			],
+			Object.fromEntries([...attributes.keys()].map((each) => [each, {}])),
+		);
 		for (const [attribute, edited] of attributes) {
-			const field = description.fields.find((item) => item.name === attribute);
+			const field = fields.find((item) => item.name === attribute);
 			const saved = edited
 				.map((each) => each.component)
 				.filter((component) => !created.has(component) && kept(component));
