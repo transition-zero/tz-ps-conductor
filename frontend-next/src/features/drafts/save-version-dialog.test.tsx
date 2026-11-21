@@ -2399,6 +2399,37 @@ test("series edits that leave every series as held send nothing, clear the draft
 	expect(await stored()).toBeUndefined();
 });
 
+test("series edits that leave every series as held keep the draft when a solve published a newer version meanwhile", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			const read = {
+				version_id: "v7",
+				timesteps: STEPS,
+				series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+			};
+			current = "v8";
+			return read;
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
 test("a series write the server finds unchanged says Nothing changed.", async () => {
 	// Arrange
 	const patches = seriesWrites();
@@ -2547,7 +2578,7 @@ test("a partial edit of a port-family member series falls back on the member's o
 	});
 });
 
-test("a series cell that is no number keeps the dialog open with the timestep it leaves empty", async () => {
+test("a series cell that is no number keeps the dialog open, naming the cell's text and timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
@@ -2560,7 +2591,29 @@ test("a series cell that is no number keeps the dialog open with the timestep it
 
 	// Assert
 	expect(
-		await dialog.findByText("Z2 wind p_max_pu has no value at 1 timestep."),
+		await dialog.findByText(
+			'Z2 wind p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
+		),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+});
+
+test("a series cell left empty keeps the dialog open, naming its timestep", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "2": "" } } } },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Z2 wind p_max_pu has no value at 2026-01-01T02:00:00Z.",
+		),
 	).toBeVisible();
 	expect(patches).toEqual([]);
 });
@@ -3178,6 +3231,32 @@ const TITLE_REFUSAL = (location: string) =>
 		},
 		{ status: 422 },
 	);
+
+test("a component refused in a mixed save is listed with Go to cell and marked", async () => {
+	// Arrange
+	storeDraft([update("generators", "Z1 gas", "name", "Z1 gas", "Z1 renamed")]);
+	multipartBatches(
+		refusal("body.batch.operations.0.body.name", "Name is taken."),
+	);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("name: Name is taken.")).toBeVisible();
+
+	// Act
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	const refused = await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await waitFor(() => expect(refused).toHaveFocus());
+	expect(within(refused).getByTitle("Name is taken.")).toBeInTheDocument();
+});
 
 test("a title the multipart batch refuses is shown on the title field", async () => {
 	// Arrange

@@ -385,7 +385,10 @@ function SaveVersionDialogBody({
 					? undefined
 					: { route: "series", batch, series: patch };
 		try {
-			if (write === undefined) return await nothingChanged();
+			if (write === undefined) {
+				if (await movedOn()) return stale();
+				return await nothingChanged();
+			}
 			const written = await send(write, settled.baseVersion);
 			// The current version back means the save changed nothing; a newer one without
 			// a new version means another writer already made this change.

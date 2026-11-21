@@ -161,6 +161,10 @@ msgid "{component} {attribute} has no value at {at}."
 msgstr "{component} {attribute} has no value at {at}."
 
 #: src/features/drafts/utils.ts
+msgid "{component} {attribute}: \"{typed}\" is not a number at {at}."
+msgstr "{component} {attribute}: \"{typed}\" is not a number at {at}."
+
+#: src/features/drafts/utils.ts
 msgid "{component} is no longer in {name}."
 msgstr "{component} is no longer in {name}."
 
@@ -315,10 +319,6 @@ msgstr "{m}m {s}s"
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
-
-#: src/features/drafts/utils.ts
-msgid "{missing, plural, one {# timestep} other {# timesteps}}"
-msgstr "{missing, plural, one {# timestep} other {# timesteps}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"

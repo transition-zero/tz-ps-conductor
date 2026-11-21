@@ -145,7 +145,9 @@ export interface MappedBatchProblem {
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
-const BODY_OPERATION = /^body\.operations\.(\d+)/;
+// The JSON batch and the multipart batch, whose batch part nests the operations.
+const BODY_OPERATION =
+	/^body\.(?:batch\.)?operations\.(\d+)(?:\.body\.([^.]+))?/;
 // As the JSON batch, the multipart batch and the series route each name the title.
 const TITLE = new Set(["body.title", "body.batch.title", "query.title"]);
 
@@ -327,13 +329,15 @@ export async function draftPatch(
 					field && fallbackOf(field, body[attribute]),
 					cells,
 				);
-				const missing = values.filter((value) => value === undefined).length;
-				if (missing > 0) {
-					const at = plural(missing, {
-						one: "# timestep",
-						other: "# timesteps",
-					});
-					problems.push(t`${component} ${attribute} has no value at ${at}.`);
+				const first = values.indexOf(undefined);
+				if (first !== -1) {
+					const at = (held?.timesteps ?? timesteps)[first] ?? String(first + 1);
+					const typed = cells[String(first)]?.trim();
+					problems.push(
+						typed
+							? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
+							: t`${component} ${attribute} has no value at ${at}.`,
+					);
 				} else if (
 					!(
 						before !== undefined &&
