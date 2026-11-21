@@ -49,6 +49,13 @@ const asked = new Map<string, number>();
 // The draft a refused write left after applying its change to the stored record, for a
 // write queued behind it to apply its own change to instead.
 const rebases = new Map<string, DraftRecord | undefined>();
+// Drafts a stored Discard emptied under a queued write, for that write to start from
+// should its own read fail.
+const discarded = new Set<string>();
+// Drafts whose stored record could not be read, and the edits made over them since, for
+// the first read that succeeds to apply to the stored record.
+const unread = new Set<string>();
+const unreadEdits = new Map<string, Change[]>();
 const revisions = new Map<string, number>();
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -168,12 +175,22 @@ function warnIfLarge(record: DraftRecord | undefined) {
 	});
 }
 
-async function readStored(key: string): Promise<DraftRecord | undefined> {
-	const value = await run<unknown>(DRAFT_STORE, "readonly", (store) =>
-		store.get(key),
-	).catch(() => undefined);
-	return isDraftRecord(value) ? value : undefined;
+// Undefined when the stored record could not be read.
+async function readStored(
+	key: string,
+): Promise<{ record: DraftRecord | undefined } | undefined> {
+	try {
+		const value = await run<unknown>(DRAFT_STORE, "readonly", (store) =>
+			store.get(key),
+		);
+		return { record: isDraftRecord(value) ? value : undefined };
+	} catch {
+		return undefined;
+	}
 }
+
+const replay = (edits: readonly Change[], record: DraftRecord | undefined) =>
+	edits.reduce((current, edit) => edit(current), record);
 
 function listen(): BroadcastChannel {
 	if (channel === undefined) {
@@ -185,7 +202,7 @@ function listen(): BroadcastChannel {
 
 function load(key: string): Promise<void> {
 	listen();
-	if (loaded.has(key)) {
+	if (loaded.has(key) && !unread.has(key)) {
 		return Promise.resolve();
 	}
 	const pending = loading.get(key);
@@ -193,13 +210,30 @@ function load(key: string): Promise<void> {
 		return pending;
 	}
 	const begun = generation;
-	const read = readStored(key).then((record) => {
+	const before = writes.get(key);
+	const read = readStored(key).then((stored) => {
 		if (begun !== generation) {
 			return;
 		}
 		loading.delete(key);
-		if (!loaded.has(key)) {
-			rest(key, record);
+		if (stored === undefined) {
+			if (!loaded.has(key)) {
+				unread.add(key);
+				loaded.set(key, { record: undefined });
+				bump(key);
+				notify();
+			}
+			return;
+		}
+		// A write begun since applies the edits itself.
+		if (unread.has(key) && writes.get(key) !== before) {
+			return;
+		}
+		if (!loaded.has(key) || unread.has(key)) {
+			const record = replay(unreadEdits.get(key) ?? [], stored.record);
+			unread.delete(key);
+			unreadEdits.delete(key);
+			rest(key, stored.record);
 			loaded.set(key, { record });
 			bump(key);
 			notify();
@@ -264,6 +298,13 @@ function store(
 	{ shownWhenStored = false, onlyOverOwn = false, revision }: WriteOptions,
 ): Promise<WriteOutcome> {
 	const held = loaded.get(key)?.record;
+	const edits = unreadEdits.get(key) ?? [];
+	const preceding = edits.length;
+	// Neither an Undo, which restores a draft that never held the stored record, nor a
+	// Discard, which shows nothing until it is stored, is replayed over it.
+	if (unread.has(key) && !onlyOverOwn && !shownWhenStored) {
+		unreadEdits.set(key, [...edits, next]);
+	}
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
 	if (!shownWhenStored) {
@@ -296,6 +337,17 @@ function store(
 		const merge = () => {
 			const read = store.get(key);
 			read.onsuccess = () => {
+				discarded.delete(key);
+				if (unread.has(key)) {
+					const stored = isDraftRecord(read.result) ? read.result : undefined;
+					rebases.set(
+						key,
+						replay(unreadEdits.get(key)?.slice(0, preceding) ?? [], stored),
+					);
+					unread.delete(key);
+					unreadEdits.delete(key);
+					behind.add(key);
+				}
 				const theirs = stampOf(read.result);
 				const moved =
 					behind.has(key) ||
@@ -378,6 +430,7 @@ function store(
 				} else {
 					// A later write began from the draft as shown before this one.
 					behind.add(key);
+					if (shownWhenStored) discarded.add(key);
 				}
 			}
 			listen().postMessage(key);
@@ -390,10 +443,15 @@ function store(
 			unstored.add(key);
 			// A write whose read failed never applied its change to the draft a refused
 			// write left. An Undo there would have been refused, so it applies nothing.
-			if (!rebased && !onlyOverOwn && rebases.has(key)) {
+			if (
+				!rebased &&
+				!onlyOverOwn &&
+				(rebases.has(key) || discarded.has(key))
+			) {
 				rebased = true;
 				written = next(rebases.get(key));
 				rebases.delete(key);
+				discarded.delete(key);
 			}
 			if (rebased && writes.get(key) === count) {
 				behind.delete(key);
@@ -472,6 +530,8 @@ function onMessage(event: MessageEvent) {
 				return;
 			}
 			behind.delete(key);
+			unread.delete(key);
+			unreadEdits.delete(key);
 			rest(key, value);
 			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
 			bump(key);
@@ -614,6 +674,9 @@ export function forgetLoadedDrafts(): void {
 	bare.clear();
 	asked.clear();
 	rebases.clear();
+	discarded.clear();
+	unread.clear();
+	unreadEdits.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }

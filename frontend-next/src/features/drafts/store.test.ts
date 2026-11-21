@@ -511,3 +511,21 @@ test("a notification of the write this tab already rests on leaves the revision"
 	expect(draftRevision("p", "n")).toBe(revision);
 	expect(readDraft("p", "n")).toEqual(edited);
 });
+
+test("a stored draft that could not be read is read again by the next load", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+	});
+	const stop = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stop();
+
+	// Act
+	await loadDraft("p", "n");
+
+	// Assert
+	expect(readDraft("p", "n")).toEqual(edited);
+});
