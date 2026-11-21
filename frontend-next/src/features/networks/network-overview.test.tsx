@@ -1519,3 +1519,28 @@ test("a draft the browser will not move stays under the old name, the rename sti
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toBeUndefined();
 });
+
+test("a draft another tab discarded before the rename moves nothing to the new name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: /draft with 1 change/ });
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("gb", "zonal"),
+		undefined,
+	);
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
+	).toBeUndefined();
+	expect(screen.queryByRole("button", { name: /draft with/ })).toBeNull();
+});

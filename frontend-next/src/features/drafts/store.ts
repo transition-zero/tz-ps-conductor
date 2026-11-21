@@ -462,37 +462,38 @@ export function clearSaved(
 	);
 }
 
-// Whether the stored record is the one this tab shows, or this tab holds the only copy.
+// Whether the stored record is still the one this tab last read or wrote. A draft this
+// tab holds unstored rests on that record too, so another tab's write since is found.
 function storedIsShown(key: string, stored: unknown): boolean {
-	return (
-		unstored.has(key) ||
-		(!behind.has(key) && stampOf(stored) === stamps.get(key))
-	);
+	return !behind.has(key) && stampOf(stored) === stamps.get(key);
 }
 
 // Writes `to` only over `from`, the record a Re-apply was planned on, checked against
 // the stored record in the same transaction. Another tab's edit since then is shown
-// and kept instead ("changed"). A write the browser refuses changes nothing, here or
-// stored, so the draft stays in step with other tabs.
+// and kept instead ("changed"); when this tab holds edits the browser would not store,
+// neither is written over the other and this tab keeps its own ("diverged"). A write
+// the browser refuses changes nothing, here or stored, so the draft stays in step with
+// other tabs.
 export async function replaceDraft(
 	project: string,
 	network: string,
 	from: DraftRecord,
 	to: DraftRecord | undefined,
-): Promise<"stored" | "changed" | "refused"> {
+): Promise<"stored" | "changed" | "diverged" | "refused"> {
 	const key = draftKey(project, network);
 	await load(key);
 	writes.set(key, (writes.get(key) ?? 0) + 1);
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
 	let theirs: unknown;
+	let current = false;
 	let replaced = false;
 	const write = run(DRAFT_STORE, "readwrite", (store) => {
 		const read = store.get(key);
 		read.onsuccess = () => {
 			theirs = read.result;
-			replaced =
-				loaded.get(key)?.record === from && storedIsShown(key, read.result);
+			current = storedIsShown(key, read.result);
+			replaced = current && loaded.get(key)?.record === from;
 			if (!replaced) return;
 			if (to === undefined) store.delete(key);
 			else store.put({ ...to, stamp }, key);
@@ -504,6 +505,7 @@ export async function replaceDraft(
 	);
 	const stored = await holdUnload(write);
 	if (!stored) return "refused";
+	if (!replaced && unstored.has(key)) return current ? "changed" : "diverged";
 	if (!replaced) {
 		behind.delete(key);
 		setStamp(key, stampOf(theirs));
@@ -522,9 +524,11 @@ export async function replaceDraft(
 
 // Moves a network's draft, both parts on the versions they were drafted on, to its
 // new name, in one transaction: the new name's check, the copy and the old name's
-// removal land together or not at all. A draft the new name already holds is kept
-// ("kept"), and the old name's then stays put; so does a move the browser refuses
-// ("refused").
+// removal land together or not at all. The stored draft is the one moved, so another
+// tab's edit moves with it and a draft another tab discarded is not brought back; only
+// a draft this tab holds unstored moves from memory. A draft the new name already
+// holds is kept ("kept"), and the old name's then stays put; so does a move the browser
+// refuses ("refused").
 export async function moveDraft(
 	project: string,
 	from: string,
@@ -533,28 +537,30 @@ export async function moveDraft(
 	const source = draftKey(project, from);
 	const target = draftKey(project, to);
 	await Promise.all([load(source), load(target)]);
-	const moving = loaded.get(source)?.record;
-	if (moving === undefined) return "none";
+	const cached = loaded.get(source)?.record;
+	if (cached === undefined) return "none";
 	if (loaded.get(target)?.record !== undefined) return "kept";
+	const inMemory = unstored.has(source) ? cached : undefined;
 	for (const key of [source, target]) {
 		writes.set(key, (writes.get(key) ?? 0) + 1);
 	}
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
-	let outcome: "moved" | "kept" = "kept";
-	let moved: DraftRecord = moving;
+	const found: { kept: boolean; moved?: DraftRecord } = { kept: false };
 	const write = run(DRAFT_STORE, "readwrite", (store) => {
 		const held = store.get(target);
 		held.onsuccess = () => {
-			if (held.result !== undefined) return;
+			if (held.result !== undefined) {
+				found.kept = true;
+				return;
+			}
 			const read = store.get(source);
 			read.onsuccess = () => {
-				// Another tab's edit of the draft since this tab read it moves with it.
-				if (!unstored.has(source) && isDraftRecord(read.result)) {
-					moved = read.result;
-				}
-				outcome = "moved";
-				store.put({ ...moved, stamp }, target);
+				const moving =
+					inMemory ?? (isDraftRecord(read.result) ? read.result : undefined);
+				if (moving === undefined) return;
+				found.moved = moving;
+				store.put({ ...moving, stamp }, target);
 				store.delete(source);
 			};
 		};
@@ -565,7 +571,15 @@ export async function moveDraft(
 	);
 	const stored = await holdUnload(write);
 	if (!stored) return "refused";
-	if (outcome === "kept") return "kept";
+	if (found.kept) return "kept";
+	const { moved } = found;
+	if (moved === undefined) {
+		behind.delete(source);
+		setStamp(source, undefined);
+		show(source, undefined);
+		notify();
+		return "none";
+	}
 	for (const key of [source, target]) {
 		unstored.delete(key);
 		behind.delete(key);
