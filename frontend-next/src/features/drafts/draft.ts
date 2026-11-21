@@ -19,7 +19,8 @@ export interface UpdateEntry extends EntryKey {
 export interface CreateEntry extends EntryKey {
 	op: "create";
 	// Kept through every rename, so a create is told from another renamed onto its old
-	// name. Absent from a record `frontend/` wrote; that create is matched by its name.
+	// name. Absent from a record `frontend/` wrote; that create falls back to the rules
+	// before ids.
 	id?: string;
 	body: Attributes;
 }

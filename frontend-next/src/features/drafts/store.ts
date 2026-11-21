@@ -644,8 +644,9 @@ function find(entries: Entries, entry: DraftEntry): DraftEntry | undefined {
 		: undefined;
 }
 
-// `to`'s changes from `from`, made over `current`: an entry `to` holds as `from` did
-// keeps `current`'s, and an entry only `current` holds stays unless `to` took its name.
+// `to`'s changes from `from`, made over `current`. An entry `to` holds as `from` did
+// keeps `current`'s, and an entry of `current`'s that `to` did not change stays; either
+// is dropped where `to` changed an entry to its name.
 function rebased(
 	from: Draft | undefined,
 	to: Draft | undefined,
@@ -655,12 +656,18 @@ function rebased(
 	const before = indexed(from?.entries);
 	const now = indexed(current?.entries);
 	const written = indexed(to?.entries);
+	const mine = (to?.entries ?? []).filter(
+		(entry) => find(before, entry) !== entry,
+	);
+	const named = new Set(mine.map(keyOf));
 	const entries: DraftEntry[] = [];
 	for (const entry of to?.entries ?? []) {
-		const kept = find(before, entry) === entry ? find(now, entry) : entry;
-		if (kept !== undefined) entries.push(kept);
+		const kept = mine.includes(entry) ? entry : find(now, entry);
+		if (kept !== undefined && (kept === entry || !named.has(keyOf(kept)))) {
+			entries.push(kept);
+			named.add(keyOf(kept));
+		}
 	}
-	const named = new Set(entries.map(keyOf));
 	for (const entry of current?.entries ?? []) {
 		if (
 			find(before, entry) === undefined &&
@@ -669,11 +676,16 @@ function rebased(
 		)
 			entries.push(entry);
 	}
+	if (to === undefined) {
+		return current === undefined || entries.length === 0
+			? undefined
+			: { baseVersion: current.baseVersion, entries };
+	}
 	const baseVersion =
-		to?.baseVersion !== from?.baseVersion
-			? to?.baseVersion
-			: (current?.baseVersion ?? to?.baseVersion);
-	return baseVersion === undefined ? undefined : { baseVersion, entries };
+		to.baseVersion !== from?.baseVersion
+			? to.baseVersion
+			: (current?.baseVersion ?? to.baseVersion);
+	return { baseVersion, entries };
 }
 
 // A whole draft is the change from the record its first apply reads, the one it was

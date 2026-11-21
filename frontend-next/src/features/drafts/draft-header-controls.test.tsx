@@ -647,6 +647,26 @@ test("an Undo another tab's write leaves nothing to take back says so, and an ea
 	await expectChip("V3 · Draft · 2 changes");
 });
 
+test("Undo pressed from the keyboard with nothing left to take back hands focus to the version chip", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	act(() => screen.getByRole("button", { name: "Discard" }).focus());
+	await userEvent.tab();
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await expectChip(/^V3$/);
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+	expect(await chip()).toHaveFocus();
+});
+
 test("an edit that empties the draft leaves nothing to undo", async () => {
 	// Arrange
 	await renderWithRouter({
