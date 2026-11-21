@@ -40,6 +40,21 @@ on:
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
         required: false
+      CSC_LINK:
+        description: The base64 of the Developer ID Application .p12 that signs a release's macOS app
+        required: false
+      CSC_KEY_PASSWORD:
+        description: The password of the CSC_LINK .p12
+        required: false
+      APPLE_ID:
+        description: The Apple ID that notarizes a release's macOS app
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        description: An app-specific password of APPLE_ID
+        required: false
+      APPLE_TEAM_ID:
+        description: The Apple developer team of the CSC_LINK certificate
+        required: false
 
 permissions:
   contents: read
@@ -109,6 +124,10 @@ jobs:
       # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
       APP_VERSION: ${{ inputs.version }}
       WHEEL_VERSION: ${{ inputs.wheel_version }}
+      # Only a release's macOS leg signs and notarizes. A push or pull_request run reads
+      # the repository's secrets too, and on Windows electron-builder would take CSC_LINK
+      # for its own signing.
+      SIGN_MAC: ${{ matrix.os == 'macos-self-hosted' && inputs.version != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -160,19 +179,73 @@ jobs:
       - name: Build the payload
         run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
 
+      # DuckDB refuses an extension codesign has changed, and notarization refuses an app
+      # holding a Mach-O without a Developer ID signature. Without the folder the backend
+      # installs the extension on first use.
+      - name: Leave the DuckDB extensions out of the signed app
+        if: env.SIGN_MAC == 'true'
+        run: rm -rf payload/python/duckdb-extensions
+
+      # codesign counts an identity as valid only when its chain reaches Apple's root
+      # through the keychain search list. Neither the .p12 nor electron-builder carries
+      # this intermediate, and the self-hosted Mac has no Xcode to install it; without
+      # it electron-builder signs ad hoc and skips notarization. Valid until 2031-09-17.
+      - name: Add Apple's Developer ID intermediate to the keychain search list
+        if: env.SIGN_MAC == 'true'
+        env:
+          DEVELOPER_ID_G2_SHA256: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+        run: |
+          set -euo pipefail
+          cert="$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          curl -fsSL --retry 3 -o "$cert" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "$DEVELOPER_ID_G2_SHA256  $cert" | shasum -a 256 -c -
+          keychain="$RUNNER_TEMP/intermediates.keychain-db"
+          security delete-keychain "$keychain" 2>/dev/null || true
+          security create-keychain -p '' "$keychain"
+          security add-certificates -k "$keychain" "$cert"
+          keychains=("$keychain")
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line#\"}"
+            line="${line%\"}"
+            if [[ -n $line ]]; then keychains+=("$line"); fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychains[@]}"
+
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
       # secrets reaching a fork's code; this workflow has none.
       # A push or same-repository pull_request run reads the repository's secrets too, so
       # the token is stamped only when a release calls with a version. Stamped, the app
       # shows its first-run notice, which the smoke tests do not expect.
+      # The identity is matched as a substring of the keychain's names, so the team id
+      # picks the certificate. electron-builder notarizes when APPLE_ID is set.
       - name: Build the installer
         env:
           CSC_FOR_PULL_REQUEST: "true"
           USER_PILOT_TOKEN: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          CSC_LINK: ${{ env.SIGN_MAC == 'true' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ env.SIGN_MAC == 'true' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_TEAM_ID || '' }}
         run: |
+          signing=()
+          if [[ $SIGN_MAC == true ]]; then
+            for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+              if [[ -z ${!name} ]]; then
+                echo "::error::$name is not set, so the macOS app cannot be signed and notarized."
+                exit 1
+              fi
+            done
+            signing=(-c.mac.identity="$APPLE_TEAM_ID" -c.mac.hardenedRuntime=true -c.forceCodeSigning=true)
+          else
+            # An empty value is not unset: electron-builder would read an empty CSC_LINK.
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          fi
           pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
-            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
+            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
+            "${signing[@]}"
 
       # electron-builder names the metadata for the publish channel, `${channel}`, which
       # is the version's pre-release id (nightly, rc, beta) or latest.
@@ -223,9 +296,19 @@ jobs:
 
       # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
       # damaged.
-      - name: Check the app's ad-hoc signature
+      - name: Check the app's signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
+
+      - name: Check Gatekeeper accepts the notarized app
+        if: env.SIGN_MAC == 'true'
+        run: |
+          xcrun stapler validate "release/mac-arm64/Conductor.app"
+          spctl --assess --type execute -vv "release/mac-arm64/Conductor.app"
+
+      - name: Remove the intermediate keychain
+        if: always() && env.SIGN_MAC == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/intermediates.keychain-db" || true
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
