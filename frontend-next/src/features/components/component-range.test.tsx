@@ -812,6 +812,41 @@ test("one selected cell carries the range's wash, edges and ring, and lights its
 	expect(lit("p_nom")).toBe(false);
 });
 
+const tinted = (row: string) =>
+	cell(row, "name").classList.contains("data-grid-range-row");
+
+test("a range tints the name cell of each row it spans, and no other", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "carrier"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z3 solar", "carrier")).toBe(true));
+	expect(tinted("Z2 wind")).toBe(true);
+	expect(tinted("Z3 solar")).toBe(true);
+	expect(tinted("Z1 gas")).toBe(false);
+});
+
+test("a click then Delete clears the one cell to its default", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: null }, { p_nom: 900 })],
+	});
+});
+
 test("a range across every column but the name lights no header", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1063,6 +1098,40 @@ test("a paste writes down from the focused cell, and one past the last row adds 
 		screen.getByText("1 pasted cell past the grid's edge left out."),
 	).toBeVisible();
 	expect(screen.getAllByRole("row")).toHaveLength(2 + GENERATORS.length);
+});
+
+test("a paste selects the cells it pasted", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.paste("a\t1\nb\t2");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+	expect(inRange("Z1 gas", "carrier")).toBe(true);
+	expect(inRange("Z2 wind", "carrier")).toBe(true);
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(inRange("Z3 solar", "carrier")).toBe(false);
+	expect(inRange("Z1 gas", "bus")).toBe(false);
+});
+
+test("a paste of an empty clipboard says nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("");
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+
+	// Assert
+	await act(async () => {});
+	expect(await stored()).toBeUndefined();
+	expect(document.querySelector('[data-slot="toast"]')).toBeNull();
 });
 
 test("one value pasted on a range fills it, and one Undo takes the paste back", async () => {
@@ -1564,6 +1633,28 @@ test("a pasted quoted cell keeps its tab, across CRLF line ends", async () => {
 		update("Z1 gas", { carrier: "gas\tCCGT" }, { carrier: null }),
 		update("Z2 wind", { carrier: "coal" }, { carrier: "wind" }),
 	]);
+});
+
+test("Set selected cells… says nothing once it has written", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "12");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 12 }, { p_nom: 1600 })],
+	});
+	expect(document.querySelector('[data-slot="toast"]')).toBeNull();
 });
 
 test("Set selected cells… keeps its count while it closes", async () => {
