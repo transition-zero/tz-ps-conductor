@@ -99,18 +99,21 @@ const DEFAULT_WIDTH = 200;
 
 type FocusTarget = { rowId: string; colId: string };
 
-function focusOn<TRow>(api: GridApi<TRow>, target: FocusTarget): boolean {
+function focusOn<TRow>(
+	api: GridApi<TRow>,
+	target: FocusTarget,
+): "focused" | "waiting" | "absent" {
 	const node = api.getRowNode(target.rowId);
-	if (node === undefined) return false;
+	if (node === undefined) return "absent";
 	if (node.rowIndex == null) {
 		if (api.isColumnFilterPresent()) api.setFilterModel(null);
-		return false;
+		return "waiting";
 	}
-	if (api.getColumn(target.colId)?.isVisible() !== true) return false;
+	if (api.getColumn(target.colId)?.isVisible() !== true) return "waiting";
 	api.ensureNodeVisible(node);
 	api.ensureColumnVisible(target.colId);
 	api.setFocusedCell(node.rowIndex, target.colId);
-	return true;
+	return "focused";
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -189,9 +192,14 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
+	// A row the grid does not hold, once it has its rows, is not waited for: a later row
+	// of that name would otherwise take the focus.
+	const rowsRead = useRef(false);
 	const tryFocus = useCallback((api: GridApi<TRow> | undefined) => {
 		const target = pendingFocus.current;
-		if (api === undefined || target === undefined || !focusOn(api, target))
+		if (api === undefined || target === undefined) return;
+		const outcome = focusOn(api, target);
+		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
 		focusUsed.current?.();
@@ -289,6 +297,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) api.autoSizeAllColumns();
+					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				quickFilterText={quickFilter}
@@ -296,6 +305,7 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
+					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				onDisplayedColumnsChanged={({ api }) => tryFocus(api)}

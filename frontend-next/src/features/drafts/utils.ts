@@ -87,7 +87,7 @@ function sentCell(
 export interface MappedBatchProblem {
 	refusals: BatchRefusal[];
 	title?: string;
-	form?: string;
+	form?: string[];
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
@@ -139,7 +139,8 @@ export function mapBatchProblem(
 				? byTypeAndName(location, draft, tokens)
 				: entry && { entry, field: match[2] };
 		if (found === undefined) {
-			mapped.form ??= message;
+			if (message !== "")
+				mapped.form = [...new Set([...(mapped.form ?? []), message])];
 			continue;
 		}
 		const sent = findEntry(draft, found.entry);

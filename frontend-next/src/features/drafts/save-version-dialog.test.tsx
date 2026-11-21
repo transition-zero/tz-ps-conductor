@@ -1895,7 +1895,7 @@ test("a refusal when the type list cannot be read shows every message the server
 	expect(dialog.getByText("No carrier nuclear.")).toBeVisible();
 });
 
-test("a refusal addressed by operation keeps Go to cell when the type list cannot be read", async () => {
+test("a refusal addressed by operation offers no Go to cell when the type list cannot be read", async () => {
 	// Arrange
 	server.use(
 		http.get("*/frameworks/:framework/component-types", () =>
@@ -1914,10 +1914,54 @@ test("a refusal addressed by operation keeps Go to cell when the type list canno
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	const refusals = within(
-		await dialog.findByRole("list", { name: "Refused changes" }),
+	expect(
+		await dialog.findByText("p_nom must be at least 0 (got -5)."),
+	).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Go to cell" })).toBeNull();
+});
+
+test("a refusal with two messages that name no cell shows both beside the cells it can place", async () => {
+	// Arrange
+	refuses([
+		{
+			location: "operations[0].p_nom",
+			message: "p_nom must be at least 0 (got -5).",
+		},
+		{ location: "body.operations", message: "Too many operations." },
+		{ location: "body", message: "The batch is invalid." },
+	]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await dialog.findByText("Too many operations.")).toBeVisible();
+	expect(dialog.getByText("The batch is invalid.")).toBeVisible();
+});
+
+test("a draft whose component edits settle away is not sent as an empty batch", async () => {
+	// Arrange
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	fireEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	updateDraft("gb", "zonal", "v7", (draft) => ({ ...draft, entries: [] }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
 	);
-	expect(refusals.getByRole("button", { name: "Go to cell" })).toBeVisible();
+	expect(batches).toHaveLength(0);
 });
 
 test("a refusal of a draft another tab discards while Components is not shown marks nothing on a fresh draft", async () => {

@@ -12,12 +12,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-	type Draft,
-	type EntryKey,
-	emptyDraft,
-	toBatch,
-} from "@/features/drafts/draft";
+import { type Draft, type EntryKey, toBatch } from "@/features/drafts/draft";
 import { componentPart, type DraftRecord } from "@/features/drafts/record";
 import {
 	clearSaved,
@@ -58,7 +53,7 @@ import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
 type Outcome =
-	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string }
+	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string[] }
 	| { kind: "failed"; messages: string[] };
 
 const SHOWN_WARNINGS = 5;
@@ -215,11 +210,8 @@ function SaveVersionDialogBody({
 			]),
 		);
 		const mapped = mapBatchProblem(problem, sources, sent, tokens);
-		// Without the type list only a refusal addressed by operation can be placed.
-		if (
-			typeList === undefined &&
-			(mapped.refusals.length === 0 || mapped.form !== undefined)
-		) {
+		// Go to cell opens the Components route, which cannot load without the type list.
+		if (typeList === undefined) {
 			const messages = problem.errors?.length
 				? problem.errors.map((each) => each.message)
 				: [problem.detail || failed];
@@ -233,7 +225,7 @@ function SaveVersionDialogBody({
 					? undefined
 					: {
 							kind: "failed",
-							messages: [mapped.form || problem.detail || failed],
+							messages: mapped.form ?? [problem.detail || failed],
 						},
 			);
 			return;
@@ -275,7 +267,13 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		}
-		const sent = componentPart(settled) ?? emptyDraft(settled.baseVersion);
+		const sent = componentPart(settled);
+		if (sent === undefined) {
+			sending.current = false;
+			onBusyChange(false);
+			onDone();
+			return undefined;
+		}
 		const { batch, sources } = toBatch(
 			sent,
 			(form.state.values.title ?? suggestTitle(sent, names)).trim(),
@@ -441,7 +439,11 @@ function SaveVersionDialogBody({
 			{outcome?.kind === "refused" && (
 				<div className="flex flex-col gap-2">
 					<p role="alert" className="text-destructive text-sm">
-						{outcome.form ?? t`Nothing was saved. Your draft is kept.`}
+						{outcome.form?.map((message) => (
+							<span key={message} className="block">
+								{message}
+							</span>
+						)) ?? t`Nothing was saved. Your draft is kept.`}
 					</p>
 					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
 						<ul aria-label={t`Refused changes`} className="divide-y">
