@@ -5,6 +5,7 @@ import {
 	draftKey,
 	draftsSettled,
 	forgetLoadedDrafts,
+	loadDraft,
 	readDraft,
 	updateDraft,
 } from "@/features/drafts/store";
@@ -1326,4 +1327,56 @@ test("an edit stored once reads recover, with nothing stored, keeps the Undo his
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
 		entries: [update("g1", "p_nom", null, 30)],
 	});
+});
+
+test("an edit made before reads recover keeps its Undo once the empty store is read", async () => {
+	// Arrange
+	const stopReads = failIndexedDbReads();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	stopReads();
+
+	// Act
+	await act(() => loadDraft("gb", "zonal"));
+	await act(() => draftsSettled());
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+	await act(() => draftsSettled());
+	await expectChip(/^V3$/);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
+test("a Discard of an edit made before reads recover deletes it", async () => {
+	// Arrange
+	const stopReads = failIndexedDbReads();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	stopReads();
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(await screen.findByText("Draft discarded")).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+	await expectChip(/^V3$/);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
