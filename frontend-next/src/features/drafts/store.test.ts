@@ -7,6 +7,7 @@ import {
 	discardDraft,
 	draftRevision,
 	draftsSettled,
+	forgetLoadedDrafts,
 	loadDraft,
 	readDraft,
 	readDraftRecord,
@@ -304,12 +305,16 @@ test("a created component's series follow its rename and leave with its create",
 	// Act
 	writeDraft("p", "n", { ...held, entries: [{ ...entry, name: "Wind 2" }] });
 	const renamed = readDraftRecord("p", "n")?.series;
+	await draftsSettled();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+	const reloaded = readDraftRecord("p", "n")?.series;
 	writeDraft("p", "n", undefined);
 
 	// Assert
-	expect(renamed).toEqual({
-		generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } },
-	});
+	const moved = { generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } } };
+	expect(renamed).toEqual(moved);
+	expect(reloaded).toEqual(moved);
 	expect(readDraftRecord("p", "n")).toBeUndefined();
 	await draftsSettled();
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
@@ -471,7 +476,7 @@ test("an Undo after a refused edit that a Discard stored under leaves the emptie
 	expect(readDraft("p", "n")).toBeUndefined();
 });
 
-test("another tab's notification this tab cannot read leaves the draft as it was", async () => {
+test("another tab's notification this tab cannot read leaves the draft as it was until the next load", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -481,6 +486,13 @@ test("another tab's notification this tab cannot read leaves the draft as it was
 	});
 	await loadDraft("p", "n");
 	const revision = draftRevision("p", "n");
+	const theirs = editField(edited, G2, "p_nom", 6, undefined);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: theirs.entries,
+		series: {},
+		stamp: "another tab, later",
+	});
 	const before = indexedDbReads();
 	const stop = failIndexedDbReads();
 
@@ -493,6 +505,8 @@ test("another tab's notification this tab cannot read leaves the draft as it was
 	// Assert
 	expect(readDraft("p", "n")).toEqual(edited);
 	expect(draftRevision("p", "n")).toBe(revision);
+	await loadDraft("p", "n");
+	expect(readDraft("p", "n")).toEqual(theirs);
 });
 
 test("a notification of the write this tab already rests on leaves the revision", async () => {
@@ -580,6 +594,35 @@ test("an edit queued behind one that stores both parts keeps them when its own w
 			}
 		).entries,
 	});
+});
+
+// The page cannot order this: it needs the edit's read to fail between two microtasks.
+test("a Discard made while an earlier write's read fails waits for its own write", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+	});
+	await loadDraft("p", "n");
+	vi.spyOn(toast, "add");
+	const before = indexedDbReads();
+	const stopReads = failIndexedDbReads();
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
+	while (indexedDbReads() === before) await Promise.resolve();
+	stopReads();
+
+	// Act
+	const outcome = await discarded;
+	await draftsSettled();
+
+	// Assert
+	expect(outcome).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraftRecord("p", "n")).toBeUndefined();
 });
 
 test("an Undo queued behind a Discard whose read fails does not bring the discarded edit back", async () => {

@@ -226,12 +226,40 @@ function rekeyed<T>(
 	return result;
 }
 
-// A created component's series move with a rename in the draft and leave with its
-// create. A rename keeps the create's `body` object, which is how the renamed entry
-// is told from another create.
+// Each renamed create's old name to its new one, by type.
+export type Renames = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+const sameKey = (a: EntryKey, b: EntryKey) =>
+	a.type === b.type && a.name === b.name;
+
+// A rename keeps the create's `body` object, which is how the renamed entry is told
+// from another create. Only the record the draft was built from holds that object; a
+// stored copy holds another.
+export function renamesOf(
+	before: { entries: readonly DraftEntry[] } | undefined,
+	after: { entries: readonly DraftEntry[] } | undefined,
+): Renames {
+	const renames = new Map<string, Map<string, string>>();
+	const kept = creates(after?.entries ?? []);
+	for (const old of creates(before?.entries ?? [])) {
+		const renamed = kept.find(
+			(entry) => entry.type === old.type && entry.body === old.body,
+		);
+		if (renamed === undefined || kept.some((entry) => sameKey(entry, old))) {
+			continue;
+		}
+		const names = renames.get(old.type) ?? new Map<string, string>();
+		names.set(old.name, renamed.name);
+		renames.set(old.type, names);
+	}
+	return renames;
+}
+
+// A created component's series move with its rename and leave with its create.
 export function followCreates(
 	before: DraftRecord | undefined,
 	after: DraftRecord | undefined,
+	renames: Renames,
 ): DraftRecord | undefined {
 	if (before === undefined || after === undefined) {
 		return after;
@@ -239,16 +267,17 @@ export function followCreates(
 	const kept = creates(after.entries);
 	const moves = new Map<string, Map<string, string | undefined>>();
 	for (const old of creates(before.entries)) {
-		if (
-			kept.some((entry) => entry.type === old.type && entry.name === old.name)
-		) {
+		if (kept.some((entry) => sameKey(entry, old))) {
 			continue;
 		}
-		const renamed = kept.find(
-			(entry) => entry.type === old.type && entry.body === old.body,
-		);
+		const to = renames.get(old.type)?.get(old.name);
 		const names = moves.get(old.type) ?? new Map();
-		names.set(old.name, renamed?.name);
+		names.set(
+			old.name,
+			kept.some((entry) => entry.type === old.type && entry.name === to)
+				? to
+				: undefined,
+		);
 		moves.set(old.type, names);
 	}
 	if (moves.size === 0) {

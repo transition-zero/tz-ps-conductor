@@ -268,7 +268,9 @@ test("a reference a Revert of the name takes back to its saved value leaves the 
 
 	// Act
 	await userEvent.click(
-		within(cell("Z1", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
 	);
 
 	// Assert
@@ -299,7 +301,9 @@ test("a reference a rename takes to its saved value, which named another compone
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -335,7 +339,9 @@ test("a Revert of one name leaves a reference another rename kept for its own Re
 		],
 	});
 	await userEvent.click(
-		within(cell("Z1", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z1", "name")).getByRole("button", {
+			name: "Revert Name of Z1",
+		}),
 	);
 	await storedBecomes({
 		entries: [
@@ -346,7 +352,9 @@ test("a Revert of one name leaves a reference another rename kept for its own Re
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -381,7 +389,9 @@ test("a Shape's idx a rename takes to its saved value, under another type, stays
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -411,7 +421,9 @@ test("a Shape's idx a Revert takes back to its saved value, under another type, 
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -460,7 +472,9 @@ test("a renamed name's Revert puts the saved name back", async () => {
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -489,7 +503,9 @@ test("a renamed name's Revert takes the references to it back too", async () => 
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
@@ -976,7 +992,9 @@ test("a rename that waits on a read writes nothing back once another tab discard
 	await rename("Z3", "Z9");
 	const stop = abortIndexedDbCommits();
 	await userEvent.click(
-		within(cell("Z2", "v_nom")).getByRole("button", { name: "Revert V nom" }),
+		within(cell("Z2", "v_nom")).getByRole("button", {
+			name: "Revert V nom of Z2",
+		}),
 	);
 	expect(
 		await screen.findByText("This browser would not store your draft."),
@@ -1372,7 +1390,9 @@ test("a name opens no editor while the framework's types are read, and a value e
 	// Assert
 	expect(named).toBeNull();
 	expect(
-		within(cell("Z2", "name")).queryByRole("button", { name: "Revert Name" }),
+		within(cell("Z2", "name")).queryByRole("button", {
+			name: "Revert Name of Z2",
+		}),
 	).toBeNull();
 	await storedBecomes({
 		entries: [
@@ -1454,7 +1474,9 @@ test("a name Revert whose reads fail says so", async () => {
 
 	// Act
 	await userEvent.click(
-		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+		within(cell("Z3", "name")).getByRole("button", {
+			name: "Revert Name of Z3",
+		}),
 	);
 
 	// Assert
