@@ -699,6 +699,32 @@ test("an earlier version opens no editor", async () => {
 	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
 });
 
+test("an earlier version shows none of the draft", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		versionRows: { generators: GENERATORS },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+	});
+
+	// Act
+	await open(`${NETWORK}/versions/v3/components/generators`);
+
+	// Assert
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+	expect(marked("Z1 gas", "p_nom")).toBe(false);
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
+	expect(list.getByRole("link", { name: /^Generators/ })).toBeVisible();
+	expect(list.queryByTitle(/edited in your draft/)).toBeNull();
+});
+
 test("Enter on a drafted cell opens its editor holding the draft value", async () => {
 	// Arrange
 	await open();
@@ -816,6 +842,45 @@ test("typing over a selected reference cell starts its search with what was type
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
 	});
+});
+
+test("Enter straight after typing over a selected reference cell picks the first match", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("3");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
+test("Enter that ends a composition in a reference cell picks nothing", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, "Z3");
+	await waitFor(() =>
+		expect(screen.queryByRole("option", { name: "Z1" })).toBeNull(),
+	);
+
+	// Act
+	fireEvent.keyDown(picker, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(screen.getByRole("combobox", { name: "Bus of Z1 gas" })).toHaveValue(
+		"Z3",
+	);
+	expect(await stored()).toBeUndefined();
 });
 
 test("a click elsewhere keeps the edit", async () => {
@@ -1204,6 +1269,45 @@ test("an editor on a row another tab's draft no longer adds leaves that draft as
 	);
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	expect(heard).toEqual([]);
+});
+
+test("an editor on a row the draft adds writes nothing once another tab renames that create and gives its name to another", async () => {
+	// Arrange
+	const solar = {
+		op: "create",
+		type: "generators",
+		name: "Z3 solar",
+		id: "c1",
+		body: { bus: "Z3", p_nom: 300 },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [solar],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...solar, name: "Z3 solar old" },
+			{ ...solar, id: "c2", body: { bus: "Z1", p_nom: 50 } },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
 });
 
 test("a reference picker lists names when the results cannot be read", async () => {

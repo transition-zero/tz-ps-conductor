@@ -23,7 +23,8 @@ export interface UpdateEntry extends EntryKey {
 export interface CreateEntry extends EntryKey {
 	op: "create";
 	// Kept through every rename, so a create is told from another renamed onto its old
-	// name. Absent from a record `frontend/` wrote; that create is matched by its name.
+	// name. Absent from a record `frontend/` wrote; that create falls back to the rules
+	// before ids.
 	id?: string;
 	body: Attributes;
 }
@@ -182,6 +183,7 @@ export function editField(
 // it, absent for one the draft creates.
 export interface DraftRow {
 	key: string;
+	id?: string;
 	body: ComponentBody;
 	saved?: ComponentBody;
 	status?: "created" | "updated" | "deleted";
@@ -656,6 +658,19 @@ export function revertName(
 	return renameComponent(draft, key, key.name, undefined, scope);
 }
 
+// The create a row the draft adds was drawn from, still under the row's name: by `id`
+// where the row has one, so another create given that name is not it.
+export function rowCreate(
+	draft: Draft,
+	type: string,
+	row: DraftRow,
+): CreateEntry | undefined {
+	const entry = findEntry(draft, { type, name: row.key });
+	return entry?.op === "create" && (row.id === undefined || entry.id === row.id)
+		? entry
+		: undefined;
+}
+
 // A rename is taken back with `revertName`, which takes its references back too.
 export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	const entry = findEntry(draft, key);
@@ -700,6 +715,7 @@ export function overlayRows(
 		if (entry.op === "create") {
 			created.push({
 				key: entry.name,
+				...(entry.id === undefined ? {} : { id: entry.id }),
 				status: "created",
 				changed: [],
 				body: {

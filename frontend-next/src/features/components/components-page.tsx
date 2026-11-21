@@ -48,7 +48,6 @@ import {
 	type DraftRow,
 	editField,
 	findCreate,
-	findEntry,
 	nameIn,
 	overlayRows,
 	pinTypedFields,
@@ -56,6 +55,7 @@ import {
 	renameComponent,
 	revertField,
 	revertName,
+	rowCreate,
 	sameValue,
 } from "@/features/drafts/draft";
 import {
@@ -507,7 +507,7 @@ export function ComponentsPageCard({
 					const key = { type, name: row.key };
 					if (
 						row.status === "created" &&
-						findEntry(record, key)?.op !== "create"
+						rowCreate(record, type, row) === undefined
 					) {
 						return record;
 					}

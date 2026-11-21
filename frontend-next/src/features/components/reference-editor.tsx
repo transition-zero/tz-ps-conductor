@@ -1,7 +1,8 @@
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
@@ -48,6 +49,8 @@ export function ReferenceEditor({
 	const [query, setQuery] = useState(typed);
 	const input = useRef<HTMLInputElement>(null);
 	const retry = useRef<HTMLButtonElement>(null);
+	const highlighted = useRef<Choice | undefined>(undefined);
+	const firstMatch = useRef<Choice | undefined>(undefined);
 	const rows = useQueries({
 		queries: targets.map((target) =>
 			referenceRowsQueryOptions(project, name, target.token),
@@ -107,8 +110,29 @@ export function ReferenceEditor({
 			// Capture, ahead of the grid, which would move to the next cell on Tab; while
 			// the names cannot be read, Tab and Shift+Tab move between the search and
 			// Try again. The grid never sees a key pressed in the portal, so Escape
-			// there would close only the popup.
+			// there would close only the popup. Enter that ends a composition is the
+			// IME's, and Base UI would take it as a pick. Base UI highlights a match only
+			// once the search changes, so Enter on the character the grid handed in would
+			// pick nothing.
 			onKeyDownCapture={(event) => {
+				if (event.key === "Enter" && event.nativeEvent.isComposing) {
+					event.stopPropagation();
+					return;
+				}
+				const first = firstMatch.current;
+				if (
+					event.key === "Enter" &&
+					typed !== undefined &&
+					query === typed &&
+					highlighted.current === undefined &&
+					first !== undefined
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					edit(row, field.name, first.name);
+					close();
+					return;
+				}
 				if (event.key === "Escape") {
 					event.preventDefault();
 					event.stopPropagation();
@@ -125,6 +149,9 @@ export function ReferenceEditor({
 				items={choices}
 				defaultOpen
 				autoHighlight
+				onItemHighlighted={(each) => {
+					highlighted.current = each;
+				}}
 				value={picked}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={setQuery}
@@ -137,6 +164,7 @@ export function ReferenceEditor({
 					close();
 				}}
 			>
+				<FirstMatch into={firstMatch} />
 				<ComboboxInput
 					ref={input}
 					autoFocus
@@ -175,4 +203,12 @@ export function ReferenceEditor({
 			</Combobox>
 		</div>
 	);
+}
+
+function FirstMatch({ into }: { into: RefObject<Choice | undefined> }) {
+	const first = ComboboxPrimitive.useFilteredItems<Choice>()[0];
+	useLayoutEffect(() => {
+		into.current = first;
+	});
+	return null;
 }

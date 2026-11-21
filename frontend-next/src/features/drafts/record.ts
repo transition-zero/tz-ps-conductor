@@ -284,16 +284,17 @@ export function followCreates(
 		if (stillThere(kept, old)) {
 			continue;
 		}
+		const renamed = renames.get(old.type)?.get(old.name);
 		const to =
-			kept.find((entry) => sameCreate(entry, old, false))?.name ??
-			renames.get(old.type)?.get(old.name);
+			kept.find((entry) => sameCreate(entry, old, false)) ??
+			kept.find(
+				(entry) =>
+					entry.type === old.type &&
+					entry.name === renamed &&
+					(entry.id === undefined || old.id === undefined),
+			);
 		const names = moves.get(old.type) ?? new Map();
-		names.set(
-			old.name,
-			kept.some((entry) => entry.type === old.type && entry.name === to)
-				? to
-				: undefined,
-		);
+		names.set(old.name, to?.name);
 		moves.set(old.type, names);
 	}
 	if (moves.size === 0) {

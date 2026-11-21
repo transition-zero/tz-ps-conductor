@@ -19,6 +19,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
@@ -54,6 +55,7 @@ type FooterItem = {
 };
 
 function Switcher({
+	id,
 	trigger,
 	label,
 	className,
@@ -65,6 +67,7 @@ function Switcher({
 	footer,
 	title,
 }: {
+	id?: string;
 	trigger: ReactNode;
 	label: string;
 	title?: string;
@@ -83,6 +86,7 @@ function Switcher({
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					id={id}
 					aria-label={label}
 					title={title}
 					onPointerEnter={onIntent}
@@ -526,6 +530,7 @@ export function VersionBadge({
 
 	return (
 		<Switcher
+			id={VERSION_CHIP_ID}
 			label={
 				locked
 					? t`Version ${shown}, read-only, open versions`
