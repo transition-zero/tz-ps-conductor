@@ -1,4 +1,5 @@
 export const CELL_RANGE_CLASS = "data-grid-range";
+export const TICKED_CELL_CLASS = "data-grid-ticked";
 
 export interface CellCoord {
 	rowIndex: number;

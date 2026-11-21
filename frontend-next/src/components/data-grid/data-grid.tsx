@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
+	CellClassParams,
 	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
@@ -22,6 +23,7 @@ import {
 	useMemo,
 	useRef,
 } from "react";
+import { TICKED_CELL_CLASS } from "@/components/data-grid/cell-range";
 import {
 	columnId,
 	type DataGridColumn,
@@ -50,6 +52,7 @@ import {
 } from "@/components/data-grid/theme";
 import {
 	type CellRange,
+	takesRange,
 	typingIn,
 	useCellRange,
 } from "@/components/data-grid/use-cell-range";
@@ -255,12 +258,24 @@ export function DataGrid<TRow>({
 		() => ({ selected: range.selected }),
 		[range.selected],
 	);
+	const ticking = onSelectionChange !== undefined;
 	const defaultColumn = useMemo(
 		() =>
-			range.cellClassRules === undefined
+			range.cellClassRules === undefined && !ticking
 				? DEFAULT_COLUMN
-				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
-		[range.cellClassRules],
+				: {
+						...DEFAULT_COLUMN,
+						cellClassRules: {
+							...range.cellClassRules,
+							...(ticking && {
+								[TICKED_CELL_CLASS]: ({ node, column }: CellClassParams) =>
+									node.isSelected() === true &&
+									column.getPinned() === "left" &&
+									takesRange(column),
+							}),
+						},
+					},
+		[range.cellClassRules, ticking],
 	);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -506,6 +521,15 @@ export function DataGrid<TRow>({
 					(({ api }: SelectionChangedEvent<TRow>) => {
 						onSelectionChange(api.getSelectedRows());
 						reportShownTicks?.(api);
+						api.refreshCells({
+							columns: api
+								.getAllDisplayedColumns()
+								.filter(
+									(column) =>
+										column.getPinned() === "left" && takesRange(column),
+								),
+							force: true,
+						});
 					})
 				}
 				onSortChanged={

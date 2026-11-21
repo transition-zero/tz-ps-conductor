@@ -134,6 +134,51 @@ test("ticking rows brings up the selection bar with its count and actions", asyn
 	).toEqual(["Duplicate", "Export selected", "Delete", "Clear selection"]);
 });
 
+test("the tick box is a pinned column of its own, apart from the name cell", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const box = screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas"));
+
+	// Assert
+	expect(box.closest(".ag-cell")?.getAttribute("col-id")).toBe(
+		"ag-Grid-SelectionColumn",
+	);
+	expect(
+		document.querySelector(
+			'.ag-grid-pinned-left-cells [col-id="ag-Grid-SelectionColumn"]',
+		),
+	).not.toBeNull();
+	expect(
+		document.querySelector('.ag-grid-pinned-left-cells [col-id="name"]'),
+	).not.toBeNull();
+	expect(cell("Z1 gas", "name")).not.toContainElement(box);
+});
+
+const ticked = (row: string, column: string) =>
+	cell(row, column).classList.contains("data-grid-ticked");
+
+test("a ticked row tints its name cell and no other", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await tick("Z2 wind");
+
+	// Assert
+	await waitFor(() => expect(ticked("Z2 wind", "name")).toBe(true));
+	expect(ticked("Z2 wind", "carrier")).toBe(false);
+	expect(ticked("Z2 wind", "p_nom")).toBe(false);
+	expect(ticked("Z1 gas", "name")).toBe(false);
+
+	// Act
+	await tick("Z2 wind");
+
+	// Assert
+	await waitFor(() => expect(ticked("Z2 wind", "name")).toBe(false));
+});
+
 test("Duplicate and Delete in the bar wait for the rungs that write them", async () => {
 	// Arrange
 	await open();
@@ -353,6 +398,24 @@ describe("Export selected", () => {
 		expect(
 			await screen.findByText("Exported 2 selected rows as CSV"),
 		).toBeVisible();
+	});
+
+	test("puts its toast above the selection bar", async () => {
+		// Arrange
+		await open();
+		await tick("Z1 gas");
+
+		// Act
+		await userEvent.click(
+			bar().getByRole("button", { name: "Export selected" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("Exported 1 selected row as CSV"),
+		).toBeVisible();
+		const viewport = document.querySelector('[data-slot="toast-viewport"]');
+		expect(viewport?.className).toContain("body:has([role=toolbar])");
 	});
 
 	test("leaves out a ticked row the filter hides", async () => {

@@ -38,7 +38,7 @@ const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
 
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
-function takesRange(column: Column): boolean {
+export function takesRange(column: Column): boolean {
 	const def = column.getColDef();
 	return (
 		def.suppressNavigable !== true &&

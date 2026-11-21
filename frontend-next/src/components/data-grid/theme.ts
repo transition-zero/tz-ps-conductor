@@ -1,5 +1,8 @@
 import { createPart, themeQuartz } from "ag-grid-community";
-import { CELL_RANGE_CLASS } from "@/components/data-grid/cell-range";
+import {
+	CELL_RANGE_CLASS,
+	TICKED_CELL_CLASS,
+} from "@/components/data-grid/cell-range";
 
 // No literal colours and no second theme for dark: the tokens switch on `.dark`.
 // AG Grid mirrors a right-aligned header, which puts its filter button at the left
@@ -18,7 +21,7 @@ const NO_EDGE = "0 0 transparent";
 // 2px ring on the corner that moves.
 const cellRange = createPart({
 	feature: "cellRange",
-	css: `.ag-cell.${CELL_RANGE_CLASS}, .ag-cell.${CELL_RANGE_CLASS}-row { background-color: color-mix(in srgb, var(--brand) 7%, var(--card)); }
+	css: `.ag-cell.${CELL_RANGE_CLASS}, .ag-cell.${CELL_RANGE_CLASS}-row, .ag-cell.${TICKED_CELL_CLASS} { background-color: color-mix(in srgb, var(--brand) 7%, var(--card)); }
 .ag-cell.${CELL_RANGE_CLASS} { box-shadow: var(--range-top, ${NO_EDGE}), var(--range-bottom, ${NO_EDGE}), var(--range-left, ${NO_EDGE}), var(--range-right, ${NO_EDGE}), var(--range-end, ${NO_EDGE}); }
 .${CELL_RANGE_CLASS}-top { --range-top: inset 0 1.5px 0 var(--brand); }
 .${CELL_RANGE_CLASS}-bottom { --range-bottom: inset 0 -1.5px 0 var(--brand); }
@@ -90,6 +93,7 @@ export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
 	fontSize: 13,
 	headerFontSize: 12.5,
 	headerBackgroundColor: "var(--background)",
+	selectedRowBackgroundColor: "transparent",
 	rowHeight: 34,
 	headerHeight: 34,
 	cellHorizontalPadding: 10,
