@@ -23,6 +23,8 @@ interface Named {
 	closing: (() => void)[];
 	// The upgrades waiting for another tab to close its connection.
 	held: (() => void)[] | undefined;
+	// Settles when the latest open has finished, so a later open waits behind it.
+	turn: Promise<void>;
 }
 // A test may switch to fake timers; a request queued under them would never answer once
 // real timers are back, and draftsSettled would wait for ever.
@@ -276,21 +278,23 @@ function connect(name: string, named: Named) {
 									}),
 							};
 						},
-						put: (value: unknown, key: IDBValidKey) =>
-							writes.refuse
+						put: (value: unknown, key: IDBValidKey) => {
+							const stored = structuredClone(value);
+							return writes.refuse
 								? refusal(transaction)
 								: request(
 										transaction,
 										() => {
 											if (begun === epoch) {
 												touch(transaction, store);
-												store.set(key, structuredClone(value));
+												store.set(key, stored);
 											}
 											return key;
 										},
 										aborts(),
 										writeGate,
-									),
+									);
+						},
 						delete: (key: IDBValidKey) =>
 							writes.refuse
 								? refusal(transaction)
@@ -330,6 +334,7 @@ function databaseNamed(name: string): Named {
 		connections: new Set(),
 		closing: [],
 		held: undefined,
+		turn: Promise.resolve(),
 	};
 	databases.set(name, held);
 	return held;
@@ -393,13 +398,10 @@ export function installIndexedDb(): void {
 				});
 				return refused;
 			}
-			const upgrade = version > named.version;
-			named.version = Math.max(version, named.version);
-			const others = [...named.connections];
 			const opening: FakeRequest<ReturnType<typeof connect>> & {
 				transaction: { objectStore: (name: string) => unknown };
 			} = {
-				result: connect(name, named),
+				result: undefined as unknown as ReturnType<typeof connect>,
 				error: null,
 				onsuccess: null,
 				onerror: null,
@@ -409,33 +411,45 @@ export function installIndexedDb(): void {
 					objectStore: (store: string) => indexing(named.indexes, store),
 				},
 			};
-			const finish = () => {
-				if (upgrade) {
-					opening.onupgradeneeded?.();
-				}
-				opening.onsuccess?.();
-			};
-			realTimeout(() => {
-				if (upgrade) {
-					for (const other of others) {
-						other.onversionchange?.();
-					}
-				}
-				const blocked = () =>
-					named.held !== undefined ||
-					others.some((other) => named.connections.has(other));
-				if (!upgrade || !blocked()) {
-					finish();
-					return;
-				}
-				opening.onblocked?.();
-				const wait = () => {
-					(named.held ?? named.closing).push(() =>
-						blocked() ? wait() : realTimeout(finish),
-					);
-				};
-				wait();
+			const earlier = named.turn;
+			let done = () => {};
+			named.turn = new Promise<void>((resolve) => {
+				done = resolve;
 			});
+			void earlier.then(() =>
+				realTimeout(() => {
+					const upgrade = version > named.version;
+					const others = [...named.connections];
+					opening.result = connect(name, named);
+					const finish = () => {
+						named.version = Math.max(version, named.version);
+						if (upgrade) {
+							opening.onupgradeneeded?.();
+						}
+						opening.onsuccess?.();
+						done();
+					};
+					if (upgrade) {
+						for (const other of others) {
+							other.onversionchange?.();
+						}
+					}
+					const blocked = () =>
+						named.held !== undefined ||
+						others.some((other) => named.connections.has(other));
+					if (!upgrade || !blocked()) {
+						finish();
+						return;
+					}
+					const wait = () => {
+						(named.held ?? named.closing).push(() =>
+							blocked() ? wait() : realTimeout(finish),
+						);
+					};
+					wait();
+					opening.onblocked?.();
+				}),
+			);
 			return opening;
 		},
 	} as unknown as IDBFactory;
