@@ -429,17 +429,9 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							// Always handled, as an input's is: a name is never cleared.
-							onClear: (row: DraftRow) => {
-								const current = scope.current;
-								if (
-									current?.rename !== undefined &&
-									row.changed.includes("name")
-								) {
-									current.revert(row, "name");
-								}
-								return true;
-							},
+							// Always handled: a name has no default to clear to, and only the
+							// hover Revert and Undo put back a rename.
+							onClear: () => true,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],

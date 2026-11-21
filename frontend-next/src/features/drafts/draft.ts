@@ -359,18 +359,20 @@ function withTypedPins(
 			if (!namesTheType(attribute, field)) continue;
 			const held = pins.indexOf(attribute);
 			if (attribute in patch && held === -1) continue;
+			// Before `typedPin`, which reads only the saved value and so cannot see that
+			// the create was renamed.
+			if (
+				held !== -1 &&
+				typeField in entry.patch &&
+				names.created(entry.patch[typeField], patch[attribute])
+			)
+				continue;
 			const pin = typedPin(entry, saved, attribute, typeField, names);
 			if (pin !== undefined) {
 				patch[attribute] = pin.value;
 				before[attribute] = saved[attribute] ?? null;
 				if (held === -1) pins.push(attribute);
-			} else if (
-				held !== -1 &&
-				!(
-					typeField in entry.patch &&
-					names.created(entry.patch[typeField], patch[attribute])
-				)
-			) {
+			} else if (held !== -1) {
 				delete patch[attribute];
 				delete before[attribute];
 				pins.splice(held, 1);
@@ -383,8 +385,8 @@ function withTypedPins(
 	return sameValue(next, entry) ? entry : next;
 }
 
-// Only the types tell whether a pin is still needed, so while they are unknown each pin
-// `prior` held that the change took out of the patch goes back as it was.
+// Each pin `prior` held that the change took out of the patch goes back as it was, for
+// `withTypedPins` to keep or let go: a pin is the draft's, which no Revert takes back.
 function keptPins(
 	prior: DraftEntry | undefined,
 	entry: DraftEntry | undefined,
@@ -416,10 +418,9 @@ export function pinTypedFields(
 	fields: readonly IncomingField[],
 	tokens: ReadonlyMap<string, string> | undefined,
 ): Draft {
-	const entry = findEntry(draft, key);
-	if (tokens === undefined)
-		return replaceEntry(draft, key, keptPins(findEntry(prior, key), entry));
-	if (entry?.op !== "update" || saved === undefined) return draft;
+	const entry = keptPins(findEntry(prior, key), findEntry(draft, key));
+	if (tokens === undefined || entry?.op !== "update" || saved === undefined)
+		return replaceEntry(draft, key, entry);
 	return replaceEntry(
 		draft,
 		key,

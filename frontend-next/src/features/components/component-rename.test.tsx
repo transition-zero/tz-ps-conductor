@@ -1870,6 +1870,36 @@ test("a rename of a component the draft adds, waiting on a read, is refused once
 	await entriesBecome(theirs);
 });
 
+test("an edit to a component the draft adds writes nothing once another tab renames it away and gives its name to another add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z4", "v_nom"));
+	const input = await screen.findByRole("textbox", { name: "V nom of Z4" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "66");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...ADDED_Z4, name: "Z6" },
+			{ ...ADDED_Z7, name: "Z4" },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
+});
+
 test("renaming a component the draft adds pins a saved Shape the draft retyped onto it, through each rename", async () => {
 	// Arrange
 	const addedL1 = { ...ADDED_Z4, name: "L1" };
@@ -1913,6 +1943,125 @@ test("renaming a component the draft adds pins a saved Shape the draft retyped o
 			pins: ["idx"],
 		},
 	]);
+});
+
+const ADDED_L1 = { ...ADDED_Z4, name: "L1" };
+const S_LINE_ON_Z9 = {
+	name: "S-line",
+	patch: { component: "Bus", idx: "Z9" },
+	before: { component: "Line", idx: "L1" },
+	pins: ["idx"],
+};
+
+// A saved Shape retyped onto Bus whose idx a rename of the create L1 to Z9 pinned.
+async function pinnedOntoRenamedCreate() {
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			lines: [field("length", { unit: "km", default: 0, rank: 1 })],
+			shapes: [
+				...SHAPE_FIELDS,
+				field("carrier", { value_type: "string", rank: 3 }),
+			],
+		},
+		rows: {
+			buses: BUSES,
+			lines: [{ component_type: "Line", name: "L1" }] as ComponentBody[],
+			shapes: SHAPES,
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+			lines: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			ADDED_L1,
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line",
+				patch: { component: "Bus" },
+				before: { component: "Line" },
+			},
+		],
+		series: {},
+	});
+	const rendered = await open();
+	await waitFor(() => expect(cell("L1", "name")).toHaveTextContent("L1"));
+	await rename("L1", "Z9");
+	await entriesBecome([{ ...ADDED_L1, name: "Z9" }, S_LINE_ON_Z9]);
+	return rendered;
+}
+
+async function goTo(
+	router: Awaited<ReturnType<typeof open>>["router"],
+	type: string,
+	first: string,
+) {
+	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
+	await screen.findByTestId(
+		gridTestId.cell(first, "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
+test("a pin onto a renamed create holds through a rename of the saved component the Shape named", async () => {
+	// Arrange
+	const { router } = await pinnedOntoRenamedCreate();
+	await goTo(router, "lines", "L1");
+
+	// Act
+	await rename("L1", "L7");
+
+	// Assert
+	await entriesBecome([
+		{ ...ADDED_L1, name: "Z9" },
+		S_LINE_ON_Z9,
+		{ op: "update", type: "lines", name: "L1", patch: { name: "L7" } },
+	]);
+});
+
+test("a pin onto a renamed create holds through an edit of another of the Shape's fields", async () => {
+	// Arrange
+	const { router } = await pinnedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await userEvent.dblClick(cell("S-line", "carrier"));
+	const input = await screen.findByRole("textbox", {
+		name: "Carrier of S-line",
+	});
+	await userEvent.type(input, "AC{Enter}");
+
+	// Assert
+	await entriesBecome([
+		{ ...ADDED_L1, name: "Z9" },
+		{
+			...S_LINE_ON_Z9,
+			patch: { ...S_LINE_ON_Z9.patch, carrier: "AC" },
+			before: { ...S_LINE_ON_Z9.before, carrier: null },
+		},
+	]);
+});
+
+test("a pin onto a renamed create holds through a Revert of the Shape's idx", async () => {
+	// Arrange
+	const { router } = await pinnedOntoRenamedCreate();
+	await goTo(router, "shapes", "S-line");
+
+	// Act
+	await userEvent.click(
+		within(cell("S-line", "idx")).getByRole("button", {
+			name: "Revert Idx of S-line",
+		}),
+	);
+
+	// Assert
+	await act(() => draftsSettled());
+	await entriesBecome([{ ...ADDED_L1, name: "Z9" }, S_LINE_ON_Z9]);
 });
 
 test("a rename reads the saved rows it needs at the draft's base version", async () => {
@@ -2152,7 +2301,7 @@ test("a name opens no editor while the framework's types are read, and a value e
 });
 
 test.each(["Delete", "Backspace"])(
-	"%s on a renamed name puts it back, and the references to it",
+	"%s on a renamed name changes nothing, nor the references to it",
 	async (key) => {
 		// Arrange
 		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -2170,31 +2319,27 @@ test.each(["Delete", "Backspace"])(
 		});
 		await open();
 		await rename("Z3", "Z9");
-		await storedBecomes({
-			entries: [{ name: "Z1 gas", patch: { bus: "Z9" } }, renamed("Z3", "Z9")],
-		});
+		const renamedEntries = {
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z1 gas",
+					patch: { bus: "Z9" },
+					before: { bus: "Z1" },
+				},
+				renamed("Z3", "Z9"),
+			],
+		};
+		await storedBecomes(renamedEntries);
 		await userEvent.click(cell("Z3", "name"));
 
 		// Act
 		await userEvent.keyboard(`{${key}}`);
 
 		// Assert
-		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
-		await waitFor(async () =>
-			expect(await stored()).toEqual(
-				expect.objectContaining({
-					entries: [
-						{
-							op: "update",
-							type: "generators",
-							name: "Z1 gas",
-							patch: { bus: "Z3" },
-							before: { bus: "Z1" },
-						},
-					],
-				}),
-			),
-		);
+		expect(await stored()).toEqual(expect.objectContaining(renamedEntries));
+		expect(cell("Z3", "name")).toHaveTextContent("Z9");
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 	},
 );
