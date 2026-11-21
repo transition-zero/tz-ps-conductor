@@ -35,7 +35,7 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { shownNumber } from "@/lib/format-number";
+import { shownValue } from "@/features/drafts/utils";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
 
@@ -63,10 +63,7 @@ const rowId = (row: DraftRow) => row.key;
 const NO_SERIES: TypeSeries = {};
 
 type Words = {
-	yes: string;
-	no: string;
 	series: (steps: number) => string;
-	curve: (points: number) => string;
 };
 
 // What a cell shows: its series, its own value, the field's default, or nothing.
@@ -98,17 +95,11 @@ function shownOf(
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
 	if (hasNoValue(field, value)) return { kind: "none" };
-	const text =
-		typeof value === "number"
-			? shownNumber(i18n, value)
-			: typeof value === "boolean"
-				? value
-					? words.yes
-					: words.no
-				: typeof value === "object" && value !== null
-					? words.curve(Object.keys(value).length)
-					: String(value);
-	return { kind: own ? "value" : "default", text, value };
+	return {
+		kind: own ? "value" : "default",
+		text: shownValue(i18n, value),
+		value,
+	};
 }
 
 // What the import reads back as the component holds it: an unset field is empty, not
@@ -265,12 +256,8 @@ export function ComponentGrid({
 	}, [editing]);
 	const columns = useMemo(() => {
 		const words: Words = {
-			yes: t`True`,
-			no: t`False`,
 			series: (steps) =>
 				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
-			curve: (points) =>
-				plural(points, { one: "Curve · # point", other: "Curve · # points" }),
 		};
 		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
@@ -284,13 +271,7 @@ export function ComponentGrid({
 			const text =
 				saved === null || saved === undefined
 					? t`empty`
-					: typeof saved === "number"
-						? shownNumber(i18n, saved)
-						: typeof saved === "boolean"
-							? saved
-								? words.yes
-								: words.no
-							: String(saved);
+					: shownValue(i18n, saved);
 			return t`Draft · saved value ${text}`;
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {

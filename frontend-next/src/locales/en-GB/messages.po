@@ -373,8 +373,7 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
@@ -1428,8 +1427,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
 
@@ -3014,8 +3012,7 @@ msgstr "Transformers"
 msgid "true"
 msgstr "true"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
 

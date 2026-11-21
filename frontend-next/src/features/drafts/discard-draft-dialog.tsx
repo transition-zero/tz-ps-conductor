@@ -12,9 +12,8 @@ import {
 } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { changeCount } from "@/features/drafts/utils";
+import { changeCount, shownValue } from "@/features/drafts/utils";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
-import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -27,10 +26,6 @@ import {
 } from "@/ui/dialog";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
-
-// The grid's own words for a curve, so both share one message.
-const curve = (points: number) =>
-	plural(points, { one: "Curve · # point", other: "Curve · # points" });
 
 export function DiscardDraftDialog() {
 	const network = useDiscardDraft((state) => state.network);
@@ -90,15 +85,7 @@ function DiscardDraftDialogBody({
 	const shown = (value: unknown) =>
 		value === null || value === undefined || value === ""
 			? t`empty`
-			: typeof value === "number"
-				? shownNumber(i18n, value)
-				: typeof value === "boolean"
-					? value
-						? t`True`
-						: t`False`
-					: typeof value === "object"
-						? curve(Object.keys(value).length)
-						: String(value);
+			: shownValue(i18n, value);
 	const detail = (entry: DraftEntry) => {
 		if (entry.op === "create") return t`Added`;
 		if (entry.op === "delete") return t`Removed`;
