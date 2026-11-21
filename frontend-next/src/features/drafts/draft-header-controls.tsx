@@ -4,6 +4,7 @@ import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -21,7 +22,7 @@ export function DraftHeaderControls({
 	name: string;
 }) {
 	const { t } = useLingui();
-	const count = useDraftRecord(project, name)?.entries.length ?? 0;
+	const count = changeCount(useDraftRecord(project, name));
 	const canUndo = useCanUndo(project, name);
 	const undo = useCallback(
 		() => useDraftUndo.getState().undo(project, name),

@@ -18,6 +18,10 @@ export interface DataGridEditorProps<TRow> {
 // has this class, so a portal an editor opens, such as a popover, must carry it.
 export const editorPortalClass = "ag-custom-component-popup";
 
+// The grid wraps an open popup editor in an element with this class and role="dialog",
+// though it is the cell being edited, not a dialog.
+export const editorPopupClass = "ag-popup-editor";
+
 export function PopupEditor<TRow>({
 	data,
 	stopEditing,
