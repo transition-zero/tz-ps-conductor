@@ -10,6 +10,7 @@ import {
 	loadDraft,
 	readDraft,
 	readDraftRecord,
+	restoreDraft,
 	subscribeDrafts,
 	updateDraft,
 	writeDraft,
@@ -438,6 +439,96 @@ test("an edit made while a Discard is being stored lands on the emptied draft", 
 		entries: after.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(after);
+});
+
+test("an edit the browser refuses after a Discard stored while it waited shows on the emptied draft", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const release = holdIndexedDbWrites();
+	const discarded = discardDraft("p", "n", draftRevision("p", "n"));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	const stop = abortIndexedDbCommits();
+
+	// Act
+	release();
+	await draftsSettled();
+	stop();
+
+	// Assert
+	expect(await discarded).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraft("p", "n")).toEqual(
+		editField(emptyDraft("v7"), G2, "p_nom", 6, undefined),
+	);
+});
+
+test("edits the browser refuses after a Discard stored while they waited keep the emptied draft for the next edit", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const release = holdIndexedDbWrites();
+	void discardDraft("p", "n", draftRevision("p", "n"));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, { type: "generators", name: "g3" }, "p_nom", 9, undefined),
+	);
+	const stop = abortIndexedDbCommits();
+	release();
+	await draftsSettled();
+	stop();
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, { type: "generators", name: "g4" }, "p_nom", 3, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	const names = ["g2", "g3", "g4"].map((name) =>
+		expect.objectContaining({ name }),
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: names,
+	});
+	expect(readDraft("p", "n")?.entries).toEqual(names);
+});
+
+test("an Undo after a refused edit that a Discard stored under shows the edit on the emptied draft", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const release = holdIndexedDbWrites();
+	void discardDraft("p", "n", draftRevision("p", "n"));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+
+	// Act
+	restoreDraft("p", "n", edited);
+	const stop = abortIndexedDbCommits();
+	release();
+	await draftsSettled();
+	stop();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraft("p", "n")).toEqual(
+		editField(emptyDraft("v7"), G2, "p_nom", 6, undefined),
+	);
 });
 
 test("another tab's notification this tab cannot read leaves the draft as it was", async () => {

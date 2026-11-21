@@ -46,6 +46,9 @@ const bare = new Set<string>();
 // While this tab holds edits the browser refused, a Discard over another tab's write
 // keeps them and asks again; a Discard confirmed at the revision it left drops them.
 const asked = new Map<string, number>();
+// The draft a refused write left after applying its change to the stored record, for a
+// write queued behind it to apply its own change to instead.
+const rebases = new Map<string, DraftRecord | undefined>();
 const revisions = new Map<string, number>();
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -271,6 +274,7 @@ function store(
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
 	let written = record;
+	let rebased = false;
 	let found: { record: unknown } | undefined;
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
 		const refuse = (stored: unknown) => {
@@ -302,8 +306,13 @@ function store(
 					refuse(read.result);
 					return;
 				}
-				if (!unstored.has(key) && moved) {
+				if (rebases.has(key)) {
+					rebased = true;
+					written = next(rebases.get(key));
+					rebases.delete(key);
+				} else if (!unstored.has(key) && moved) {
 					behind.add(key);
+					rebased = true;
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
 				}
 				put();
@@ -336,7 +345,9 @@ function store(
 						unstored.has(key) &&
 						(revision === undefined || asked.get(key) !== revision);
 					if (keep) {
-						loaded.set(key, { record: held });
+						loaded.set(key, {
+							record: rebases.has(key) ? rebases.get(key) : held,
+						});
 					} else {
 						behind.delete(key);
 						unstored.delete(key);
@@ -345,6 +356,7 @@ function store(
 							record: isDraftRecord(found.record) ? found.record : undefined,
 						});
 					}
+					rebases.delete(key);
 					bump(key);
 					if (keep && revision !== undefined) {
 						asked.set(key, revisions.get(key) ?? 0);
@@ -376,6 +388,14 @@ function store(
 			// reports the failure, and the generic warning would say the opposite.
 			if (shownWhenStored) return "refused";
 			unstored.add(key);
+			if (rebased && writes.get(key) === count) {
+				behind.delete(key);
+				loaded.set(key, { record: written });
+				bump(key);
+				notify();
+			} else if (rebased) {
+				rebases.set(key, written);
+			}
 			warnUnstored();
 			return "refused";
 		},
@@ -578,6 +598,7 @@ export function forgetLoadedDrafts(): void {
 	behind.clear();
 	bare.clear();
 	asked.clear();
+	rebases.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }
