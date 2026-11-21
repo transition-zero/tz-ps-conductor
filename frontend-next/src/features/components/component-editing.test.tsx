@@ -808,6 +808,51 @@ test("Enter on text left as it was records no step for Undo", async () => {
 	expect(await stored()).toBeUndefined();
 });
 
+test.each([
+	["a saved text with spaces round it", "carrier", "Carrier", " AC "],
+	["a blank optional text", "notes", "Notes", ""],
+])(
+	"Enter on %s left as it was stores nothing",
+	async (_, column, label, saved) => {
+		// Arrange
+		arrange({
+			fields: {
+				generators: [
+					...FIELDS,
+					field("notes", { value_type: "string", rank: 8 }),
+				],
+			},
+			rows: {
+				generators: [
+					{
+						component_type: "Generator",
+						name: "Z1 gas",
+						bus: "Z1",
+						carrier: saved,
+						notes: saved,
+					},
+				] as ComponentBody[],
+				buses: BUSES,
+			},
+		});
+		await open();
+		await userEvent.click(cell("Z1 gas", column));
+		await userEvent.keyboard("{Enter}");
+		await screen.findByRole("textbox", { name: `${label} of Z1 gas` });
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("textbox", { name: `${label} of Z1 gas` }),
+			).toBeNull(),
+		);
+		expect(await stored()).toBeUndefined();
+	},
+);
+
 test("Enter on an empty required field left empty closes with no reason", async () => {
 	// Arrange
 	await open();
@@ -2024,4 +2069,81 @@ test("Enter straight after typing over an optional reference while its names loa
 
 	// Assert
 	expect(await stored()).toBeUndefined();
+});
+
+function namesArriveLate(type: string, items: ComponentBody[]) {
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === type) await arrived;
+			return {
+				version_id: "v7",
+				items:
+					params.type === type
+						? items
+						: params.type === "lines"
+							? LINES
+							: GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	return arrive;
+}
+
+test("Enter after the names arrive picks the match for what was typed while they loaded", async () => {
+	// Arrange
+	const arrive = namesArriveLate("buses", BUSES);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "Z3");
+	arrive();
+	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
+test("Enter after the names arrive picks the first match for two characters typed over an optional reference", async () => {
+	// Arrange
+	const arrive = namesArriveLate("line_types", [
+		{ component_type: "LineType", name: "Rebuilt" },
+	] as ComponentBody[]);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L2", "type"));
+	await userEvent.keyboard("r");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "e");
+	arrive();
+	await screen.findByRole("option", { name: "Rebuilt" }, { timeout: 5000 });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: "Rebuilt" },
+				before: { type: STANDARD },
+			},
+		],
+	});
 });
