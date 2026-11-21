@@ -213,6 +213,10 @@ export function readInstant(
 	};
 }
 
+function isDateShaped(text: string): boolean {
+	return ISO.test(text) || LOCALE.test(text);
+}
+
 function readsAsTime(text: string): boolean {
 	return (
 		readInstant(text, "day") !== undefined ||
@@ -359,8 +363,9 @@ export function readSeriesTable(text: string): CsvRead {
 		third === undefined ||
 		!isHeader(first.cells, table.delimiter) ||
 		!isHeader(second.cells, table.delimiter) ||
-		// A spreadsheet's date in the body's time column makes the second row data.
-		readsAsTime(
+		// A date in the body's time column makes the second row data, even one no
+		// calendar has, so the fit refuses it rather than a header hiding it.
+		isDateShaped(
 			cell(second.cells, timeColumnOf({ ...table, rows: table.rows.slice(2) })),
 		)
 	) {
@@ -484,16 +489,19 @@ export function exactFit(
 		: undefined;
 }
 
-// On a label axis, the one column whose every cell is a label, and a column of numbers
-// only under a header row, as an axis numbered 0, 1, 2… would otherwise take pasted
-// whole numbers for times; else the first column of dates. Undefined when unsure.
-function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
+// The columns that could hold the times. On a label axis, those whose every cell is a
+// label, and a column of numbers only under a header row, as an axis numbered 0, 1, 2…
+// would otherwise take pasted whole numbers for times; else the first column of dates.
+function timeColumns(table: CsvTable, axis: TimeAxis): number[] {
 	const headed = tableHeaders(table) !== undefined;
 	const body = headed ? table.rows.slice(1) : table.rows;
+	if (body.length === 0) {
+		return [];
+	}
 	const columns = Array.from({ length: table.columns }, (_, index) => index);
 	if (axis.kind === "labels") {
 		const labels = new Set(axis.labels);
-		const found = columns.filter((index) =>
+		return columns.filter((index) =>
 			body.every(({ cells }) => {
 				const text = cell(cells, index);
 				return (
@@ -502,21 +510,25 @@ function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
 				);
 			}),
 		);
-		return found.length === 1 ? found[0] : undefined;
 	}
-	const found = columns.findIndex((index) =>
-		readsAsTime(cell(body[0]?.cells ?? [], index)),
-	);
-	return found === -1 ? undefined : found;
+	return columns
+		.filter((index) => readsAsTime(cell(body[0]?.cells ?? [], index)))
+		.slice(0, 1);
 }
 
-// Two columns or more, and a row under the first may hold the times, as a header row the
-// reader cannot tell for one does; the dialog then shows what it made of the table.
+function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
+	const found = timeColumns(table, axis);
+	return found.length === 1 ? found[0] : undefined;
+}
+
+// Two columns or more, any of which could hold the times, from the first row or the
+// second, as under a header row the reader cannot tell for one; the dialog then shows
+// what it made of the table.
 export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
 	return (
 		table.columns > 1 &&
-		(timedColumn(table, axis) !== undefined ||
-			timedColumn({ ...table, rows: table.rows.slice(1) }, axis) !== undefined)
+		(timeColumns(table, axis).length > 0 ||
+			timeColumns({ ...table, rows: table.rows.slice(1) }, axis).length > 0)
 	);
 }
 

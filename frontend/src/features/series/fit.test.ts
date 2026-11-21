@@ -806,7 +806,7 @@ test("a first row the reader cannot tell for a header or data is no exact fit, b
 	}
 });
 
-test("on an axis numbered 0, 1, 2, two columns that could each be the times are no exact fit", () => {
+test("on an axis numbered 0, 1, 2, two columns that could each be the times are no exact fit, but go to the dialog", () => {
 	// Act
 	const fitted = exactFit(
 		table("Value\tTimestep\n2\t0\n0\t1\n1\t2"),
@@ -815,6 +815,12 @@ test("on an axis numbered 0, 1, 2, two columns that could each be the times are 
 
 	// Assert
 	expect(fitted).toBeUndefined();
+	expect(
+		holdsTimes(
+			table("Value\tTimestep\n2\t0\n0\t1\n1\t2"),
+			readAxis(["0", "1", "2"]),
+		),
+	).toBe(true);
 });
 
 test("a row with a spreadsheet's date in it is never folded into a second header", () => {
@@ -838,4 +844,18 @@ test("an exact fit finds a label axis's time column wherever it sits", () => {
 
 	// Assert
 	expect(fitted?.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
+});
+
+test("a second row with a time no calendar has stays data, so the fit refuses it", () => {
+	// Arrange
+	const axis = readAxis(["2030-01-01T00:00", "2030-01-01T01:00"]);
+
+	// Act
+	const read = table(
+		"Timestep\tValue\n2030-02-30T00:00\t#N/A\n2030-01-01T00:00\t1\n2030-01-01T01:00\t2",
+	);
+
+	// Assert
+	expect(read.rows).toHaveLength(4);
+	expect(exactFit(read, axis)).toBeUndefined();
 });
