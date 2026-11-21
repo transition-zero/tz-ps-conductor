@@ -32,7 +32,11 @@ import {
 	writeDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -454,6 +458,28 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	expect(await stored()).toBeUndefined();
 });
 
+test("Save only in the combined dialog saves the draft and starts no solve", async () => {
+	// Arrange
+	saves();
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save only" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(batches).toHaveLength(1);
+	expect(await stored()).toBeUndefined();
+	expect(solves).toEqual([]);
+});
+
 test("a refused save lists the refusal with Go to cell, which focuses the cell holding the server's text", async () => {
 	// Arrange
 	refuses();
@@ -728,6 +754,78 @@ test("a save the server finds unchanged says so and still solves the base versio
 	expect(await stored()).toBeUndefined();
 });
 
+test("a solve that fails after a save the server found unchanged is tried again on the base version", async () => {
+	// Arrange
+	saves("v7");
+	const sent: (string | null)[] = [];
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			sent.push(request.headers.get("If-Match"));
+			if (sent.length === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v7" },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toEqual(['"v7"', '"v7"']);
+	expect(batches).toHaveLength(1);
+});
+
+test("a save that landed while the browser refused to clear the draft says the old draft was kept, not that the draft is unstored", async () => {
+	// Arrange
+	saves("v8", () => {
+		abortIndexedDbCommits();
+	});
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v4")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"The version saved, but this browser kept the old draft. Discard it if it comes back.",
+		),
+	).toBeVisible();
+	expect(
+		screen.queryByText("This browser would not store your draft."),
+	).toBeNull();
+});
+
 test("a method the saved version cannot run is not solved", async () => {
 	// Arrange
 	saves();
@@ -942,6 +1040,85 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 			).queryByTitle("p_nom must be at most 1000 (got 1200)."),
 		).toBeNull(),
 	);
+});
+
+test("a refusal of a rename taken back by Undo marks nothing while another edit of the component is kept", async () => {
+	// Arrange
+	refuses([{ location: "operations[0].name", message: "Z1 solar is taken." }]);
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "name")),
+	);
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z1 solar{Enter}");
+	await stored();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).getByTitle(
+			"Z1 solar is taken.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).toBeVisible(),
+	);
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
+			"Z1 solar is taken.",
+		),
+	).toBeNull();
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).getByText(
+			"2,000",
+		),
+	).toBeVisible();
+});
+
+test("a refusal of a value Undo replaced with an earlier edit of the same cell marks nothing", async () => {
+	// Arrange
+	refuses([
+		{
+			location: "operations[1].p_nom",
+			message: "p_nom must be at most 1000 (got 1200).",
+		},
+	]);
+	await open();
+	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom"));
+	const type = async (value: string) => {
+		await userEvent.dblClick(cell());
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z2 wind",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, `${value}{Enter}`);
+		await stored();
+	};
+	await type("800");
+	await type("1200");
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(
+		within(cell()).getByTitle("p_nom must be at most 1000 (got 1200)."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() => expect(within(cell()).getByText("800")).toBeVisible());
+	expect(
+		within(cell()).queryByTitle("p_nom must be at most 1000 (got 1200)."),
+	).toBeNull();
 });
 
 test("an empty failure says the save could not be made", async () => {
@@ -1433,6 +1610,39 @@ test("a save that lands after a failed try takes the failure away", async () => 
 	).toBeDisabled();
 });
 
+test("a save the server finds unchanged after a failed try takes the failure away", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		http.post(BATCH, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			return HttpResponse.json({
+				version_id: "v7",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	solveRefused();
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(
+		await dialog.findByText("Could not save the version. Try again."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await dialog.findByText("The solver is busy.")).toBeVisible();
+	expect(
+		dialog.queryByText("Could not save the version. Try again."),
+	).toBeNull();
+});
+
 test("the description is locked once the save lands", async () => {
 	// Arrange
 	saves();
@@ -1494,6 +1704,87 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	);
 	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 	expect(batches).toHaveLength(1);
+});
+
+test("a retry with another solve option, refused as stale after a solve whose answer was lost, does not claim the run the first option started", async () => {
+	// Arrange
+	saves();
+	let landed: Run | undefined;
+	server.use(
+		http.post(RUNS, () => {
+			if (landed === undefined) {
+				landed = getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v8" },
+				}) as Run;
+				return HttpResponse.error();
+			}
+			current = "v9";
+			return stale();
+		}),
+		getListRunsMockHandler(() => {
+			const items = landed === undefined ? [] : [landed];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+	await userEvent.click(dialog.getByRole("combobox", { name: "Solver" }));
+	await userEvent.click(await screen.findByRole("option", { name: "Gurobi" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
+});
+
+test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version", async () => {
+	// Arrange
+	saves("v7");
+	const earlier = getGetRunResponseMock({
+		id: "r0",
+		status: "queued",
+		network: { project: "gb", name: "zonal", version_id: "v7" },
+	}) as Run;
+	let tries = 0;
+	server.use(
+		http.post(RUNS, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			current = "v8";
+			return stale();
+		}),
+		getListRunsMockHandler(() => ({
+			items: [earlier],
+			total: 1,
+			limit: 200,
+			offset: 0,
+		})),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The version was saved, but whether the solve started could not be confirmed.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
 test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {
@@ -1610,6 +1901,70 @@ test("a refusal when the type list cannot be read shows every message the server
 	// Assert
 	expect(await dialog.findByText("No carrier gas.")).toBeVisible();
 	expect(dialog.getByText("No carrier nuclear.")).toBeVisible();
+});
+
+test("a refusal addressed by operation offers no Go to cell when the type list cannot be read", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "/problems/internal", title: "", status: 500, detail: "" },
+				{ status: 500 },
+			),
+		),
+	);
+	refuses();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("p_nom must be at least 0 (got -5)."),
+	).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Go to cell" })).toBeNull();
+});
+
+test("a refusal with two messages that name no cell shows both beside the cells it can place", async () => {
+	// Arrange
+	refuses([
+		{
+			location: "operations[0].p_nom",
+			message: "p_nom must be at least 0 (got -5).",
+		},
+		{ location: "body.operations", message: "Too many operations." },
+		{ location: "body", message: "The batch is invalid." },
+	]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await dialog.findByText("Too many operations.")).toBeVisible();
+	expect(dialog.getByText("The batch is invalid.")).toBeVisible();
+});
+
+test("a draft whose component edits settle away is not sent as an empty batch", async () => {
+	// Arrange
+	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		held: { "Z2 wind": [0.5, 0.9, 0.8] },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	fireEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	updateDraft("gb", "zonal", "v7", (draft) => ({ ...draft, entries: [] }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeVisible();
+	expect(batches).toHaveLength(0);
 });
 
 test("a refusal of a draft another tab discards while Components is not shown marks nothing on a fresh draft", async () => {

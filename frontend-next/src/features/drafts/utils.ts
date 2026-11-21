@@ -118,6 +118,8 @@ export interface BatchRefusal {
 	// The draft part that sent the cell; undefined for one the save did not send, which
 	// the server can refuse too, such as a reference to a missing component.
 	part: "components" | "series" | undefined;
+	// The value the batch sent for an updated field, which the refusal was for.
+	sentValue?: unknown;
 }
 
 export function sentCell(
@@ -138,7 +140,7 @@ export function sentCell(
 export interface MappedBatchProblem {
 	refusals: BatchRefusal[];
 	title?: string;
-	form?: string;
+	form?: string[];
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
@@ -194,7 +196,8 @@ export function mapBatchProblem(
 				? byTypeAndName(location, draft, tokens)
 				: entry && { entry, field: match[2] };
 		if (found === undefined) {
-			mapped.form ??= message;
+			if (message !== "")
+				mapped.form = [...new Set([...(mapped.form ?? []), message])];
 			continue;
 		}
 		// A series is located only by type and name, never by operation.
@@ -206,6 +209,7 @@ export function mapBatchProblem(
 				attribute: found.field,
 				component: found.entry.name,
 			}) !== undefined;
+		const sentEntry = findEntry(draft, found.entry);
 		mapped.refusals.push({
 			...found,
 			message,
@@ -214,6 +218,12 @@ export function mapBatchProblem(
 				: sentCell(draft, found.entry, found.field)
 					? "components"
 					: undefined,
+			...(!bySeries &&
+			sentEntry?.op === "update" &&
+			found.field !== undefined &&
+			Object.hasOwn(sentEntry.patch, found.field)
+				? { sentValue: sentEntry.patch[found.field] }
+				: {}),
 		});
 	}
 	return mapped;

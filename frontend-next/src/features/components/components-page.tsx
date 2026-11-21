@@ -49,6 +49,7 @@ import {
 	type DraftRow,
 	editField,
 	findCreate,
+	findEntry,
 	holdTypedFields,
 	isHeldAsSaved,
 	nameIn,
@@ -103,11 +104,20 @@ const NO_REFUSALS: readonly BatchRefusal[] = [];
 // stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry, field, part }: BatchRefusal,
+	{ entry, field, part, sentValue }: BatchRefusal,
 ): boolean {
 	if (part === undefined) return true;
 	if (record === undefined) return false;
-	if (part === "components") return sentCell(record, entry, field);
+	if (part === "components") {
+		if (!sentCell(record, entry, field)) return false;
+		const held = findEntry(record, entry);
+		if (held?.op !== "update" || sentValue === undefined) return true;
+		return (
+			field !== undefined &&
+			Object.hasOwn(held.patch, field) &&
+			sameValue(held.patch[field], sentValue)
+		);
+	}
 	if (field === undefined) return false;
 	const at = { type: entry.type, attribute: field, component: entry.name };
 	return (
@@ -375,19 +385,26 @@ export function ComponentsPageCard({
 				: "name",
 		[fields],
 	);
-	const refusals = useMemo(() => {
+	const marked = useMemo(() => {
 		if (version !== undefined || record === undefined) return NO_REFUSALS;
-		const marked = held.filter(
+		const found = held.filter(
 			(each) => each.entry.type === type && holdsRefused(record, each),
 		);
-		return marked.length === 0
+		return found.length === 0
 			? NO_REFUSALS
-			: marked.map((each) => ({ ...each, field: columnOf(each.field) }));
+			: found.map((each) => ({ ...each, field: columnOf(each.field) }));
 	}, [held, version, record, type, columnOf]);
+	// `record` changes on every draft write, but the grid rebuilds its columns for a new
+	// array, so the previous one is kept while the marked refusals read the same.
+	const signature = JSON.stringify(marked);
+	const kept = useRef({ signature, refusals: marked });
+	if (kept.current.signature !== signature) {
+		kept.current = { signature, refusals: marked };
+	}
+	const refusals = kept.current.refusals;
 	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
-	// Go to cell clears the filter and shows the column that would hide its cell.
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {
 		if (

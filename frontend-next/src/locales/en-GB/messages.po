@@ -493,6 +493,10 @@ msgstr "{word}, current version, {date}"
 msgid "+{0} more"
 msgstr "+{0} more"
 
+#: src/features/runs/run-controls.tsx
+msgid "⌘S"
+msgstr "⌘S"
+
 #: src/features/drafts/draft-header-controls.tsx
 msgid "⌘Z"
 msgstr "⌘Z"
@@ -1151,6 +1155,10 @@ msgstr "CSV (all columns)"
 #: src/features/components/export-menu.tsx
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
+
+#: src/features/runs/run-controls.tsx
+msgid "Ctrl+S"
+msgstr "Ctrl+S"
 
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Ctrl+Z"
@@ -3029,6 +3037,10 @@ msgstr "The draft moved to another version while the components that name it wer
 msgid "The draft was discarded or replaced while the components that name it were read."
 msgstr "The draft was discarded or replaced while the components that name it were read."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The draft was not cleared."
+msgstr "The draft was not cleared."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
@@ -3089,6 +3101,10 @@ msgstr "The solve had finished, so it was not cancelled."
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
+msgstr "The version saved, but this browser kept the old draft. Discard it if it comes back."
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."

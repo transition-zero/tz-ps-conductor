@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -29,6 +30,7 @@ import {
 import {
 	afterBatch,
 	componentPart,
+	type DraftRecord,
 	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
@@ -84,7 +86,7 @@ type Outcome =
 			draft: Draft | undefined;
 			series: SeriesDraft | undefined;
 			refusals: BatchRefusal[];
-			form?: string;
+			form?: string[];
 	  }
 	| { kind: "failed"; messages: string[] };
 
@@ -196,11 +198,13 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
-	const [typed, setTitle] = useState<string>();
+	const form = useForm({
+		defaultValues: { title: undefined as string | undefined, description: "" },
+	});
+	const typed = useStore(form.store, (state) => state.values.title);
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title = landed?.title ?? typed ?? suggestTitle(draft, series, names);
-	const [description, setDescription] = useState("");
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -239,6 +243,14 @@ function SaveVersionDialogBody({
 							getListFrameworkComponentTypesQueryOptions(framework),
 						)
 						.catch(() => undefined);
+		const tokens = new Map(
+			(typeList?.items ?? []).map((each) => [
+				each.component_type,
+				each.url_token,
+			]),
+		);
+		const mapped = mapBatchProblem(problem, sources, sent, tokens, sentSeries);
+		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
 				? problem.errors.map((each) => each.message)
@@ -246,10 +258,6 @@ function SaveVersionDialogBody({
 			setOutcome({ kind: "failed", messages: [...new Set(messages)] });
 			return;
 		}
-		const tokens = new Map(
-			typeList.items.map((each) => [each.component_type, each.url_token]),
-		);
-		const mapped = mapBatchProblem(problem, sources, sent, tokens, sentSeries);
 		setTitleProblem(mapped.title);
 		if (mapped.refusals.length === 0) {
 			setOutcome(
@@ -257,7 +265,7 @@ function SaveVersionDialogBody({
 					? undefined
 					: {
 							kind: "failed",
-							messages: [mapped.form || problem.detail || failed],
+							messages: mapped.form ?? [problem.detail || failed],
 						},
 			);
 			return;
@@ -272,6 +280,15 @@ function SaveVersionDialogBody({
 			...parts,
 			refusals: mapped.refusals,
 			form: mapped.form,
+		});
+	};
+
+	const clearDraft = async (sentRecord: DraftRecord) => {
+		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
+		toast.add({
+			title: t`The draft was not cleared.`,
+			description: t`The version saved, but this browser kept the old draft. Discard it if it comes back.`,
+			type: "warning",
 		});
 	};
 
@@ -297,8 +314,11 @@ function SaveVersionDialogBody({
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
-			(typed ?? suggestTitle(parts.draft, parts.series, names)).trim(),
-			description,
+			(
+				form.state.values.title ??
+				suggestTitle(parts.draft, parts.series, names)
+			).trim(),
+			form.state.values.description,
 		);
 		const fail = (messages: string[]) => {
 			setOutcome({ kind: "failed", messages });
@@ -349,10 +369,13 @@ function SaveVersionDialogBody({
 			}
 		}
 		const nothingChanged = async () => {
-			await clearSaved(project, name, settled);
+			saved.current = settled.baseVersion;
+			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setOutcome(undefined);
+			setTitleProblem(undefined);
+			await clearDraft(settled);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
-			saved.current = settled.baseVersion;
 			return settled.baseVersion;
 		};
 		const write: Write | undefined =
@@ -379,7 +402,7 @@ function SaveVersionDialogBody({
 				}),
 			]);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearSaved(project, name, settled);
+			await clearDraft(settled);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			const number = await queryClient
 				.fetchQuery(
@@ -521,22 +544,27 @@ function SaveVersionDialogBody({
 					)
 				}
 			>
-				<Input
-					id="version-title"
-					className="h-11.5 rounded-lg px-3"
-					value={title}
-					disabled={busy || landed !== undefined}
-					aria-invalid={untitled || titleProblem !== undefined}
-					aria-describedby={
-						untitled || titleProblem !== undefined
-							? "version-title-error"
-							: undefined
-					}
-					onChange={(event) => {
-						setTitleProblem(undefined);
-						setTitle(event.target.value);
-					}}
-				/>
+				<form.Field name="title">
+					{(field) => (
+						<Input
+							id="version-title"
+							className="h-11.5 rounded-lg px-3"
+							value={title}
+							disabled={busy || landed !== undefined}
+							aria-invalid={untitled || titleProblem !== undefined}
+							aria-describedby={
+								untitled || titleProblem !== undefined
+									? "version-title-error"
+									: undefined
+							}
+							onBlur={field.handleBlur}
+							onChange={(event) => {
+								setTitleProblem(undefined);
+								field.handleChange(event.target.value);
+							}}
+						/>
+					)}
+				</form.Field>
 			</FloatingField>
 			<div className="flex min-h-11.5 items-center rounded-lg border border-border-strong px-3.5">
 				<span className="font-semibold text-foreground">
@@ -546,7 +574,11 @@ function SaveVersionDialogBody({
 			{outcome?.kind === "refused" && (
 				<div className="flex flex-col gap-2">
 					<p role="alert" className="text-destructive text-sm">
-						{outcome.form ?? t`Nothing was saved. Your draft is kept.`}
+						{outcome.form?.map((message) => (
+							<span key={message} className="block">
+								{message}
+							</span>
+						)) ?? t`Nothing was saved. Your draft is kept.`}
 					</p>
 					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
 						<ul aria-label={t`Refused changes`} className="divide-y">
@@ -586,15 +618,20 @@ function SaveVersionDialogBody({
 			{describing ? (
 				<div className="grid gap-1.5">
 					<Label htmlFor="version-description">{t`Description`}</Label>
-					<Textarea
-						id="version-description"
-						autoFocus
-						rows={3}
-						value={description}
-						disabled={busy || landed !== undefined}
-						placeholder={t`What changed and why`}
-						onChange={(event) => setDescription(event.target.value)}
-					/>
+					<form.Field name="description">
+						{(field) => (
+							<Textarea
+								id="version-description"
+								autoFocus
+								rows={3}
+								value={field.state.value}
+								disabled={busy || landed !== undefined}
+								placeholder={t`What changed and why`}
+								onBlur={field.handleBlur}
+								onChange={(event) => field.handleChange(event.target.value)}
+							/>
+						)}
+					</form.Field>
 				</div>
 			) : (
 				<Button
