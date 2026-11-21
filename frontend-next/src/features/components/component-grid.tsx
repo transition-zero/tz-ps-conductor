@@ -35,7 +35,7 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { shownValue } from "@/features/drafts/utils";
+import { shownOrEmpty, shownValue } from "@/features/drafts/utils";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
 
@@ -267,11 +267,7 @@ export function ComponentGrid({
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
-			const saved = row.saved?.[field.name];
-			const text =
-				saved === null || saved === undefined
-					? t`empty`
-					: shownValue(i18n, saved);
+			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
 			return t`Draft · saved value ${text}`;
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
@@ -340,12 +336,12 @@ export function ComponentGrid({
 				...(editable && {
 					editable: canEdit,
 					editor: isBool ? BoolEditor : FieldEditor,
+					// Always handled: the grid's own clear writes through no `field` and warns.
 					onClear: (row: DraftRow) => {
-						const revert = scope.current?.revert;
-						if (revert === undefined || !row.changed.includes(field.name)) {
-							return false;
+						const edit = scope.current?.edit;
+						if (edit !== undefined && canEdit(row) && field.required !== true) {
+							edit(row, field.name, null);
 						}
-						revert(row, field.name);
 						return true;
 					},
 				}),

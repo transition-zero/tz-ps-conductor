@@ -33,6 +33,15 @@ export function componentRowsQueryOptions(
 	});
 }
 
+// Without the outputs, so a reference lists its names when the results cannot be read.
+export function referenceRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+) {
+	return getListComponentsQueryOptions(project, name, type);
+}
+
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
 		descriptions: true,

@@ -1291,8 +1291,7 @@ msgstr "Electrical"
 msgid "Emissions"
 msgstr "Emissions"
 
-#: src/features/components/component-grid.tsx
-#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/utils.ts
 msgid "empty"
 msgstr "empty"
 

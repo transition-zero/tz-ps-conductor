@@ -42,6 +42,7 @@ import {
 import {
 	type DraftRow,
 	editField,
+	findEntry,
 	overlayRows,
 	revertField,
 } from "@/features/drafts/draft";
@@ -331,10 +332,19 @@ export function ComponentsPageCard({
 				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 			),
 			fields: shownFields,
+			// Checked against the draft the change applies to, which the store can replay it
+			// over: a row the draft added takes no edit once another tab drops the create.
 			edit: (row, field, value) =>
-				write((record) =>
-					editField(record, { type, name: row.key }, field, value, row.saved),
-				),
+				write((record) => {
+					const key = { type, name: row.key };
+					if (
+						row.status === "created" &&
+						findEntry(record, key)?.op !== "create"
+					) {
+						return record;
+					}
+					return editField(record, key, field, value, row.saved);
+				}),
 			revert: (row, field) =>
 				write((record) => revertField(record, { type, name: row.key }, field)),
 		};

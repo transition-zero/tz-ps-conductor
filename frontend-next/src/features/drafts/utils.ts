@@ -22,3 +22,11 @@ export function shownValue(i18n: I18n, value: unknown): string {
 	}
 	return String(value);
 }
+
+// A value a draft's change shows beside another, where no value and empty text both
+// read "empty".
+export function shownOrEmpty(i18n: I18n, value: unknown): string {
+	return value === null || value === undefined || value === ""
+		? t`empty`
+		: shownValue(i18n, value);
+}

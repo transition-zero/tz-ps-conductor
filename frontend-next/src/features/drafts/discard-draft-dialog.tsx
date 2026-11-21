@@ -12,7 +12,7 @@ import {
 } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { changeCount, shownValue } from "@/features/drafts/utils";
+import { changeCount, shownOrEmpty } from "@/features/drafts/utils";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -82,18 +82,14 @@ function DiscardDraftDialogBody({
 		one: `Your # change to ${name} is lost.`,
 		other: `Your # changes to ${name} are lost.`,
 	})}`;
-	const shown = (value: unknown) =>
-		value === null || value === undefined || value === ""
-			? t`empty`
-			: shownValue(i18n, value);
 	const detail = (entry: DraftEntry) => {
 		if (entry.op === "create") return t`Added`;
 		if (entry.op === "delete") return t`Removed`;
 		const fields = Object.keys(entry.patch);
 		const [only] = fields;
 		if (fields.length === 1 && only !== undefined) {
-			const before = shown(entry.before[only]);
-			const after = shown(entry.patch[only]);
+			const before = shownOrEmpty(i18n, entry.before[only]);
+			const after = shownOrEmpty(i18n, entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
 		const count = i18n.number(fields.length);
