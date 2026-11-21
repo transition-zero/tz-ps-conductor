@@ -244,12 +244,15 @@ export function gridFields(
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
-// Ranked and required fields, a field a row sets, and one a series holds.
+// Ranked and required fields, a field a row sets, one a series holds, and the
+// unit-commitment inputs where a row is committable. `frontend/` reads the same stored
+// choice, so its defaults must match these.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
 	series: TypeSeries,
 ): Set<string> {
+	const committable = rows.some((row) => row.committable === true);
 	return new Set(
 		fields
 			.filter(
@@ -257,7 +260,8 @@ export function defaultColumns(
 					each.default_rank !== null ||
 					each.required === true ||
 					Object.hasOwn(series, each.name) ||
-					rows.some((row) => isSet(row, each.name)),
+					rows.some((row) => isSet(row, each.name)) ||
+					(committable && each.group === ParameterGroup.unit_commitment),
 			)
 			.map((each) => each.name),
 	);
