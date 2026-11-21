@@ -21,16 +21,22 @@ export interface EditScope {
 	tokens: ReadonlyMap<string, string>;
 	fields: readonly FieldDescription[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
+	// A name's Revert is a rename, and does nothing while `rename` is absent.
 	revert: (row: DraftRow, field: string) => void;
+	// False where a Revert would change nothing, though the cell is changed.
+	revertible: (row: DraftRow, field: string) => boolean;
 	// Every write as one draft change, which one Undo takes back. Answers none when
 	// the draft did not change.
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => WriteUndo | undefined;
-	rename: (row: DraftRow, name: string) => void;
+	// Absent while the framework's types are read, which tell what can name the row.
+	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
+	// Writes again every edit whose write failed, and records no step for Undo.
+	retry: () => void;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

@@ -96,7 +96,7 @@ export function NetworkMenu() {
 		...latestRunQueryOptions(project, name),
 		enabled: !readOnly,
 	}).data?.items[0];
-	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),

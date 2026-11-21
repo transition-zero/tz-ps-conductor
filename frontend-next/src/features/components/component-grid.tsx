@@ -37,8 +37,11 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import type { BatchRefusal } from "@/features/drafts/utils";
-import { shownNumber } from "@/lib/format-number";
+import {
+	type BatchRefusal,
+	shownOrEmpty,
+	shownValue,
+} from "@/features/drafts/utils";
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
 
@@ -111,10 +114,7 @@ const rowId = (row: DraftRow) => row.key;
 const NO_SERIES: TypeSeries = {};
 
 type Words = {
-	yes: string;
-	no: string;
 	series: (steps: number) => string;
-	curve: (points: number) => string;
 };
 
 // What a cell shows: its series, its own value, the field's default, or nothing.
@@ -146,17 +146,11 @@ function shownOf(
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
 	if (hasNoValue(field, value)) return { kind: "none" };
-	const text =
-		typeof value === "number"
-			? shownNumber(i18n, value)
-			: typeof value === "boolean"
-				? value
-					? words.yes
-					: words.no
-				: typeof value === "object" && value !== null
-					? words.curve(Object.keys(value).length)
-					: String(value);
-	return { kind: own ? "value" : "default", text, value };
+	return {
+		kind: own ? "value" : "default",
+		text: shownValue(i18n, value),
+		value,
+	};
 }
 
 // What the import reads back as the component holds it: an unset field is empty, not
@@ -198,13 +192,16 @@ function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
-function DraftMark() {
+function DraftMark({ label }: { label: string }) {
 	return (
-		<span
-			aria-hidden
-			data-drafted=""
-			className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-warning"
-		/>
+		<>
+			<span
+				aria-hidden
+				data-drafted=""
+				className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-draft-mark"
+			/>
+			<span className="sr-only">{label}</span>
+		</>
 	);
 }
 
@@ -225,6 +222,7 @@ function DraftedCell({
 }) {
 	const { t } = useLingui();
 	const editing = use(EditScopeContext);
+	const component = row.key;
 	return (
 		<span
 			title={saved}
@@ -233,24 +231,26 @@ function DraftedCell({
 				numeric && "justify-end",
 			)}
 		>
-			<DraftMark />
-			{editing !== undefined && (
-				<button
-					type="button"
-					tabIndex={-1}
-					aria-label={t`Revert ${label}`}
-					onClick={(event) => {
-						event.stopPropagation();
-						editing.revert(row, field);
-					}}
-					className={cn(
-						"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
-						!numeric && "order-last",
-					)}
-				>
-					<Undo2Icon className="size-3.5" />
-				</button>
-			)}
+			<DraftMark label={t`Edited in your draft`} />
+			{editing !== undefined &&
+				(field !== "name" || editing.rename !== undefined) &&
+				editing.revertible(row, field) && (
+					<button
+						type="button"
+						tabIndex={-1}
+						aria-label={t`Revert ${label} of ${component}`}
+						onClick={(event) => {
+							event.stopPropagation();
+							editing.revert(row, field);
+						}}
+						className={cn(
+							"text-muted-foreground opacity-0 outline-none hover:text-foreground group-hover/cell:opacity-100",
+							!numeric && "order-last",
+						)}
+					>
+						<Undo2Icon className="size-3.5" />
+					</button>
+				)}
 			{children}
 		</span>
 	);
@@ -307,9 +307,9 @@ export function ComponentGrid({
 		[rows, outputs],
 	);
 	const writes = useRangeWrites({ editing, rows, fields, series });
-	// The columns read only whether the grid edits, so a new scope rebuilds none of
-	// them and an open editor stays open; a cell reads the scope from context, and
-	// Space, Delete and Backspace from `scope`.
+	// The columns read only whether the grid edits, not the scope; a cell reads the
+	// scope from context, and Space, Delete and Backspace from `scope`. They are still
+	// rebuilt whenever `fields` is a new array, as it is after every edit.
 	const editable = editing !== undefined;
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
@@ -317,12 +317,8 @@ export function ComponentGrid({
 	}, [editing]);
 	const columns = useMemo(() => {
 		const words: Words = {
-			yes: t`True`,
-			no: t`False`,
 			series: (steps) =>
 				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
-			curve: (points) =>
-				plural(points, { one: "Curve · # point", other: "Curve · # points" }),
 		};
 		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
@@ -332,17 +328,7 @@ export function ComponentGrid({
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
-			const saved = row.saved?.[field.name];
-			const text =
-				saved === null || saved === undefined
-					? t`empty`
-					: typeof saved === "number"
-						? shownNumber(i18n, saved)
-						: typeof saved === "boolean"
-							? saved
-								? words.yes
-								: words.no
-							: String(saved);
+			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
 			return t`Draft · saved value ${text}`;
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
@@ -416,12 +402,12 @@ export function ComponentGrid({
 				...(editable && {
 					editable: canEdit,
 					editor: isBool ? BoolEditor : FieldEditor,
+					// Always handled: the grid's own clear writes through no `field` and warns.
 					onClear: (row: DraftRow) => {
-						const revert = scope.current?.revert;
-						if (revert === undefined || !row.changed.includes(field.name)) {
-							return false;
+						const edit = scope.current?.edit;
+						if (edit !== undefined && canEdit(row) && field.required !== true) {
+							edit(row, field.name, null);
 						}
-						revert(row, field.name);
 						return true;
 					},
 				}),
@@ -490,7 +476,9 @@ export function ComponentGrid({
 										}
 										className="block truncate"
 									>
-										{data.status === "created" && <DraftMark />}
+										{data.status === "created" && (
+											<DraftMark label={t`Added in your draft`} />
+										)}
 										{data.body.name}
 									</span>
 								</Refused>
@@ -510,16 +498,12 @@ export function ComponentGrid({
 						minWidth: 160,
 						cellClass: "font-medium",
 						...(editable && {
-							editable: (row: DraftRow) => row.status !== "deleted",
+							editable: (row: DraftRow) =>
+								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							onClear: (row: DraftRow) => {
-								const revert = scope.current?.revert;
-								if (revert === undefined || !row.changed.includes("name")) {
-									return false;
-								}
-								revert(row, "name");
-								return true;
-							},
+							// Always handled: a name has no default to clear to, and only the
+							// hover Revert and Undo put back a rename.
+							onClear: () => true,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],

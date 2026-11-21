@@ -18,7 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { moveDraft } from "@/features/drafts/store";
+import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
 import {
 	type Refusal,
@@ -104,22 +104,7 @@ export function OverviewHeader({
 			renamed,
 		);
 		setTyped(undefined);
-		const moved = await moveDraft(project, name, renamed.name);
-		if (moved === "kept") {
-			const to = renamed.name;
-			toast.add({
-				title: t`${to} already had a draft in this browser, so the draft made on ${name} was not moved.`,
-				type: "warning",
-			});
-		}
-		if (moved === "refused") {
-			const to = renamed.name;
-			toast.add({
-				title: t`This browser would not move your draft to ${to}.`,
-				description: t`It stays in this browser under the old name, ${name}.`,
-				type: "warning",
-			});
-		}
+		await moveDraftOnRename(project, name, renamed.name);
 		const overview = "/projects/$project/networks/$name" as const;
 		await followRename(
 			{ to: overview, params: { project, name } },

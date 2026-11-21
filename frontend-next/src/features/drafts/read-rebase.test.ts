@@ -95,19 +95,30 @@ test("each edited series is read at its base and at the target, under its name a
 	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "differs", Z4: "same" });
 });
 
+function notFound() {
+	return HttpResponse.json(
+		{
+			type: "/problems/version-not-found",
+			title: "Not found",
+			status: 404,
+			detail: "No such version.",
+		},
+		{ status: 404 },
+	);
+}
+
 test("a series the server will not read at the base is left unknown", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkSeriesMockHandler(() => {
-			throw HttpResponse.json(
-				{
-					type: "/problems/version-not-found",
-					title: "Not found",
-					status: 404,
-					detail: "No such version.",
-				},
-				{ status: 404 },
-			);
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "v7") {
+				return {
+					version_id: "v8",
+					timesteps: ["a", "b"],
+					series: { generators: { p_max_pu: { ...HELD.v8 } } },
+				};
+			}
+			throw notFound();
 		}),
 	);
 
@@ -154,7 +165,7 @@ function baseGone() {
 	);
 }
 
-test("a base the server no longer holds, with only the axis's length and ends stored, counts a match as the same axis and leaves each series uncompared", async () => {
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves each series out as unverified even when they match", async () => {
 	// Arrange
 	baseGone();
 
@@ -166,19 +177,11 @@ test("a base the server no longer holds, with only the axis's length and ends st
 	);
 
 	// Assert
-	expect(
-		rebase.series.map(({ outcome, changed, dropped }) => ({
-			outcome,
-			changed,
-			dropped,
-		})),
-	).toEqual(
-		Array.from({ length: 3 }, () => ({
-			outcome: "flagged",
-			changed: "unknown",
-			dropped: undefined,
-		})),
-	);
+	expect(rebase.series.map((item) => item.dropped)).toEqual([
+		"axis-unverified",
+		"axis-unverified",
+		"axis-unverified",
+	]);
 });
 
 test("a base the server no longer holds, with no axis stored, leaves each series out as unverified", async () => {
@@ -198,4 +201,57 @@ test("a base the server no longer holds, with no axis stored, leaves each series
 		"axis-unverified",
 		"axis-unverified",
 	]);
+});
+
+test("a target that retires while its series are read is planned again on the version after it", async () => {
+	// Arrange
+	let latest = "v8";
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			const version = asked ?? latest;
+			if (asked === null) latest = "v9";
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version,
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const version = asked.get("version") ?? latest;
+			if (version === "v8") throw notFound();
+			const held = HELD[version === "v9" ? "v8" : version] ?? {};
+			return {
+				version_id: version,
+				timesteps: ["a", "b"],
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							asked
+								.getAll("component")
+								.flatMap((name) =>
+									held[name] === undefined ? [] : [[name, held[name]]],
+								),
+						),
+					},
+				},
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	expect(rebase.target).toBe("v9");
+	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "differs", Z4: "same" });
 });
