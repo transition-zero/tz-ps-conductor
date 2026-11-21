@@ -15,6 +15,7 @@ import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/proj
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -72,7 +73,7 @@ function Switcher({
 	query: { value: string; onValueChange: (value: string) => void };
 	// Starts the reads the menu will show, before it opens.
 	onIntent?: () => void;
-	// Above the list, outside the search's filter.
+	// At the top of the list, kept while the search filters it.
 	lead?: ReactNode;
 	// Mounted only while the menu is open, so its reads wait for the menu.
 	children?: ReactNode;
@@ -104,8 +105,8 @@ function Switcher({
 							/>
 						</div>
 					)}
-					{lead}
 					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
+						{lead}
 						{children !== undefined && (
 							<>
 								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
@@ -369,10 +370,12 @@ function VersionList({
 	project,
 	name,
 	query,
+	drafted,
 }: {
 	project: string;
 	name: string;
 	query: string;
+	drafted: boolean;
 }) {
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -403,7 +406,14 @@ function VersionList({
 					<VersionItem
 						version={latest}
 						link={<Link {...placeLink(project, name, null, place)} />}
-						mark={readOnly === null && <CheckIcon />}
+						mark={
+							readOnly === null &&
+							(drafted ? (
+								<span aria-hidden className="size-4 shrink-0" />
+							) : (
+								<CheckIcon />
+							))
+						}
 					/>
 				</SwitcherGroup>
 			)}
@@ -449,13 +459,13 @@ function DraftBlock({
 	count: number;
 }) {
 	const { t } = useLingui();
-	const title = plural(count, {
+	const title = t`${plural(count, {
 		one: "Draft · # unsaved change",
 		other: "Draft · # unsaved changes",
-	});
+	})}`;
 	return (
 		<>
-			<div className="mt-1.5 rounded-lg bg-background p-1">
+			<div className="rounded-lg bg-background p-1">
 				<div className="flex min-h-9 items-center gap-2.5 px-2 text-sm font-medium text-foreground">
 					<span
 						aria-hidden
@@ -467,6 +477,7 @@ function DraftBlock({
 							{t`· on v${number}`}
 						</span>
 					</span>
+					<CheckIcon className="size-4 shrink-0" />
 				</div>
 				<div className="flex items-center gap-1 ps-4.5">
 					<DropdownMenuItem
@@ -477,7 +488,7 @@ function DraftBlock({
 					</DropdownMenuItem>
 				</div>
 			</div>
-			<DropdownMenuSeparator className="-mx-2" />
+			<DropdownMenuSeparator className="-mx-2 mb-1.5" />
 		</>
 	);
 }
@@ -507,10 +518,10 @@ export function VersionBadge({
 	if (number === undefined) return null;
 	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = i18n.number(number);
-	const count = readOnly === null ? (draft?.entries.length ?? 0) : 0;
-	const changes = plural(count, { one: "# change", other: "# changes" });
+	const count = readOnly === null ? changeCount(draft) : 0;
+	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
-	// From 1,000 the badge reads "5.2K changes"; its tooltip holds the count.
+	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
 	const short = count >= 1000 ? t`${compact} changes` : changes;
 
 	return (
@@ -522,12 +533,12 @@ export function VersionBadge({
 						? t`Version ${shown}, draft with ${changes}, open versions`
 						: t`Version ${shown}, open versions`
 			}
-			title={title ?? (count >= 1000 ? changes : undefined)}
+			title={title ?? (count >= 1000 ? t`${changes} on v${shown}` : undefined)}
 			className={cn(
-				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium text-foreground",
+				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
 				count > 0
-					? "border border-warning/30 bg-warning/10 hover:bg-warning/20 aria-expanded:bg-warning/20"
-					: "bg-foreground/5 hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+					? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
+					: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
 			)}
 			trigger={
 				<>
@@ -595,7 +606,12 @@ export function VersionBadge({
 			]}
 		>
 			{keepsHistory ? (
-				<VersionList project={project} name={name} query={query} />
+				<VersionList
+					project={project}
+					name={name}
+					query={query}
+					drafted={count > 0}
+				/>
 			) : undefined}
 		</Switcher>
 	);

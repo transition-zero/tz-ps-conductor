@@ -33,7 +33,12 @@ import {
 	seriesPart,
 } from "@/features/drafts/record";
 import type { SeriesDraft } from "@/features/drafts/series-draft";
-import { clearSaved, draftKey, readDraftRecord } from "@/features/drafts/store";
+import {
+	clearSaved,
+	draftKey,
+	draftsSettled,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import {
 	type OpenedSave,
@@ -275,8 +280,26 @@ function SaveVersionDialogBody({
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
 		onBusyChange(true);
-		const sent = draft ?? emptyDraft(record.baseVersion);
-		const { batch, sources } = toBatch(sent, title.trim(), description);
+		// A rename still reading what names it lands in the draft first, so the batch
+		// carries it.
+		await draftsSettled();
+		const settled = readDraftRecord(project, name);
+		if (settled === undefined) {
+			sending.current = false;
+			onBusyChange(false);
+			onDone();
+			return undefined;
+		}
+		const parts = {
+			draft: componentPart(settled),
+			series: seriesPart(settled),
+		};
+		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
+		const { batch, sources } = toBatch(
+			sent,
+			(typed ?? suggestTitle(parts.draft, parts.series, names)).trim(),
+			description,
+		);
 		const fail = (messages: string[]) => {
 			setOutcome({ kind: "failed", messages });
 			sending.current = false;
@@ -292,21 +315,21 @@ function SaveVersionDialogBody({
 					staleTime: 0,
 				})
 				.catch(() => undefined);
-			return latest !== undefined && latest.version_id !== record.baseVersion;
+			return latest !== undefined && latest.version_id !== settled.baseVersion;
 		};
-		if (!restsOn(record, record.baseVersion)) return stale();
+		if (!restsOn(settled, settled.baseVersion)) return stale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
 		let patch: SeriesPatch | undefined;
-		if (series !== undefined) {
+		if (parts.series !== undefined) {
 			let built: Awaited<ReturnType<typeof draftPatch>>;
 			try {
 				built = await draftPatch(
 					queryClient,
 					{ project, name, framework },
-					series,
-					draft,
+					parts.series,
+					parts.draft,
 				);
 			} catch (error) {
 				// A read at a base version that is gone fails as not found.
@@ -320,11 +343,13 @@ function SaveVersionDialogBody({
 			if (Object.keys(built.patch).length > 0) {
 				sentSeries = built.patch;
 				patch =
-					draft === undefined ? built.patch : afterBatch(built.patch, draft);
+					parts.draft === undefined
+						? built.patch
+						: afterBatch(built.patch, parts.draft);
 			}
 		}
 		const nothingChanged = async () => {
-			await clearSaved(project, name, record);
+			await clearSaved(project, name, settled);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
 			onDone();
@@ -338,13 +363,13 @@ function SaveVersionDialogBody({
 					: { route: "series", batch, series: patch };
 		try {
 			if (write === undefined) return await nothingChanged();
-			const written = await send(write, record.baseVersion);
+			const written = await send(write, settled.baseVersion);
 			// The current version back means the save changed nothing.
-			if (!written.created || written.version_id === record.baseVersion) {
+			if (!written.created || written.version_id === settled.baseVersion) {
 				return await nothingChanged();
 			}
 			saved.current = written.version_id;
-			setLanded({ title: batch.title ?? title, count });
+			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			await Promise.all([
@@ -354,7 +379,7 @@ function SaveVersionDialogBody({
 				}),
 			]);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearSaved(project, name, record);
+			await clearSaved(project, name, settled);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			const number = await queryClient
 				.fetchQuery(
@@ -403,7 +428,7 @@ function SaveVersionDialogBody({
 				(await movedOn())
 			)
 				return stale();
-			await refuse(error, sources, sent, sentSeries, { draft, series });
+			await refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
 			sending.current = false;

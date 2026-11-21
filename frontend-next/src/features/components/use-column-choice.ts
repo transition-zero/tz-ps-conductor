@@ -26,47 +26,89 @@ function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
 	}
 }
 
+// Set beside the choice once it is made with the outputs in view; the choice itself
+// stays the plain list frontend/ reads.
+const OUTPUTS_SUFFIX = "#outputs";
+
+function readAware(key: string): boolean {
+	try {
+		return localStorage.getItem(key + OUTPUTS_SUFFIX) !== null;
+	} catch {
+		return false;
+	}
+}
+
+function writeAware(key: string, aware: boolean) {
+	try {
+		if (aware) localStorage.setItem(key + OUTPUTS_SUFFIX, "true");
+		else localStorage.removeItem(key + OUTPUTS_SUFFIX);
+	} catch {
+		// As for the choice itself.
+	}
+}
+
 const NONE: ReadonlySet<string> = new Set();
 
+const read = (key: string) => ({
+	key,
+	visible: readChoice(key),
+	aware: readAware(key),
+	revealed: NONE,
+});
+
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. Choosing undefined goes back to the defaults. A revealed column shows
-// beside the defaults without storing them as a choice the person never made.
+// always shows. A choice never made with `outputs` in view leaves them to `defaults`.
+// Choosing undefined goes back to the defaults. A revealed column shows beside the
+// defaults without storing them as a choice the person never made.
 export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
+	outputs: ReadonlySet<string> = NONE,
+	outputsInView = false,
 ) {
 	const key = storageKey(framework, type);
-	const [chosen, setChosen] = useState(() => ({
-		key,
-		visible: readChoice(key),
-		revealed: NONE,
-	}));
-	let current = chosen.visible;
-	let revealed = chosen.revealed;
+	const [chosen, setChosen] = useState(() => read(key));
+	let current = chosen;
 	if (chosen.key !== key) {
-		current = readChoice(key);
-		revealed = NONE;
-		setChosen({ key, visible: current, revealed });
+		current = read(key);
+		setChosen(current);
 	}
-	const choose = (visible: ReadonlySet<string> | undefined) => {
-		writeChoice(key, visible);
-		setChosen({ key, visible: visible && new Set(visible), revealed: NONE });
+	const { visible, revealed } = current;
+	// frontend/ writes the same key and always lists outputs, so a choice naming one
+	// was made with them in view.
+	const aware =
+		current.aware ||
+		(visible !== undefined && [...visible].some((name) => outputs.has(name)));
+	const choose = (next: ReadonlySet<string> | undefined) => {
+		const nextAware =
+			next !== undefined && (aware || (outputsInView && outputs.size > 0));
+		writeChoice(key, next);
+		writeAware(key, nextAware);
+		setChosen({
+			key,
+			visible: next && new Set(next),
+			aware: nextAware,
+			revealed: NONE,
+		});
 	};
 	const reveal = (column: string) => {
-		if (current !== undefined) choose(new Set([...current, column]));
-		else
-			setChosen({
-				key,
-				visible: undefined,
-				revealed: new Set([...revealed, column]),
-			});
+		if (visible !== undefined) choose(new Set([...visible, column]));
+		else setChosen({ ...current, revealed: new Set([...revealed, column]) });
 	};
-	const shown = current ?? defaults;
+	const shown = visible ?? defaults;
 	const withPinned = useMemo(
-		() => new Set([...shown, ...revealed, ...pinned]),
-		[shown, revealed, pinned],
+		() =>
+			new Set([
+				...shown,
+				...revealed,
+				...pinned,
+				...(visible !== undefined && !aware
+					? [...defaults].filter((name) => outputs.has(name))
+					: []),
+			]),
+		[visible, aware, shown, revealed, pinned, defaults, outputs],
 	);
 	return [withPinned, choose, reveal] as const;
 }

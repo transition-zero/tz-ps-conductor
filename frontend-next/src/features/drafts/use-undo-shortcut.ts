@@ -1,8 +1,10 @@
 import { useEffect } from "react";
+import { editorPopupClass } from "@/components/data-grid/editor";
 
 // Cmd+Z on a Mac, Ctrl+Z elsewhere. It stands aside in a text field, where the
-// browser's own undo wins, for Shift (redo, which drafts lack), and for a key another
-// handler took: the check runs in a microtask, after every listener for the key.
+// browser's own undo wins, inside a dialog but not a cell's editor, for Shift (redo, which drafts lack), and
+// for a key another handler took: the check runs in a microtask, after every listener
+// for the key.
 export function useUndoShortcut(onUndo: () => void, enabled: boolean): void {
 	useEffect(() => {
 		if (!enabled) return;
@@ -20,7 +22,10 @@ export function useUndoShortcut(onUndo: () => void, enabled: boolean): void {
 				(target.tagName === "INPUT" ||
 					target.tagName === "TEXTAREA" ||
 					target.tagName === "SELECT" ||
-					target.isContentEditable)
+					target.isContentEditable ||
+					target.closest(
+						`[role="dialog"]:not(.${editorPopupClass}),[role="alertdialog"]`,
+					))
 			)
 				return;
 			queueMicrotask(() => {

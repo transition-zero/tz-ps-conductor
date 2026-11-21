@@ -188,7 +188,7 @@ beforeEach(() => {
 	});
 });
 
-function saves(written = "v8", during: () => Promise<void> | void = () => {}) {
+function saves(written = "v8", during: () => unknown = () => {}) {
 	server.use(
 		http.post(BATCH, async ({ request }) => {
 			batches.push({
@@ -495,6 +495,11 @@ test("a save leaves an edit it did not send on the old base, and never stores th
 
 	// Assert
 	await waitFor(() => expect(batches).toHaveLength(1));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
 	expect(await stored()).toMatchObject({
 		baseVersion: "v7",
 		entries: [update("generators", "Z2 wind", "p_nom", 900, 950)],

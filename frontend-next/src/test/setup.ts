@@ -6,7 +6,11 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
 import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
-import { clearIndexedDb, installIndexedDb } from "@/test/indexed-db";
+import {
+	clearIndexedDb,
+	installIndexedDb,
+	releaseIndexedDbWrites,
+} from "@/test/indexed-db";
 import { server } from "@/test/server";
 import "@/test/zustand";
 
@@ -96,6 +100,7 @@ afterEach(async () => {
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();
+	releaseIndexedDbWrites();
 	await draftsSettled();
 	clearIndexedDb();
 	forgetLoadedDrafts();
