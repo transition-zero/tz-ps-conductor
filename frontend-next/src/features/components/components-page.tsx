@@ -324,6 +324,10 @@ export function ComponentsPageCard({
 	);
 	const base = current?.version;
 	const typeItems = types.data?.items;
+	// Pins read the last types read, so a read of them again keeps every pin. A rename,
+	// which reads what refers to it by them, waits for them.
+	const [pinTypes, setPinTypes] = useState(typeItems);
+	if (typeItems !== undefined && typeItems !== pinTypes) setPinTypes(typeItems);
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// How often this tab has renamed each created row, so a second rename begun before
@@ -353,23 +357,29 @@ export function ComponentsPageCard({
 		const tokens = new Map(
 			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
+		// Resolves once the edit is stored or taken out of the log. A refused write keeps
+		// it there for the next write, which replays it.
 		const write = (change: Parameters<typeof updateDraft>[3]) =>
 			new Promise<unknown>((settled) => {
-				useDraftUndo
-					.getState()
-					.undoable(project, name, () =>
-						updateDraft(project, name, base, change, settled),
-					);
+				useDraftUndo.getState().undoable(project, name, () =>
+					updateDraft(project, name, base, change, (outcome) => {
+						if (outcome !== "refused") settled(outcome);
+					}),
+				);
 			});
 		const typed =
 			description.data === undefined ? [] : typedFields(description.data, type);
+		const pinTokens =
+			pinTypes &&
+			new Map(pinTypes.map((each) => [each.component_type, each.url_token]));
 		const withPins = (record: Draft, next: Draft, row: DraftRow) => {
 			const held = pinTypedFields(
+				record,
 				next,
 				{ type, name: row.key },
 				row.saved,
 				typed,
-				tokens,
+				pinTokens,
 			);
 			return sameValue(held, record) ? record : held;
 		};
@@ -382,8 +392,10 @@ export function ComponentsPageCard({
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
 		// name it showed.
+		// `to` is the name the row ends with; a draft that already holds it needs nothing.
 		const renaming = (
 			row: DraftRow,
+			to: string,
 			failed: string,
 			change: (
 				current: Draft,
@@ -445,6 +457,7 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft moved to another version while the components that name it were read.`,
 						);
+					if (nameIn(current, key) === to) return current;
 					if (nameIn(current, key) !== shown)
 						return refuse(
 							failed,
@@ -505,6 +518,7 @@ export function ComponentsPageCard({
 				const component = row.body.name;
 				renaming(
 					row,
+					row.key,
 					t`Couldn't put back the name of ${component}.`,
 					(current, scope) => revertName(current, key, scope),
 				);
@@ -514,6 +528,7 @@ export function ComponentsPageCard({
 					const from = row.body.name;
 					renaming(
 						row,
+						to,
 						t`Couldn't rename ${from}.`,
 						(current, scope, refuse) =>
 							taken(current, row.key).has(to)
@@ -539,6 +554,7 @@ export function ComponentsPageCard({
 		name,
 		framework,
 		typeItems,
+		pinTypes,
 		incoming,
 		description.data,
 		shownFields,

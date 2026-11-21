@@ -150,6 +150,67 @@ test("a stored record that is not a draft reads as none", async () => {
 	]);
 });
 
+test("a stored update whose pins are not a list of names reads as none", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-bus",
+				patch: { idx: "Z1" },
+				before: { idx: "Z1" },
+				pins: "idx",
+			},
+		],
+		series: {},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-bus",
+				patch: { idx: "Z1" },
+				before: { idx: "Z1" },
+				pins: [3],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await loadDraft("p", "n");
+	await loadDraft("p", "m");
+
+	// Assert
+	expect([readDraftRecord("p", "n"), readDraftRecord("p", "m")]).toEqual([
+		undefined,
+		undefined,
+	]);
+});
+
+test("an edit its replay drops leaves the draft as stored, not as first shown", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	let runs = 0;
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) => {
+		runs += 1;
+		// The check before the edit joins the log, then the draft as shown.
+		return runs <= 2 ? editField(draft, G1, "p_nom", 20, undefined) : draft;
+	});
+	await draftsSettled();
+
+	// Assert
+	expect(runs).toBe(3);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraft("p", "n")).toBeUndefined();
+});
+
 test("a write made before the stored draft is read keeps what was stored", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {

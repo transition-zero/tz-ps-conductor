@@ -81,6 +81,9 @@ interface Operation {
 	// The life the draft takes when this operation starts it.
 	life: string;
 	writing: boolean;
+	// Whether the draft as shown took it; a replay that does not puts the shown draft
+	// right.
+	shown?: boolean;
 }
 
 // The last stored record this tab knows for each draft; absent until a read succeeds.
@@ -271,8 +274,12 @@ function step(shown: Shown, operation: Operation): Shown {
 function view(key: string): Shown {
 	const base = bases.get(key);
 	return (logs.get(key) ?? []).reduce(
-		(shown, operation) =>
-			operation.kind === "discard" ? shown : step(shown, operation),
+		(shown, operation) => {
+			if (operation.kind === "discard") return shown;
+			const next = step(shown, operation);
+			operation.shown = next.record !== shown.record;
+			return next;
+		},
 		{ record: base?.record, life: base?.life },
 	);
 }
@@ -368,6 +375,9 @@ function flush(key: string): Promise<void> {
 	let found: Stored | undefined;
 	let captured: Operation[] = [];
 	let written: Stored | undefined;
+	// The life the replay gave the draft, which a draft it leaves empty keeps unwritten.
+	let replayedLife: string | undefined;
+	let diverged = false;
 	const outcomes = new Map<Operation, WriteOutcome>();
 	const proceed = (store: IDBObjectStore, stored: Stored) => {
 		const base = bases.get(key);
@@ -386,13 +396,17 @@ function flush(key: string): Promise<void> {
 					sameStored(bases.get(key), stored) &&
 					revisions.get(key) === operation.revision);
 			if (lands) {
+				const before = shown.record;
 				shown = step(shown, operation);
 				discarded ||= operation.kind === "discard";
+				if (operation.kind !== "discard")
+					diverged ||= (shown.record !== before) !== operation.shown;
 			} else {
 				outcomes.set(operation, "changed");
 			}
 		}
 		const { record, life } = shown;
+		replayedLife = life;
 		// A change replayed to no effect, over this tab's record or another's, keeps the
 		// record as stored, with its stamp.
 		if (record === unchanged && !(discarded && stored.present))
@@ -481,8 +495,14 @@ function flush(key: string): Promise<void> {
 					}
 				}
 			}
-			const dropped = rebase(key, written ?? found);
-			if (!quiet || dropped) refresh(key);
+			const dropped = rebase(
+				key,
+				written ??
+					(found.life === replayedLife
+						? found
+						: { ...found, life: replayedLife }),
+			);
+			if (!quiet || dropped || diverged) refresh(key);
 			if (written !== undefined) listen().postMessage(key);
 		},
 		() => {
@@ -561,10 +581,9 @@ function append(
 }
 
 function show(key: string, operation: Operation) {
-	const shown = step(
-		loaded.get(key) ?? { record: undefined, life: undefined },
-		operation,
-	);
+	const was = loaded.get(key) ?? { record: undefined, life: undefined };
+	const shown = step(was, operation);
+	operation.shown = shown.record !== was.record;
 	loaded.set(key, shown);
 	bump(key);
 	notify();

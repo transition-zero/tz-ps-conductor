@@ -328,16 +328,42 @@ function withTypedPins(
 	return sameValue(next, entry) ? entry : next;
 }
 
+// Only the types tell whether a pin is still needed, so while they are unknown each pin
+// `prior` held that the change took out of the patch goes back as it was.
+function keptPins(
+	prior: DraftEntry | undefined,
+	entry: DraftEntry | undefined,
+): DraftEntry | undefined {
+	if (prior?.op !== "update" || prior.pins === undefined) return entry;
+	if (entry !== undefined && entry.op !== "update") return entry;
+	const patch = { ...entry?.patch };
+	const before = { ...entry?.before };
+	const pins = [...(entry?.pins ?? [])];
+	for (const attribute of prior.pins) {
+		if (attribute in patch) continue;
+		patch[attribute] = prior.patch[attribute];
+		before[attribute] = prior.before[attribute];
+		pins.push(attribute);
+	}
+	return pins.length === (entry?.pins?.length ?? 0)
+		? entry
+		: { ...prior, patch, before, pins };
+}
+
 // The draft after an edit or a field's Revert of `key`, whose saved row is `saved`, with
-// its typed references pinned as the draft's renames need.
+// its typed references pinned as the draft's renames need. `tokens` is undefined while
+// the framework's types are read; `prior` is the draft before the change.
 export function pinTypedFields(
+	prior: Draft,
 	draft: Draft,
 	key: EntryKey,
 	saved: ComponentBody | undefined,
 	fields: readonly IncomingField[],
-	tokens: ReadonlyMap<string, string>,
+	tokens: ReadonlyMap<string, string> | undefined,
 ): Draft {
 	const entry = findEntry(draft, key);
+	if (tokens === undefined)
+		return replaceEntry(draft, key, keptPins(findEntry(prior, key), entry));
 	if (entry?.op !== "update" || saved === undefined) return draft;
 	return replaceEntry(
 		draft,

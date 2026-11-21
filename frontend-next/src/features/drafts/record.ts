@@ -51,7 +51,13 @@ function isEntry(value: unknown): value is DraftEntry {
 		case "create":
 			return isObject(value.body);
 		case "update":
-			return isObject(value.patch) && isObject(value.before);
+			return (
+				isObject(value.patch) &&
+				isObject(value.before) &&
+				(value.pins === undefined ||
+					(Array.isArray(value.pins) &&
+						value.pins.every((pin) => typeof pin === "string")))
+			);
 		case "delete":
 			return (
 				typeof value.cascade === "boolean" &&
