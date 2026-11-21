@@ -512,13 +512,13 @@ export function VersionBadge({
 		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
 		enabled: readOnly === null && currentId !== undefined,
 	});
-	const draft = useDraftRecord(project, name);
+	const draft = useDraftRecord(project, name, readOnly === null);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
 	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = i18n.number(number);
-	const count = readOnly === null ? changeCount(draft) : 0;
+	const count = changeCount(draft);
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.

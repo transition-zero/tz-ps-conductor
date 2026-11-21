@@ -1,4 +1,4 @@
-import { waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { editField, emptyDraft } from "@/features/drafts/draft";
 import {
@@ -16,7 +16,7 @@ import {
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
-import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
 import "@/i18n";
 import {
 	abortIndexedDbCommits,
@@ -327,9 +327,10 @@ test("another tab's draft heard while a write is pending does not replace the wr
 	const stop = abortIndexedDbCommits();
 	const release = holdIndexedDbWrites();
 	writeDraft("p", "n", edited);
+	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
-		entries: editField(emptyDraft("v7"), G2, "p_nom", 6, undefined).entries,
+		entries: theirs.entries,
 		series: {},
 		stamp: "another tab",
 	});
@@ -347,7 +348,10 @@ test("another tab's draft heard while a write is pending does not replace the wr
 	stop();
 
 	// Assert
-	expect(readDraft("p", "n")).toEqual(edited);
+	expect(readDraft("p", "n")).toEqual({
+		baseVersion: "v7",
+		entries: [...edited.entries, ...theirs.entries],
+	});
 	// The write's read and the notification's: a notification heard only after the
 	// refusal reads nothing, and would not test the pending write.
 	expect(indexedDbReads()).toBe(before + 2);
@@ -821,7 +825,8 @@ test("an Undo history keeps its own edits and Undos and is released once another
 	}
 	useDraftUndo.getState().undo("p", "n");
 	await draftsSettled();
-	const kept = useDraftUndo.getState().histories["p/n"]?.past.length;
+	const canUndo = renderHook(() => useCanUndo("p", "n"));
+	const kept = canUndo.result.current;
 
 	// Act
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
@@ -833,8 +838,47 @@ test("an Undo history keeps its own edits and Undos and is released once another
 	tellThisTab();
 
 	// Assert
-	expect(kept).toBe(1);
-	await waitFor(() =>
-		expect(useDraftUndo.getState().histories["p/n"]).toBeUndefined(),
+	expect(kept).toBe(true);
+	await waitFor(() => expect(canUndo.result.current).toBe(false));
+});
+
+test("a whole-draft write retried after another tab's write keeps that write", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND],
+		series: WIND_SERIES,
+	});
+	await loadDraft("p", "n");
+	const held = readDraft("p", "n");
+	const entry = held?.entries[0];
+	if (held === undefined || entry === undefined) throw new Error("no draft");
+	const stop = abortIndexedDbCommits();
+	writeDraft("p", "n", { ...held, entries: [{ ...entry, name: "Wind 2" }] });
+	await draftsSettled();
+	stop();
+	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_WIND, ...theirs.entries],
+		series: WIND_SERIES,
+		stamp: "another tab",
+	});
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
 	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [
+			{ ...NEW_WIND, name: "Wind 2" },
+			...theirs.entries,
+			expect.objectContaining({ name: "g3", patch: { p_nom: 9 } }),
+		],
+		series: { generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } } },
+	});
 });

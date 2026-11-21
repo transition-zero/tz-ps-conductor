@@ -17,6 +17,7 @@ import {
 	holdIndexedDbReads,
 	holdIndexedDbWrites,
 	indexedDbReads,
+	openInAnotherTab,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -586,6 +587,62 @@ test("another tab's change leaves nothing to undo", async () => {
 	expect(undo).toBeDisabled();
 });
 
+test("Undo of removing the last change to a component, on a draft that holds series, brings it back and keeps the series", async () => {
+	// Arrange
+	storeDraft([], { series: SERIES });
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 1 change");
+	edit("g1", "p_nom", 30);
+	edit("g1", "p_nom", null);
+	await expectChip("V3 · Draft · 1 change");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+
+	// Assert
+	await expectChip("V3 · Draft · 2 changes");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", null, 30)],
+		series: SERIES,
+	});
+});
+
+test("an Undo another tab's write leaves nothing to take back says so, and an earlier Undo still lands", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	const theirs = [update("g1", "p_nom", null, 30), update("g3", "p_nom", 5, 6)];
+	storeDraft(theirs, { stamp: "another tab" });
+	const release = holdIndexedDbWrites();
+	edit("g2", "p_nom", 40);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
+
+	// Act
+	await userEvent.click(undo);
+	await userEvent.click(undo);
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: theirs,
+	});
+	expect(
+		await screen.findAllByText(
+			"Another tab changed the draft, so Undo was not applied.",
+		),
+	).toHaveLength(1);
+	await expectChip("V3 · Draft · 2 changes");
+});
+
 test("an edit that empties the draft leaves nothing to undo", async () => {
 	// Arrange
 	await renderWithRouter({
@@ -687,6 +744,29 @@ test("an earlier version shows no draft and no draft controls", async () => {
 	).not.toHaveTextContent("Draft");
 	expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("an earlier version renders while the draft database waits on an upgrade", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const closeOther = openInAnotherTab("conductor", 3);
+
+	try {
+		// Act
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/versions/v3/components/generators`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByRole("button", { name: /^Version 3, read-only/ }),
+		).toBeVisible();
+		expect(
+			screen.queryByText("Close Conductor's other tabs to load your drafts."),
+		).toBeNull();
+	} finally {
+		closeOther();
+	}
 });
 
 test("Discard asks again when another tab adds a change it has not shown", async () => {
