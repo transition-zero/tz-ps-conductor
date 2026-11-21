@@ -275,6 +275,19 @@ async function readStored(key: string): Promise<Stored | undefined> {
 	}
 }
 
+// Whether a write replaying `operation` over `stored` applies it: an edit always, a
+// restore only over the record it was made over, a Discard only while the store holds
+// the base at the revision it was confirmed at.
+function lands(key: string, operation: Operation, stored: Stored): boolean {
+	return (
+		operation.kind === "edit" ||
+		(operation.kind === "restore" && sameStored(operation.over, stored)) ||
+		(operation.kind === "discard" &&
+			rests(bases.get(key), stored) &&
+			revisions.get(key) === operation.revision)
+	);
+}
+
 // An edit that leaves the draft empty keeps its life; only a Discard ends it.
 function step(shown: Shown, operation: Operation): Shown {
 	if (operation.kind === "discard")
@@ -447,13 +460,7 @@ function flush(key: string): Promise<void> {
 		let discarded = false;
 		for (const operation of captured) {
 			operation.writing = true;
-			const lands =
-				operation.kind === "edit" ||
-				(operation.kind === "restore" && sameStored(operation.over, stored)) ||
-				(operation.kind === "discard" &&
-					rests(bases.get(key), stored) &&
-					revisions.get(key) === operation.revision);
-			if (lands) {
+			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
 				discarded ||= operation.kind === "discard";
@@ -1079,28 +1086,21 @@ export function clearSaved(
 function replayed(key: string, log: Operation[], stored: Stored): Shown {
 	return log.reduce<Shown>(
 		(shown, operation) =>
-			operation.kind === "edit" ||
-			(operation.kind === "restore" && sameStored(operation.over, stored)) ||
-			(operation.kind === "discard" &&
-				rests(bases.get(key), stored) &&
-				revisions.get(key) === operation.revision)
-				? step(shown, operation)
-				: shown,
+			lands(key, operation, stored) ? step(shown, operation) : shown,
 		{ record: stored.record, life: stored.life },
 	);
 }
 
 // Writes `to` only over `from`, the record a Re-apply was planned on, checked against
 // the stored record in the same transaction. Another tab's write since then becomes
-// the base and nothing is written ("changed"); when this tab also holds edits the
-// browser would not store, it is "diverged". A write the browser refuses changes
-// nothing, here or stored.
+// the base, with this tab's unstored edits replayed over it, and nothing is written
+// ("changed"). A write the browser refuses changes nothing, here or stored.
 export async function replaceDraft(
 	project: string,
 	network: string,
 	from: DraftRecord,
 	to: DraftRecord | undefined,
-): Promise<"stored" | "changed" | "diverged" | "refused"> {
+): Promise<WriteOutcome> {
 	const key = draftKey(project, network);
 	await load(key);
 	const begun = generation;
@@ -1117,7 +1117,12 @@ export async function replaceDraft(
 			if (!rests(bases.get(key), found) || loaded.get(key)?.record !== from)
 				return;
 			const life = to === undefined ? undefined : loaded.get(key)?.life;
-			written = { record: to, stamp, present: to !== undefined, life };
+			written = {
+				record: to,
+				stamp: to === undefined ? undefined : stamp,
+				present: to !== undefined,
+				life,
+			};
 			if (to === undefined) store.delete(key);
 			else store.put({ ...to, stamp, life }, key);
 		};
@@ -1129,10 +1134,8 @@ export async function replaceDraft(
 	const stored = await holdUnload(write);
 	if (!stored || begun !== generation || found === undefined) return "refused";
 	if (written === undefined) {
-		const pending = captured.length > 0;
-		const current = rests(bases.get(key), found);
 		confirm(key, found);
-		return pending && !current ? "diverged" : "changed";
+		return "changed";
 	}
 	settle(key, (operation) => captured.includes(operation), "stored");
 	unbased.delete(key);
@@ -1148,7 +1151,8 @@ export async function replaceDraft(
 // tab's edits not yet stored replayed over it, so another tab's edit moves with it and
 // a draft another tab discarded is not brought back. A draft the new name already
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
-// refuses ("refused").
+// refuses ("refused"). A draft the replay empties moves nowhere and leaves the old name
+// ("none").
 export async function moveDraft(
 	project: string,
 	from: string,
@@ -1166,6 +1170,7 @@ export async function moveDraft(
 		source?: Stored;
 		captured: Operation[];
 		moved?: Stored;
+		emptied?: boolean;
 	} = { captured: [] };
 	const write = run<unknown>("readwrite", (store) => {
 		const held = store.get(target);
@@ -1179,7 +1184,12 @@ export async function moveDraft(
 				found.source = storedOf(read.result);
 				found.captured = [...(logs.get(source) ?? [])];
 				const { record, life } = replayed(source, found.captured, found.source);
-				if (record === undefined) return;
+				if (record === undefined) {
+					if (!found.source.present) return;
+					found.emptied = true;
+					store.delete(source);
+					return;
+				}
 				found.moved = { record, stamp, present: true, life };
 				store.put({ ...record, stamp, life }, target);
 				store.delete(source);
@@ -1197,18 +1207,18 @@ export async function moveDraft(
 		return "kept";
 	}
 	if (found.source === undefined) return "refused";
-	if (found.moved === undefined) {
+	if (found.moved === undefined && !found.emptied) {
 		confirm(source, found.source);
 		return "none";
 	}
-	const gone = storedOf(undefined);
 	settle(source, (operation) => found.captured.includes(operation), "stored");
 	unbased.delete(source);
-	rebase(source, gone);
-	rebase(target, found.moved);
+	rebase(source, storedOf(undefined));
+	if (found.moved !== undefined) rebase(target, found.moved);
 	refresh(source);
-	refresh(target);
 	listen().postMessage(source);
+	if (found.moved === undefined) return "none";
+	refresh(target);
 	listen().postMessage(target);
 	return "moved";
 }

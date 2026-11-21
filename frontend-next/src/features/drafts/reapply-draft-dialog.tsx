@@ -232,8 +232,9 @@ function ReapplyDraftDialogBody({
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
-		// Read with the network so the grid can show the target's rows once written.
-		const indexed = queryClient.prefetchQuery(
+		// Read so the grid can show the target's rows once written. The network is read
+		// after it: a version saved during an earlier await would go unseen.
+		await queryClient.prefetchQuery(
 			componentSeriesQueryOptions(project, name, rebase.target),
 		);
 		const current = await queryClient
@@ -245,7 +246,6 @@ function ReapplyDraftDialogBody({
 						problemOf(error)?.detail ?? t`Could not read the current version.`,
 				}),
 			);
-		await indexed;
 		if ("error" in current) {
 			onApplyingChange(false);
 			setUnchecked(current.error);
@@ -266,13 +266,6 @@ function ReapplyDraftDialogBody({
 		if (outcome === "changed") {
 			toast.add({
 				title: t`Your draft changed in another tab, so check it again.`,
-				type: "warning",
-			});
-		}
-		if (outcome === "diverged") {
-			toast.add({
-				title: t`Your draft changed in another tab.`,
-				description: t`This tab's edits were never stored, so nothing was re-applied over it. Reload the page to work on the stored draft.`,
 				type: "warning",
 			});
 		}

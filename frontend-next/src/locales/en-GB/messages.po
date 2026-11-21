@@ -153,6 +153,10 @@ msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
 #: src/features/shell/crumbs.tsx
+msgid "{changes} on an earlier version"
+msgstr "{changes} on an earlier version"
+
+#: src/features/shell/crumbs.tsx
 msgid "{changes} on v{draftedOn}"
 msgstr "{changes} on v{draftedOn}"
 
@@ -388,6 +392,10 @@ msgstr "{name} changed since you opened this, and could not be read again."
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{name} changed to a newer version while you were editing."
+msgstr "{name} changed to a newer version while you were editing."
 
 #: src/features/drafts/stale-draft-band.tsx
 msgid "{name} changed to v{now} while you were editing."
@@ -2602,6 +2610,14 @@ msgstr "Re-applied on {on}"
 msgid "Re-apply on {on}"
 msgstr "Re-apply on {on}"
 
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply on the new version"
+msgstr "Re-apply on the new version"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Re-apply on the new version…"
+msgstr "Re-apply on the new version…"
+
 #: src/features/drafts/stale-draft-band.tsx
 msgid "Re-apply on v{now}…"
 msgstr "Re-apply on v{now}…"
@@ -3003,9 +3019,17 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 msgid "SPORES"
 msgstr "SPORES"
 
+#: src/features/shell/crumbs.tsx
+msgid "Stale"
+msgstr "Stale"
+
 #: src/features/drafts/stale-draft-band.tsx
 msgid "Stale draft"
 msgstr "Stale draft"
+
+#: src/features/shell/crumbs.tsx
+msgid "Stale draft, open versions"
+msgstr "Stale draft, open versions"
 
 #: src/features/drafts/stale-draft-band.tsx
 msgid "Stale draft."
@@ -3305,10 +3329,6 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "This tab's edits were never stored, so nothing was re-applied over it. Reload the page to work on the stored draft."
-msgstr "This tab's edits were never stored, so nothing was re-applied over it. Reload the page to work on the stored draft."
-
 #: src/components/data-grid/locale-text.ts
 msgid "ticked"
 msgstr "ticked"
@@ -3475,11 +3495,6 @@ msgstr "v{0} · {1}"
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
 
-#. placeholder {0}: staleOn ?? shown
-#: src/features/shell/crumbs.tsx
-msgid "V{0} · Stale"
-msgstr "V{0} · Stale"
-
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
 #: src/features/shell/restore-version.tsx
@@ -3510,6 +3525,10 @@ msgstr "V{shown} · {title}"
 msgid "V{shown} · Draft · {short}"
 msgstr "V{shown} · Draft · {short}"
 
+#: src/features/shell/crumbs.tsx
+msgid "V{staleOn} · Stale"
+msgstr "V{staleOn} · Stale"
+
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -3522,11 +3541,6 @@ msgstr "Values differ"
 msgid "Version"
 msgstr "Version"
 
-#. placeholder {0}: staleOn ?? shown
-#: src/features/shell/crumbs.tsx
-msgid "Version {0}, stale draft, open versions"
-msgstr "Version {0}, stale draft, open versions"
-
 #: src/features/shell/crumbs.tsx
 msgid "Version {shown}, draft with {changes}, open versions"
 msgstr "Version {shown}, draft with {changes}, open versions"
@@ -3538,6 +3552,10 @@ msgstr "Version {shown}, open versions"
 #: src/features/shell/crumbs.tsx
 msgid "Version {shown}, read-only, open versions"
 msgstr "Version {shown}, read-only, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "Version {staleOn}, stale draft, open versions"
+msgstr "Version {staleOn}, stale draft, open versions"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
@@ -3651,10 +3669,6 @@ msgstr "Your component edits sit on {componentsWere}."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."
 msgstr "Your draft changed in another tab, so check it again."
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Your draft changed in another tab."
-msgstr "Your draft changed in another tab."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."

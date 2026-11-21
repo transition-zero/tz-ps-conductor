@@ -180,23 +180,27 @@ export function unresolved(rebase: Rebase, choices: Choices): number {
 	).length;
 }
 
-function onTarget(
-	item: RebaseItem,
+// Each clashing field's `before` is what the target holds.
+function onTarget({ entry, conflicts }: RebaseItem): DraftEntry {
+	if (entry.op !== "update" || conflicts.length === 0) {
+		return entry;
+	}
+	const before = { ...entry.before };
+	for (const conflict of conflicts) before[conflict.field] = conflict.theirs;
+	return { ...entry, before };
+}
+
+function withoutName(
 	entry: DraftEntry | undefined,
 	choice: Choice | undefined,
 ) {
-	if (entry?.op !== "update") {
+	if (entry?.op !== "update" || choice !== "keep-name") {
 		return entry;
 	}
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
-	for (const conflict of item.conflicts) {
-		if (conflict.field in patch) before[conflict.field] = conflict.theirs;
-	}
-	if (choice === "keep-name") {
-		delete patch.name;
-		delete before.name;
-	}
+	delete patch.name;
+	delete before.name;
 	return Object.keys(patch).length === 0
 		? undefined
 		: { ...entry, patch, before };
@@ -211,10 +215,11 @@ export function applyRebase(
 	choices: Choices,
 ): DraftRecord | undefined {
 	// A kept name takes back the references the rename moved onto the new name, which
-	// the target gives to another component.
+	// the target gives to another component. A reference is let go only where the target
+	// holds the old name, so the clashes' `before` is set first.
 	let named: Draft = {
 		baseVersion: rebase.target,
-		entries: rebase.items.map((item) => item.entry),
+		entries: rebase.items.map(onTarget),
 	};
 	for (const item of rebase.items) {
 		if (
@@ -229,7 +234,7 @@ export function applyRebase(
 		if (leftOut(item, choice)) {
 			return [];
 		}
-		const entry = onTarget(item, findEntry(named, item.entry), choice);
+		const entry = withoutName(findEntry(named, item.entry), choice);
 		return entry === undefined ? [] : [entry];
 	});
 	const series: SeriesDraft = {

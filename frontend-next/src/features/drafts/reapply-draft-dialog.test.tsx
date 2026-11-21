@@ -8,6 +8,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -145,6 +146,9 @@ async function open() {
 }
 
 const band = () => screen.findByRole("region", { name: "Stale draft" });
+// A dialog opened after the band hides it from the accessibility tree, and its name
+// with it.
+const bandBehindDialog = () => screen.findByLabelText("Stale draft");
 
 async function stored() {
 	await act(() => draftsSettled());
@@ -171,7 +175,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	// Assert
 	const shown = within(await band());
 	expect(
-		shown.getByText(
+		await shown.findByText(
 			"zonal changed to v4 while you were editing. Your 1 change sits on v3.",
 		),
 	).toBeVisible();
@@ -236,7 +240,7 @@ test("a Save dialog whose draft goes stale while it is open closes and opens Re-
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
-	expect(await band()).toBeVisible();
+	expect(await bandBehindDialog()).toBeVisible();
 	expect(batches).toEqual([]);
 });
 
@@ -381,7 +385,7 @@ test.each([
 		expect(
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull();
-		expect(await band()).toBeVisible();
+		expect(await bandBehindDialog()).toBeVisible();
 		expect(await stored()).toMatchObject({ baseVersion: "v7" });
 	},
 );
@@ -453,7 +457,7 @@ test("a refusal's mark stays through a stale answer and the band, and goes once 
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
 	);
-	expect(await band()).toBeVisible();
+	expect(await bandBehindDialog()).toBeVisible();
 	expect(mark()).toBeInTheDocument();
 	await dialog.findByRole("list", { name: "Changes to re-apply" });
 
@@ -500,7 +504,7 @@ test("a save whose series were read at a newer version shows the draft stale and
 	expect(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
 	).toBeVisible();
-	expect(await band()).toBeVisible();
+	expect(await bandBehindDialog()).toBeVisible();
 	expect(batches).toEqual([]);
 });
 
@@ -1043,7 +1047,7 @@ test("an Apply whose read of the network fails writes nothing, keeps the draft a
 	expect(await stored()).toMatchObject({ baseVersion: "v7", entries: [edit] });
 });
 
-test("a Re-apply after an edit the browser would not store keeps another tab's newer draft", async () => {
+test("a Re-apply after an edit the browser would not store keeps another tab's newer draft and this tab's edit", async () => {
 	// Arrange
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
@@ -1077,10 +1081,30 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 
 	// Assert
 	expect(
-		await screen.findByText("Your draft changed in another tab."),
+		await screen.findByText(
+			"Your draft changed in another tab, so check it again.",
+		),
 	).toBeVisible();
 	expect(screen.queryByText("Re-applied on v4")).toBeNull();
 	expect(await stored()).toEqual(THEIRS);
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Re-apply on v4" }),
+		).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toMatchObject({
+		baseVersion: "v8",
+		entries: [
+			update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 }),
+			update(
+				"Z2 wind",
+				{ p_nom: 950, carrier: "wind" },
+				{ p_nom: 900, carrier: "solar" },
+			),
+		],
+	});
 });
 
 test("a save that fails after the version moved on hands the draft to Re-apply", async () => {
@@ -1393,4 +1417,136 @@ test("a stale draft's chip names the version it was drafted on in its tooltip to
 			name: "Version 3, stale draft, open versions",
 		}),
 	).toHaveAttribute("title", "1,234 changes on v3");
+});
+
+test("Keep the old name keeps a reference the draft moved back to the old name when the new version points it elsewhere", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [
+				{ component_type: "Bus", name: "north" },
+				{ component_type: "Bus", name: "south" },
+				{ component_type: "Bus", name: "west" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "north",
+			patch: { name: "south" },
+			before: { name: "north" },
+		},
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("bus: north → south · v4 has west")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "Z1 gas",
+			body: { bus: "north" },
+		},
+	]);
+});
+
+test("a version saved while Apply reads the series index is planned afresh rather than written", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let applying = false;
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			if (applying && version === "v8") {
+				await delay(100);
+				current = "v9";
+			}
+			return { version_id: version, series: {} };
+		}),
+	);
+	await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	applying = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A newer version was saved, so check your changes again.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a stale draft whose version numbers cannot be read still shows the band, its actions and the chip, without the numbers", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/storage",
+					title: "Down",
+					status: 503,
+					detail: "Storage is down.",
+				},
+				{ status: 503 },
+			),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	const shown = within(await band());
+
+	// Assert
+	expect(
+		shown.getByText(
+			"zonal changed to a newer version while you were editing. Your 1 change sits on an earlier version.",
+		),
+	).toBeVisible();
+	expect(shown.getByRole("button", { name: "Discard" })).toBeVisible();
+	const chip = await screen.findByRole("button", {
+		name: "Stale draft, open versions",
+	});
+	expect(chip).toHaveTextContent(/^Stale$/);
+	await userEvent.click(
+		shown.getByRole("button", { name: "Re-apply on the new version…" }),
+	);
+	expect(
+		await screen.findByRole("dialog", {
+			name: "Re-apply your changes on the new version",
+		}),
+	).toBeVisible();
 });
