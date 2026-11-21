@@ -1,3 +1,4 @@
+import type { I18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -18,6 +19,7 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -520,6 +522,24 @@ function takesNonFinite(field: FieldDescription): boolean {
 		typeof field.default === "string" &&
 		NON_FINITE.includes(field.default)
 	);
+}
+
+// A default of NaN reads as no default, as `frontend/` shows it.
+export function shownDefault(
+	i18n: I18n,
+	field: FieldDescription,
+): string | undefined {
+	const fallback = field.default;
+	return fallback === null || fallback === "" || fallback === "NaN"
+		? undefined
+		: shownValue(i18n, fallback);
+}
+
+export function resetLabel(i18n: I18n, field: FieldDescription): string {
+	const shown = shownDefault(i18n, field);
+	return shown === undefined
+		? t`Reset to default`
+		: t`Reset to default (${shown})`;
 }
 
 // Text left empty resets the field to its default, which a required field refuses.

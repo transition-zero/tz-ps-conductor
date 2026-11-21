@@ -280,6 +280,8 @@ msgid "{label} is required."
 msgstr "{label} is required."
 
 #: src/features/components/bool-editor.tsx
+#: src/features/components/reference-editor.tsx
+#: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
@@ -1131,8 +1133,8 @@ msgid "Default"
 msgstr "Default"
 
 #: src/features/components/value-editor.tsx
-msgid "default {shownDefault}"
-msgstr "default {shownDefault}"
+msgid "default {shown}"
+msgstr "default {shown}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -2440,10 +2442,13 @@ msgstr "Required"
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
-#: src/features/components/bool-editor.tsx
-#: src/features/components/reference-editor.tsx
+#: src/features/components/utils.ts
 msgid "Reset to default"
 msgstr "Reset to default"
+
+#: src/features/components/utils.ts
+msgid "Reset to default ({shown})"
+msgstr "Reset to default ({shown})"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore"

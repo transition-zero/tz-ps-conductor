@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { parseValue } from "@/features/components/utils";
+import { parseValue, shownDefault } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
@@ -19,7 +19,7 @@ export function ValueEditor({
 	cell,
 	typed,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { fields, edit } = useEditScope();
 	const field = fields.find((each) => each.name === colId);
 	const initial = asText(row.body[colId]);
@@ -54,12 +54,10 @@ export function ValueEditor({
 
 	if (field === undefined) return null;
 	const numeric = field.value_type === "float" || field.value_type === "int";
-	const fallback = field.default;
-	const shownDefault = String(fallback);
-	const placeholder =
-		fallback === null || fallback === "" || fallback === "NaN"
-			? undefined
-			: t`default ${shownDefault}`;
+	const shown = shownDefault(i18n, field);
+	const placeholder = shown === undefined ? undefined : t`default ${shown}`;
+	const label = field.display_name;
+	const component = row.key;
 
 	return (
 		<div style={{ width: cell.width }}>
@@ -67,7 +65,7 @@ export function ValueEditor({
 				ref={input}
 				value={text}
 				placeholder={placeholder}
-				aria-label={field.display_name}
+				aria-label={t`${label} of ${component}`}
 				aria-invalid={error !== undefined}
 				style={{ height: Math.max(cell.height, 32) }}
 				className={cn(

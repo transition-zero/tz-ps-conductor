@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useRef, useState } from "react";
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
@@ -9,6 +10,7 @@ import { useEditScope } from "@/features/components/use-edit-scope";
 import {
 	referenceRowsQueryOptions,
 	referenceTargets,
+	resetLabel,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -35,12 +37,17 @@ export function ReferenceEditor({
 	cell,
 	typed,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
 	const field = fields.find((each) => each.name === colId);
 	const targets = referenceTargets(field?.references ?? null, tokens);
 	const catalogue = field?.references?.also_catalogue === true;
 	const draft = useDraft(project, name);
+	// Controlled, as Base UI rewrites an uncontrolled search to the pick, which resolves
+	// only once the names arrive. Undefined until typed in, so the search shows the pick.
+	const [query, setQuery] = useState(typed);
+	const input = useRef<HTMLInputElement>(null);
+	const retry = useRef<HTMLButtonElement>(null);
 	const rows = useQueries({
 		queries: targets.map((target) =>
 			referenceRowsQueryOptions(project, name, target.token),
@@ -85,19 +92,34 @@ export function ReferenceEditor({
 		...names.map((each) => ({ name: each, label: each })),
 		...(field.required === true
 			? []
-			: [{ name: null, label: t`Reset to default` }]),
+			: [{ name: null, label: resetLabel(i18n, field) }]),
 	];
 	const current = row.body[colId];
 	const picked =
 		choices.find((each) => each.name !== null && each.name === current) ?? null;
 
+	const label = field.display_name;
+	const component = row.key;
+
 	return (
-		<div style={{ width: Math.max(cell.width, 224) }}>
+		<div
+			style={{ width: Math.max(cell.width, 224) }}
+			// Capture, ahead of the grid, which would move to the next cell on Tab; while
+			// the names cannot be read, Tab and Shift+Tab move between the search and
+			// Try again.
+			onKeyDownCapture={(event) => {
+				if (event.key !== "Tab" || retry.current === null) return;
+				event.preventDefault();
+				event.stopPropagation();
+				(event.target === retry.current ? input : retry).current?.focus();
+			}}
+		>
 			<Combobox<Choice>
 				items={choices}
 				defaultOpen
 				value={picked}
-				defaultInputValue={typed}
+				inputValue={query ?? picked?.label ?? ""}
+				onInputValueChange={setQuery}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
 				// Clearing the text clears the value too, which is no pick.
@@ -108,8 +130,9 @@ export function ReferenceEditor({
 				}}
 			>
 				<ComboboxInput
+					ref={input}
 					autoFocus
-					aria-label={field.display_name}
+					aria-label={t`${label} of ${component}`}
 					placeholder={t`Find a name…`}
 					className="h-8 w-full"
 				/>
@@ -117,7 +140,9 @@ export function ReferenceEditor({
 					{failed.length > 0 && (
 						<ReadFailed
 							error={failed[0]?.error}
+							retryRef={retry}
 							onRetry={() => {
+								input.current?.focus();
 								for (const read of failed) void read.refetch();
 							}}
 							className="p-3"
