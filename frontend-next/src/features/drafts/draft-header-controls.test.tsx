@@ -624,7 +624,7 @@ test("Discard asks again when another tab adds a change it has not shown", async
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
-test("Undo after a refused edit and another tab's write keeps both", async () => {
+test("Undo after a refused edit and another tab's write takes the edit back and leaves that write stored", async () => {
 	// Arrange
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
@@ -647,12 +647,10 @@ test("Undo after a refused edit and another tab's write keeps both", async () =>
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
 		entries: theirs,
 	});
-	await expectChip("V3 · Draft · 2 changes");
+	await expectChip("V3 · Draft · 1 change");
 	expect(readDraft("gb", "zonal")?.entries.map((entry) => entry.name)).toEqual([
 		"g1",
-		"g2",
 	]);
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
 });
 
 test("after a refused Discard the last edit can still be undone", async () => {
@@ -826,7 +824,7 @@ test("the Discard dialog closes when another tab empties the draft", async () =>
 	await expectChip(/^V3$/);
 });
 
-test("Discard over another tab's write keeps the edits held only here and asks again", async () => {
+test("Discard over another tab's write is refused and stores the edits held only here over that write", async () => {
 	// Arrange
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
@@ -854,16 +852,15 @@ test("Discard over another tab's write keeps the edits held only here and asks a
 	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
 		"The draft has changed.",
 	);
-	expect(readDraft("gb", "zonal")?.entries.map((entry) => entry.name)).toEqual([
-		"g1",
-		"g2",
-	]);
+	const shown = [...theirs, update("g2", "p_nom", null, 40)];
+	await waitFor(() => expect(readDraft("gb", "zonal")?.entries).toEqual(shown));
+	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
-		entries: theirs,
+		entries: shown,
 	});
 });
 
-test("a second Discard over another tab's write drops the edits held only here and shows that tab's draft", async () => {
+test("a second Discard over another tab's write deletes the draft as now shown", async () => {
 	// Arrange
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
@@ -893,19 +890,12 @@ test("a second Discard over another tab's write drops the edits held only here a
 	// Assert
 	await waitFor(() =>
 		expect(
-			within(dialog).getByRole("list", { name: "Changes to discard" }),
-		).toHaveTextContent("g3"),
-	);
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
-		entries: theirs,
-	});
-	await userEvent.click(confirm);
-	await waitFor(() =>
-		expect(
 			screen.queryByRole("dialog", { name: "Discard the draft?" }),
 		).toBeNull(),
 	);
+	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+	await expectChip(/^V3$/);
 });
 
 test("Discard asks again when an edit lands after it began but before it deletes", async () => {
@@ -1075,4 +1065,29 @@ test("edits whose first read fails after a stored Discard keep the emptied draft
 		],
 	});
 	await expectChip("V3 · Draft · 3 changes");
+});
+
+test("an edit undone while the stored draft cannot be read is not stored once it can", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const stopReads = failIndexedDbReads();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g2", "p_nom", 40);
+	await act(() => draftsSettled());
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+	stopReads();
+
+	// Act
+	edit("g3", "p_nom", 50);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+		entries: [update("g1", "p_nom", 10, 20), update("g3", "p_nom", null, 50)],
+	});
+	await expectChip("V3 · Draft · 2 changes");
 });

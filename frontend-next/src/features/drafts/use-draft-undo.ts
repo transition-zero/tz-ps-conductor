@@ -5,8 +5,8 @@ import {
 	draftKey,
 	draftRevision,
 	readDraft,
-	restoreDraft,
 	subscribeDrafts,
+	undoEdit,
 } from "@/features/drafts/store";
 
 const STEPS = 20;
@@ -15,7 +15,8 @@ const STEPS = 20;
 // another tab or a Discard, moves it on and the history no longer counts: restoring a
 // step would silently take that change back too.
 type History = {
-	past: readonly (Draft | undefined)[];
+	// Each step's draft before its edit, and the edit's operation.
+	past: readonly { draft: Draft | undefined; edit: number | undefined }[];
 	revision: number;
 };
 
@@ -24,8 +25,13 @@ const pastAt = (history: History | undefined, revision: number) =>
 
 export const useDraftUndo = create<{
 	histories: Readonly<Record<string, History>>;
-	// Records the component draft as it was before `change` writes it.
-	undoable: (project: string, network: string, change: () => void) => void;
+	// Records the component draft as it was before `change` writes it. `change` returns
+	// the edit's operation from `updateDraft` or `writeDraft`.
+	undoable: (
+		project: string,
+		network: string,
+		change: () => number | undefined,
+	) => void;
 	undo: (project: string, network: string) => void;
 }>((set, get) => {
 	const record = (project: string, network: string, past: History["past"]) =>
@@ -45,13 +51,15 @@ export const useDraftUndo = create<{
 			const held = get().histories[draftKey(project, network)];
 			const revision = draftRevision(project, network);
 			const before = readDraft(project, network);
-			change();
+			const edit = change();
 			const after = readDraft(project, network);
 			const past = pastAt(held, revision);
 			record(
 				project,
 				network,
-				after === before ? past : [...past.slice(-(STEPS - 1)), before],
+				after === before
+					? past
+					: [...past.slice(-(STEPS - 1)), { draft: before, edit }],
 			);
 		},
 		undo: (project, network) => {
@@ -59,8 +67,9 @@ export const useDraftUndo = create<{
 				get().histories[draftKey(project, network)],
 				draftRevision(project, network),
 			);
-			if (past.length === 0) return;
-			restoreDraft(project, network, past.at(-1));
+			const step = past.at(-1);
+			if (step === undefined) return;
+			undoEdit(project, network, step.edit, step.draft);
 			record(project, network, past.slice(0, -1));
 		},
 	};

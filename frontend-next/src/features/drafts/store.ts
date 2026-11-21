@@ -31,32 +31,42 @@ export const DRAFT_VALUE_CAP = 2_000_000;
 export const draftKey = (project: string, network: string) =>
 	`${project}/${network}`;
 
+type Change = (record: DraftRecord | undefined) => DraftRecord | undefined;
+
+export type WriteOutcome = "stored" | "refused" | "changed";
+
+// A record as stored under a draft's key. `present` tells a record with no stamp, which
+// `frontend/`'s migration writes, from no record at all.
+interface Stored {
+	record: DraftRecord | undefined;
+	stamp: string | undefined;
+	present: boolean;
+}
+
+// An edit, Undo or Discard this tab made that is not yet known to be stored.
+interface Operation {
+	id: number;
+	kind: "edit" | "restore" | "discard";
+	apply: Change;
+	// A restore lands only over `over`, the stored record that holds `target`, the edit
+	// it takes back; `over` is unknown while that edit's write is in flight.
+	target?: number;
+	over?: Stored;
+	// A Discard lands only over the record this tab rests on, at this revision.
+	revision?: number;
+	settle?: (outcome: WriteOutcome) => void;
+	writing: boolean;
+}
+
+// The last stored record this tab knows for each draft; absent until a read succeeds.
+const bases = new Map<string, Stored>();
+// Each draft's operations not yet known to be stored, in the order they were made.
+const logs = new Map<string, Operation[]>();
+// Each draft as shown: its base with its log applied, a Discard only once stored.
 const loaded = new Map<string, { record: DraftRecord | undefined }>();
 const loading = new Map<string, Promise<void>>();
-// Drafts the browser refused to store; another tab's draft does not replace them.
-const unstored = new Set<string>();
-const writes = new Map<string, number>();
-// The stamp of the stored record each draft rests on. A write that finds another stamp
-// applies its change to the stored record, so another tab's edit is not overwritten.
-const stamps = new Map<string, string>();
-// Drafts whose stored record holds another tab's write that this tab has not shown.
-const behind = new Set<string>();
-// Drafts resting on a stored record with no stamp, which `frontend/`'s migration writes.
-const bare = new Set<string>();
-// While this tab holds edits the browser refused, a Discard over another tab's write
-// keeps them and asks again; a Discard confirmed at the revision it left drops them.
-const asked = new Map<string, number>();
-// The draft a refused write left after applying its change to the stored record, for a
-// write queued behind it to apply its own change to instead.
-const rebases = new Map<string, DraftRecord | undefined>();
-// Drafts a stored Discard emptied under a queued write, for that write to start from
-// should its own read fail.
-const discarded = new Set<string>();
-// Drafts whose stored record could not be read, and the edits made over them since, for
-// the first read that succeeds to apply to the stored record.
-const unread = new Set<string>();
-const unreadEdits = new Map<string, Change[]>();
 const revisions = new Map<string, number>();
+let operations = 0;
 let stamped = 0;
 const listeners = new Set<() => void>();
 // Open from the first read until a page load, so a draft this tab holds stays current
@@ -65,9 +75,9 @@ let channel: BroadcastChannel | undefined;
 let opened: Promise<IDBDatabase> | undefined;
 let warnedUnstored = false;
 let warnedLarge = false;
-// A read begun before `forgetLoadedDrafts` is not kept.
+// A read or write begun before `forgetLoadedDrafts` is not kept.
 let generation = 0;
-// Writes that wait for the stored draft to be read before they join the queue.
+// Changes that wait for the stored draft to be read before they join the log.
 const waiting = new Set<Promise<unknown>>();
 // Every write not yet stored or refused; leaving the page asks first while one is.
 const unsettled = new Set<Promise<unknown>>();
@@ -121,18 +131,21 @@ function database(): Promise<IDBDatabase> {
 	return attempt;
 }
 
+// A transaction is done only once it completes: a full disk usually shows as an abort
+// after the request has succeeded. Resolves to undefined when `act` makes no request.
 function run<T>(
-	store: string,
 	mode: IDBTransactionMode,
-	act: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+	act: (store: IDBObjectStore) => IDBRequest<T> | undefined,
+): Promise<T | undefined> {
 	const next = queue.then(async () => {
 		const db = await database();
-		// A write is stored only once its transaction completes: a full disk
-		// usually shows as an abort after the request has succeeded.
-		return new Promise<T>((resolve, reject) => {
-			const transaction = db.transaction(store, mode);
-			const request = act(transaction.objectStore(store));
+		return new Promise<T | undefined>((resolve, reject) => {
+			const transaction = db.transaction(DRAFT_STORE, mode);
+			const request = act(transaction.objectStore(DRAFT_STORE));
+			if (request === undefined) {
+				resolve(undefined);
+				return;
+			}
 			transaction.oncomplete = () => resolve(request.result);
 			transaction.onabort = () => reject(transaction.error ?? request.error);
 			transaction.onerror = () => reject(transaction.error ?? request.error);
@@ -175,22 +188,79 @@ function warnIfLarge(record: DraftRecord | undefined) {
 	});
 }
 
+function stampOf(value: unknown): string | undefined {
+	return typeof value === "object" &&
+		value !== null &&
+		"stamp" in value &&
+		typeof value.stamp === "string"
+		? value.stamp
+		: undefined;
+}
+
+function storedOf(value: unknown): Stored {
+	return {
+		record: isDraftRecord(value) ? value : undefined,
+		stamp: stampOf(value),
+		present: value !== undefined,
+	};
+}
+
+const sameStored = (a: Stored | undefined, b: Stored | undefined) =>
+	a !== undefined &&
+	b !== undefined &&
+	a.stamp === b.stamp &&
+	a.present === b.present;
+
 // Undefined when the stored record could not be read.
-async function readStored(
-	key: string,
-): Promise<{ record: DraftRecord | undefined } | undefined> {
+async function readStored(key: string): Promise<Stored | undefined> {
 	try {
-		const value = await run<unknown>(DRAFT_STORE, "readonly", (store) =>
-			store.get(key),
-		);
-		return { record: isDraftRecord(value) ? value : undefined };
+		return storedOf(await run<unknown>("readonly", (store) => store.get(key)));
 	} catch {
 		return undefined;
 	}
 }
 
-const replay = (edits: readonly Change[], record: DraftRecord | undefined) =>
-	edits.reduce((current, edit) => edit(current), record);
+function view(key: string): DraftRecord | undefined {
+	return (logs.get(key) ?? []).reduce(
+		(record, operation) =>
+			operation.kind === "discard" ? record : operation.apply(record),
+		bases.get(key)?.record,
+	);
+}
+
+function refresh(key: string) {
+	loaded.set(key, { record: view(key) });
+	bump(key);
+	notify();
+}
+
+// Takes the operations `leaving` picks out of the log. Returns whether any left.
+function settle(
+	key: string,
+	leaving: (operation: Operation) => boolean,
+	outcome: WriteOutcome,
+): boolean {
+	const log = logs.get(key) ?? [];
+	const left = log.filter(leaving);
+	logs.set(
+		key,
+		log.filter((operation) => !left.includes(operation)),
+	);
+	for (const operation of left) operation.settle?.(outcome);
+	return left.length > 0;
+}
+
+// A restore whose edit the new base no longer holds can never land. Returns whether
+// one was dropped.
+function rebase(key: string, stored: Stored): boolean {
+	bases.set(key, stored);
+	return settle(
+		key,
+		(operation) =>
+			operation.over !== undefined && !sameStored(operation.over, stored),
+		"changed",
+	);
+}
 
 function listen(): BroadcastChannel {
 	if (channel === undefined) {
@@ -202,7 +272,7 @@ function listen(): BroadcastChannel {
 
 function load(key: string): Promise<void> {
 	listen();
-	if (loaded.has(key) && !unread.has(key)) {
+	if (bases.has(key)) {
 		return Promise.resolve();
 	}
 	const pending = loading.get(key);
@@ -210,33 +280,16 @@ function load(key: string): Promise<void> {
 		return pending;
 	}
 	const begun = generation;
-	const before = writes.get(key);
 	const read = readStored(key).then((stored) => {
 		if (begun !== generation) {
 			return;
 		}
 		loading.delete(key);
 		if (stored === undefined) {
-			if (!loaded.has(key)) {
-				unread.add(key);
-				loaded.set(key, { record: undefined });
-				bump(key);
-				notify();
-			}
-			return;
-		}
-		// A write begun since applies the edits itself.
-		if (unread.has(key) && writes.get(key) !== before) {
-			return;
-		}
-		if (!loaded.has(key) || unread.has(key)) {
-			const record = replay(unreadEdits.get(key) ?? [], stored.record);
-			unread.delete(key);
-			unreadEdits.delete(key);
-			rest(key, stored.record);
-			loaded.set(key, { record });
-			bump(key);
-			notify();
+			if (!loaded.has(key)) refresh(key);
+		} else if (!loaded.has(key) || !sameStored(bases.get(key), stored)) {
+			rebase(key, stored);
+			refresh(key);
 		}
 	});
 	loading.set(key, read);
@@ -254,237 +307,190 @@ function readLoaded(
 	return entry;
 }
 
-type Change = (record: DraftRecord | undefined) => DraftRecord | undefined;
-
-function stampOf(value: unknown): string | undefined {
-	return typeof value === "object" &&
-		value !== null &&
-		"stamp" in value &&
-		typeof value.stamp === "string"
-		? value.stamp
-		: undefined;
-}
-
-function rest(key: string, record: unknown) {
-	const stamp = stampOf(record);
-	if (stamp === undefined) {
-		stamps.delete(key);
-	} else {
-		stamps.set(key, stamp);
-	}
-	if (record !== undefined && stamp === undefined) {
-		bare.add(key);
-	} else {
-		bare.delete(key);
-	}
-}
-
-export type WriteOutcome = "stored" | "refused" | "changed";
-
-interface WriteOptions {
-	// Leaves the draft as it was on screen until the write settles, so nothing shows a
-	// change a reload would undo.
-	shownWhenStored?: boolean;
-	// Lands only over this tab's own last write and, when given, at this revision.
-	// Otherwise it writes nothing and resolves to "changed".
-	onlyOverOwn?: boolean;
-	revision?: number;
-}
-
-function store(
-	key: string,
-	record: DraftRecord | undefined,
-	next: Change,
-	{ shownWhenStored = false, onlyOverOwn = false, revision }: WriteOptions,
-): Promise<WriteOutcome> {
-	const held = loaded.get(key)?.record;
-	const edits = unreadEdits.get(key) ?? [];
-	const preceding = edits.length;
-	// Neither an Undo, which restores a draft that never held the stored record, nor a
-	// Discard, which shows nothing until it is stored, is replayed over it.
-	if (unread.has(key) && !onlyOverOwn && !shownWhenStored) {
-		unreadEdits.set(key, [...edits, next]);
-	}
-	const count = (writes.get(key) ?? 0) + 1;
-	writes.set(key, count);
-	if (!shownWhenStored) {
-		loaded.set(key, { record });
-		notify();
-	}
-	warnIfLarge(record);
+// Applies every pending operation, in order, over the record it reads, and writes the
+// result. A read that fails writes nothing and leaves the log to the next write.
+function flush(key: string): Promise<void> {
+	const begun = generation;
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
-	let written = record;
-	let rebased = false;
-	let found: { record: unknown } | undefined;
-	const saved = run(DRAFT_STORE, "readwrite", (store) => {
-		const refuse = (stored: unknown) => {
-			found = { record: stored };
-			if (!unstored.has(key)) behind.add(key);
-		};
-		const put = () => {
-			// Checked here, after every read this write waits on, so a change made while
-			// it waits is not lost.
-			if (revision !== undefined && revisions.get(key) !== revision) {
-				const read = store.get(key);
-				read.onsuccess = () => refuse(read.result);
-			} else if (written === undefined) {
-				store.delete(key);
+	let found: Stored | undefined;
+	let captured: Operation[] = [];
+	let written: Stored | undefined;
+	const outcomes = new Map<Operation, WriteOutcome>();
+	const proceed = (store: IDBObjectStore, stored: Stored) => {
+		found = stored;
+		captured = (logs.get(key) ?? []).filter((operation) => !operation.writing);
+		let record = stored.record;
+		let changed = false;
+		for (const operation of captured) {
+			operation.writing = true;
+			const lands =
+				operation.kind === "edit" ||
+				(operation.kind === "restore" && sameStored(operation.over, stored)) ||
+				(operation.kind === "discard" &&
+					sameStored(bases.get(key), stored) &&
+					revisions.get(key) === operation.revision);
+			if (lands) {
+				record = operation.apply(record);
+				changed = true;
 			} else {
-				store.put({ ...written, stamp }, key);
+				outcomes.set(operation, "changed");
 			}
+		}
+		if (!changed) return undefined;
+		written = {
+			record,
+			stamp: record === undefined ? undefined : stamp,
+			present: record !== undefined,
 		};
-		const merge = () => {
-			const read = store.get(key);
-			read.onsuccess = () => {
-				discarded.delete(key);
-				if (unread.has(key)) {
-					const stored = isDraftRecord(read.result) ? read.result : undefined;
-					rebases.set(
-						key,
-						replay(unreadEdits.get(key)?.slice(0, preceding) ?? [], stored),
-					);
-					unread.delete(key);
-					unreadEdits.delete(key);
-					behind.add(key);
-				}
-				const theirs = stampOf(read.result);
-				const moved =
-					behind.has(key) ||
-					theirs !== stamps.get(key) ||
-					(theirs === undefined &&
-						(read.result !== undefined) !== bare.has(key));
-				if (onlyOverOwn && moved) {
-					refuse(read.result);
-					return;
-				}
-				if (rebases.has(key)) {
-					rebased = true;
-					written = next(rebases.get(key));
-					rebases.delete(key);
-				} else if (!unstored.has(key) && moved) {
-					behind.add(key);
-					rebased = true;
-					written = next(isDraftRecord(read.result) ? read.result : undefined);
-				}
-				put();
+		return record === undefined
+			? store.delete(key)
+			: store.put({ ...record, stamp }, key);
+	};
+	const saved = run<IDBValidKey | undefined>("readwrite", (store) => {
+		if (!logs.get(key)?.some((operation) => !operation.writing)) {
+			return undefined;
+		}
+		const read = () => {
+			const request = store.get(key);
+			request.onsuccess = () => {
+				proceed(store, storedOf(request.result));
 			};
-			return read;
+			return request;
 		};
-		const resting = stamps.get(key);
-		if (resting === undefined || behind.has(key) || unstored.has(key)) {
-			return merge();
+		const base = bases.get(key);
+		if (base?.stamp === undefined) {
+			return read();
 		}
 		// The index finds the record holding this tab's stamp without reading a record
 		// that can hold millions of values.
-		const holding = store.index(STAMPS).getKey(resting);
+		const holding = store.index(STAMPS).getKey(base.stamp);
 		holding.onsuccess = () => {
 			if (holding.result === key) {
-				put();
+				proceed(store, base);
 			} else {
-				merge();
+				read();
 			}
 		};
 		return holding;
 	});
 	return saved.then(
-		(): WriteOutcome => {
-			if (found !== undefined) {
-				if (writes.get(key) === count) {
-					// Edits the browser refused live only here; the stored record stays
-					// the other tab's until a Discard confirmed a second time drops them.
-					const keep =
-						unstored.has(key) &&
-						(revision === undefined || asked.get(key) !== revision);
-					if (keep) {
-						loaded.set(key, {
-							record: rebases.has(key) ? rebases.get(key) : held,
-						});
-					} else {
-						behind.delete(key);
-						unstored.delete(key);
-						rest(key, found.record);
-						loaded.set(key, {
-							record: isDraftRecord(found.record) ? found.record : undefined,
-						});
-					}
-					rebases.delete(key);
-					bump(key);
-					if (keep && revision !== undefined) {
-						asked.set(key, revisions.get(key) ?? 0);
-					} else {
-						asked.delete(key);
-					}
-					notify();
-				}
-				return "changed";
+		() => {
+			if (begun !== generation || found === undefined) return;
+			const before = bases.get(key);
+			const quiet =
+				sameStored(before, found) &&
+				outcomes.size === 0 &&
+				!captured.some((operation) => operation.kind === "discard");
+			for (const operation of captured) {
+				operation.writing = false;
+				operation.settle?.(outcomes.get(operation) ?? "stored");
 			}
-			unstored.delete(key);
-			rest(key, written === undefined ? undefined : { stamp });
-			if (behind.has(key) || shownWhenStored) {
-				if (writes.get(key) === count) {
-					behind.delete(key);
-					loaded.set(key, { record: written });
-					bump(key);
-					notify();
-				} else {
-					// A later write began from the draft as shown before this one.
-					behind.add(key);
-					if (shownWhenStored) discarded.add(key);
+			logs.set(
+				key,
+				(logs.get(key) ?? []).filter(
+					(operation) => !captured.includes(operation),
+				),
+			);
+			if (written !== undefined) {
+				for (const operation of logs.get(key) ?? []) {
+					if (
+						captured.some(({ id }) => id === operation.target) ||
+						(quiet && sameStored(operation.over, before))
+					) {
+						operation.over = written;
+					}
 				}
 			}
-			listen().postMessage(key);
-			return "stored";
+			const dropped = rebase(key, written ?? found);
+			if (!quiet || dropped) refresh(key);
+			if (written !== undefined) listen().postMessage(key);
 		},
-		(): WriteOutcome => {
-			// The stored record is as it was, so the draft on screen stays; the caller
-			// reports the failure, and the generic warning would say the opposite.
-			if (shownWhenStored) return "refused";
-			unstored.add(key);
-			// A write whose read failed never applied its change to the draft a refused
-			// write left. An Undo there would have been refused, so it applies nothing.
-			if (
-				!rebased &&
-				!onlyOverOwn &&
-				(rebases.has(key) || discarded.has(key))
-			) {
-				rebased = true;
-				written = next(rebases.get(key));
-				rebases.delete(key);
-				discarded.delete(key);
+		() => {
+			if (begun !== generation) return;
+			const attempted =
+				found === undefined
+					? (logs.get(key) ?? []).filter((operation) => !operation.writing)
+					: captured;
+			for (const operation of captured) operation.writing = false;
+			// The Discard's caller reports the failure, and the generic warning would
+			// say the opposite.
+			settle(
+				key,
+				(operation) =>
+					operation.kind === "discard" && attempted.includes(operation),
+				"refused",
+			);
+			// An Undo of an edit that was never stored takes the edit out with it.
+			const log = logs.get(key) ?? [];
+			const undone = log.filter(
+				(operation) =>
+					operation.kind === "restore" &&
+					log.some(({ id }) => id === operation.target),
+			);
+			logs.set(
+				key,
+				log.filter(
+					(operation) =>
+						!undone.includes(operation) &&
+						!undone.some(({ target }) => target === operation.id),
+				),
+			);
+			if (found !== undefined && !sameStored(bases.get(key), found)) {
+				rebase(key, found);
+				refresh(key);
 			}
-			if (rebased && writes.get(key) === count) {
-				behind.delete(key);
-				loaded.set(key, { record: written });
-				bump(key);
-				notify();
-			} else if (rebased) {
-				rebases.set(key, written);
+			if (attempted.some((operation) => operation.kind !== "discard")) {
+				warnUnstored();
 			}
-			warnUnstored();
-			return "refused";
 		},
 	);
 }
 
-// A write before the stored draft has been read waits for it, so it cannot drop it.
-// Resolves once the write has settled.
-function change(
+function write(key: string): Promise<void> {
+	return holdUnload(flush(key));
+}
+
+function append(
 	key: string,
-	next: Change,
-	options: WriteOptions = {},
-): Promise<WriteOutcome> {
-	const apply = () => {
-		if (!options.shownWhenStored) bump(key);
-		return store(key, next(loaded.get(key)?.record), next, options);
-	};
+	operation: Omit<Operation, "id" | "writing">,
+): Operation {
+	operations += 1;
+	const added = { ...operation, id: operations, writing: false };
+	logs.set(key, [...(logs.get(key) ?? []), added]);
+	return added;
+}
+
+function show(key: string, operation: Operation) {
+	const record = operation.apply(loaded.get(key)?.record);
+	loaded.set(key, { record });
+	bump(key);
+	notify();
+	warnIfLarge(record);
+}
+
+// A change before the stored draft has been read waits for it, so it cannot drop it.
+function whenLoaded(key: string, act: () => void): void {
 	if (loaded.has(key)) {
-		return holdUnload(apply());
+		act();
+		return;
 	}
-	const deferred = load(key).then(apply);
+	const deferred = load(key).then(act);
 	waiting.add(deferred);
 	void deferred.finally(() => waiting.delete(deferred));
-	return holdUnload(deferred);
+}
+
+// Returns the edit's operation, for an Undo to take back; undefined while the stored
+// draft is read.
+function change(key: string, apply: Change): number | undefined {
+	let id: number | undefined;
+	whenLoaded(key, () => {
+		const operation = append(key, { kind: "edit", apply });
+		id = operation.id;
+		show(key, operation);
+		void write(key);
+	});
+	return id;
 }
 
 function askBeforeUnload(event: BeforeUnloadEvent) {
@@ -510,35 +516,21 @@ function holdUnload<T>(write: Promise<T>): Promise<T> {
 
 function onMessage(event: MessageEvent) {
 	const key: unknown = event.data;
-	if (typeof key !== "string" || !loaded.has(key) || unstored.has(key)) {
+	if (typeof key !== "string" || !loaded.has(key)) {
 		return;
 	}
-	const before = writes.get(key);
-	void run<unknown>(DRAFT_STORE, "readonly", (store) => store.get(key)).then(
-		(value) => {
-			// A write pending when the message came may have been refused since.
-			if (writes.get(key) !== before || unstored.has(key)) {
-				return;
-			}
-			// A later notification can find the write an earlier one already showed.
-			const stamp = stampOf(value);
-			if (
-				stamp !== undefined &&
-				stamp === stamps.get(key) &&
-				!behind.has(key)
-			) {
-				return;
-			}
-			behind.delete(key);
-			unread.delete(key);
-			unreadEdits.delete(key);
-			rest(key, value);
-			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
-			bump(key);
-			notify();
-		},
-		() => undefined,
-	);
+	const begun = generation;
+	void readStored(key).then((stored) => {
+		if (
+			begun !== generation ||
+			stored === undefined ||
+			sameStored(bases.get(key), stored)
+		) {
+			return;
+		}
+		rebase(key, stored);
+		refresh(key);
+	});
 }
 
 export function subscribeDrafts(listener: () => void): () => void {
@@ -580,8 +572,8 @@ export function writeDraft(
 	project: string,
 	network: string,
 	draft: Draft | undefined,
-): void {
-	change(draftKey(project, network), (current) =>
+): number | undefined {
+	return change(draftKey(project, network), (current) =>
 		withComponents(current, draft),
 	);
 }
@@ -593,16 +585,16 @@ export function updateDraft(
 	network: string,
 	baseVersion: string,
 	edit: (draft: Draft) => Draft,
-): void {
+): number | undefined {
 	const key = draftKey(project, network);
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev =
 			componentPart(held.record) ??
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
-		if (edit(prev) === prev) return;
+		if (edit(prev) === prev) return undefined;
 	}
-	change(key, (current) =>
+	return change(key, (current) =>
 		withComponents(
 			current,
 			edit(
@@ -613,39 +605,65 @@ export function updateDraft(
 	);
 }
 
-// Deletes the draft only as it stood at `revision`, the one its confirmation showed.
-// Over a draft that has changed since, it deletes nothing and shows the stored draft.
+// Deletes the draft only as it stood at `revision`, the one its confirmation showed, and
+// only over the record this tab rests on; otherwise it deletes nothing and resolves to
+// "changed". The draft shows the Discard only once it is stored.
 export function discardDraft(
 	project: string,
 	network: string,
 	revision: number,
 ): Promise<WriteOutcome> {
-	return change(draftKey(project, network), () => undefined, {
-		shownWhenStored: true,
-		onlyOverOwn: true,
-		revision,
+	const key = draftKey(project, network);
+	return holdUnload(
+		new Promise<WriteOutcome>((resolve) => {
+			whenLoaded(key, () => {
+				append(key, {
+					kind: "discard",
+					apply: () => undefined,
+					revision,
+					settle: resolve,
+				});
+				void write(key);
+			});
+		}),
+	);
+}
+
+// Takes back the edit `operation`, whose draft before it was `draft`. An edit not yet
+// stored leaves the log. A stored one is restored only over the record that holds it,
+// so another write since, this tab's or another's, stays.
+export function undoEdit(
+	project: string,
+	network: string,
+	operation: number | undefined,
+	draft: Draft | undefined,
+): void {
+	const key = draftKey(project, network);
+	const log = logs.get(key) ?? [];
+	const pending = log.find((each) => each.id === operation && !each.writing);
+	if (pending !== undefined) {
+		logs.set(
+			key,
+			log.filter((each) => each !== pending),
+		);
+		refresh(key);
+		return;
+	}
+	const writing = log.some((each) => each.id === operation);
+	const restore = append(key, {
+		kind: "restore",
+		apply: (current) => withComponents(current, draft),
+		target: operation,
+		...(writing ? {} : { over: bases.get(key) }),
 	});
+	show(key, restore);
+	void write(key);
 }
 
 // Changes on every write, and on a draft another tab wrote, even one that leaves the
 // draft as it was, so a caller can tell its own write from a later one.
 export const draftRevision = (project: string, network: string): number =>
 	revisions.get(draftKey(project, network)) ?? 0;
-
-// Writes `draft` only while the stored record is this tab's last write. Over another
-// tab's write it writes nothing and moves the revision on; it shows that write unless
-// this tab holds edits the browser refused, which it keeps.
-export function restoreDraft(
-	project: string,
-	network: string,
-	draft: Draft | undefined,
-): void {
-	change(
-		draftKey(project, network),
-		(current) => withComponents(current, draft),
-		{ onlyOverOwn: true },
-	);
-}
 
 // Resolves once every write begun so far has been stored or refused.
 export async function draftsSettled(): Promise<void> {
@@ -666,17 +684,10 @@ export function forgetLoadedDrafts(): void {
 	opened = undefined;
 	channel?.close();
 	channel = undefined;
+	bases.clear();
+	logs.clear();
 	loaded.clear();
 	loading.clear();
-	unstored.clear();
-	stamps.clear();
-	behind.clear();
-	bare.clear();
-	asked.clear();
-	rebases.clear();
-	discarded.clear();
-	unread.clear();
-	unreadEdits.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }
