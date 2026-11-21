@@ -85,6 +85,8 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 - **`DataGrid` is a thin port.** It lacks the quick filter, CSV export, editors, the cell API, paste and the cell range (`components/data-grid/edition.ts:23-46` against `frontend/src/lib/data-grid/edition.ts:37-53`; `frontend/src/lib/data-grid/data-grid.tsx` is 761 lines, `use-cell-range.ts` 503).
 - **No shadcn sheet, checkbox, command or context menu** in `src/ui` yet; the first rung to need each adds it.
 
+**Two tabs.** The desktop app has one window, so one tab edits a draft at a time. The store still keeps another tab's write in ordinary use: one tab writes, then another. Simultaneous conflicting edits in two tabs, such as two renames onto one name or a failed write in between, are handled only so far as each name holds one entry; anything further waits for the web build to need it.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_models`: `ComponentTypeDisplay.section` (a slug and its order) and `ComponentTypeDisplay.parent` (the `url_token` of the type it is listed under, or null), carried through `tz_ps_http` schemas; both registries fill them (decision 3), and carriers and global constraints become `always` (decision 4). A framework that gives no display, or no section, lists the type under section `other` at rank 0. PyPSA's SubNetwork has no type to list under Network: it has only output fields, and the model generator skips a type with no inputs, so decision 3's "sub-networks" is absent.
