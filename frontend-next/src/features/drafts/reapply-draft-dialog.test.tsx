@@ -600,7 +600,8 @@ function axes(atBase: string[] | null, now: string[]) {
 	);
 }
 
-// As a draft stored before the fingerprint covered every label.
+// v7's [A, B, D] as `frontend/` stores it, and a draft stored before the fingerprint
+// covered every label.
 const ENDS_ONLY = { count: 3, first: A, last: D };
 
 test("a mixed draft re-applied after the time axis changed says it leaves the series edits out, and why", async () => {
@@ -647,7 +648,7 @@ test("an axis of the same length and ends that differs in between counts as chan
 	);
 });
 
-test("a base the server no longer holds, with only the axis's length and ends stored, carries the series when they match, as frontend/ does", async () => {
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked even when the length and ends match", async () => {
 	// Arrange
 	current = "v8";
 	axes(null, [A, C, D]);
@@ -659,11 +660,13 @@ test("a base the server no longer holds, with only the axis's length and ends st
 	});
 
 	// Act
-	await reapply(null);
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
 
 	// Assert
 	expect(await stored()).toEqual(
-		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
 	);
 });
 

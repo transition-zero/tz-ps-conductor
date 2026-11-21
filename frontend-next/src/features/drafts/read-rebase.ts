@@ -108,19 +108,23 @@ async function readSeriesAt(
 					{ project, network: name, type, attribute, components, version },
 					targetAxis.length,
 				);
-			const both = await Promise.all([
+			// Left uncompared: each series is then flagged as one that could not be.
+			const uncompared = (error: unknown) => {
+				if (isClientError(error)) return undefined;
+				throw error;
+			};
+			const [before, after] = await Promise.all([
 				read(
 					base,
 					names.map((each) => baseName(type, each)),
-				),
-				read(target, names),
-			]).catch((error: unknown) => {
-				// Left uncompared: each series is then flagged as one that could not be.
-				if (isClientError(error)) return undefined;
-				throw error;
-			});
-			if (both === undefined) return;
-			const [before, after] = both;
+				).catch(uncompared),
+				// A target retired under the read plans again on the version after it.
+				read(target, names).catch((error: unknown) => {
+					if (isApiNotFound(error)) throw error;
+					return uncompared(error);
+				}),
+			]);
+			if (before === undefined || after === undefined) return;
 			for (const component of names) {
 				const was = own(before.series, baseName(type, component));
 				const now = own(after.series, component);
