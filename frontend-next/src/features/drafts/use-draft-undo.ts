@@ -85,6 +85,31 @@ export const useDraftUndo = create<{
 const canUndo = (history: History | undefined, current: Draft | undefined) =>
 	history !== undefined && history.past.length > 0 && history.made === current;
 
+// Calls `onStale` once Undo would no longer take back `step`: a later write or undo
+// replaced it, or the draft was changed another way. Answers the unsubscribe.
+export function watchStep(
+	project: string,
+	network: string,
+	step: number,
+	onStale: () => void,
+): () => void {
+	const check = () => {
+		const held = useDraftUndo.getState().histories[draftKey(project, network)];
+		if (held?.step === step && canUndo(held, readDraft(project, network))) {
+			return;
+		}
+		stop();
+		onStale();
+	};
+	const unsubscribeUndo = useDraftUndo.subscribe(check);
+	const unsubscribeDrafts = subscribeDrafts(check);
+	function stop() {
+		unsubscribeUndo();
+		unsubscribeDrafts();
+	}
+	return stop;
+}
+
 export function useCanUndo(project: string, network: string): boolean {
 	const history = useDraftUndo(
 		(state) => state.histories[draftKey(project, network)],

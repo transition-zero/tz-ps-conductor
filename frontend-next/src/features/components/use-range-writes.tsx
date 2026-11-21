@@ -16,6 +16,14 @@ import { toast } from "@/ui/toast";
 
 const LISTED = 8;
 
+function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}
+
 function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 	const { t, i18n } = useLingui();
 	const more = i18n.number(skipped.length - LISTED);
@@ -50,16 +58,29 @@ export function useRangeWrites({
 	  }
 	| undefined {
 	const { t } = useLingui();
-	// A fill's Undo is closed with the grid that made it: on an earlier version, or
-	// another page, it would take back a change the person can no longer see.
-	const undoToasts = useRef(new Set<string>());
+	// Each fill's toast whose Undo still works, to its watch's unsubscribe. A closed
+	// toast stays mounted through its exit, so its Undo checks it is still here.
+	const fills = useRef(new Map<string, () => void>());
+	const forget = (id: string) => {
+		fills.current.get(id)?.();
+		fills.current.delete(id);
+	};
+	const close = (id: string) => {
+		forget(id);
+		toast.close(id);
+	};
+	// On an earlier version, or another page, a fill's Undo would take back a change
+	// the person can no longer see.
 	const editable = editing !== undefined;
 	useEffect(() => {
 		if (!editable) return;
-		const shown = undoToasts.current;
+		const shown = fills.current;
 		return () => {
-			for (const id of shown) toast.close(id);
-			shown.clear();
+			for (const [id, stop] of [...shown]) {
+				stop();
+				shown.delete(id);
+				toast.close(id);
+			}
 		};
 	}, [editable]);
 	if (editing === undefined) return undefined;
@@ -69,50 +90,64 @@ export function useRangeWrites({
 	) => {
 		const planned = planCells(cells, rows, fields, series);
 		const { writes } = planned;
-		const skipped = [...fromSource, ...planned.skipped];
-		const undo = writes.length > 0 ? editing.editCells(writes) : undefined;
-		if (skipped.length > 0) {
-			const count = skipped.reduce((sum, each) => sum + each.cells, 0);
-			toast.add({
-				title: plural(count, {
-					one: "# cell not written",
-					other: "# cells not written",
-				}),
-				description: <SkippedList skipped={skipped} />,
-				type: "warning",
-			});
-		}
-		return { count: writes.length, undo };
+		return {
+			count: writes.length,
+			undo: writes.length > 0 ? editing.editCells(writes) : undefined,
+			skipped: [...fromSource, ...planned.skipped],
+		};
+	};
+	const warn = (skipped: readonly SkippedCells[]) => {
+		if (skipped.length === 0) return;
+		toast.add({
+			title: notWritten(skipped),
+			description: <SkippedList skipped={skipped} />,
+			type: "warning",
+		});
 	};
 	return {
 		clear: ({ rowIds, colIds }) => {
-			write(
+			const { skipped } = write(
 				rowIds.flatMap((rowId) =>
 					colIds.map((colId) => ({ rowId, colId, text: "" })),
 				),
 			);
+			warn(skipped);
 		},
 		fillDown: (range) => {
-			const { cells, skipped } = filledCells(range, rows, fields, series);
-			const { count, undo } = write(cells, skipped);
-			if (undo === undefined) return;
-			const shown: string = toast.add({
+			const filled = filledCells(range, rows, fields, series);
+			const { count, undo, skipped } = write(filled.cells, filled.skipped);
+			if (undo === undefined) {
+				warn(skipped);
+				return;
+			}
+			const id: string = toast.add({
 				title: plural(count, {
 					one: "Filled # cell",
 					other: "Filled # cells",
 				}),
+				...(skipped.length > 0 && {
+					description: (
+						<>
+							<p>{notWritten(skipped)}</p>
+							<SkippedList skipped={skipped} />
+						</>
+					),
+					type: "warning",
+				}),
 				actionProps: {
 					children: t`Undo`,
 					onClick: () => {
-						toast.close(shown);
-						undo();
+						if (!fills.current.has(id)) return;
+						close(id);
+						undo.undo();
 					},
 				},
-				onClose: () => {
-					undoToasts.current.delete(shown);
-				},
+				onClose: () => forget(id),
 			});
-			undoToasts.current.add(shown);
+			fills.current.set(
+				id,
+				undo.onStale(() => close(id)),
+			);
 		},
 	};
 }

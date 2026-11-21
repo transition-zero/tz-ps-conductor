@@ -9,6 +9,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -467,7 +468,7 @@ test("the toast's Undo takes back a fill that left the draft empty", async () =>
 	});
 });
 
-test("the toast's Undo does nothing once a later edit has come and gone", async () => {
+test("the fill's toast stays closed once a later edit has come and gone", async () => {
 	// Arrange
 	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 900 }]);
 	const user = userEvent.setup();
@@ -476,44 +477,24 @@ test("the toast's Undo does nothing once a later edit has come and gone", async 
 	await user.click(cell("Z2 wind", "p_nom"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 	await user.keyboard("{Control>}d{/Control}");
-	const undo = await screen.findByRole("button", { name: "Undo" });
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
 	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
 	await user.click(
 		within(cell("Z1 gas", "carrier")).getByRole("button", {
 			name: "Revert Carrier",
 		}),
 	);
-	expect(await stored()).toBeUndefined();
-
-	// Act
-	await user.click(undo);
 
 	// Assert
 	expect(await stored()).toBeUndefined();
-	expect(cell("Z1 gas", "carrier")).not.toHaveTextContent("coal");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("button", { name: "Undo" }),
+		).not.toBeInTheDocument(),
+	);
 	expect(cell("Z3 solar", "p_nom")).toHaveTextContent("900");
-});
-
-test("the toast's Undo does nothing after a later edit", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	await open();
-	await user.click(cell("Z1 gas", "p_nom"));
-	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
-	await user.keyboard("{Control>}d{/Control}");
-	const undo = await screen.findByRole("button", { name: "Undo" });
-	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
-
-	// Act
-	await user.click(undo);
-
-	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [
-			update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 }),
-			update("Z1 gas", { carrier: "coal" }, { carrier: null }),
-		],
-	});
 });
 
 test("a fill that changes no cell says nothing, and Undo still reaches the edit before it", async () => {
@@ -848,4 +829,184 @@ test("a clear over a row the draft already changes keeps one entry per row", asy
 			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
 		],
 	});
+});
+
+test("Shift+click on a cell's switch extends the range and leaves the switch as it was", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("committable", {
+					group: "operation",
+					value_type: "bool",
+					rank: 4,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	const toggle = within(cell("Z2 wind", "committable")).getByRole("switch", {
+		name: "Committable of Z2 wind",
+	});
+
+	// Act
+	await shiftClick(user, toggle);
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(toggle).not.toBeChecked();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Shift+click on a cell's Revert extends the range and keeps the edit", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z2 wind", "carrier", "Carrier", "solar");
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await shiftClick(
+		user,
+		within(cell("Z2 wind", "carrier")).getByRole("button", {
+			name: "Revert Carrier",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "carrier")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { carrier: "solar" }, { carrier: "wind" })],
+	});
+});
+
+test("Undo clicked while the fill's toast closes on an earlier version changes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	const undo = await screen.findByRole("button", { name: "Undo" });
+	// jsdom runs no animation, so a closing toast would leave at once; this holds it
+	// in its exit transition, as a browser does.
+	const closing = screen.getByRole("dialog", { name: "Filled 1 cell" });
+	Object.defineProperty(closing, "getAnimations", {
+		value: () => [{ finished: new Promise(() => {}) }],
+	});
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
+	);
+	expect(closing).toBeInTheDocument();
+	expect(closing).toHaveAttribute("data-ending-style");
+
+	// Act
+	fireEvent.click(undo);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("a later edit closes the fill's toast", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	await screen.findByRole("button", { name: "Undo" });
+
+	// Act
+	await editCell(user, "Z1 gas", "carrier", "Carrier", "coal");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Filled 1 cell")).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Undo" }),
+	).not.toBeInTheDocument();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 }),
+			update("Z1 gas", { carrier: "coal" }, { carrier: null }),
+		],
+	});
+});
+
+test("a fill that writes some cells and skips others says both in one warning, with its Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", { name: "Filled 1 cell" });
+	expect(screen.getAllByRole("dialog")).toEqual([shown]);
+	expect(shown).toHaveAttribute("data-type", "warning");
+	expect(within(shown).getByText("1 cell not written")).toBeVisible();
+	expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
+	expect(within(shown).getByRole("button", { name: "Undo" })).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("the list of cells not written sits in no paragraph", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	const list = await screen.findByRole("list", { name: "Not written" });
+	expect(list.closest("p")).toBeNull();
+});
+
+test("hiding the anchor's column ends the range, so Shift+click starts afresh", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await user.click(columns.getByRole("checkbox", { name: "Show Carrier" }));
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas", "carrier")),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await shiftClick(user, cell("Z2 wind", "p_nom"));
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
+	expect(inRange("Z1 gas", "bus")).toBe(false);
 });

@@ -327,6 +327,9 @@ export function useCellRange<TRow>({
 		// listener reads the cell focused before it, for a Shift+click with no range
 		// yet to extend from.
 		let pressedFrom: CellCoord | undefined;
+		// A Shift+click selects; the click it ends with must not also work a control in
+		// the cell, such as a switch or a Revert button.
+		let shiftPressed = false;
 
 		function onPointerDown() {
 			const grid = api();
@@ -338,6 +341,7 @@ export function useCellRange<TRow>({
 			const grid = api();
 			const from = pressedFrom;
 			pressedFrom = undefined;
+			shiftPressed = false;
 			if (event.button !== 0 || coord === undefined || grid === undefined) {
 				return;
 			}
@@ -347,6 +351,7 @@ export function useCellRange<TRow>({
 				changed(store.startAt(coord));
 				return;
 			}
+			shiftPressed = true;
 			const anchored =
 				store.current() === undefined &&
 				from !== undefined &&
@@ -367,6 +372,13 @@ export function useCellRange<TRow>({
 			}
 		}
 
+		function onClick(event: MouseEvent) {
+			if (!shiftPressed) return;
+			shiftPressed = false;
+			event.preventDefault();
+			event.stopPropagation();
+		}
+
 		// As Shift+Arrow does, so a key after the drag acts from the moving corner.
 		function onMouseUp() {
 			const end = dragged.current ? store.current()?.focus : undefined;
@@ -376,6 +388,8 @@ export function useCellRange<TRow>({
 		}
 
 		function onKeyDown(event: KeyboardEvent) {
+			// A held Shift repeats its keydown, between the press and the click.
+			if (event.key !== "Shift") shiftPressed = false;
 			const grid = api();
 			if (
 				grid === undefined ||
@@ -423,16 +437,13 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
-			// A row of the range that is no longer shown ends it; rows added or removed
-			// around it move its highlight.
-			rowsMoved() {
+			// A corner's row or column that is no longer shown ends the range, which
+			// would otherwise come back when it is shown again; rows or columns added or
+			// removed around it move its highlight.
+			shownChanged() {
 				cached = null;
 				if (store.lost()) changed(store.clear());
 				else if (store.current() !== undefined) repaint();
-			},
-			columnsMoved() {
-				cached = null;
-				if (store.current() !== undefined) repaint();
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
 			// a go-to, ends it; otherwise Delete and copy would act on cells the person
@@ -459,12 +470,14 @@ export function useCellRange<TRow>({
 				element.addEventListener("mousedown", onMouseDown);
 				element.addEventListener("mouseover", onMouseOver);
 				element.addEventListener("keydown", onKeyDown, true);
+				element.addEventListener("click", onClick, true);
 				window.addEventListener("mouseup", onMouseUp);
 				return () => {
 					element.removeEventListener("pointerdown", onPointerDown, true);
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
+					element.removeEventListener("click", onClick, true);
 					window.removeEventListener("mouseup", onMouseUp);
 				};
 			},

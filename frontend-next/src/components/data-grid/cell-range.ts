@@ -122,8 +122,8 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			range = { anchor: range.anchor, focus: end };
 			return true;
 		},
-		// Whether a range is held whose rows are no longer all shown.
-		lost: () => range !== undefined && current() === undefined,
+		// Whether a range is held whose corners' rows or columns are no longer shown.
+		lost: () => range !== undefined && rectangle() === undefined,
 		clear(): boolean {
 			const had = range !== undefined;
 			range = undefined;

@@ -95,7 +95,7 @@ interface DataGridProps<TRow> {
 	focusCell?: { rowId: string; colId: string };
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
-	// never in it. Escape, a sort and a filter clear it.
+	// never in it. Escape, a sort, a filter and hiding a corner's column clear it.
 	cellRange?: boolean;
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
@@ -311,12 +311,12 @@ export function DataGrid<TRow>({
 					rowFilter && (({ data }) => data !== undefined && rowFilter(data))
 				}
 				onModelUpdated={({ api }) => {
-					range.rowsMoved();
+					range.shownChanged();
 					onShownChange?.(api.getDisplayedRowCount());
 				}}
 				onFilterChanged={range.clear}
 				onCellFocused={range.focusMoved}
-				onDisplayedColumnsChanged={range.columnsMoved}
+				onDisplayedColumnsChanged={range.shownChanged}
 				columnDefs={columnDefs}
 				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus

@@ -48,7 +48,7 @@ import {
 } from "@/features/drafts/draft";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
-import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import type { BatchRefusal } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
@@ -372,7 +372,10 @@ export function ComponentsPageCard({
 				);
 				return step === undefined
 					? undefined
-					: () => useDraftUndo.getState().undoStep(project, name, step);
+					: {
+							undo: () => useDraftUndo.getState().undoStep(project, name, step),
+							onStale: (listener) => watchStep(project, name, step, listener),
+						};
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);
