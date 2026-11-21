@@ -1,6 +1,6 @@
 """The OpenBLAS in HiGHS 1.16.0's Windows ``highs_extras.dll`` has ZEN kernels built with
 AVX-512, which an AMD Zen 1 to 3 processor lacks, so HiPO dies there with an illegal
-instruction (#2390). Its Haswell kernels use no AVX-512."""
+instruction. Its Haswell kernels use no AVX-512."""
 
 from __future__ import annotations
 
