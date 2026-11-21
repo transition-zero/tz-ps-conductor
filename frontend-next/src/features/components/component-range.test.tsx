@@ -448,7 +448,7 @@ test("Backspace clears the range into the draft", async () => {
 	});
 });
 
-test("the toast's Undo takes back a fill that left the draft empty", async () => {
+test("a fill that leaves the draft empty says so, with no Undo", async () => {
 	// Arrange
 	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 900 }]);
 	const user = userEvent.setup();
@@ -456,21 +456,20 @@ test("the toast's Undo takes back a fill that left the draft empty", async () =>
 	await editCell(user, "Z3 solar", "p_nom", "P nom", "500");
 	await user.click(cell("Z2 wind", "p_nom"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
-	await user.keyboard("{Control>}d{/Control}");
-	expect(await stored()).toBeUndefined();
 
 	// Act
-	await user.click(await screen.findByRole("button", { name: "Undo" }));
+	await user.keyboard("{Control>}d{/Control}");
 
 	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [update("Z3 solar", { p_nom: 500 }, { p_nom: 900 })],
-	});
+	expect(await stored()).toBeUndefined();
+	expect(await screen.findByText("Filled 1 cell")).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
 });
 
 test("the fill's toast stays closed once a later edit has come and gone", async () => {
 	// Arrange
-	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 900 }]);
+	withRows([Z1_GAS, Z2_WIND, { ...Z3_SOLAR, p_nom: 600 }]);
 	const user = userEvent.setup();
 	await open();
 	await editCell(user, "Z3 solar", "p_nom", "P nom", "500");
@@ -488,7 +487,9 @@ test("the fill's toast stays closed once a later edit has come and gone", async 
 	);
 
 	// Assert
-	expect(await stored()).toBeUndefined();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z3 solar", { p_nom: 900 }, { p_nom: 600 })],
+	});
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("button", { name: "Undo" }),
@@ -831,7 +832,7 @@ test("a clear over a row the draft already changes keeps one entry per row", asy
 	});
 });
 
-test("Shift+click on a cell's switch extends the range and leaves the switch as it was", async () => {
+test("Shift+click on a true/false cell extends the range and leaves it as it was", async () => {
 	// Arrange
 	arrange({
 		fields: {
@@ -849,17 +850,14 @@ test("Shift+click on a cell's switch extends the range and leaves the switch as 
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom"));
-	const toggle = within(cell("Z2 wind", "committable")).getByRole("switch", {
-		name: "Committable of Z2 wind",
-	});
 
 	// Act
-	await shiftClick(user, toggle);
+	await shiftClick(user, cell("Z2 wind", "committable"));
 
 	// Assert
 	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));
 	expect(inRange("Z1 gas", "p_nom")).toBe(true);
-	expect(toggle).not.toBeChecked();
+	expect(screen.queryByRole("switch")).toBeNull();
 	expect(await stored()).toBeUndefined();
 });
 

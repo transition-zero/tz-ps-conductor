@@ -1,5 +1,6 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { getNetworkSeries } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { own } from "@/lib/own";
 
 export interface AttributeAddress {
 	project: string;
@@ -7,6 +8,8 @@ export interface AttributeAddress {
 	type: string;
 	attribute: string;
 	components: readonly string[];
+	// The latest version when left out.
+	version?: string;
 }
 
 export interface AttributeSeries {
@@ -23,6 +26,11 @@ export interface AttributeSeries {
 // 256 MiB, and 17 million in one read ran out at 1 GiB.
 const READ_BUDGET = 6000;
 const PART_VALUES = 2_000_000;
+
+// A spread into `push` puts every element on the stack, which a window overflows.
+function append<T>(into: T[], from: readonly T[]) {
+	for (const item of from) into.push(item);
+}
 
 function seriesParts(names: readonly string[], steps: number): string[][] {
 	const parts: string[][] = [];
@@ -48,11 +56,18 @@ function seriesParts(names: readonly string[], steps: number): string[][] {
 	return parts;
 }
 
-// One attribute's series across a type at the latest version, every part at the
-// first's version. `steps` is the length of the network's time axis. A part that holds
-// one series longer than PART_VALUES is read in windows of PART_VALUES steps.
+// One attribute's series across a type, every part at the first's version. `steps` is
+// the length of the network's time axis. A part that holds one series longer than
+// PART_VALUES is read in windows of PART_VALUES steps.
 export async function readAttributeSeries(
-	{ project, network, type, attribute, components: named }: AttributeAddress,
+	{
+		project,
+		network,
+		type,
+		attribute,
+		components: named,
+		version: asked,
+	}: AttributeAddress,
 	steps: number,
 ): Promise<AttributeSeries> {
 	const read = async (
@@ -70,7 +85,7 @@ export async function readAttributeSeries(
 		return {
 			version_id: answer.version_id,
 			timesteps: answer.timesteps,
-			series: { ...answer.series[type]?.[attribute] },
+			series: { ...own(own(answer.series, type), attribute) },
 		};
 	};
 	const readPart = async (
@@ -83,15 +98,15 @@ export async function readAttributeSeries(
 		}
 		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
 		const timesteps = [...first.timesteps];
-		const values = [...(first.series[only] ?? [])];
+		const values = [...(own(first.series, only) ?? [])];
 		let last = first;
 		while (last.timesteps.length === PART_VALUES) {
 			last = await read(names, first.version_id, {
 				offset: timesteps.length,
 				limit: PART_VALUES,
 			});
-			timesteps.push(...last.timesteps);
-			values.push(...(last.series[only] ?? []));
+			append(timesteps, last.timesteps);
+			append(values, own(last.series, only) ?? []);
 		}
 		return {
 			version_id: first.version_id,
@@ -100,10 +115,18 @@ export async function readAttributeSeries(
 		};
 	};
 	const [firstPart = [], ...rest] = seriesParts(named, steps);
-	const first = await readPart(firstPart);
-	const series = first.series;
+	const first = await readPart(firstPart, asked);
+	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
+	const joined = Object.entries(first.series);
 	for (const names of rest) {
-		Object.assign(series, (await readPart(names, first.version_id)).series);
+		append(
+			joined,
+			Object.entries((await readPart(names, first.version_id)).series),
+		);
 	}
-	return { version_id: first.version_id, timesteps: first.timesteps, series };
+	return {
+		version_id: first.version_id,
+		timesteps: first.timesteps,
+		series: Object.fromEntries(joined),
+	};
 }

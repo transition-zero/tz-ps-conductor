@@ -20,7 +20,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FloatingField } from "@/features/runs/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
@@ -56,6 +56,8 @@ export interface Post {
 	key: string;
 	versionId?: string;
 	posting?: boolean;
+	// A POST with `key` ended without an answer, so it may have started a run.
+	unconfirmed?: boolean;
 }
 
 // Saves the draft before the solve, which then solves the version it saved.
@@ -63,9 +65,13 @@ export interface SaveFirst {
 	heading: string;
 	fields: ReactNode;
 	disabled: boolean;
+	busy: boolean;
 	// Resolves to the version saved, or undefined when nothing was saved.
 	save: () => Promise<string | undefined>;
 	onSaveOnly: () => void;
+	// Whether the save or the solve after it is being sent.
+	onSubmittingChange: (submitting: boolean) => void;
+	onSolved: () => void;
 }
 
 export function SolveForm({
@@ -177,10 +183,44 @@ function OptionsForm({
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
+	// The save landed but the network moved on before the solve: nothing is left to try.
+	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
+
+	const started = async (run: Run) => {
+		const latestKey = latestRunQueryOptions(project, name).queryKey;
+		await queryClient.cancelQueries({ queryKey: latestKey });
+		queryClient.setQueryData(latestKey, {
+			items: [run],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		});
+		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
+		if (!isInFlight(run))
+			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+		(saveFirst?.onSolved ?? onDone)();
+	};
+
+	// The run an unanswered POST may have started on `version`, read again with the
+	// network.
+	const runOn = async (version: string) => {
+		try {
+			const [, runs] = await Promise.all([
+				queryClient.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				}),
+				queryClient.fetchQuery(networkRunsQueryOptions(project, name)),
+			]);
+			return runs.find((run) => run.network?.version_id === version);
+		} catch {
+			return undefined;
+		}
+	};
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
@@ -223,6 +263,20 @@ function OptionsForm({
 				const saved = await saveFirst.save();
 				if (saved === undefined) return;
 				solving = saved;
+				// What the method can run on is judged again on the version just saved.
+				try {
+					const judged = await queryClient.fetchQuery({
+						...getListNetworkMethodsQueryOptions(project, name),
+						staleTime: 0,
+					});
+					const verdict = judged.items.find(
+						(each) => each.name === value.method,
+					);
+					if (judged.version_id === saved && verdict?.is_available === false) {
+						setRefused({ method: value.method, detail: verdict.detail });
+						return;
+					}
+				} catch {}
 			} else {
 				try {
 					const fresh = await queryClient.fetchQuery(
@@ -252,6 +306,7 @@ function OptionsForm({
 			if (post.versionId !== solving) {
 				post.key = crypto.randomUUID();
 				post.versionId = solving;
+				post.unconfirmed = false;
 			}
 			post.posting = true;
 			try {
@@ -262,27 +317,39 @@ function OptionsForm({
 					},
 				});
 				post.key = crypto.randomUUID();
-				const latestKey = latestRunQueryOptions(project, name).queryKey;
-				await queryClient.cancelQueries({ queryKey: latestKey });
-				queryClient.setQueryData(latestKey, {
-					items: [run],
-					total: 1,
-					limit: 1,
-					offset: 0,
-				});
-				void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
-				if (!isInFlight(run))
-					void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-				onDone();
+				post.unconfirmed = false;
+				await started(run);
 			} catch (error) {
 				void queryClient.invalidateQueries({
 					queryKey: latestRunQueryOptions(project, name).queryKey,
 				});
 				const problem = problemOf(error);
+				const unconfirmed = post.unconfirmed === true;
 				if (problem?.status !== undefined && problem.status < 500) {
 					post.key = crypto.randomUUID();
+					post.unconfirmed = false;
+				} else {
+					post.unconfirmed = true;
 				}
 				if (problem?.type === "/problems/precondition-failed") {
+					if (saveFirst !== undefined) {
+						setOvertaken(true);
+						if (unconfirmed) {
+							const run = await runOn(solving);
+							if (run !== undefined) {
+								await started(run);
+								return;
+							}
+							setAlert(
+								t`The version was saved, but whether the solve started could not be confirmed.`,
+							);
+							return;
+						}
+						setAlert(
+							t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+						);
+						return;
+					}
 					try {
 						const fresh = await queryClient.fetchQuery({
 							...getGetNetworkQueryOptions(project, name),
@@ -329,6 +396,11 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const locked = submitting || saveFirst?.busy === true;
+	const onSubmittingChange = saveFirst?.onSubmittingChange;
+	useEffect(() => {
+		onSubmittingChange?.(submitting);
+	}, [submitting, onSubmittingChange]);
 	const options = optionsOf(values.method);
 	const method = methods.find((each) => each.name === values.method);
 	const layout = layOutOptions(options);
@@ -401,7 +473,7 @@ function OptionsForm({
 								: [{ message: refusal }]
 						}
 						help={help(option)}
-						disabled={isBlocked(option)}
+						disabled={isBlocked(option) || locked}
 						top={top}
 						onValueChange={(next) => {
 							post.key = crypto.randomUUID();
@@ -462,7 +534,7 @@ function OptionsForm({
 								id="method"
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
-								disabled={submitting}
+								disabled={locked}
 								items={methods.map((each) => ({
 									value: each.name,
 									label: each.label,
@@ -514,7 +586,7 @@ function OptionsForm({
 								type="button"
 								variant={saveFirst === undefined ? "ghost" : "outline"}
 								size="lg"
-								disabled={submitting || saveFirst?.disabled === true}
+								disabled={submitting || saveFirst?.busy === true}
 								onClick={onDone}
 							>
 								{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
@@ -524,7 +596,7 @@ function OptionsForm({
 									type="button"
 									variant="outline"
 									size="lg"
-									disabled={submitting || saveFirst.disabled}
+									disabled={submitting || saveFirst.disabled || overtaken}
 									onClick={saveFirst.onSaveOnly}
 								>
 									{t`Save only`}
@@ -535,6 +607,7 @@ function OptionsForm({
 								size="lg"
 								disabled={
 									submitting ||
+									overtaken ||
 									saveFirst?.disabled === true ||
 									versionId === "" ||
 									unavailable !== undefined ||

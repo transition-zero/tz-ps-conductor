@@ -106,6 +106,19 @@ export function useRangeWrites({
 	};
 	return {
 		clear: ({ rowIds, colIds }) => {
+			// One drafted cell is put back, as Delete on a cell does without a range.
+			const [rowId, ...otherRows] = rowIds;
+			const [colId, ...otherCols] = colIds;
+			const lone = rows.find((row) => row.key === rowId);
+			if (
+				otherRows.length === 0 &&
+				otherCols.length === 0 &&
+				colId !== undefined &&
+				lone?.changed.includes(colId)
+			) {
+				editing.revert(lone, colId);
+				return;
+			}
 			const { skipped } = write(
 				rowIds.flatMap((rowId) =>
 					colIds.map((colId) => ({ rowId, colId, text: "" })),
@@ -116,10 +129,11 @@ export function useRangeWrites({
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
 			const { count, undo, skipped } = write(filled.cells, filled.skipped);
-			if (undo === undefined) {
+			if (count === 0) {
 				warn(skipped);
 				return;
 			}
+			// A fill that empties the draft has no Undo, as any edit that empties it.
 			const id: string = toast.add({
 				title: plural(count, {
 					one: "Filled # cell",
@@ -134,20 +148,24 @@ export function useRangeWrites({
 					),
 					type: "warning",
 				}),
-				actionProps: {
-					children: t`Undo`,
-					onClick: () => {
-						if (!fills.current.has(id)) return;
-						close(id);
-						undo.undo();
+				...(undo !== undefined && {
+					actionProps: {
+						children: t`Undo`,
+						onClick: () => {
+							if (!fills.current.has(id)) return;
+							close(id);
+							undo.undo();
+						},
 					},
-				},
-				onClose: () => forget(id),
+					onClose: () => forget(id),
+				}),
 			});
-			fills.current.set(
-				id,
-				undo.onStale(() => close(id)),
-			);
+			if (undo !== undefined) {
+				fills.current.set(
+					id,
+					undo.onStale(() => close(id)),
+				);
+			}
 		},
 	};
 }

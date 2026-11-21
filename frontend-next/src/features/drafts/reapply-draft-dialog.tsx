@@ -10,20 +10,26 @@ import {
 import { readRebase } from "@/features/drafts/read-rebase";
 import {
 	applyRebase,
+	type Choice,
+	type Choices,
+	canKeepName,
 	entryId,
-	mustDrop,
+	leftOut,
+	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type SeriesLeftOut,
+	seriesLeftOutCounts,
 	unresolved,
 } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
-import { replaceDraft } from "@/features/drafts/store";
+import { draftKey, replaceDraft } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { useShownValue } from "@/features/drafts/use-shown-value";
+import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
-import { changeCount } from "@/features/drafts/utils";
-import { typeLabel } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -90,18 +96,30 @@ function ReapplyDraftDialogBody({
 	const latest = useQuery(getGetNetworkQueryOptions(project, name)).data
 		?.version_id;
 	const [read, setRead] = useState<Read>();
-	const [drops, setDrops] = useState<ReadonlySet<string>>(new Set());
+	const [choices, setChoices] = useState<Choices>(new Map());
+	// Why the network could not be read when Apply checked it.
+	const [unchecked, setUnchecked] = useState<string>();
 
+	// A plan stands until the draft changes or the network is seen on another version;
+	// Try again clears `read` to plan again.
 	useEffect(() => {
 		if (record === undefined) {
 			onDone();
+			return;
+		}
+		if (
+			read !== undefined &&
+			read.planned === record &&
+			("error" in read || latest == null || read.rebase.target === latest)
+		) {
 			return;
 		}
 		let cancelled = false;
 		readRebase(queryClient, { project, name }, record).then(
 			(rebase) => {
 				if (cancelled) return;
-				setDrops(new Set());
+				setChoices(new Map());
+				setUnchecked(undefined);
 				setRead({ planned: record, rebase });
 			},
 			(error: unknown) => {
@@ -112,99 +130,191 @@ function ReapplyDraftDialogBody({
 		return () => {
 			cancelled = true;
 		};
-	}, [queryClient, project, name, record, onDone]);
+	}, [queryClient, project, name, record, onDone, read, latest]);
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
-	const targetNumber = useVersionNumber(
+	const target = rebase?.target ?? latest ?? undefined;
+	const targetNumber = useVersionNumber(project, name, target);
+	const { moved, oneBase, behind, drafted } = useStaleWords(
 		project,
 		name,
-		rebase?.target ?? latest ?? undefined,
+		record,
+		target,
 	);
-	const baseNumber = useVersionNumber(project, name, record?.baseVersion);
-	const now = targetNumber === undefined ? "" : i18n.number(targetNumber);
-	const was =
-		baseNumber === undefined
-			? t`an earlier version`
-			: t`v${i18n.number(baseNumber)}`;
-	const count = changeCount(record);
-	const planned = read?.planned === record;
-	const left = rebase === undefined ? 0 : unresolved(rebase, drops);
-	const clashes =
-		rebase?.items.reduce((sum, item) => sum + item.conflicts.length, 0) ?? 0;
+	const now =
+		targetNumber === undefined ? undefined : i18n.number(targetNumber);
+	const on = now === undefined ? t`the new version` : t`v${now}`;
+	const planned =
+		read?.planned === record && (latest == null || rebase?.target === latest);
+	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
 
-	const detail = (item: RebaseItem): string | undefined => {
+	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
-			return t`already deleted in v${now}`;
-		if (item.dropped === "already-applied") return t`already so in v${now}`;
-		if (item.gone) return t`no longer in v${now}`;
-		if (item.taken !== undefined) {
-			const type = typeLabel(item.entry.type);
-			const taken = item.taken.name;
-			return t`v${now} already has ${type} named ${taken}`;
-		}
-		const [conflict] = item.conflicts;
-		if (conflict === undefined) return undefined;
-		const theirs = shown(conflict.theirs);
-		if (
-			item.entry.op === "update" &&
-			Object.keys(item.entry.patch).length === 1
-		) {
-			const before = shown(conflict.before);
-			const mine = shown(conflict.mine);
-			const field = conflict.field;
-			return t`${field}: ${before} → ${mine} · v${now} has ${theirs}`;
-		}
-		const fields = item.conflicts.map((each) => each.field).join(", ");
-		return t`v${now} also changed ${fields}`;
+			return [t`already deleted in ${on}`];
+		if (item.dropped === "already-applied") return [t`already so in ${on}`];
+		if (item.gone) return [t`no longer in ${on}`];
+		const taken = item.taken?.name;
+		const lines = [
+			...(taken === undefined ? [] : [t`${taken} is taken in ${on}`]),
+			...item.conflicts.map((conflict) => {
+				const field = conflict.field;
+				const before = shown(conflict.before);
+				const mine = shown(conflict.mine);
+				const theirs = shown(conflict.theirs);
+				return t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
+			}),
+		];
+		return lines.length === 0 ? undefined : lines;
+	};
+
+	const choose = (id: string, choice: Choice, pressed: boolean) => {
+		const next = new Map(choices);
+		if (pressed) next.set(id, choice);
+		else next.delete(id);
+		setChoices(next);
 	};
 
 	const rows = (rebase?.items ?? []).map((item): DraftChangeListRow => {
 		const id = entryId(item.entry);
-		const dropped = drops.has(id);
+		const choice = choices.get(id);
+		const entryName = item.entry.name;
 		return {
 			entry: item.entry,
 			detail: detail(item),
-			muted: item.outcome === "dropped" || dropped,
-			action: mustDrop(item) && (
-				<Toggle
-					size="xs"
-					className="border"
-					aria-label={t`Drop ${item.entry.name}`}
-					pressed={dropped}
-					disabled={applying}
-					onPressedChange={(pressed) => {
-						const next = new Set(drops);
-						if (pressed) next.add(id);
-						else next.delete(id);
-						setDrops(next);
-					}}
-				>
-					{t`Drop`}
-				</Toggle>
+			muted: item.outcome === "dropped" || choice === "drop",
+			action: needsChoice(item) && (
+				<span className="flex shrink-0 gap-1">
+					{canKeepName(item) && (
+						<Toggle
+							size="xs"
+							className="border"
+							aria-label={t`Keep the old name of ${entryName}`}
+							pressed={choice === "keep-name"}
+							disabled={applying}
+							onPressedChange={(pressed) => choose(id, "keep-name", pressed)}
+						>
+							{t`Keep the old name`}
+						</Toggle>
+					)}
+					<Toggle
+						size="xs"
+						className="border"
+						aria-label={t`Drop ${entryName}`}
+						pressed={choice === "drop"}
+						disabled={applying}
+						onPressedChange={(pressed) => choose(id, "drop", pressed)}
+					>
+						{t`Drop`}
+					</Toggle>
+				</span>
 			),
 		};
 	});
 
+	const clashes = (rebase?.items ?? [])
+		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
+		.flatMap((item) =>
+			item.conflicts.map((conflict) => {
+				const entryName = item.entry.name;
+				const field = conflict.field;
+				const theirs = shown(conflict.theirs);
+				return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
+			}),
+		);
+
+	const leftOutWords: Record<SeriesLeftOut, (count: number) => string> = {
+		"axis-changed": (count) =>
+			plural(count, {
+				one: "# series edit is left out: the time axis changed.",
+				other: "# series edits are left out: the time axis changed.",
+			}),
+		"axis-unverified": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its time axis could not be checked.",
+				other:
+					"# series edits are left out: their time axis could not be checked.",
+			}),
+		"component-gone": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its component is gone.",
+				other: "# series edits are left out: their components are gone.",
+			}),
+		"create-dropped": (count) =>
+			plural(count, {
+				one: "# series edit is left out with the component it belongs to.",
+				other:
+					"# series edits are left out with the components they belong to.",
+			}),
+	};
+	const seriesLeftOut = Array.from(
+		rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+		([why, count]) => leftOutWords[why](count),
+	);
+
 	const apply = async () => {
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
-		const next = applyRebase(read.planned, rebase, drops);
-		const replaced = await replaceDraft(project, name, read.planned, next);
-		onApplyingChange(false);
-		if (!replaced) {
+		setUnchecked(undefined);
+		const current = await queryClient
+			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
+			.then(
+				(network) => ({ version: network.version_id }),
+				(error: unknown) => ({
+					error:
+						problemOf(error)?.detail ?? t`Could not read the current version.`,
+				}),
+			);
+		if ("error" in current) {
+			onApplyingChange(false);
+			setUnchecked(current.error);
+			return;
+		}
+		if (current.version != null && current.version !== rebase.target) {
+			onApplyingChange(false);
+			setRead(undefined);
 			toast.add({
-				title: t`Your draft changed in another tab, so check it again.`,
+				title: t`A newer version was saved, so check your changes again.`,
 				type: "warning",
 			});
 			return;
 		}
+		const next = applyRebase(read.planned, rebase, choices);
+		const outcome = await replaceDraft(project, name, read.planned, next);
+		onApplyingChange(false);
+		if (outcome === "changed") {
+			toast.add({
+				title: t`Your draft changed in another tab, so check it again.`,
+				type: "warning",
+			});
+		}
+		if (outcome === "diverged") {
+			toast.add({
+				title: t`Your draft changed in another tab.`,
+				description: t`This tab's edits were never stored, so nothing was re-applied over it. Reload the page to work on the stored draft.`,
+				type: "warning",
+			});
+		}
+		if (outcome === "refused") {
+			toast.add({
+				title: t`This browser would not store the re-applied draft.`,
+				description: t`Your draft is as it was. Try again.`,
+				type: "warning",
+			});
+		}
+		if (outcome !== "stored") return;
+		// The refusals answered the draft on the version it left.
+		useSaveVersion.getState().refuse(draftKey(project, name), []);
 		onDone();
 		toast.add({
 			title:
 				next === undefined
 					? t`Nothing is left to save.`
-					: t`Re-applied on v${now}`,
+					: t`Re-applied on ${on}`,
+			description: [
+				clashes.length === 0 ? t`No clashes.` : clashes.slice(0, 2).join(" "),
+				...seriesLeftOut,
+			].join(" "),
 			type: "success",
 		});
 	};
@@ -212,34 +322,42 @@ function ReapplyDraftDialogBody({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>{t`Re-apply your changes on v${now}`}</DialogTitle>
+				<DialogTitle>{t`Re-apply your changes on ${on}`}</DialogTitle>
 				<DialogDescription>
-					{t`v${now} was saved after your draft started.`}{" "}
-					{plural(count, {
-						one: `Your # change was drafted on ${was}.`,
-						other: `Your # changes were drafted on ${was}.`,
-					})}{" "}
-					{t`Re-applying replays them on v${now}; where both changed the same field, yours wins.`}
+					{behind === ""
+						? t`The server said your draft is out of date, but ${on} is still the latest version.`
+						: moved
+							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${oneBase ? drafted : behind}`
+							: behind}{" "}
+					{t`Re-applying replays them on ${on}; where both changed the same field, yours wins.`}
 				</DialogDescription>
 			</DialogHeader>
 			{read !== undefined && "error" in read && (
-				<p
-					role="alert"
-					className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-				>
-					{read.error ?? t`Could not read the current version.`}
-				</p>
+				<ReapplyDraftDialogAlert
+					message={read.error ?? t`Could not read the current version.`}
+					onRetry={() => setRead(undefined)}
+				/>
+			)}
+			{unchecked !== undefined && (
+				<ReapplyDraftDialogAlert
+					message={unchecked}
+					disabled={applying}
+					onRetry={() => void apply()}
+				/>
 			)}
 			{rows.length > 0 && (
 				<DraftChangeList label={t`Changes to re-apply`} rows={rows} />
 			)}
-			{clashes > 0 && (
-				<p className="text-sm text-muted-foreground">
-					{plural(clashes, {
-						one: `# field was also changed in v${now}. Yours replaces it.`,
-						other: `# fields were also changed in v${now}. Yours replace them.`,
-					})}
-				</p>
+			{seriesLeftOut.length > 0 && (
+				<div
+					role="note"
+					aria-label={t`Series edits left out`}
+					className="rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
+				>
+					{seriesLeftOut.map((sentence) => (
+						<p key={sentence}>{sentence}</p>
+					))}
+				</div>
 			)}
 			<DialogFooter>
 				<Button
@@ -257,9 +375,38 @@ function ReapplyDraftDialogBody({
 					disabled={rebase === undefined || !planned || left > 0 || applying}
 					onClick={() => void apply()}
 				>
-					{t`Re-apply on v${now}`}
+					{t`Re-apply on ${on}`}
 				</Button>
 			</DialogFooter>
 		</>
+	);
+}
+
+function ReapplyDraftDialogAlert({
+	message,
+	disabled,
+	onRetry,
+}: {
+	message: string;
+	disabled?: boolean;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="alert"
+			className="flex items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+		>
+			<p className="min-w-0 flex-1">{message}</p>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				disabled={disabled}
+				onClick={onRetry}
+			>
+				{t`Try again`}
+			</Button>
+		</div>
 	);
 }
