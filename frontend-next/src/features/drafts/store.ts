@@ -812,7 +812,12 @@ export function updateDraft(
 		const prev =
 			componentPart(held.record) ??
 			emptyDraft(held.record?.baseVersion ?? baseVersion);
-		if (replayed(prev) === prev) return undefined;
+		if (replayed(prev) === prev) {
+			// An edit an earlier write failed to store is stored now, as the user asked.
+			if (logs.get(key)?.some((operation) => !operation.writing))
+				void write(key);
+			return undefined;
+		}
 	}
 	return change(key, (current) => {
 		const prev =

@@ -128,7 +128,9 @@ export function ReferenceEditor({
 					typed !== undefined &&
 					query === typed &&
 					highlighted.current === undefined &&
-					first !== undefined
+					first !== undefined &&
+					!pending &&
+					failed.length === 0
 				) {
 					event.preventDefault();
 					event.stopPropagation();
@@ -155,7 +157,9 @@ export function ReferenceEditor({
 				onItemHighlighted={(each) => {
 					highlighted.current = each;
 				}}
-				value={picked}
+				// Base UI lists every name while the search matches the pick, so a
+				// character typed over the cell would not filter.
+				value={typed === undefined ? picked : null}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={setQuery}
 				itemToStringLabel={(each) => each.label}
