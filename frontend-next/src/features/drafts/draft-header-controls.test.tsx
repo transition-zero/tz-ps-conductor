@@ -371,11 +371,12 @@ test("Undo takes back the last edit, then the one before", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	const undo = await screen.findByRole("button", { name: "Undo last edit" });
-	expect(undo).toBeDisabled();
+	await chip();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	edit("g1", "p_nom", 30);
 	edit("g2", "p_nom", 40);
 	await expectChip("V3 · Draft · 2 changes");
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
 
 	// Act
 	await userEvent.click(undo);
@@ -388,7 +389,7 @@ test("Undo takes back the last edit, then the one before", async () => {
 	});
 	await userEvent.click(undo);
 	await expectChip(/^V3$/);
-	expect(undo).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
@@ -433,7 +434,7 @@ test("Undo has nothing to take back once the draft is discarded", async () => {
 			screen.queryByRole("dialog", { name: "Discard the draft?" }),
 		).toBeNull(),
 	);
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
 function tellThisTab() {
@@ -462,7 +463,7 @@ test("Undo after another tab's write it has not heard of leaves that write store
 		entries: theirs,
 	});
 	await expectChip("V3 · Draft · 2 changes");
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
 async function undoWhileStored(name: string) {
@@ -584,7 +585,10 @@ test("another tab's change leaves nothing to undo", async () => {
 
 	// Assert
 	await expectChip("V3 · Draft · 2 changes");
-	expect(undo).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+	fireEvent.keyDown(document.body, { key: "z", metaKey: true });
+	await act(() => draftsSettled());
+	await expectChip("V3 · Draft · 2 changes");
 });
 
 test("Undo of removing the last change to a component, on a draft that holds series, brings it back and keeps the series", async () => {
@@ -656,7 +660,7 @@ test("an edit that empties the draft leaves nothing to undo", async () => {
 
 	// Assert
 	await expectChip(/^V3$/);
-	expect(screen.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
 test("the version chip's menu holds the draft and its Discard", async () => {

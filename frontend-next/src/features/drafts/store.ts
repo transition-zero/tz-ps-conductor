@@ -614,25 +614,63 @@ function withComponents(
 
 const keyOf = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
 
+const idOf = (entry: DraftEntry) =>
+	entry.op === "create" && entry.id !== undefined
+		? JSON.stringify([entry.type, entry.id])
+		: undefined;
+
+interface Entries {
+	byKey: Map<string, DraftEntry>;
+	byId: Map<string, DraftEntry>;
+}
+
+function indexed(entries: readonly DraftEntry[] = []): Entries {
+	const byId = new Map<string, DraftEntry>();
+	for (const entry of entries) {
+		const id = idOf(entry);
+		if (id !== undefined) byId.set(id, entry);
+	}
+	return {
+		byKey: new Map(entries.map((entry) => [keyOf(entry), entry])),
+		byId,
+	};
+}
+
+// The same create by `id` where both carry one, and otherwise the entry of the same key.
+function find(entries: Entries, entry: DraftEntry): DraftEntry | undefined {
+	const id = idOf(entry);
+	const same = id === undefined ? undefined : entries.byId.get(id);
+	if (same !== undefined) return same;
+	const named = entries.byKey.get(keyOf(entry));
+	return named !== undefined && (id === undefined || idOf(named) === undefined)
+		? named
+		: undefined;
+}
+
 // `to`'s changes from `from`, made over `current`: an entry `to` holds as `from` did
-// keeps `current`'s, and an entry only `current` holds stays.
+// keeps `current`'s, and an entry only `current` holds stays unless `to` took its name.
 function rebased(
 	from: Draft | undefined,
 	to: Draft | undefined,
 	current: Draft | undefined,
 ): Draft | undefined {
 	if (current?.entries === from?.entries) return to;
-	const before = new Map(from?.entries.map((entry) => [keyOf(entry), entry]));
-	const now = new Map(current?.entries.map((entry) => [keyOf(entry), entry]));
-	const written = new Set(to?.entries.map(keyOf));
+	const before = indexed(from?.entries);
+	const now = indexed(current?.entries);
+	const written = indexed(to?.entries);
 	const entries: DraftEntry[] = [];
 	for (const entry of to?.entries ?? []) {
-		const key = keyOf(entry);
-		const kept = before.get(key) === entry ? now.get(key) : entry;
+		const kept = find(before, entry) === entry ? find(now, entry) : entry;
 		if (kept !== undefined) entries.push(kept);
 	}
-	for (const [key, entry] of now) {
-		if (!before.has(key) && !written.has(key)) entries.push(entry);
+	const named = new Set(entries.map(keyOf));
+	for (const entry of current?.entries ?? []) {
+		if (
+			find(before, entry) === undefined &&
+			find(written, entry) === undefined &&
+			!named.has(keyOf(entry))
+		)
+			entries.push(entry);
 	}
 	const baseVersion =
 		to?.baseVersion !== from?.baseVersion
