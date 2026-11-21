@@ -304,6 +304,53 @@ test("a reference a rename takes to its saved value, which named another compone
 	});
 });
 
+test("a Revert of one name leaves a reference another rename kept for its own Revert", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			renamed("Z1", "Z5"),
+			{
+				op: "update",
+				type: "links",
+				name: "Z1-Z3",
+				patch: { bus0: "Z3", bus1: "Z5" },
+				before: { bus0: "Z9", bus1: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("Z1", "name")).toHaveTextContent("Z5"));
+	await rename("Z3", "Z9");
+	await storedBecomes({
+		entries: [
+			renamed("Z1", "Z5"),
+			{ name: "Z1-Z3", patch: { bus0: "Z9", bus1: "Z5" } },
+			renamed("Z3", "Z9"),
+		],
+	});
+	await userEvent.click(
+		within(cell("Z1", "name")).getByRole("button", { name: "Revert Name" }),
+	);
+	await storedBecomes({
+		entries: [
+			{ name: "Z1-Z3", patch: { bus0: "Z9" }, before: { bus0: "Z9" } },
+			renamed("Z3", "Z9"),
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		within(cell("Z3", "name")).getByRole("button", { name: "Revert Name" }),
+	);
+
+	// Assert
+	await storedBecomes({
+		entries: [{ name: "Z1-Z3", patch: { bus0: "Z3" }, before: { bus0: "Z9" } }],
+	});
+});
+
 test("a Shape's idx a rename takes to its saved value, under another type, stays for a Revert", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {

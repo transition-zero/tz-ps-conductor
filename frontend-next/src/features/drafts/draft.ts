@@ -230,7 +230,9 @@ function withoutNoOps(
 ): UpdateEntry[] {
 	const kept = Object.entries(patch).filter(
 		([field, value]) =>
-			!sameValue(value, entry.before[field]) || !namesAsSaved(field),
+			value === entry.patch[field] ||
+			!sameValue(value, entry.before[field]) ||
+			!namesAsSaved(field),
 	);
 	if (kept.length === 0) {
 		return [];
