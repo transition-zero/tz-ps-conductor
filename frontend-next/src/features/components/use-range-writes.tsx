@@ -72,12 +72,15 @@ export interface TypeNoun {
 	other: string;
 }
 
+// Any tick, shown or not, stops the range counting, so a filter that hides every tick
+// leaves no Delete.
 function rowsToDelete(
 	range: CellRange,
 	rows: readonly DraftRow[],
 	ticked: readonly string[],
+	shownTicked: readonly string[],
 ): DraftRow[] {
-	const chosen = new Set(ticked.length > 0 ? ticked : range.rowIds);
+	const chosen = new Set(ticked.length > 0 ? shownTicked : range.rowIds);
 	return rows.filter((row) => chosen.has(row.key) && row.status !== "deleted");
 }
 
@@ -102,6 +105,7 @@ export function useRangeWrites({
 	fields,
 	series,
 	ticked,
+	shownTicked,
 	noun,
 }: {
 	editing: EditScope | undefined;
@@ -109,6 +113,7 @@ export function useRangeWrites({
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
 	ticked: readonly string[];
+	shownTicked: readonly string[];
 	noun: TypeNoun;
 }): RangeWrites | undefined {
 	const { t } = useLingui();
@@ -296,7 +301,7 @@ export function useRangeWrites({
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;
-			const deleting = rowsToDelete(range, rows, ticked);
+			const deleting = rowsToDelete(range, rows, ticked, shownTicked);
 			const { one: item, other: items } = noun;
 			return [
 				[

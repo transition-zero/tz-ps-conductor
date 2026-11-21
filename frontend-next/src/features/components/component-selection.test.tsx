@@ -4,15 +4,21 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay } from "msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { ComponentGrid } from "@/features/components/component-grid";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import type { DraftRow } from "@/features/drafts/draft";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, GRID, NETWORK, PYPSA, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	renderWithQuery,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -135,6 +141,26 @@ test("Clear selection unticks every row and puts the bar away", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+	).not.toBeChecked();
+});
+
+test("Clear selection also unticks the rows a filter hides", async () => {
+	// Arrange
+	await open();
+	await tick("Z1 gas");
+	await tick("Z3 solar");
+	await filter("solar");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
+	await filter("");
+
+	// Assert
+	await waitFor(() => expect(cell("Z1 gas", "name")).toBeVisible());
+	expect(noBar()).toBeNull();
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
 	).not.toBeChecked();
@@ -420,6 +446,90 @@ describe("the menu's Delete", () => {
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 	});
 
+	test("is not offered while every ticked row is hidden, rather than counting the range", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await tick("Z1 gas");
+		await tick("Z3 solar");
+		await filter("wind");
+		await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+		await user.click(cell("Z2 wind", "p_nom"));
+
+		// Act
+		const menu = await rightClick("Z2 wind", "p_nom");
+
+		// Assert
+		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
+	});
+
+	describe("for a type it has no word for", () => {
+		const widget = (name: string) =>
+			({ component_type: "PowerWidget", name, p_nom: 1 }) as ComponentBody;
+
+		beforeEach(() => {
+			arrange({
+				types: [...PYPSA, type("widgets", "PowerWidget", GRID, 200, "always")],
+				fields: { widgets: FIELDS },
+				rows: { widgets: [widget("W1"), widget("W2")] },
+			});
+		});
+
+		async function openWidgets() {
+			const rendered = await renderWithRouter({
+				initialLocation: `${NETWORK}/components/widgets`,
+			});
+			await screen.findByTestId(
+				gridTestId.cell("W1", "name"),
+				{},
+				{ timeout: 5000 },
+			);
+			return rendered;
+		}
+
+		test("names one by its component type", async () => {
+			// Arrange
+			const user = userEvent.setup();
+			await openWidgets();
+			await user.click(cell("W1", "p_nom"));
+
+			// Act
+			const menu = await rightClick("W1", "p_nom");
+
+			// Assert
+			expect(
+				menu.getByRole("menuitem", { name: "Delete 1 power widget" }),
+			).toBeVisible();
+		});
+
+		test("still names one while the type list is read again", async () => {
+			// Arrange
+			const user = userEvent.setup();
+			const { queryClient } = await openWidgets();
+			server.use(
+				getListFrameworkComponentTypesMockHandler(async () => {
+					await delay("infinite");
+					return { items: [], total: 0, limit: 200, offset: 0 };
+				}),
+			);
+			await act(async () => {
+				void queryClient.resetQueries({
+					queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+				});
+			});
+			await user.click(cell("W1", "p_nom"));
+
+			// Act
+			const menu = await rightClick("W1", "p_nom");
+
+			// Assert
+			expect(
+				menu.getByRole("menuitem", { name: "Delete 1 power widget" }),
+			).toBeVisible();
+		});
+	});
+
 	test("is not offered on an earlier version", async () => {
 		// Arrange
 		await open(`${NETWORK}/versions/v3/components/generators`);
@@ -429,5 +539,68 @@ describe("the menu's Delete", () => {
 
 		// Assert
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
+	});
+});
+
+describe("the grid", () => {
+	const row = (name: string): DraftRow => ({
+		key: name,
+		body: generator(name, 1),
+		changed: [],
+	});
+
+	const ROWS = GENERATORS.map(({ name }) => row(name));
+
+	const EDITING: EditScope = {
+		key: "scope",
+		project: "gb",
+		name: "zonal",
+		tokens: new Map(),
+		fields: FIELDS,
+		edit: () => {},
+		revert: () => {},
+		editCells: () => undefined,
+		revertCells: () => {},
+	};
+
+	function grid(
+		quickFilter: string,
+		onShownTickedChange: (keys: string[]) => void,
+	) {
+		return (
+			<ComponentGrid
+				label="Generators"
+				fields={FIELDS}
+				visible={new Set(["carrier", "p_nom"])}
+				rows={ROWS}
+				series={{}}
+				outputs={{}}
+				quickFilter={quickFilter}
+				noRows={null}
+				onShownChange={() => {}}
+				editing={EDITING}
+				ticked={["Z3 solar"]}
+				onTickedChange={() => {}}
+				onShownTickedChange={onShownTickedChange}
+				noun={{ one: "generator", other: "generators" }}
+			/>
+		);
+	}
+
+	test("says nothing of the shown ticks when a filter leaves them as they were", async () => {
+		// Arrange
+		const shownTicked = vi.fn();
+		const { rerender } = renderWithQuery(grid("", shownTicked));
+		await waitFor(() =>
+			expect(shownTicked).toHaveBeenLastCalledWith(["Z3 solar"]),
+		);
+		const calls = shownTicked.mock.calls.length;
+
+		// Act
+		rerender(grid("so", shownTicked));
+		await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+
+		// Assert
+		expect(shownTicked).toHaveBeenCalledTimes(calls);
 	});
 });

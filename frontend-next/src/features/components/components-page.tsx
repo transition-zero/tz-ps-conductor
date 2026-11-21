@@ -55,7 +55,7 @@ import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, singular } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -398,10 +398,14 @@ export function ComponentsPageCard({
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);
-	const noun = useMemo(
-		() => ({ one: singular(componentType), other: lower }),
-		[componentType, lower],
-	);
+	// A row carries its component type while the type list is read again.
+	const noun = useMemo(() => {
+		const kind = componentType || (items[0]?.component_type ?? "");
+		return {
+			one: typeSingularLabel(type)?.toLowerCase() ?? (singular(kind) || lower),
+			other: lower,
+		};
+	}, [type, componentType, items, lower]);
 	const exportTicked = () => {
 		const handle = grid.current;
 		if (handle === null) return;

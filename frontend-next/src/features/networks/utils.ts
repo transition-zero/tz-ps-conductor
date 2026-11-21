@@ -62,6 +62,32 @@ export function typeLabel(token: string): string {
 	return known[token] ?? tokenLabel(token);
 }
 
+// One of a type, for a count of one; undefined for a type it does not know.
+export function typeSingularLabel(token: string): string | undefined {
+	const known: Record<string, string> = {
+		buses: t`Bus`,
+		lines: t`Line`,
+		links: t`Link`,
+		transformers: t`Transformer`,
+		generators: t`Generator`,
+		loads: t`Load`,
+		storage_units: t`Storage unit`,
+		stores: t`Store`,
+		nodes: t`Node`,
+		techs: t`Tech`,
+		tech_nodes: t`Tech node`,
+		shunt_impedances: t`Shunt impedance`,
+		line_types: t`Line type`,
+		processes: t`Process`,
+		transformer_types: t`Transformer type`,
+		carriers: t`Carrier`,
+		global_constraints: t`Global constraint`,
+		shapes: t`Shape`,
+		globals: t`Global`,
+	};
+	return known[token];
+}
+
 export function weightingLabel(name: string): string {
 	const known: Record<string, string> = {
 		objective: t({ message: "Objective", context: "snapshot weighting" }),

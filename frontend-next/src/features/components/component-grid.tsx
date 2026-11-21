@@ -4,7 +4,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useMemo } from "react";
+import { type ReactNode, type Ref, useMemo, useRef } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -106,6 +106,9 @@ const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
 const rowId = (row: DraftRow) => row.key;
+
+const sameKeys = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((key, at) => key === b[at]);
 
 type Words = {
 	yes: string;
@@ -256,7 +259,8 @@ export function ComponentGrid({
 		rows,
 		fields,
 		series,
-		ticked: shownTicked,
+		ticked,
+		shownTicked,
 		noun,
 	});
 	const onSelectionChange = useMemo(
@@ -266,11 +270,18 @@ export function ComponentGrid({
 				: (chosen: DraftRow[]) => onTickedChange(chosen.map(rowId)),
 		[editing, onTickedChange],
 	);
+	// The grid reports on every filter keystroke, mostly with the same ticks.
+	const lastShown = useRef<readonly string[]>(shownTicked);
 	const onShownSelectionChange = useMemo(
 		() =>
 			editing === undefined || onShownTickedChange === undefined
 				? undefined
-				: (shown: DraftRow[]) => onShownTickedChange(shown.map(rowId)),
+				: (shown: DraftRow[]) => {
+						const keys = shown.map(rowId);
+						if (sameKeys(keys, lastShown.current)) return;
+						lastShown.current = keys;
+						onShownTickedChange(keys);
+					},
 		[editing, onShownTickedChange],
 	);
 	const editable = editing !== undefined;
