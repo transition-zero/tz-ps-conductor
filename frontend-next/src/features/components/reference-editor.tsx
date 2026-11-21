@@ -4,9 +4,11 @@ import {
 	type DataGridEditorProps,
 	editorPortalClass,
 } from "@/components/data-grid";
-import { componentRowsQueryOptions } from "@/features/components/components-page";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { referenceTargets } from "@/features/components/utils";
+import {
+	componentRowsQueryOptions,
+	referenceTargets,
+} from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import {

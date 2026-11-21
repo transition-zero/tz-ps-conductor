@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { componentRowsQueryOptions } from "@/features/components/components-page";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import {
 	type AtVersion,
 	planRebase,

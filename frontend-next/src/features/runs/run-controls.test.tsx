@@ -472,3 +472,67 @@ test("with a draft, Save and solve keeps the slot while a run is in flight, and 
 		await screen.findByRole("dialog", { name: "Cancel solve" }),
 	).toBeVisible();
 });
+
+test("the ⋯ menu's Cancel solve cancels the run it was opened for, though another run takes the slot", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	runs = [{ ...run("queued"), id: "r2" }];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+});
+
+test("a draft of series alone takes the slot from Cancel solve, which moves to the ⋯ menu", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	).toBeVisible();
+});

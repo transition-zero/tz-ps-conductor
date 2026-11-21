@@ -12,6 +12,7 @@ import {
 	valueCount,
 	withoutSaved,
 } from "@/features/drafts/record";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
@@ -120,6 +121,13 @@ function run<T>(
 	return next;
 }
 
+// A draft gone, from this tab or another, takes the last save's refusals with it.
+function show(key: string, record: DraftRecord | undefined) {
+	loaded.set(key, { record });
+	const { refused, refuse } = useSaveVersion.getState();
+	if (record === undefined && (refused[key]?.length ?? 0) > 0) refuse(key, []);
+}
+
 function notify() {
 	for (const listener of listeners) {
 		listener();
@@ -184,7 +192,7 @@ function load(key: string): Promise<void> {
 		loading.delete(key);
 		if (!loaded.has(key)) {
 			setStamp(key, stampOf(record));
-			loaded.set(key, { record });
+			show(key, record);
 			notify();
 		}
 	});
@@ -234,7 +242,7 @@ function store(
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
 	if (!shownWhenStored) {
-		loaded.set(key, { record });
+		show(key, record);
 		notify();
 	}
 	warnIfLarge(record);
@@ -291,7 +299,7 @@ function store(
 			setStamp(key, written === undefined ? undefined : stamp);
 			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
-				loaded.set(key, { record: written });
+				show(key, written);
 				notify();
 			}
 			listen().postMessage(key);
@@ -301,7 +309,7 @@ function store(
 			unstored.add(key);
 			warnUnstored();
 			if (shownWhenStored && writes.get(key) === count) {
-				loaded.set(key, { record });
+				show(key, record);
 				notify();
 			}
 			return false;
@@ -362,7 +370,7 @@ function onMessage(event: MessageEvent) {
 			}
 			behind.delete(key);
 			setStamp(key, stampOf(value));
-			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
+			show(key, isDraftRecord(value) ? value : undefined);
 			notify();
 		});
 }
@@ -517,75 +525,6 @@ export async function moveDraft(
 		);
 	}
 	return "moved";
-}
-
-function restsOnParent(record: DraftRecord | undefined, parent: string) {
-	return (
-		componentPart(record)?.baseVersion === parent ||
-		seriesPart(record)?.baseVersion === parent
-	);
-}
-
-function followed(
-	record: DraftRecord | undefined,
-	parent: string,
-	to: string,
-): DraftRecord | undefined {
-	if (!restsOnParent(record, parent)) {
-		return record;
-	}
-	const component = componentPart(record);
-	const series = seriesPart(record);
-	const follow = (base: string) => (base === parent ? to : base);
-	return recordOf(
-		component && { ...component, baseVersion: follow(component.baseVersion) },
-		series && { ...series, baseVersion: follow(series.baseVersion) },
-	);
-}
-
-async function holdsStored(key: string): Promise<boolean> {
-	const resting = stamps.get(key);
-	if (resting === undefined) {
-		return false;
-	}
-	const found = await run<IDBValidKey | undefined>(
-		DRAFT_STORE,
-		"readonly",
-		(store) => store.index(STAMPS).getKey(resting),
-	).catch(() => undefined);
-	return found === key;
-}
-
-// Moves each part of the draft that rests on the version's parent onto the version,
-// for a write that cannot clash with the draft's entries. `replaced` is the version
-// the write's If-Match named; it stands in for the parent on storage that keeps no
-// history, whose versions have none. Awaits the write, so the move is stored before
-// the caller refetches the network or reports the save.
-export async function followVersion(
-	project: string,
-	network: string,
-	replaced: string | null | undefined,
-	version: { version_id: string; parent_version_id?: string | null },
-): Promise<void> {
-	const key = draftKey(project, network);
-	await load(key);
-	const to = version.version_id;
-	const parent = version.parent_version_id ?? replaced;
-	if (parent == null) {
-		return;
-	}
-	const record = loaded.get(key)?.record;
-	// Unless the stored record is the one this tab holds, the write still runs: it
-	// reads the stored record, which may hold another tab's draft whose message has
-	// not arrived.
-	if (
-		record !== undefined &&
-		!restsOnParent(record, parent) &&
-		(await holdsStored(key))
-	) {
-		return;
-	}
-	await change(key, (current) => followed(current, parent, to), true);
 }
 
 // Resolves once every write begun so far has been stored or refused.
