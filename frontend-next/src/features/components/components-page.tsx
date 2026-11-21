@@ -99,7 +99,7 @@ const NO_REFUSALS: readonly BatchRefusal[] = [];
 // until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry: { type, name }, field, sent }: BatchRefusal,
+	{ entry: { type, name }, field, sent, sentValue }: BatchRefusal,
 ): boolean {
 	if (!sent) return true;
 	const entry = record?.entries.find(
@@ -113,7 +113,8 @@ function holdsRefused(
 		entry.op !== "update" ||
 		field === undefined ||
 		field === "name" ||
-		field in entry.patch
+		(field in entry.patch &&
+			(sentValue === undefined || sameValue(entry.patch[field], sentValue)))
 	);
 }
 
@@ -387,7 +388,6 @@ export function ComponentsPageCard({
 	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
-	// Go to cell clears the filter and shows the column that would hide its cell.
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {
 		if (

@@ -425,10 +425,10 @@ export function withoutSaved(
 	const entries = current.entries.filter(
 		(entry) => !sentEntries.has(JSON.stringify(entry)),
 	);
-	const sentUpdates: Draft = {
+	const sentEdits: Draft = {
 		baseVersion: current.baseVersion,
 		entries: current.entries.filter(
-			(entry) => entry.op === "update" && !entries.includes(entry),
+			(entry) => entry.op !== "create" && !entries.includes(entry),
 		),
 	};
 	const series = seriesPart(current);
@@ -466,7 +466,7 @@ export function withoutSaved(
 						? {}
 						: { baseNames: series.baseNames }),
 				},
-				sentUpdates,
+				sentEdits,
 			),
 	);
 }

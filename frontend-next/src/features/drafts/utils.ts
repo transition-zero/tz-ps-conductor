@@ -65,6 +65,8 @@ export interface BatchRefusal {
 	// Whether the batch sent the cell. The server can refuse one it did not, such as a
 	// reference to a missing component.
 	sent: boolean;
+	// The value the batch sent for an updated field, which the refusal was for.
+	sentValue?: unknown;
 }
 
 function sentCell(
@@ -140,10 +142,16 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
+		const sent = findEntry(draft, found.entry);
 		mapped.refusals.push({
 			...found,
 			message,
 			sent: sentCell(draft, found.entry, found.field),
+			...(sent?.op === "update" &&
+			found.field !== undefined &&
+			found.field in sent.patch
+				? { sentValue: sent.patch[found.field] }
+				: {}),
 		});
 	}
 	return mapped;

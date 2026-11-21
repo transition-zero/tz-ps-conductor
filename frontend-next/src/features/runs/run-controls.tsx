@@ -97,7 +97,7 @@ export function RunControls({
 									<SaveIcon />
 									{t`Save version…`}
 									<DropdownMenuShortcut>
-										{ON_MAC ? "⌘S" : "Ctrl+S"}
+										{ON_MAC ? t`⌘S` : t`Ctrl+S`}
 									</DropdownMenuShortcut>
 								</DropdownMenuItem>
 								<DropdownMenuItem onClick={() => openSave(true)}>

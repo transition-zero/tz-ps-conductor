@@ -29,7 +29,11 @@ import {
 	writeDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -705,6 +709,78 @@ test("a save the server finds unchanged says so and still solves the base versio
 	expect(await stored()).toBeUndefined();
 });
 
+test("a solve that fails after a save the server found unchanged is tried again on the base version", async () => {
+	// Arrange
+	saves("v7");
+	const sent: (string | null)[] = [];
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			sent.push(request.headers.get("If-Match"));
+			if (sent.length === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v7" },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toEqual(['"v7"', '"v7"']);
+	expect(batches).toHaveLength(1);
+});
+
+test("a save that landed while the browser refused to clear the draft says the old draft was kept, not that the draft is unstored", async () => {
+	// Arrange
+	saves("v8", () => {
+		abortIndexedDbCommits();
+	});
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v4")).toBeVisible();
+	expect(
+		await screen.findByText(
+			"The version saved, but this browser kept the old draft. Discard it if it comes back.",
+		),
+	).toBeVisible();
+	expect(
+		screen.queryByText("This browser would not store your draft."),
+	).toBeNull();
+});
+
 test("a method the saved version cannot run is not solved", async () => {
 	// Arrange
 	saves();
@@ -919,6 +995,45 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 			).queryByTitle("p_nom must be at most 1000 (got 1200)."),
 		).toBeNull(),
 	);
+});
+
+test("a refusal of a value Undo replaced with an earlier edit of the same cell marks nothing", async () => {
+	// Arrange
+	refuses([
+		{
+			location: "operations[1].p_nom",
+			message: "p_nom must be at most 1000 (got 1200).",
+		},
+	]);
+	await open();
+	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom"));
+	const type = async (value: string) => {
+		await userEvent.dblClick(cell());
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z2 wind",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, `${value}{Enter}`);
+		await stored();
+	};
+	await type("800");
+	await type("1200");
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(
+		within(cell()).getByTitle("p_nom must be at most 1000 (got 1200)."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() => expect(within(cell()).getByText("800")).toBeVisible());
+	expect(
+		within(cell()).queryByTitle("p_nom must be at most 1000 (got 1200)."),
+	).toBeNull();
 });
 
 test("an empty failure says the save could not be made", async () => {
@@ -1486,6 +1601,47 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	);
 	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 	expect(batches).toHaveLength(1);
+});
+
+test("a retry with another solve option, refused as stale after a solve whose answer was lost, does not claim the run the first option started", async () => {
+	// Arrange
+	saves();
+	let landed: Run | undefined;
+	server.use(
+		http.post(RUNS, () => {
+			if (landed === undefined) {
+				landed = getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v8" },
+				}) as Run;
+				return HttpResponse.error();
+			}
+			current = "v9";
+			return stale();
+		}),
+		getListRunsMockHandler(() => {
+			const items = landed === undefined ? [] : [landed];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+	await userEvent.click(dialog.getByRole("combobox", { name: "Solver" }));
+	await userEvent.click(await screen.findByRole("option", { name: "Gurobi" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
 test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {

@@ -477,6 +477,7 @@ function OptionsForm({
 						top={top}
 						onValueChange={(next) => {
 							post.key = crypto.randomUUID();
+							post.unconfirmed = false;
 							setRefusals(({ [option.name]: _, ...others }) => others);
 							field.handleChange(next);
 						}}
@@ -545,6 +546,7 @@ function OptionsForm({
 								}
 								onChange={(next) => {
 									post.key = crypto.randomUUID();
+									post.unconfirmed = false;
 									setRefused(undefined);
 									setRefusals({});
 									form.reset(
