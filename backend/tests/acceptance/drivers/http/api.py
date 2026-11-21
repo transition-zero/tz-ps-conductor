@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from tests.acceptance.support.server import build_server_client
 from tests.support.waits import wait_until
 
 if TYPE_CHECKING:
@@ -11,10 +12,6 @@ if TYPE_CHECKING:
 
 _IMPORT_ENDED = {"succeeded", "failed"}
 _PAGE_LIMIT = 200
-# httpx's default of 5 s is too short with the acceptance and contract suites running side
-# by side: a first write into the unassigned project, which creates the project first,
-# then takes up to 6 s.
-_REQUEST_TIMEOUT_SECONDS = 30.0
 
 
 class HttpDriver:
@@ -26,9 +23,8 @@ class HttpDriver:
         self._import_formats: list[dict[str, Any]] = []
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.request(
-            method, f"{self._api}{path}", timeout=_REQUEST_TIMEOUT_SECONDS, **arguments
-        )
+        with build_server_client(self._api) as client:
+            return client.request(method, path, **arguments)
 
     def _get_url_token(self, component_type: str) -> str:
         if self._framework not in self._url_tokens:
