@@ -300,8 +300,8 @@ msgid "{dropped, plural, one {# more warning was not kept; the server log holds 
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
 #: src/features/components/use-range-writes.tsx
-msgid "{dropped, plural, one {# pasted cell past the last row left out.} other {# pasted cells past the last row left out.}}"
-msgstr "{dropped, plural, one {# pasted cell past the last row left out.} other {# pasted cells past the last row left out.}}"
+msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
+msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 
 #: src/features/components/type-list.tsx
 msgid "{edited} edited in your draft"
@@ -436,6 +436,10 @@ msgstr "{name} is a series"
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/components/utils.ts
+msgid "{name} is not a checkbox"
+msgstr "{name} is not a checkbox"
 
 #: src/features/components/utils.ts
 msgid "{name} is required"

@@ -37,9 +37,12 @@ export function fromTsv(text: string): string[][] {
 	const rows: string[][] = [];
 	let row: string[] = [];
 	let cell = "";
+	// A quoted cell may be empty, and still a cell.
+	let started = false;
 	let index = 0;
 	while (index < text.length) {
-		if (cell === "" && text[index] === '"') {
+		if (!started && text[index] === '"') {
+			started = true;
 			index++;
 			while (index < text.length) {
 				if (text[index] === '"') {
@@ -56,18 +59,21 @@ export function fromTsv(text: string): string[][] {
 		if (char === "\t") {
 			row.push(cell);
 			cell = "";
+			started = false;
 		} else if (char === "\n" || char === "\r") {
 			row.push(cell);
 			rows.push(row);
 			row = [];
 			cell = "";
+			started = false;
 			if (char === "\r" && text[index + 1] === "\n") index++;
 		} else {
 			cell += char;
+			started = true;
 		}
 		index++;
 	}
-	if (cell !== "" || row.length > 0) {
+	if (started || row.length > 0) {
 		row.push(cell);
 		rows.push(row);
 	}

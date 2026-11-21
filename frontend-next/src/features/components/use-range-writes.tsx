@@ -1,7 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type {
 	CellRange,
 	DataGridMenuItem,
@@ -82,6 +88,18 @@ export function useRangeWrites({
 }): RangeWrites | undefined {
 	const { t } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
+	// A menu Paste writes once the clipboard is read, through the scope still shown
+	// then, if it is the one it started in, and onto the rows and fields shown then.
+	const shown = useRef({ editing, rows, fields, series });
+	useLayoutEffect(() => {
+		shown.current = { editing, rows, fields, series };
+	});
+	useLayoutEffect(
+		() => () => {
+			shown.current = { ...shown.current, editing: undefined };
+		},
+		[],
+	);
 	// Each toast whose Undo still works, to its watch's unsubscribe. A closed toast
 	// stays mounted through its exit, so its Undo checks it is still here.
 	const undos = useRef(new Map<string, () => void>());
@@ -120,12 +138,23 @@ export function useRangeWrites({
 	const write = (
 		cells: readonly GridCell[],
 		fromSource: readonly SkippedCells[] = [],
+		checkboxesOnly = false,
 	) => {
-		const planned = planCells(cells, rows, fields, series);
+		const now = shown.current;
+		const planned = planCells(
+			cells,
+			now.rows,
+			now.fields,
+			now.series,
+			checkboxesOnly,
+		);
 		return commit(planned.writes, [...fromSource, ...planned.skipped]);
 	};
 	const warn = (skipped: readonly SkippedCells[], note?: string) => {
-		if (skipped.length === 0) return;
+		if (skipped.length === 0) {
+			if (note !== undefined) toast.add({ title: note, type: "warning" });
+			return;
+		}
 		toast.add({
 			title: notWritten(skipped),
 			description: (
@@ -184,7 +213,8 @@ export function useRangeWrites({
 			(each) => isTrueFalse(each) && range.colIds.includes(each.name),
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
-		warn(write(tickedCells(range, rows, fields, series, mode)).skipped);
+		const cells = tickedCells(range, rows, fields, series, mode);
+		warn(write(cells, [], true).skipped);
 	};
 
 	return {
@@ -204,6 +234,7 @@ export function useRangeWrites({
 			);
 		},
 		paste: (cells, dropped) => {
+			if (shown.current.editing !== editing) return;
 			const written = write(cells);
 			const { count } = written;
 			announce(
@@ -214,8 +245,8 @@ export function useRangeWrites({
 				written,
 				dropped > 0
 					? plural(dropped, {
-							one: "# pasted cell past the last row left out.",
-							other: "# pasted cells past the last row left out.",
+							one: "# pasted cell past the grid's edge left out.",
+							other: "# pasted cells past the grid's edge left out.",
 						})
 					: undefined,
 			);
@@ -240,11 +271,9 @@ export function useRangeWrites({
 						disabled: !ticks,
 						onSelect: () => tick(range, true),
 					},
-					{
-						label: t`Untick`,
-						disabled: !ticks,
-						onSelect: () => tick(range, false),
-					},
+					...(ticks
+						? [{ label: t`Untick`, onSelect: () => tick(range, false) }]
+						: []),
 				],
 				reverted.length === 0
 					? []
@@ -254,9 +283,7 @@ export function useRangeWrites({
 									one: "Revert # cell",
 									other: "Revert # cells",
 								}),
-								onSelect: () => {
-									commit(reverted);
-								},
+								onSelect: () => editing.revertCells(reverted),
 							},
 						],
 			];

@@ -22,6 +22,7 @@ import { useGroupLabels } from "@/features/components/use-group-labels";
 import { useRangeWrites } from "@/features/components/use-range-writes";
 import {
 	isSet,
+	isTrueFalse,
 	type OutputValues,
 	referenceTargets,
 	stepsOf,
@@ -269,7 +270,7 @@ export function ComponentGrid({
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
-			const isBool = field.value_type === "bool" && field.references === null;
+			const isBool = isTrueFalse(field);
 			const picks =
 				tokens !== undefined &&
 				referenceTargets(field.references, tokens).length > 0;
@@ -364,6 +365,17 @@ export function ComponentGrid({
 					!isBool && {
 						editable: canEdit,
 						editor: picks ? ReferenceEditor : ValueEditor,
+					}),
+				...(editing !== undefined &&
+					isBool && {
+						onSpace: (row: DraftRow) => {
+							if (!canEdit(row)) return false;
+							const value = isSet(row.body, field.name)
+								? row.body[field.name]
+								: field.default;
+							editing.edit(row, field.name, value !== true);
+							return true;
+						},
 					}),
 			};
 		};

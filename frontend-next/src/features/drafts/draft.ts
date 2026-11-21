@@ -240,6 +240,39 @@ export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	);
 }
 
+// As `revertField` for each field in turn, in one pass over the draft's entries.
+export function revertFields(
+	draft: Draft,
+	type: string,
+	reverts: readonly { name: string; field: string }[],
+): Draft {
+	const byName = new Map<string, Set<string>>();
+	for (const { name, field } of reverts) {
+		byName.set(name, (byName.get(name) ?? new Set()).add(field));
+	}
+	const entries: DraftEntry[] = [];
+	for (const entry of draft.entries) {
+		const fields = entry.type === type ? byName.get(entry.name) : undefined;
+		if (entry.op !== "update" || fields === undefined) {
+			entries.push(entry);
+			continue;
+		}
+		const recorded = new Map(
+			[...fields]
+				.filter((field) => field in entry.patch)
+				.map((field) => [field, entry.before[field]]),
+		);
+		const next = withFields(
+			entry,
+			{ type, name: entry.name },
+			recorded,
+			undefined,
+		);
+		if (next !== undefined) entries.push(next);
+	}
+	return { ...draft, entries };
+}
+
 // The component's own delete, or the cascade that takes it.
 export function deletedBy(
 	draft: Draft,

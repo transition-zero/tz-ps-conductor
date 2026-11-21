@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import type { PasteTarget } from "@/components/data-grid/paste";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 import {
@@ -52,7 +52,16 @@ export function RangeMenu({
 	groups: ((range: CellRange) => DataGridMenuItem[][]) | undefined;
 }) {
 	const { t } = useLingui();
+	// Held from the menu's opening until it has closed, so its items keep their state
+	// through its exit, and the page's groups are built only while it is open.
 	const [held, setHeld] = useState<Held>();
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 	const paste = async (target: PasteTarget) => {
 		let text: string;
 		try {
@@ -64,7 +73,7 @@ export function RangeMenu({
 			});
 			return;
 		}
-		onPaste?.(text, target);
+		if (mounted.current) onPaste?.(text, target);
 	};
 	const pageGroups =
 		held === undefined || groups === undefined
@@ -78,6 +87,9 @@ export function RangeMenu({
 				setHeld(
 					range === undefined ? undefined : { range, target: pasteTarget() },
 				);
+			}}
+			onOpenChangeComplete={(open) => {
+				if (!open) setHeld(undefined);
 			}}
 		>
 			<ContextMenuTrigger render={area} />

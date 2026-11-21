@@ -1096,3 +1096,29 @@ describe("a sheet", () => {
 		expect(within(header).getByRole("img", { name: "Locked" })).toBeVisible();
 	});
 });
+
+test("a paste on a column that takes no range counts every pasted cell as left out", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				...COLUMNS,
+				{ colId: "open", headerName: "Open", cellRenderer: () => "Open" },
+			]}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	await user.click(await screen.findByTestId(gridTestId.cell("p1", "open")));
+
+	// Act
+	await user.paste("1\t2");
+
+	// Assert
+	expect(onPaste).toHaveBeenCalledExactlyOnceWith([], 2);
+});

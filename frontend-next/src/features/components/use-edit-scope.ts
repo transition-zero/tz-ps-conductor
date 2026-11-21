@@ -24,6 +24,9 @@ export interface EditScope {
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => WriteUndo | undefined;
+	// Each cell back to the value the draft recorded before its edit, as one draft
+	// change.
+	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
 }
 
 export const EditScopeContext = createContext<EditScope | undefined>(undefined);

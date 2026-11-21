@@ -45,6 +45,7 @@ import {
 	editFields,
 	overlayRows,
 	revertField,
+	revertFields,
 } from "@/features/drafts/draft";
 import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -351,6 +352,16 @@ export function ComponentsPageCard({
 				write((current) =>
 					revertField(current, { type, name: row.key }, field),
 				);
+			},
+			revertCells: (cells) => {
+				const reverts = cells.map(({ row, field }) => ({
+					name: row.key,
+					field,
+				}));
+				useSaveVersion
+					.getState()
+					.clearRefusals(draftKey(project, name), type, reverts);
+				write((current) => revertFields(current, type, reverts));
 			},
 			editCells: (writes) => {
 				useSaveVersion.getState().clearRefusals(

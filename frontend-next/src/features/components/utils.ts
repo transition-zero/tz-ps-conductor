@@ -531,6 +531,7 @@ export function planCells(
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
+	checkboxesOnly = false,
 ): { writes: CellWrite[]; skipped: SkippedCells[] } {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
@@ -554,6 +555,8 @@ export function planCells(
 			} else {
 				listed.cells++;
 			}
+		} else if (checkboxesOnly && !isTrueFalse(field)) {
+			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
 			skip(apart);
 		} else if (
@@ -618,8 +621,8 @@ export function filledCells(
 export const isTrueFalse = (field: FieldDescription) =>
 	field.value_type === "bool" && field.references === null;
 
-// The range's true/false cells, all ticked or all unticked; "toggle" ticks them unless
-// every one it can change is ticked already.
+// Every cell of the range, to plan with `checkboxesOnly`: all ticked or all unticked.
+// "toggle" ticks them unless every true/false cell it can change is ticked already.
 export function tickedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
@@ -648,25 +651,21 @@ export function tickedCells(
 							: field.default) === true,
 				);
 	return rowIds.flatMap((rowId) =>
-		columns.map((each) => ({
-			rowId,
-			colId: each.name,
-			value: ticked,
-		})),
+		colIds.map((colId) => ({ rowId, colId, value: ticked })),
 	);
 }
 
-// Each cell of the range the draft changes, back to its saved value.
+// Each cell of the range the draft changes.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
-): CellWrite[] {
+): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
 		const row = rowsByKey.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
 			.filter((field) => colIds.includes(field))
-			.map((field) => ({ row, field, value: row.saved?.[field] ?? null }));
+			.map((field) => ({ row, field }));
 	});
 }

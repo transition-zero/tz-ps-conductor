@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -24,16 +24,22 @@ export function SetCellsDialog({
 	onClose: () => void;
 	onSet: (text: string) => void;
 }) {
+	// The count it opened with, kept while it closes.
+	const [shown, setShown] = useState(cells);
+	if (cells !== undefined && cells !== shown) setShown(cells);
 	return (
 		<Dialog
 			open={cells !== undefined}
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
+			onOpenChangeComplete={(open) => {
+				if (!open) setShown(undefined);
+			}}
 		>
 			<DialogContent>
 				<SetCellsForm
-					cells={cells ?? 0}
+					cells={shown ?? 0}
 					onSet={(text) => {
 						onSet(text);
 						onClose();

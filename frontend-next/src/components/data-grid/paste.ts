@@ -17,15 +17,6 @@ export interface PasteTarget {
 	range: CellRange | undefined;
 }
 
-export function cellsOf(
-	{ rowIds, colIds }: CellRange,
-	text: (colId: string) => string,
-): PastedCell[] {
-	return rowIds.flatMap((rowId) =>
-		colIds.map((colId) => ({ rowId, colId, text: text(colId) })),
-	);
-}
-
 // A block smaller than the range repeats across it, cut at the range's edge; a larger
 // one runs on past it. Cells past the grid's edge, which never add a row, are counted
 // in `dropped`.

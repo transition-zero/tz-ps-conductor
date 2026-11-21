@@ -1059,7 +1059,7 @@ test("a paste writes down from the focused cell, and one past the last row adds 
 	expect(draft?.entries).toHaveLength(2);
 	expect(await screen.findByText("Pasted into 2 cells")).toBeVisible();
 	expect(
-		screen.getByText("1 pasted cell past the last row left out."),
+		screen.getByText("1 pasted cell past the grid's edge left out."),
 	).toBeVisible();
 	expect(screen.getAllByRole("row")).toHaveLength(2 + GENERATORS.length);
 });
@@ -1237,7 +1237,7 @@ test("Space on a true/false range ticks every cell, and Untick clears them", asy
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 });
 
-test("Tick waits for a true/false column in the range", async () => {
+test("Tick waits for a true/false column in the range, and Untick is not offered", async () => {
 	// Arrange
 	await open();
 
@@ -1249,6 +1249,7 @@ test("Tick waits for a true/false column in the range", async () => {
 		"aria-disabled",
 		"true",
 	);
+	expect(menu.queryByRole("menuitem", { name: "Untick" })).toBeNull();
 	expect(menu.queryByRole("menuitem", { name: /^Revert/ })).toBeNull();
 });
 
@@ -1335,4 +1336,272 @@ test("a later edit closes the paste's toast", async () => {
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { p_nom: 5, carrier: "coal" }, { p_nom: 1600 })],
 	});
+});
+
+test("Revert on a range takes its edits out of the draft after the network saved another value, and one Undo puts them back", async () => {
+	// Arrange
+	withRows([{ ...Z1_GAS, p_nom: 1700 }, Z2_WIND, Z3_SOLAR]);
+	const edits = update(
+		"Z1 gas",
+		{ p_nom: 5, carrier: "coal" },
+		{ p_nom: 1600, carrier: null },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [edits],
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { carrier: "coal" }, { carrier: null }),
+	]);
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([edits]);
+});
+
+test("a menu Paste whose read ends after the page moved to an earlier version writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	let read: (text: string) => void = () => {};
+	vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				read = resolve;
+			}),
+	);
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
+	);
+
+	// Act
+	await act(async () => read("8"));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/^Pasted/)).not.toBeInTheDocument();
+});
+
+test("Space on a true/false cell flips it once, whether the cell or its switch has focus", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+	]);
+
+	// Arrange
+	const toggle = within(cell("Z2 wind", "p_nom_extendable")).getByRole(
+		"switch",
+	);
+	act(() => toggle.focus());
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		update("Z2 wind", { p_nom_extendable: false }, { p_nom_extendable: true }),
+	]);
+});
+
+test("Tick on a range of true/false and other cells ticks the true/false ones and lists the others", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Tick/ }));
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+	]);
+	const shown = await screen.findByRole("dialog", {
+		name: "2 cells not written",
+	});
+	const listed = within(
+		within(shown).getByRole("list", { name: "Not written" }),
+	).getAllByRole("listitem");
+	expect(listed.map((each) => each.textContent)).toEqual([
+		"Z1 gasp_nom is not a checkbox",
+		"Z2 windp_nom is not a checkbox",
+	]);
+});
+
+test("Space on a mixed range takes its direction from the true/false cells alone", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z2 wind", { p_nom_extendable: false }, { p_nom_extendable: true }),
+	]);
+	expect(
+		await screen.findByText("p_nom is not a checkbox"),
+	).toBeInTheDocument();
+});
+
+test("a paste wider than the columns left writes what fits and says how many it left out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_max_pu"));
+
+	// Act
+	await user.paste("0.5\t7");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_max_pu: 0.5 }, { p_max_pu: null }),
+	]);
+	const shown = await screen.findByRole("dialog", {
+		name: "Pasted into 1 cell",
+	});
+	expect(
+		within(shown).getByText("1 pasted cell past the grid's edge left out."),
+	).toBeVisible();
+});
+
+test("a paste past the last row that changes nothing still says how many it left out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z3 solar", "p_nom"));
+
+	// Act
+	await user.paste("300\n1\n2\n3\n4");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", {
+			name: "4 pasted cells past the grid's edge left out.",
+		}),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a shorter block pasted on a range repeats down it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.paste("1\n2");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom: 1 }, { p_nom: 1600 }),
+		update("Z2 wind", { p_nom: 2 }, { p_nom: 900 }),
+		update("Z3 solar", { p_nom: 1 }, { p_nom: 300 }),
+	]);
+});
+
+test("a block taller than the range runs on past it, and adds no rows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.paste("1\n2\n3\n4");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { p_nom: 1 }, { p_nom: 1600 }),
+		update("Z2 wind", { p_nom: 2 }, { p_nom: 900 }),
+		update("Z3 solar", { p_nom: 3 }, { p_nom: 300 }),
+	]);
+	expect(
+		await screen.findByText("1 pasted cell past the grid's edge left out."),
+	).toBeVisible();
+	expect(screen.getAllByRole("row")).toHaveLength(2 + GENERATORS.length);
+});
+
+test("a pasted quoted cell keeps its tab, across CRLF line ends", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.paste('"gas\tCCGT"\r\ncoal\r\n');
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { carrier: "gas\tCCGT" }, { carrier: null }),
+		update("Z2 wind", { carrier: "coal" }, { carrier: "wind" }),
+	]);
+});
+
+test("Set selected cells… keeps its count while it closes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	// jsdom runs no animation, so a closing dialog would leave at once; this holds it
+	// in its exit transition, as a browser does.
+	Object.defineProperty(dialog, "getAnimations", {
+		value: () => [{ finished: new Promise(() => {}) }],
+	});
+	await user.type(within(dialog).getByRole("textbox", { name: "Value" }), "12");
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	await waitFor(() => expect(dialog).toHaveAttribute("data-ending-style"));
+	expect(
+		within(dialog).getByText("One value for the 3 selected cells."),
+	).toBeInTheDocument();
 });
