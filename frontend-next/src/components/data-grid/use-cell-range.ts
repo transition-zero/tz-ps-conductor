@@ -599,6 +599,20 @@ export function useCellRange<TRow>({
 						.every((colId, index) => ids[left + index] === colId)
 				);
 			},
+			// The rectangle from the first of these cells to the last, in the order shown.
+			select(cells: readonly { rowId: string; colId: string }[]) {
+				const grid = api();
+				const first = cells[0];
+				const last = cells.at(-1);
+				const top = first && grid?.getRowNode(first.rowId)?.rowIndex;
+				const bottom = last && grid?.getRowNode(last.rowId)?.rowIndex;
+				if (!grid || !first || !last || top == null || bottom == null) return;
+				store.clear();
+				store.startAt({ rowIndex: top, colId: first.colId });
+				store.extendTo({ rowIndex: bottom, colId: last.colId });
+				grid.setFocusedCell(bottom, last.colId);
+				repaint();
+			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {
 				const grid = api();

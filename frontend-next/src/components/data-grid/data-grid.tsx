@@ -227,6 +227,7 @@ export function DataGrid<TRow>({
 				return;
 			}
 			onPaste(cells, dropped);
+			range.select(cells);
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),
