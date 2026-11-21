@@ -32,6 +32,7 @@ import {
 	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
+import type { SeriesDraft } from "@/features/drafts/series-draft";
 import { clearSaved, draftKey, readDraftRecord } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import {
@@ -45,10 +46,14 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
-import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
+import {
+	isStale,
+	typeLabel,
+	typeSingularLabel,
+} from "@/features/networks/utils";
 import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -66,9 +71,23 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
+// `draft` and `series` are the parts the refused save was given, compared by identity
+// to tell whether either has changed since.
 type Outcome =
-	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string }
+	| {
+			kind: "refused";
+			draft: Draft | undefined;
+			series: SeriesDraft | undefined;
+			refusals: BatchRefusal[];
+			form?: string;
+	  }
 	| { kind: "failed"; messages: string[] };
+
+// A batch holds at least one operation, so a draft of series alone is written by the
+// series route, with the batch's title and description.
+type Write =
+	| { route: "batch"; batch: ComponentBatch; series: SeriesPatch | undefined }
+	| { route: "series"; batch: ComponentBatch; series: SeriesPatch };
 
 const SHOWN_WARNINGS = 5;
 
@@ -199,6 +218,7 @@ function SaveVersionDialogBody({
 		sources: readonly EntryKey[],
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
+		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
@@ -244,7 +264,7 @@ function SaveVersionDialogBody({
 		}
 		setOutcome({
 			kind: "refused",
-			draft: sent,
+			...parts,
 			refusals: mapped.refusals,
 			form: mapped.form,
 		});
@@ -280,6 +300,17 @@ function SaveVersionDialogBody({
 					draft,
 				);
 			} catch (error) {
+				// A read at a base version that is gone fails as not found.
+				if (isApiNotFound(error)) {
+					const latest = await queryClient
+						.fetchQuery({
+							...getGetNetworkQueryOptions(project, name),
+							staleTime: 0,
+						})
+						.catch(() => undefined);
+					if (latest !== undefined && latest.version_id !== record.baseVersion)
+						return stale();
+				}
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
 				]);
@@ -300,10 +331,14 @@ function SaveVersionDialogBody({
 			return undefined;
 		};
 		try {
-			if (batch.operations.length === 0 && patch === undefined) {
-				return await nothingChanged();
-			}
-			const written = await send(batch, patch, record.baseVersion);
+			const write: Write | undefined =
+				batch.operations.length > 0
+					? { route: "batch", batch, series: patch }
+					: patch === undefined
+						? undefined
+						: { route: "series", batch, series: patch };
+			if (write === undefined) return await nothingChanged();
+			const written = await send(write, record.baseVersion);
 			// The current version back means the save changed nothing.
 			if (!written.created || written.version_id === record.baseVersion) {
 				return await nothingChanged();
@@ -359,7 +394,8 @@ function SaveVersionDialogBody({
 			});
 			return written.version_id;
 		} catch (error) {
-			await refuse(error, sources, sent, sentSeries);
+			if (isStale(error)) return stale();
+			await refuse(error, sources, sent, sentSeries, { draft, series });
 			return undefined;
 		} finally {
 			sending.current = false;
@@ -367,11 +403,8 @@ function SaveVersionDialogBody({
 		}
 	};
 
-	// A batch holds at least one operation, so a draft of series alone is written by
-	// the series route.
 	const send = async (
-		batch: ComponentBatch,
-		patch: SeriesPatch | undefined,
+		write: Write,
 		base: string,
 	): Promise<{
 		version_id: string;
@@ -379,23 +412,24 @@ function SaveVersionDialogBody({
 		warnings: readonly WriteWarning[];
 	}> => {
 		const headers = { "If-Match": `"${base}"` };
-		if (batch.operations.length === 0) {
+		const { batch, series } = write;
+		if (write.route === "series") {
 			const written = await updateNetworkSeries(
 				project,
 				name,
-				patch ?? {},
+				write.series,
 				{ title: batch.title, description: batch.description },
 				{ headers },
 			);
 			return { ...written, warnings: [] };
 		}
 		const written =
-			patch === undefined
+			series === undefined
 				? await editComponentsWithJson(project, name, batch, { headers })
 				: await editComponentsWithFormData(
 						project,
 						name,
-						{ batch, series: patch },
+						{ batch, series },
 						{ headers },
 					);
 		return { ...written, created: true };
@@ -416,7 +450,9 @@ function SaveVersionDialogBody({
 	};
 
 	const unchangedSinceRefusal =
-		outcome?.kind === "refused" && outcome.draft === draft;
+		outcome?.kind === "refused" &&
+		outcome.draft === draft &&
+		outcome.series === series;
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =

@@ -1,8 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import {
-	NetworkOverview,
-	networkOverviewQueryOptions,
-} from "@/features/networks/network-overview";
+import { NetworkOverview } from "@/features/networks/network-overview";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(

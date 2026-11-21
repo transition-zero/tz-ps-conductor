@@ -10,12 +10,13 @@ import {
 import {
 	type AxisFingerprint,
 	type BaseNames,
-	type ChangedSeries,
+	byComponent,
 	changedSeries,
 	isAxisFingerprint,
 	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
+	type SeriesAddress,
 	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
@@ -212,13 +213,14 @@ function rekeyed<T>(
 		}
 		const next: Record<string, Record<string, T>> = {};
 		for (const [attribute, components] of Object.entries(attributes)) {
-			const moved: Record<string, T> = {};
-			for (const [key, value] of Object.entries(components)) {
-				const to = names.has(key) ? names.get(key) : key;
-				if (to !== undefined) {
-					moved[to] = value;
-				}
-			}
+			// Built by `fromEntries`: an assignment to a component named `__proto__`
+			// would set the prototype instead.
+			const moved: Record<string, T> = Object.fromEntries(
+				Object.entries(components).flatMap(([key, value]) => {
+					const to = names.has(key) ? names.get(key) : key;
+					return to === undefined ? [] : [[to, value]];
+				}),
+			);
 			if (Object.keys(moved).length > 0) {
 				next[attribute] = moved;
 			}
@@ -355,15 +357,6 @@ function sameArray(
 	);
 }
 
-function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
-	const attributes = byType[at.type] ?? {};
-	attributes[at.attribute] = {
-		...attributes[at.attribute],
-		[at.component]: value,
-	};
-	byType[at.type] = attributes;
-}
-
 // What the draft holds that the save of `saved` did not send: an entry, a series cell
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
@@ -390,8 +383,8 @@ export function withoutSaved(
 		),
 	};
 	const series = seriesPart(current);
-	const changes: SeriesChanges = {};
-	const values: SeriesValues = {};
+	const keptCells: [SeriesAddress, SeriesCells][] = [];
+	const keptValues: [SeriesAddress, Float64Array][] = [];
 	for (const item of changedSeries(series)) {
 		const at = (byType: ByComponent<unknown> | undefined) =>
 			byType?.[item.type]?.[item.attribute]?.[item.component];
@@ -403,12 +396,14 @@ export function withoutSaved(
 			? item.cells
 			: unsentCells(item.cells, at(saved.series) as SeriesCells | undefined);
 		if (Object.keys(cells).length > 0) {
-			put(changes, item, cells);
+			keptCells.push([item, cells]);
 		}
 		if (keepsValues && item.values !== undefined) {
-			put(values, item, item.values);
+			keptValues.push([item, item.values]);
 		}
 	}
+	const changes: SeriesChanges = byComponent(keptCells);
+	const values: SeriesValues = byComponent(keptValues);
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&

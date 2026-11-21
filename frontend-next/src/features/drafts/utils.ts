@@ -8,7 +8,7 @@ import type {
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
-} from "@/features/components/components-page";
+} from "@/features/components/utils";
 import {
 	currentName,
 	type Draft,
@@ -19,16 +19,21 @@ import {
 } from "@/features/drafts/draft";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import {
+	byComponent,
 	type ChangedSeries,
 	changedSeries,
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	type SeriesAddress,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { readAttributeSeries } from "@/features/drafts/series-read";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
-import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeSingularLabel,
+} from "@/features/networks/utils";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
@@ -59,16 +64,14 @@ function seriesTitle(
 	typeNames: ReadonlyMap<string, string>,
 ): string {
 	const changed = changedSeries(series);
-	const groups = new Map<string, ChangedSeries[]>();
-	for (const each of changed) {
-		const key = JSON.stringify([each.type, each.attribute]);
-		groups.set(key, [...(groups.get(key) ?? []), each]);
-	}
-	const [only] = groups.values();
-	if (only === undefined) return "";
-	const [first] = only;
-	if (groups.size === 1 && first !== undefined) {
-		const parts = counted(typeNames, first.type, only.length);
+	const [first] = changed;
+	if (first === undefined) return "";
+	if (
+		changed.every(
+			(each) => each.type === first.type && each.attribute === first.attribute,
+		)
+	) {
+		const parts = counted(typeNames, first.type, changed.length);
 		return t`edit ${first.attribute} for ${parts}`;
 	}
 	const count = changed.length;
@@ -223,16 +226,15 @@ export async function draftPatch(
 	draft: SeriesDraft,
 	components: Draft | undefined,
 ): Promise<DraftPatch> {
-	const patch: SeriesPatch = {};
+	const sent: [SeriesAddress, ExtendedFloat[]][] = [];
 	const problems: string[] = [];
 	const grouped = new Map<string, Map<string, ChangedSeries[]>>();
 	for (const each of changedSeries(draft)) {
 		const attributes = grouped.get(each.type) ?? new Map();
-		attributes.set(each.attribute, [
-			...(attributes.get(each.attribute) ?? []),
-			each,
-		]);
 		grouped.set(each.type, attributes);
+		const edited = attributes.get(each.attribute) ?? [];
+		attributes.set(each.attribute, edited);
+		edited.push(each);
 	}
 	for (const [type, attributes] of grouped) {
 		// The rows and the time axis at the base the series were drafted on, which a
@@ -247,6 +249,7 @@ export async function draftPatch(
 			),
 		]);
 		const timesteps = network.timesteps ?? [];
+		const byName = new Map(rows.items.map((row) => [row.name, row]));
 		const created = new Map(
 			(components?.entries ?? []).flatMap((entry) =>
 				entry.op === "create" && entry.type === type
@@ -274,9 +277,7 @@ export async function draftPatch(
 			}
 			for (const { component, cells, values: whole } of edited) {
 				if (!kept(component)) continue;
-				const body =
-					created.get(component) ??
-					rows.items.find((row) => row.name === component);
+				const body = created.get(component) ?? byName.get(component);
 				if (body === undefined) {
 					problems.push(t`${component} is no longer in ${name}.`);
 					continue;
@@ -302,15 +303,13 @@ export async function draftPatch(
 						before.every((value, index) => value === values[index])
 					)
 				) {
-					const typePatch = patch[type] ?? {};
-					typePatch[attribute] = {
-						...typePatch[attribute],
-						[component]: values as ExtendedFloat[],
-					};
-					patch[type] = typePatch;
+					sent.push([
+						{ type, attribute, component },
+						values as ExtendedFloat[],
+					]);
 				}
 			}
 		}
 	}
-	return problems.length > 0 ? { problems } : { patch };
+	return problems.length > 0 ? { problems } : { patch: byComponent(sent) };
 }

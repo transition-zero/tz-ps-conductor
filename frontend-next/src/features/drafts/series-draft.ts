@@ -73,6 +73,37 @@ export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	return [...found.values()];
 }
 
+export type SeriesAddress = Pick<
+	ChangedSeries,
+	"type" | "attribute" | "component"
+>;
+
+// Built once, by `fromEntries`: a spread per item is quadratic, and an assignment to a
+// component named `__proto__` sets the prototype instead.
+export function byComponent<T>(
+	items: Iterable<readonly [SeriesAddress, T]>,
+): Record<string, Record<string, Record<string, T>>> {
+	const types = new Map<string, Map<string, [string, T][]>>();
+	for (const [{ type, attribute, component }, value] of items) {
+		const attributes = types.get(type) ?? new Map<string, [string, T][]>();
+		types.set(type, attributes);
+		const components = attributes.get(attribute) ?? [];
+		attributes.set(attribute, components);
+		components.push([component, value]);
+	}
+	return Object.fromEntries(
+		Array.from(types, ([type, attributes]) => [
+			type,
+			Object.fromEntries(
+				Array.from(attributes, ([attribute, components]) => [
+					attribute,
+					Object.fromEntries(components),
+				]),
+			),
+		]),
+	);
+}
+
 const isRecord = (item: unknown): item is Record<string, unknown> =>
 	typeof item === "object" && item !== null && !Array.isArray(item);
 

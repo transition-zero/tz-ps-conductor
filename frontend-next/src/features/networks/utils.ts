@@ -7,9 +7,22 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+
+export function networkOverviewQueryOptions(
+	project: string,
+	name: string,
+	version?: string,
+) {
+	return getGetNetworkQueryOptions(
+		project,
+		name,
+		version === undefined ? undefined : { version },
+	);
+}
 
 export function componentRows(
 	declared: readonly ComponentTypeSummary[],
@@ -199,7 +212,7 @@ export type DialogRefusal =
 	| { stale: true; detail?: string }
 	| { stale: false; detail: string };
 
-function isStale(error: unknown): boolean {
+export function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
 	return (
 		(error instanceof ApiError && error.status === 412) ||
