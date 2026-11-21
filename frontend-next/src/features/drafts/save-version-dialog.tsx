@@ -208,17 +208,24 @@ function SaveVersionDialogBody({
 							getListFrameworkComponentTypesQueryOptions(framework),
 						)
 						.catch(() => undefined);
-		if (typeList === undefined) {
+		const tokens = new Map(
+			(typeList?.items ?? []).map((each) => [
+				each.component_type,
+				each.url_token,
+			]),
+		);
+		const mapped = mapBatchProblem(problem, sources, sent, tokens);
+		// Without the type list only a refusal addressed by operation can be placed.
+		if (
+			typeList === undefined &&
+			(mapped.refusals.length === 0 || mapped.form !== undefined)
+		) {
 			const messages = problem.errors?.length
 				? problem.errors.map((each) => each.message)
 				: [problem.detail || failed];
 			setOutcome({ kind: "failed", messages: [...new Set(messages)] });
 			return;
 		}
-		const tokens = new Map(
-			typeList.items.map((each) => [each.component_type, each.url_token]),
-		);
-		const mapped = mapBatchProblem(problem, sources, sent, tokens);
 		setTitleProblem(mapped.title);
 		if (mapped.refusals.length === 0) {
 			setOutcome(
@@ -287,6 +294,8 @@ function SaveVersionDialogBody({
 			if (written.version_id === settled.baseVersion) {
 				saved.current = settled.baseVersion;
 				setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+				setOutcome(undefined);
+				setTitleProblem(undefined);
 				await clearDraft(sentRecord);
 				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });

@@ -112,7 +112,7 @@ function holdsRefused(
 	return (
 		entry.op !== "update" ||
 		field === undefined ||
-		field === "name" ||
+		(field === "name" && sentValue === undefined) ||
 		(field in entry.patch &&
 			(sentValue === undefined || sameValue(entry.patch[field], sentValue)))
 	);

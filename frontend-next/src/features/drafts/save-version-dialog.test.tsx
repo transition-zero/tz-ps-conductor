@@ -435,6 +435,28 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	expect(await stored()).toBeUndefined();
 });
 
+test("Save only in the combined dialog saves the draft and starts no solve", async () => {
+	// Arrange
+	saves();
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save only" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(batches).toHaveLength(1);
+	expect(await stored()).toBeUndefined();
+	expect(solves).toEqual([]);
+});
+
 test("a refused save lists the refusal with Go to cell, which focuses the cell holding the server's text", async () => {
 	// Arrange
 	refuses();
@@ -997,6 +1019,46 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 	);
 });
 
+test("a refusal of a rename taken back by Undo marks nothing while another edit of the component is kept", async () => {
+	// Arrange
+	refuses([{ location: "operations[0].name", message: "Z1 solar is taken." }]);
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "name")),
+	);
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z1 solar{Enter}");
+	await stored();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).getByTitle(
+			"Z1 solar is taken.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).toBeVisible(),
+	);
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
+			"Z1 solar is taken.",
+		),
+	).toBeNull();
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).getByText(
+			"2,000",
+		),
+	).toBeVisible();
+});
+
 test("a refusal of a value Undo replaced with an earlier edit of the same cell marks nothing", async () => {
 	// Arrange
 	refuses([
@@ -1540,6 +1602,39 @@ test("a save that lands after a failed try takes the failure away", async () => 
 	).toBeDisabled();
 });
 
+test("a save the server finds unchanged after a failed try takes the failure away", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		http.post(BATCH, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			return HttpResponse.json({
+				version_id: "v7",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	solveRefused();
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(
+		await dialog.findByText("Could not save the version. Try again."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await dialog.findByText("The solver is busy.")).toBeVisible();
+	expect(
+		dialog.queryByText("Could not save the version. Try again."),
+	).toBeNull();
+});
+
 test("the description is locked once the save lands", async () => {
 	// Arrange
 	saves();
@@ -1639,6 +1734,46 @@ test("a retry with another solve option, refused as stale after a solve whose an
 	expect(
 		await dialog.findByText(
 			"The version was saved, but zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
+});
+
+test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version", async () => {
+	// Arrange
+	saves("v7");
+	const earlier = getGetRunResponseMock({
+		id: "r0",
+		status: "queued",
+		network: { project: "gb", name: "zonal", version_id: "v7" },
+	}) as Run;
+	let tries = 0;
+	server.use(
+		http.post(RUNS, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			current = "v8";
+			return stale();
+		}),
+		getListRunsMockHandler(() => ({
+			items: [earlier],
+			total: 1,
+			limit: 200,
+			offset: 0,
+		})),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The version was saved, but whether the solve started could not be confirmed.",
 		),
 	).toBeVisible();
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
@@ -1758,6 +1893,31 @@ test("a refusal when the type list cannot be read shows every message the server
 	// Assert
 	expect(await dialog.findByText("No carrier gas.")).toBeVisible();
 	expect(dialog.getByText("No carrier nuclear.")).toBeVisible();
+});
+
+test("a refusal addressed by operation keeps Go to cell when the type list cannot be read", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "/problems/internal", title: "", status: 500, detail: "" },
+				{ status: 500 },
+			),
+		),
+	);
+	refuses();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByRole("button", { name: "Go to cell" })).toBeVisible();
 });
 
 test("a refusal of a draft another tab discards while Components is not shown marks nothing on a fresh draft", async () => {

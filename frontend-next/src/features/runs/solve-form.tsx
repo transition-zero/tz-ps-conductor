@@ -58,6 +58,9 @@ export interface Post {
 	posting?: boolean;
 	// A POST with `key` ended without an answer, so it may have started a run.
 	unconfirmed?: boolean;
+	// The ids of the runs on `versionId` before `key` was first sent; undefined when
+	// they could not be read.
+	known?: string[];
 }
 
 // Saves the draft before the solve, which then solves the version it saved.
@@ -66,7 +69,8 @@ export interface SaveFirst {
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
-	// Resolves to the version saved, or undefined when nothing was saved.
+	// Resolves to the version to solve (the base when the save changed nothing), or
+	// undefined when the save did not land.
 	save: () => Promise<string | undefined>;
 	onSaveOnly: () => void;
 	// Whether the save or the solve after it is being sent.
@@ -205,9 +209,24 @@ function OptionsForm({
 		(saveFirst?.onSolved ?? onDone)();
 	};
 
-	// The run an unanswered POST may have started on `version`, read again with the
-	// network.
-	const runOn = async (version: string) => {
+	const runIdsOn = async (version: string) => {
+		try {
+			const listed = await queryClient.fetchQuery({
+				...networkRunsQueryOptions(project, name),
+				staleTime: 0,
+			});
+			return listed
+				.filter((run) => run.network?.version_id === version)
+				.map((run) => run.id);
+		} catch {
+			return undefined;
+		}
+	};
+
+	// A run on `version` that was not there before the POST was first sent: the one
+	// an unanswered POST may have started.
+	const runOn = async (version: string, known: string[] | undefined) => {
+		if (known === undefined) return undefined;
 		try {
 			const [, runs] = await Promise.all([
 				queryClient.fetchQuery({
@@ -216,7 +235,9 @@ function OptionsForm({
 				}),
 				queryClient.fetchQuery(networkRunsQueryOptions(project, name)),
 			]);
-			return runs.find((run) => run.network?.version_id === version);
+			return runs.find(
+				(run) => run.network?.version_id === version && !known.includes(run.id),
+			);
 		} catch {
 			return undefined;
 		}
@@ -308,6 +329,8 @@ function OptionsForm({
 				post.versionId = solving;
 				post.unconfirmed = false;
 			}
+			if (saveFirst !== undefined && post.unconfirmed !== true)
+				post.known = await runIdsOn(solving);
 			post.posting = true;
 			try {
 				const run = await createRun(project, name, data, {
@@ -335,7 +358,7 @@ function OptionsForm({
 					if (saveFirst !== undefined) {
 						setOvertaken(true);
 						if (unconfirmed) {
-							const run = await runOn(solving);
+							const run = await runOn(solving, post.known);
 							if (run !== undefined) {
 								await started(run);
 								return;

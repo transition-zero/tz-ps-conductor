@@ -410,8 +410,9 @@ function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
 // kept while the whole series under it is, since without it Re-apply would send the
-// array's value there instead. What is kept of a component the save renamed moves to
-// its new name, since the old one is gone.
+// array's value there instead. Kept entries stay under the names they were saved
+// under, on the old base; the series kept for a component the save renamed move to
+// its new name.
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
