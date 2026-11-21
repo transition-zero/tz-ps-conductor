@@ -388,6 +388,13 @@ function store(
 			// reports the failure, and the generic warning would say the opposite.
 			if (shownWhenStored) return "refused";
 			unstored.add(key);
+			// A write whose read failed never applied its change to the draft a refused
+			// write left. An Undo there would have been refused, so it applies nothing.
+			if (!rebased && !onlyOverOwn && rebases.has(key)) {
+				rebased = true;
+				written = next(rebases.get(key));
+				rebases.delete(key);
+			}
 			if (rebased && writes.get(key) === count) {
 				behind.delete(key);
 				loaded.set(key, { record: written });
