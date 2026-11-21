@@ -149,6 +149,8 @@ interface CellRangeOptions<TRow> {
 	onFillDown: ((range: CellRange) => void) | undefined;
 }
 
+const ROW_CLASS = `${CELL_RANGE_CLASS}-row`;
+
 const EDGES = {
 	top: `${CELL_RANGE_CLASS}-top`,
 	bottom: `${CELL_RANGE_CLASS}-bottom`,
@@ -281,6 +283,19 @@ export function useCellRange<TRow>({
 
 		const cellClassRules: CellClassRules = {
 			[CELL_RANGE_CLASS]: (params) => shownAt(params) !== undefined,
+			[ROW_CLASS]: ({ node, column }) => {
+				const at = shown();
+				return (
+					at !== undefined &&
+					node.rowPinned == null &&
+					node.rowIndex != null &&
+					node.rowIndex >= at.top &&
+					node.rowIndex <= at.bottom &&
+					column.getPinned() === "left" &&
+					takesRange(column) &&
+					!at.columns.has(column.getColId())
+				);
+			},
 			[EDGES.top]: (params) => {
 				const cell = shownAt(params);
 				return cell !== undefined && cell.rowIndex === cell.at.top;

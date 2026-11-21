@@ -789,6 +789,41 @@ test("one selected cell carries the range's wash, edges and ring, and lights its
 	expect(lit("p_nom")).toBe(false);
 });
 
+const tinted = (row: string) =>
+	cell(row, "name").classList.contains("data-grid-range-row");
+
+test("a range tints the name cell of each row it spans, and no other", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "carrier"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z3 solar", "carrier")).toBe(true));
+	expect(tinted("Z2 wind")).toBe(true);
+	expect(tinted("Z3 solar")).toBe(true);
+	expect(tinted("Z1 gas")).toBe(false);
+});
+
+test("a click then Delete clears the one cell to its default", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: null }, { p_nom: 900 })],
+	});
+});
+
 test("a range across every column but the name lights no header", async () => {
 	// Arrange
 	const user = userEvent.setup();
