@@ -80,11 +80,13 @@ function Refused({
 	refusals,
 	row,
 	field,
+	numeric = false,
 	children,
 }: {
 	refusals: readonly BatchRefusal[];
 	row: string;
 	field: string;
+	numeric?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -93,7 +95,10 @@ function Refused({
 	return (
 		<span
 			title={refusal.message}
-			className="flex w-full min-w-0 items-center gap-1 text-destructive"
+			className={cn(
+				"flex w-full min-w-0 items-center gap-1 text-destructive",
+				numeric && "justify-end",
+			)}
 		>
 			<span
 				aria-hidden
@@ -369,7 +374,12 @@ export function ComponentGrid({
 							</span>
 						);
 					const value = (
-						<Refused refusals={refusals} row={data.key} field={field.name}>
+						<Refused
+							refusals={refusals}
+							row={data.key}
+							field={field.name}
+							numeric={isNumeric(field)}
+						>
 							{plain}
 						</Refused>
 					);

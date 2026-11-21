@@ -6,15 +6,17 @@ import { useEffect } from "react";
 const OPEN_DIALOG =
 	"[role=dialog]:not([aria-modal=false]), [role=alertdialog]:not([aria-modal=false])";
 
+const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 	useEffect(() => {
 		if (!enabled) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (
-				!(event.metaKey || event.ctrlKey) ||
+				!(isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey) ||
 				event.shiftKey ||
 				event.altKey ||
-				event.key.toLowerCase() !== "s" ||
+				event.code !== "KeyS" ||
 				event.defaultPrevented
 			)
 				return;

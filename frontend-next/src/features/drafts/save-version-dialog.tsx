@@ -8,6 +8,7 @@ import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
+	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -57,6 +58,13 @@ type Outcome =
 	| { kind: "failed"; messages: string[] };
 
 const SHOWN_WARNINGS = 5;
+
+const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
+	...new Map(items.map((item) => [key(item), item])).values(),
+];
+
+const refusalKey = (refusal: BatchRefusal) =>
+	`${refusal.entry.type}/${refusal.entry.name}/${refusal.field}/${refusal.message}`;
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
@@ -252,7 +260,9 @@ function SaveVersionDialogBody({
 		});
 	};
 
-	const save = async (): Promise<string | undefined> => {
+	// With `toSolve`, a draft with no component edits left resolves to its base version
+	// to solve instead of closing the dialog.
+	const save = async (toSolve = false): Promise<string | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
@@ -271,6 +281,7 @@ function SaveVersionDialogBody({
 		if (sent === undefined) {
 			sending.current = false;
 			onBusyChange(false);
+			if (toSolve) return settled.baseVersion;
 			onDone();
 			return undefined;
 		}
@@ -303,15 +314,16 @@ function SaveVersionDialogBody({
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
-			await Promise.all([
-				invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
-				queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(project),
-				}),
-			]);
 			// What is left of the draft stays on its base, to be re-applied.
 			await clearDraft(sentRecord);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
+			// Not awaited: it waits on every active query under the network, and the
+			// draft is already cleared.
+			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
+			void queryClient.invalidateQueries({
+				queryKey: getListNetworksQueryKey(project),
+			});
 			const number = await queryClient
 				.fetchQuery(
 					getGetNetworkVersionQueryOptions(project, name, written.version_id),
@@ -320,8 +332,12 @@ function SaveVersionDialogBody({
 					(version) => version.version_number,
 					() => undefined,
 				);
-			const warned = written.warnings.slice(0, SHOWN_WARNINGS);
-			const more = written.warnings.length - warned.length;
+			const all = unique(
+				written.warnings,
+				(warning) => `${warning.location}/${warning.message}`,
+			);
+			const warned = all.slice(0, SHOWN_WARNINGS);
+			const more = all.length - warned.length;
 			toast.add({
 				title:
 					number === undefined
@@ -447,9 +463,9 @@ function SaveVersionDialogBody({
 					</p>
 					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
 						<ul aria-label={t`Refused changes`} className="divide-y">
-							{outcome.refusals.map((refusal) => (
+							{unique(outcome.refusals, refusalKey).map((refusal) => (
 								<li
-									key={`${refusal.entry.type}/${refusal.entry.name}/${refusal.field}/${refusal.message}`}
+									key={refusalKey(refusal)}
 									className="flex items-center gap-3 px-3 py-2"
 								>
 									<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
@@ -526,7 +542,7 @@ function SaveVersionDialogBody({
 					fields,
 					disabled: cannotSave,
 					busy,
-					save,
+					save: () => save(true),
 					onSubmittingChange: onSolvingChange,
 					onSolved: () => {
 						onDone();

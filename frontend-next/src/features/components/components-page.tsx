@@ -536,7 +536,7 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write((current, currentLife) => {
+				const outcome = await write((current, currentLife) => {
 					refusal = undefined;
 					stale = false;
 					const refuse = (title: string, description?: string) => {
@@ -592,6 +592,7 @@ export function ComponentsPageCard({
 				}, release);
 				if (stale) return attempt(true);
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+				else if (outcome === "stored") clear(row, "name");
 			};
 			void holdUnload(guard);
 			void attempt(false).finally(release);
@@ -605,9 +606,8 @@ export function ComponentsPageCard({
 			fields: shownFields,
 			// Checked against the draft the change applies to, which the store can replay it
 			// over: a row the draft added takes no edit once another tab drops the create.
-			edit: (row, field, value) => {
-				clear(row, field);
-				return write((record) => {
+			edit: (row, field, value) =>
+				write((record) => {
 					const key = { type, name: row.key };
 					if (
 						row.status === "created" &&
@@ -620,15 +620,18 @@ export function ComponentsPageCard({
 						editField(record, key, field, value, row.saved),
 						row,
 					);
-				});
-			},
+				}).then((outcome) => {
+					if (outcome === "stored") clear(row, field);
+					return outcome;
+				}),
 			revert: (row, field) => {
-				clear(row, field);
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) =>
+					void write((record) =>
 						holding(record, revertField(record, key, field), row),
-					);
+					).then((outcome) => {
+						if (outcome === "stored") clear(row, field);
+					});
 					return;
 				}
 				if (typeItems === undefined) return;
@@ -642,7 +645,6 @@ export function ComponentsPageCard({
 			},
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
-					clear(row, "name");
 					const from = row.body.name;
 					renaming(
 						row,

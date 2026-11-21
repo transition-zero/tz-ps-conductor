@@ -129,6 +129,28 @@ export function SolveForm({
 					<Skeleton className="h-14" />
 					<Skeleton className="h-14" />
 					<Skeleton className="h-24 rounded-xl" />
+					<DialogFooter>
+						<Button
+							type="button"
+							variant={saveFirst === undefined ? "ghost" : "outline"}
+							size="lg"
+							disabled={saveFirst?.busy === true}
+							onClick={onDone}
+						>
+							{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
+						</Button>
+						{saveFirst !== undefined && (
+							<Button
+								type="button"
+								variant="outline"
+								size="lg"
+								disabled={saveFirst.disabled}
+								onClick={saveFirst.onSaveOnly}
+							>
+								{t`Save only`}
+							</Button>
+						)}
+					</DialogFooter>
 				</div>
 			) : (
 				<OptionsForm
@@ -211,10 +233,9 @@ function OptionsForm({
 
 	const runIdsOn = async (version: string) => {
 		try {
-			const listed = await queryClient.fetchQuery({
-				...networkRunsQueryOptions(project, name),
-				staleTime: 0,
-			});
+			const listed = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, name),
+			);
 			return listed
 				.filter((run) => run.network?.version_id === version)
 				.map((run) => run.id);
@@ -228,13 +249,9 @@ function OptionsForm({
 	const runOn = async (version: string, known: string[] | undefined) => {
 		if (known === undefined) return undefined;
 		try {
-			const [, runs] = await Promise.all([
-				queryClient.fetchQuery({
-					...getGetNetworkQueryOptions(project, name),
-					staleTime: 0,
-				}),
-				queryClient.fetchQuery(networkRunsQueryOptions(project, name)),
-			]);
+			const runs = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, name),
+			);
 			return runs.find(
 				(run) => run.network?.version_id === version && !known.includes(run.id),
 			);
@@ -318,6 +335,7 @@ function OptionsForm({
 					}
 				} catch {}
 			}
+			const nothingSaved = solving === versionId;
 			const method =
 				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
 			const data =
@@ -364,12 +382,16 @@ function OptionsForm({
 								return;
 							}
 							setAlert(
-								t`The version was saved, but whether the solve started could not be confirmed.`,
+								nothingSaved
+									? t`Whether the solve started could not be confirmed.`
+									: t`The version was saved, but whether the solve started could not be confirmed.`,
 							);
 							return;
 						}
 						setAlert(
-							t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+							nothingSaved
+								? t`${name} now has a newer version, so nothing was solved.`
+								: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
 						);
 						return;
 					}
