@@ -1788,6 +1788,133 @@ test("a rename of a component the draft adds is dropped once another tab takes t
 	);
 });
 
+const ADDED_Z4 = {
+	op: "create",
+	type: "buses",
+	name: "Z4",
+	id: "c1",
+	body: { v_nom: 132 },
+};
+const ADDED_Z7 = {
+	op: "create",
+	type: "buses",
+	name: "Z7",
+	id: "c2",
+	body: { v_nom: 33 },
+};
+const NAMING_Z4 = { ...SHAPE_NAMING_Z3, patch: { idx: "Z4" } };
+
+test("two quick renames of a component the draft adds, made while a read is held, land on its create or are refused with their toast", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7, NAMING_Z4],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	await rename("Z4", "Z6");
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	await entriesBecome([
+		{ ...ADDED_Z4, name: "Z5" },
+		ADDED_Z7,
+		{ name: "S-bus", patch: { idx: "Z5" } },
+	]);
+});
+
+test("a rename of a component the draft adds, waiting on a read, is refused once another tab renames it away and gives its name to another add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7, NAMING_Z4],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	const theirs = [
+		{ ...ADDED_Z4, name: "Z6" },
+		{ ...ADDED_Z7, name: "Z4" },
+		{ ...SHAPE_NAMING_Z3, patch: { idx: "Z6" } },
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was renamed again while the components that name it were read.",
+		),
+	).toBeVisible();
+	await entriesBecome(theirs);
+});
+
+test("renaming a component the draft adds pins a saved Shape the draft retyped onto it, through each rename", async () => {
+	// Arrange
+	const addedL1 = { ...ADDED_Z4, name: "L1" };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			addedL1,
+			{
+				op: "update",
+				type: "shapes",
+				name: "S-line",
+				patch: { component: "Bus" },
+				before: { component: "Line" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await waitFor(() => expect(cell("L1", "name")).toHaveTextContent("L1"));
+	await rename("L1", "Z9");
+	await entriesBecome([
+		{ ...addedL1, name: "Z9" },
+		{
+			name: "S-line",
+			patch: { component: "Bus", idx: "Z9" },
+			before: { component: "Line", idx: "L1" },
+			pins: ["idx"],
+		},
+	]);
+
+	// Act
+	await rename("Z9", "Z10");
+
+	// Assert
+	await entriesBecome([
+		{ ...addedL1, name: "Z10" },
+		{
+			name: "S-line",
+			patch: { component: "Bus", idx: "Z10" },
+			before: { component: "Line", idx: "L1" },
+			pins: ["idx"],
+		},
+	]);
+});
+
 test("a rename reads the saved rows it needs at the draft's base version", async () => {
 	// Arrange
 	arrange({

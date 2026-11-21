@@ -47,6 +47,7 @@ import {
 	type Draft,
 	type DraftRow,
 	editField,
+	findCreate,
 	findEntry,
 	nameIn,
 	overlayRows,
@@ -330,8 +331,8 @@ export function ComponentsPageCard({
 	if (typeItems !== undefined && typeItems !== pinTypes) setPinTypes(typeItems);
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
-	// How often this tab has renamed each created row, so a second rename begun before
-	// the first landed can tell that from another tab taking the create away.
+	// How often this tab has renamed each created row with no id, so a second rename
+	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());
 	const incoming = useMemo(
 		() =>
@@ -407,6 +408,13 @@ export function ComponentsPageCard({
 			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
+			const began = readDraft(project, name);
+			// Another tab can rename the create away and give its name to another, which
+			// only the id tells apart; a create `frontend/` wrote has none.
+			const createId =
+				began && row.status === "created"
+					? findCreate(began, key, undefined)?.id
+					: undefined;
 			const renamedBefore = createRenames.current.get(row.key) ?? 0;
 			const attempt = async (retried: boolean): Promise<void> => {
 				let loaded: LoadedRenameScope;
@@ -442,11 +450,13 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft was discarded or replaced while the components that name it were read.`,
 						);
-					if (
-						row.status === "created" &&
-						findEntry(current, key)?.op !== "create"
-					)
-						return (createRenames.current.get(row.key) ?? 0) === renamedBefore
+					const created =
+						row.status === "created"
+							? findCreate(current, key, createId)
+							: undefined;
+					if (row.status === "created" && created === undefined)
+						return createId !== undefined ||
+							(createRenames.current.get(row.key) ?? 0) === renamedBefore
 							? current
 							: refuse(
 									failed,
@@ -457,8 +467,9 @@ export function ComponentsPageCard({
 							failed,
 							t`The draft moved to another version while the components that name it were read.`,
 						);
-					if (nameIn(current, key) === to) return current;
-					if (nameIn(current, key) !== shown)
+					const now = created?.name ?? nameIn(current, key);
+					if (now === to) return current;
+					if (now !== shown)
 						return refuse(
 							failed,
 							t`It was renamed again while the components that name it were read.`,

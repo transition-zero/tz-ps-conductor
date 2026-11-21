@@ -56,6 +56,22 @@ export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
 	return draft.entries.find((entry) => sameKey(entry, key));
 }
 
+// Given its `id`, the create wherever a rename has moved it; otherwise the one at `key`.
+export function findCreate(
+	draft: Draft,
+	key: EntryKey,
+	id: string | undefined,
+): CreateEntry | undefined {
+	const entry =
+		id === undefined
+			? findEntry(draft, key)
+			: draft.entries.find(
+					(each) =>
+						each.op === "create" && each.type === key.type && each.id === id,
+				);
+	return entry?.op === "create" ? entry : undefined;
+}
+
 export function sameValue(a: unknown, b: unknown): boolean {
 	if (a === b) {
 		return true;
@@ -255,26 +271,49 @@ const retypes = (entry: UpdateEntry, field: string, componentType: string) =>
 		(value) => typeof value === "string" && sameTypeName(value, componentType),
 	);
 
-// The new name the draft gives the saved component `name` of the type a
-// `typeFromField` value names.
-type DraftRenames = (componentType: unknown, name: unknown) => unknown;
+// Of the component `name` of the type a `typeFromField` value names: the new name the
+// draft gives it if it is saved, and whether the draft creates it.
+interface DraftNames {
+	renamed: (componentType: unknown, name: unknown) => unknown;
+	created: (componentType: unknown, name: unknown) => boolean;
+}
 
-function draftRenames(
+// A create keeps no earlier name, so only the rename that moves it, `createRenamed`,
+// knows one.
+function draftNames(
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
-): DraftRenames {
+	createRenamed?: { type: string; from: string; to: string },
+): DraftNames {
 	const renames = new Map<string, string>();
+	const creates = new Set<string>();
 	for (const entry of draft.entries) {
 		if (entry.op === "update" && typeof entry.patch.name === "string")
 			renames.set(JSON.stringify([entry.type, entry.name]), entry.patch.name);
+		if (entry.op === "create")
+			creates.add(JSON.stringify([entry.type, entry.name]));
 	}
-	return (componentType, name) => {
-		if (typeof componentType !== "string" || renames.size === 0) return name;
+	if (createRenamed !== undefined) {
+		const from = JSON.stringify([createRenamed.type, createRenamed.from]);
+		if (!renames.has(from)) renames.set(from, createRenamed.to);
+	}
+	const keyOf = (componentType: unknown, name: unknown) => {
+		if (typeof componentType !== "string") return undefined;
 		for (const [each, token] of tokens) {
 			if (sameTypeName(each, componentType))
-				return renames.get(JSON.stringify([token, name])) ?? name;
+				return JSON.stringify([token, name]);
 		}
-		return name;
+		return undefined;
+	};
+	return {
+		renamed: (componentType, name) => {
+			const key = keyOf(componentType, name);
+			return (key === undefined ? undefined : renames.get(key)) ?? name;
+		},
+		created: (componentType, name) => {
+			const key = keyOf(componentType, name);
+			return key !== undefined && creates.has(key);
+		},
 	};
 }
 
@@ -287,25 +326,26 @@ function typedPin(
 	saved: Attributes,
 	attribute: string,
 	typeFromField: string,
-	renames: DraftRenames,
+	names: DraftNames,
 ): { value: unknown } | undefined {
 	const value = saved[attribute];
 	const savedType = saved[typeFromField];
 	const type =
 		typeFromField in entry.patch ? entry.patch[typeFromField] : savedType;
-	const cascaded = renames(savedType, value);
-	const meant = renames(type, value);
+	const cascaded = names.renamed(savedType, value);
+	const meant = names.renamed(type, value);
 	return cascaded === meant ? undefined : { value: meant };
 }
 
 // Pins each typed reference of `fields` that `entry` leaves to `saved` where the
 // server's cascade would differ from what the draft means, and takes back each pin
-// once they agree. A value the user set stays.
+// once they agree. A value the user set stays, and so does a pin to a create of the
+// type the entry is retyped to, which a rename of that create keeps naming it.
 function withTypedPins(
 	entry: UpdateEntry,
 	saved: Attributes,
 	fields: readonly IncomingField[],
-	renames: DraftRenames,
+	names: DraftNames,
 ): UpdateEntry | undefined {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
@@ -317,12 +357,18 @@ function withTypedPins(
 			if (!namesTheType(attribute, field)) continue;
 			const held = pins.indexOf(attribute);
 			if (attribute in patch && held === -1) continue;
-			const pin = typedPin(entry, saved, attribute, typeField, renames);
+			const pin = typedPin(entry, saved, attribute, typeField, names);
 			if (pin !== undefined) {
 				patch[attribute] = pin.value;
 				before[attribute] = saved[attribute] ?? null;
 				if (held === -1) pins.push(attribute);
-			} else if (held !== -1) {
+			} else if (
+				held !== -1 &&
+				!(
+					typeField in entry.patch &&
+					names.created(entry.patch[typeField], patch[attribute])
+				)
+			) {
 				delete patch[attribute];
 				delete before[attribute];
 				pins.splice(held, 1);
@@ -375,7 +421,7 @@ export function pinTypedFields(
 	return replaceEntry(
 		draft,
 		key,
-		withTypedPins(entry, saved, fields, draftRenames(draft, tokens)),
+		withTypedPins(entry, saved, fields, draftNames(draft, tokens)),
 	);
 }
 
@@ -484,19 +530,31 @@ export function renameComponent(
 					key,
 					withField(entry, key, "name", newName, saved),
 				);
-	return named === draft ? draft : pinTypedReferences(named, scope);
+	return named === draft
+		? draft
+		: pinTypedReferences(
+				named,
+				scope,
+				entry?.op === "create"
+					? { type: key.type, from, to: newName }
+					: undefined,
+			);
 }
 
-function pinTypedReferences(draft: Draft, scope: RenameScope): Draft {
+function pinTypedReferences(
+	draft: Draft,
+	scope: RenameScope,
+	createRenamed?: { type: string; from: string; to: string },
+): Draft {
 	const typed = scope.incoming.filter((field) => field.typeFromField !== null);
 	if (typed.length === 0) return draft;
-	const renames = draftRenames(draft, scope.tokens);
+	const names = draftNames(draft, scope.tokens, createRenamed);
 	let changed = false;
 	const entries = draft.entries.flatMap((entry) => {
 		const saved =
 			entry.op === "update" ? scope.savedOf(entry.type, entry.name) : undefined;
 		if (entry.op !== "update" || saved === undefined) return [entry];
-		const next = withTypedPins(entry, saved, typed, renames);
+		const next = withTypedPins(entry, saved, typed, names);
 		changed ||= next !== entry;
 		return next === undefined ? [] : [next];
 	});
