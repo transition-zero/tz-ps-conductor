@@ -155,6 +155,10 @@ function database(): Promise<IDBDatabase> {
 				db.close();
 				opened = undefined;
 			};
+			// A browser closes the connection itself after an I/O failure.
+			db.onclose = () => {
+				if (opened === attempt) opened = undefined;
+			};
 			resolve(db);
 		};
 		request.onerror = () => reject(request.error);

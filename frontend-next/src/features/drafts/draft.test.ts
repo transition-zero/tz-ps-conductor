@@ -122,3 +122,31 @@ test("a large overlay marks each row by its own type's entries and the cascades 
 	expect(rows.filter((row) => row.status === "updated")).toHaveLength(2001);
 	expect(rows.filter((row) => row.status === "deleted")).toHaveLength(2);
 });
+
+test("a value with other keys over saved keys left unset is an edit", () => {
+	// Arrange
+	const saved = {
+		component_type: "Generator",
+		name: "g1",
+		extra: { a: undefined },
+	};
+
+	// Act
+	const moved = editField(
+		emptyDraft("v7"),
+		G1,
+		"extra",
+		{ b: undefined },
+		saved,
+	);
+
+	// Assert
+	expect(moved.entries).toStrictEqual([
+		{
+			op: "update",
+			...G1,
+			patch: { extra: { b: undefined } },
+			before: { extra: { a: undefined } },
+		},
+	]);
+});
