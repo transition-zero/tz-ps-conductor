@@ -16,6 +16,7 @@ import {
 	type DraftRecord,
 	followCreates,
 	recordOf,
+	renamesOf,
 	seriesPart,
 } from "@/features/drafts/record";
 import type {
@@ -240,6 +241,7 @@ export function applyRebase(
 	const next = followCreates(
 		record,
 		recordOf({ baseVersion: rebase.target, entries }, series),
+		renamesOf(record, { entries }),
 	);
 	return recordOf(componentPart(next), seriesPart(next));
 }

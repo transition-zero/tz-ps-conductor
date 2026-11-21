@@ -1,14 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
 } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import {
-	componentRowsQueryOptions,
+	referenceRowsQueryOptions,
 	referenceTargets,
+	resetLabel,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -20,6 +22,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
+	useFilteredItems,
 } from "@/ui/combobox";
 
 // `name` null resets the field to its default.
@@ -33,16 +36,26 @@ export function ReferenceEditor({
 	colId,
 	close,
 	cell,
+	typed,
 }: DataGridEditorProps<DraftRow>) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
 	const field = fields.find((each) => each.name === colId);
 	const targets = referenceTargets(field?.references ?? null, tokens);
 	const catalogue = field?.references?.also_catalogue === true;
 	const draft = useDraft(project, name);
+	// Controlled, as Base UI rewrites an uncontrolled search to the pick, which resolves
+	// only once the names arrive. Undefined until typed in, so the search shows the pick.
+	const [query, setQuery] = useState(typed);
+	const input = useRef<HTMLInputElement>(null);
+	const retry = useRef<HTMLButtonElement>(null);
+	const highlighted = useRef<Choice | undefined>(undefined);
+	const firstMatch = useRef<Choice | undefined>(undefined);
+	// Base UI queues no highlight for a search changed while it does not highlight.
+	const searchedUnhighlighted = useRef(false);
 	const rows = useQueries({
 		queries: targets.map((target) =>
-			componentRowsQueryOptions(project, name, target.token),
+			referenceRowsQueryOptions(project, name, target.token),
 		),
 	});
 	const standard = useQueries({
@@ -60,6 +73,7 @@ export function ReferenceEditor({
 	const pending = reads.some(
 		(read) => read.data === undefined && !read.isError,
 	);
+	const highlighting = !pending && failed.length === 0;
 	const components = targets
 		.flatMap((target, index) =>
 			overlayRows(
@@ -84,18 +98,76 @@ export function ReferenceEditor({
 		...names.map((each) => ({ name: each, label: each })),
 		...(field.required === true
 			? []
-			: [{ name: null, label: t`Reset to default` }]),
+			: [{ name: null, label: resetLabel(i18n, field) }]),
 	];
 	const current = row.body[colId];
 	const picked =
 		choices.find((each) => each.name !== null && each.name === current) ?? null;
 
+	const label = field.display_name;
+	const component = row.key;
+
 	return (
-		<div style={{ width: Math.max(cell.width, 224) }}>
+		<div
+			style={{ width: Math.max(cell.width, 224) }}
+			// Capture, ahead of the grid, which would move to the next cell on Tab; while
+			// the names cannot be read, Tab and Shift+Tab move between the search and
+			// Try again. The grid never sees a key pressed in the portal, so Escape
+			// there would close only the popup. Enter or Escape that ends a composition
+			// is the IME's: Base UI already ignores keyCode 229, but the first-match pick
+			// below would take its Enter. Base UI highlights a match only once the search
+			// changes, so Enter on the character the grid handed in would pick nothing.
+			onKeyDownCapture={(event) => {
+				// Safari reports a composing IME's Enter by keyCode 229 alone.
+				if (event.nativeEvent.isComposing || event.keyCode === 229) {
+					if (event.key === "Enter" || event.key === "Escape")
+						event.stopPropagation();
+					return;
+				}
+				const first = firstMatch.current;
+				if (
+					event.key === "Enter" &&
+					event.target === input.current &&
+					((typed !== undefined && query === typed) ||
+						searchedUnhighlighted.current) &&
+					highlighted.current === undefined &&
+					first !== undefined &&
+					highlighting
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					edit(row, field.name, first.name);
+					close();
+					return;
+				}
+				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
+					close();
+					return;
+				}
+				if (event.key !== "Tab" || retry.current === null) return;
+				event.preventDefault();
+				event.stopPropagation();
+				(event.target === retry.current ? input : retry).current?.focus();
+			}}
+		>
 			<Combobox<Choice>
 				items={choices}
 				defaultOpen
-				value={picked}
+				// While names load or fail, a later character could highlight Reset alone.
+				autoHighlight={highlighting}
+				onItemHighlighted={(each) => {
+					highlighted.current = each;
+				}}
+				// Base UI lists every name while the search matches the pick, so a
+				// character typed over the cell would not filter.
+				value={typed === undefined ? picked : null}
+				inputValue={query ?? picked?.label ?? ""}
+				onInputValueChange={(text) => {
+					if (!highlighting) searchedUnhighlighted.current = true;
+					setQuery(text);
+				}}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
 				// Clearing the text clears the value too, which is no pick.
@@ -105,9 +177,11 @@ export function ReferenceEditor({
 					close();
 				}}
 			>
+				<FirstMatch into={firstMatch} />
 				<ComboboxInput
+					ref={input}
 					autoFocus
-					aria-label={field.display_name}
+					aria-label={t`${label} of ${component}`}
 					placeholder={t`Find a name…`}
 					className="h-8 w-full"
 				/>
@@ -115,7 +189,9 @@ export function ReferenceEditor({
 					{failed.length > 0 && (
 						<ReadFailed
 							error={failed[0]?.error}
+							retryRef={retry}
 							onRetry={() => {
+								input.current?.focus();
 								for (const read of failed) void read.refetch();
 							}}
 							className="p-3"
@@ -140,4 +216,12 @@ export function ReferenceEditor({
 			</Combobox>
 		</div>
 	);
+}
+
+function FirstMatch({ into }: { into: RefObject<Choice | undefined> }) {
+	const first = useFilteredItems<Choice>()[0];
+	useLayoutEffect(() => {
+		into.current = first;
+	});
+	return null;
 }

@@ -865,7 +865,9 @@ test("a refusal left by a discarded draft marks nothing after a new edit", async
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
 	);
-	const input = await screen.findByRole("textbox", { name: "Carrier" });
+	const input = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "coal{Enter}");
 
@@ -897,7 +899,9 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
 	);
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "1200{Enter}");
 	await stored();
@@ -1017,7 +1021,9 @@ test("a refusal of a cell the save did not send stays until the cell is edited, 
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
 	);
-	const input = await screen.findByRole("textbox", { name: "P nom" });
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, "1200{Enter}");
 	await stored();
@@ -1042,7 +1048,9 @@ test("a refusal of a cell the save did not send stays until the cell is edited, 
 	// Assert
 	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
 	await userEvent.dblClick(carrier());
-	const typed = await screen.findByRole("textbox", { name: "Carrier" });
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
 	await userEvent.clear(typed);
 	await userEvent.type(typed, "coal{Enter}");
 	await waitFor(() =>
@@ -1359,8 +1367,13 @@ function stale() {
 }
 
 // The draft store's channel, as another tab of this browser posts on it.
-async function fromAnotherTab(record: unknown) {
-	storeInIndexedDb("conductor", DRAFT_STORE, KEY, record);
+async function fromAnotherTab(record: object | undefined) {
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		KEY,
+		record && { ...record, stamp: "another tab" },
+	);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
