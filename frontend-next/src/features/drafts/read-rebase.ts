@@ -13,6 +13,7 @@ import {
 	loadRenameScope,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
+import { deletedBy } from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	canKeepName,
@@ -22,7 +23,11 @@ import {
 	type RebaseItem,
 	seriesId,
 } from "@/features/drafts/rebase";
-import { type DraftRecord, seriesPart } from "@/features/drafts/record";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	changedSeries,
@@ -32,7 +37,7 @@ import {
 	readAttributeSeries,
 	seriesParts,
 } from "@/features/drafts/series-read";
-import { isApiNotFound, isClientError } from "@/lib/errors";
+import { isApiNotFound, isClientError, problemOf } from "@/lib/errors";
 import { own } from "@/lib/own";
 
 type Place = { project: string; name: string };
@@ -53,8 +58,12 @@ const sameValues = (
 
 // What the server will not read at a base: a version it no longer holds, or one stored
 // by a model this deployment cannot read, as a draft kept across an app update can be.
+// Any other 500 is a failure of the read, not an answer about the base.
 const unreadableBase = (error: unknown) =>
-	isClientError(error) || (error instanceof ApiError && error.status === 500);
+	isClientError(error) ||
+	(error instanceof ApiError &&
+		error.status === 500 &&
+		problemOf(error)?.type === "/problems/stored-network-unreadable");
 
 // Both settled before either's failure is thrown, so no read outlives the plan.
 async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
@@ -88,8 +97,16 @@ async function readSeriesAt(
 		for (const key of edited) changed.set(seriesId(key), false);
 		return { axis: "same", changed };
 	}
+	signal?.throwIfAborted();
 	const atBase = await queryClient
-		.fetchQuery(getGetNetworkQueryOptions(project, name, { version: base }))
+		.fetchQuery(
+			getGetNetworkQueryOptions(
+				project,
+				name,
+				{ version: base },
+				signal === undefined ? undefined : { request: { signal } },
+			),
+		)
 		.catch((error: unknown) => {
 			if (unreadableBase(error)) return undefined;
 			throw error;
@@ -112,6 +129,7 @@ async function readSeriesAt(
 			entry.op === "create" ? [entryId(entry)] : [],
 		),
 	);
+	const deleting = componentPart(record);
 	const groups = new Map<
 		string,
 		{ type: string; attribute: string; names: string[] }
@@ -127,7 +145,9 @@ async function readSeriesAt(
 	for (const { type, attribute, component } of edited) {
 		if (
 			!held(type).has(component) ||
-			created.has(entryId({ type, name: component }))
+			created.has(entryId({ type, name: component })) ||
+			(deleting !== undefined &&
+				deletedBy(deleting, { type, name: component }) !== undefined)
 		) {
 			continue;
 		}
@@ -143,6 +163,14 @@ async function readSeriesAt(
 	signal?.addEventListener("abort", abort);
 	if (signal?.aborted) abort();
 	const pending = [...groups.values()];
+	let failure: { error: unknown } | undefined;
+	let baseGone = false;
+	// The first failure stops every read at once, and is the one thrown.
+	const fail = (error: unknown): never => {
+		failure ??= { error };
+		stop.abort();
+		throw error;
+	};
 	const readGroup = async ({
 		type,
 		attribute,
@@ -160,26 +188,25 @@ async function readSeriesAt(
 			now,
 		]);
 		for (const part of parts) {
-			if (stop.signal.aborted) return;
+			if (stop.signal.aborted || baseGone) return;
 			const [before, after] = await both(
 				read(
 					base,
 					part.map((pair) => pair.was),
 				).catch((error: unknown) => {
 					if (unreadableBase(error)) return undefined;
-					throw error;
+					return fail(error);
 				}),
 				// A target retired under the read plans again on the version after it.
 				read(
 					target,
 					part.map((pair) => pair.now),
-				).catch((error: unknown) => {
-					if (isApiNotFound(error) || !isClientError(error)) throw error;
-					return undefined;
-				}),
+				).catch(fail),
 			);
-			// Left uncompared: each series is then flagged as one that could not be.
-			if (before === undefined || after === undefined) return;
+			if (before === undefined) {
+				baseGone = true;
+				return;
+			}
 			for (const { was: baseKey, now: component } of part) {
 				const was = own(before.series, baseKey);
 				const now = own(after.series, component);
@@ -191,10 +218,9 @@ async function readSeriesAt(
 			}
 		}
 	};
-	let failure: { error: unknown } | undefined;
 	let next = 0;
 	const worker = async () => {
-		while (!stop.signal.aborted && next < pending.length) {
+		while (!stop.signal.aborted && !baseGone && next < pending.length) {
 			const group = pending[next];
 			next += 1;
 			if (group === undefined) continue;
@@ -215,6 +241,12 @@ async function readSeriesAt(
 	}
 	if (failure !== undefined) throw failure.error;
 	signal?.throwIfAborted();
+	if (baseGone) {
+		return {
+			axis: matchAxis(record.seriesBaseAxis, axisFingerprint(targetAxis)),
+			changed: new Map(),
+		};
+	}
 	return { axis: "same", changed };
 }
 

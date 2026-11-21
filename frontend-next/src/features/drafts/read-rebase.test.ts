@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -127,7 +128,7 @@ test("a series the server will not read at the base is left unknown", async () =
 	const rebase = await readRebase(
 		new QueryClient(),
 		{ project: "gb", name: "zonal" },
-		RECORD,
+		{ ...RECORD, seriesBaseAxis: axisFingerprint(["a", "b"]) },
 	);
 
 	// Assert
@@ -296,8 +297,8 @@ test("the series of many attributes are read a few at a time, not all at once", 
 function unreadable() {
 	return HttpResponse.json(
 		{
-			type: "/problems/unreadable-network",
-			title: "Unreadable network",
+			type: "/problems/stored-network-unreadable",
+			title: "Stored network cannot be read",
 			status: 500,
 			detail: "A stored network cannot be read by this deployment's model.",
 		},
@@ -362,7 +363,7 @@ test("series this deployment cannot read at the base are left unknown", async ()
 	const rebase = await readRebase(
 		new QueryClient(),
 		{ project: "gb", name: "zonal" },
-		RECORD,
+		{ ...RECORD, seriesBaseAxis: axisFingerprint(["a", "b"]) },
 	);
 
 	// Assert
@@ -459,8 +460,11 @@ test("a plan whose read of one attribute fails starts no further read, and leave
 
 	// Assert
 	expect(inFlightAfterFailure).toBe(0);
-	expect(startedByFailed).toEqual(["a0", "a1"]);
-	expect([...new Set(log.started)]).toEqual(["a0", "a1"]);
+	expect(startedByFailed).toContain("a0");
+	expect(new Set(log.started)).toEqual(new Set(startedByFailed));
+	expect(startedByFailed.every((each) => ["a0", "a1"].includes(each))).toBe(
+		true,
+	);
 });
 
 test("a plan's reads stop when its signal aborts", async () => {
@@ -701,4 +705,261 @@ test("a part is compared and released before the next is read", async () => {
 
 	// Assert
 	expect(whileHeld).toBe(2);
+});
+
+function status(code: number, type: string) {
+	return HttpResponse.json(
+		{ type, title: "Problem", status: code, detail: "Detail." },
+		{ status: code },
+	);
+}
+
+function networkAtBase(answer: () => unknown) {
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") return answer() as never;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+}
+
+test("a 500 that is not the stored-network problem fails the plan, as a base read", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw status(500, "/problems/internal-error");
+	});
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseAxis: axisFingerprint(["a", "b"]) },
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 500 });
+});
+
+test("a 500 that is not the stored-network problem fails the plan, as a series read at the base", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v7") {
+				throw status(500, "/problems/internal-error");
+			}
+			return { version_id: "v8", timesteps: ["a", "b"], series: {} };
+		}),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 500 });
+});
+
+test("a base retired between its network read and its series read is matched by the stored axis, a count and ends alone leaving each series out as unverified", async () => {
+	// Arrange
+	const client = new QueryClient();
+	await client.prefetchQuery(
+		getGetNetworkQueryOptions("gb", "zonal", { version: "v7" }),
+	);
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v7") {
+				throw notFound();
+			}
+			return { version_id: "v8", timesteps: ["a", "b"], series: {} };
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		client,
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseAxis: { count: 2, first: "a", last: "b" } },
+	);
+
+	// Assert
+	expect(rebase.axis).toEqual(axisFingerprint(["a", "b"]));
+	expect(rebase.series.map((item) => item.dropped)).toEqual([
+		"axis-unverified",
+		"axis-unverified",
+		"axis-unverified",
+	]);
+});
+
+test("a series read at the target that fails with any other 4xx fails the plan", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v8") {
+				throw status(429, "/problems/too-many-requests");
+			}
+			return {
+				version_id: "v7",
+				timesteps: ["a", "b"],
+				series: { generators: { p_max_pu: { ...HELD.v7 } } },
+			};
+		}),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 429 });
+});
+
+test("a target read that fails at once aborts the slow base reads beside it, starts no further attribute, and surfaces its own error", async () => {
+	// Arrange
+	const log = { started: [] as string[], endedBy: [] as string[] };
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const attribute = asked.get("attribute") ?? "";
+			const version = asked.get("version") ?? "v8";
+			log.started.push(attribute);
+			if (attribute === "a0" && version === "v8") {
+				throw status(500, "/problems/internal-error");
+			}
+			if (version === "v7") {
+				log.endedBy.push(
+					await Promise.race([
+						delay(500).then(() => "timer"),
+						new Promise<string>((resolve) =>
+							request.signal.addEventListener("abort", () => resolve("abort")),
+						),
+					]),
+				);
+			}
+			return { version_id: version, timesteps: ["a", "b"], series: {} };
+		}),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		TEN_ATTRIBUTES,
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 500 });
+	expect(log.endedBy.length).toBeGreaterThan(0);
+	expect(log.endedBy.every((how) => how === "abort")).toBe(true);
+	expect(log.started.every((each) => ["a0", "a1"].includes(each))).toBe(true);
+});
+
+test("closing the plan during the read of the base network aborts that read, and a plan already closed starts none", async () => {
+	// Arrange
+	let seen = false;
+	let endedBy = "";
+	const aborted = new AbortController();
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") {
+				seen = true;
+				endedBy = await Promise.race([
+					delay(500).then(() => "timer"),
+					new Promise<string>((resolve) =>
+						request.signal.addEventListener("abort", () => resolve("abort")),
+					),
+				]);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+	const record = { ...RECORD, seriesBaseAxis: axisFingerprint(["a", "b"]) };
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+		aborted.signal,
+	);
+	while (!seen) await delay(1);
+	aborted.abort();
+	await expect(reading).rejects.toBeDefined();
+	await delay(50);
+	seen = false;
+	await expect(
+		readRebase(
+			new QueryClient(),
+			{ project: "gb", name: "zonal" },
+			record,
+			aborted.signal,
+		),
+	).rejects.toBeDefined();
+
+	// Assert
+	expect(endedBy).toBe("abort");
+	expect(seen).toBe(false);
+});
+
+test("a series edit to a component the draft deletes is not read, though the target holds it", async () => {
+	// Arrange
+	const asked = new Set<string>();
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			for (const name of params.getAll("component")) asked.add(name);
+			return {
+				version_id: params.get("version") ?? "v8",
+				timesteps: ["a", "b"],
+				series: {},
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{
+			...RECORD,
+			entries: [
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z2",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		},
+	);
+
+	// Assert
+	expect([...asked].sort()).toEqual(["Z1", "Z3", "Z4"]);
+	expect(
+		rebase.series.find((item) => item.key.component === "Z2"),
+	).toMatchObject({ dropped: "already-deleted" });
 });

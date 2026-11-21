@@ -196,10 +196,11 @@ function planSeries(
 			if (created.has(entryId(entryKey))) {
 				return { ...item, outcome: "carried", create: entryKey };
 			}
+			if (deletedBy(component, entryKey) !== undefined) {
+				return { ...item, outcome: "dropped", dropped: "already-deleted" };
+			}
 			if (!savedOf(type).has(name)) {
-				return deletedBy(component, entryKey) === undefined
-					? { ...item, outcome: "dropped", dropped: "component-gone" }
-					: { ...item, outcome: "dropped", dropped: "already-deleted" };
+				return { ...item, outcome: "dropped", dropped: "component-gone" };
 			}
 			const changed = atVersion.series?.changed.get(seriesId(key));
 			return changed === false

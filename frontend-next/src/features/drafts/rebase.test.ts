@@ -123,3 +123,30 @@ test("a series edit to a component the draft itself deletes is left out uncounte
 	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
 	expect(next).toBeUndefined();
 });
+
+test("a series edit to a component the draft deletes is left out even when the target still holds it", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G0",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G0: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("same"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({
+		outcome: "dropped",
+		dropped: "already-deleted",
+	});
+	expect(applyRebase(record, rebase, new Map())?.series).toEqual({});
+});
