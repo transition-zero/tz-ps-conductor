@@ -1,5 +1,6 @@
 import type { CustomCellEditorProps } from "ag-grid-react";
 import type { ComponentType } from "react";
+import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. It opens over its cell, whose size `cell` gives, so an
@@ -9,9 +10,15 @@ export interface DataGridEditorProps<TRow> {
 	colId: string;
 	close: () => void;
 	cell: { width: number; height: number };
+	// The selected range, when it holds this cell.
+	range: CellRange | undefined;
 	// The character typed over the selected cell to start the edit, which replaces its
 	// value; absent when Enter, F2 or a double-click opened it.
 	typed?: string;
+}
+
+export interface EditorContext {
+	selected: () => CellRange | undefined;
 }
 
 // The grid ends a popup edit on a mousedown outside it unless an ancestor of the target
@@ -25,16 +32,26 @@ export function PopupEditor<TRow>({
 	column,
 	eGridCell,
 	eventKey,
-}: CustomCellEditorProps<TRow>) {
+	node,
+	context,
+}: CustomCellEditorProps<TRow, unknown, EditorContext | undefined>) {
 	const Editor = (
 		colDef.cellEditorParams as {
 			editor: ComponentType<DataGridEditorProps<TRow>>;
 		}
 	).editor;
+	const colId = column.getColId();
+	const selected = context?.selected();
+	const holds =
+		selected !== undefined &&
+		node.id !== undefined &&
+		selected.rowIds.includes(node.id) &&
+		selected.colIds.includes(colId);
 	return (
 		<Editor
 			row={data}
-			colId={column.getColId()}
+			colId={colId}
+			range={holds ? selected : undefined}
 			typed={eventKey?.length === 1 ? eventKey : undefined}
 			close={() => stopEditing()}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}

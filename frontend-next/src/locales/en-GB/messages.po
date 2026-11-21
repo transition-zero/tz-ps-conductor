@@ -2987,6 +2987,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 msgid "The import failed."
 msgstr "The import failed."
 
+#: src/components/data-grid/data-grid.tsx
+msgid "The rows shown changed before the clipboard was read. Paste again."
+msgstr "The rows shown changed before the clipboard was read. Paste again."
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."

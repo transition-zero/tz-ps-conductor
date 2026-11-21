@@ -1097,7 +1097,42 @@ describe("a sheet", () => {
 	});
 });
 
-test("a paste on a column that takes no range counts every pasted cell as left out", async () => {
+test("a paste with focus on a select in a cell is the select's own", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					cellRenderer: () => (
+						<select aria-label="Status">
+							<option>Open</option>
+						</select>
+					),
+				},
+			]}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	const [status] = await screen.findAllByRole("combobox", { name: "Status" });
+	if (status === undefined) throw new Error("No select");
+	await user.click(status);
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("a paste on a column that takes no range does nothing", async () => {
 	// Arrange
 	const onPaste = vi.fn();
 	const user = userEvent.setup();
@@ -1120,5 +1155,5 @@ test("a paste on a column that takes no range counts every pasted cell as left o
 	await user.paste("1\t2");
 
 	// Assert
-	expect(onPaste).toHaveBeenCalledExactlyOnceWith([], 2);
+	expect(onPaste).not.toHaveBeenCalled();
 });

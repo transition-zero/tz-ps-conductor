@@ -621,18 +621,18 @@ export function filledCells(
 export const isTrueFalse = (field: FieldDescription) =>
 	field.value_type === "bool" && field.references === null;
 
-// Every cell of the range, to plan with `checkboxesOnly`: all ticked or all unticked.
-// "toggle" ticks them unless every true/false cell it can change is ticked already.
-export function tickedCells(
+// Whether Space on the range ticks it: unless every true/false cell it can change is
+// ticked already.
+export function spaceTicks(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
-	mode: boolean | "toggle",
-): GridCell[] {
+): boolean {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const columns = fields.filter(
-		(each) => isTrueFalse(each) && colIds.includes(each.name),
+		(each) =>
+			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
 	);
 	const changeable = rowIds.flatMap((rowId) => {
 		const row = rowsByKey.get(rowId);
@@ -641,17 +641,25 @@ export function tickedCells(
 			.filter((each) => heldApart(row, each, series) === undefined)
 			.map((each) => ({ row, field: each }));
 	});
+	return !changeable.every(
+		({ row, field }) =>
+			(isSet(row.body, field.name) ? row.body[field.name] : field.default) ===
+			true,
+	);
+}
+
+// Every cell of the range, to plan with `checkboxesOnly`: all ticked or all unticked.
+export function tickedCells(
+	range: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	mode: boolean | "toggle",
+): GridCell[] {
 	const ticked =
-		mode !== "toggle"
-			? mode
-			: !changeable.every(
-					({ row, field }) =>
-						(isSet(row.body, field.name)
-							? row.body[field.name]
-							: field.default) === true,
-				);
-	return rowIds.flatMap((rowId) =>
-		colIds.map((colId) => ({ rowId, colId, value: ticked })),
+		mode === "toggle" ? spaceTicks(range, rows, fields, series) : mode;
+	return range.rowIds.flatMap((rowId) =>
+		range.colIds.map((colId) => ({ rowId, colId, value: ticked })),
 	);
 }
 

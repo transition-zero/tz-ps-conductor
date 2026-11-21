@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { SetCellsContext } from "@/features/components/use-range-writes";
 import { parseValue } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
@@ -10,17 +11,20 @@ import { Input } from "@/ui/input";
 const asText = (value: unknown) =>
 	value === null || value === undefined ? "" : String(value);
 
-// Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
-// parse when focus leaves, leaves the cell as it was.
+// Enter or a click elsewhere keeps a valid edit, and Ctrl/Cmd+Enter sets it into the
+// range; Escape, or an edit that does not parse when focus leaves, leaves the cell as
+// it was.
 export function ValueEditor({
 	row,
 	colId,
 	close,
 	cell,
+	range,
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
 	const { fields, edit } = useEditScope();
+	const setCells = use(SetCellsContext);
 	const field = fields.find((each) => each.name === colId);
 	const initial = asText(row.body[colId]);
 	const [text, setText] = useState(typed ?? initial);
@@ -94,7 +98,15 @@ export function ValueEditor({
 						return;
 					}
 					pending.current.settled = true;
-					edit(row, field.name, checked.value);
+					if (
+						(event.ctrlKey || event.metaKey) &&
+						range !== undefined &&
+						setCells !== undefined
+					) {
+						setCells(range, text);
+					} else {
+						edit(row, field.name, checked.value);
+					}
 					close();
 				}}
 			/>

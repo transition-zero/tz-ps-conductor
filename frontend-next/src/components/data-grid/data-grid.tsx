@@ -47,6 +47,7 @@ import {
 } from "@/components/data-grid/theme";
 import {
 	type CellRange,
+	typingIn,
 	useCellRange,
 } from "@/components/data-grid/use-cell-range";
 import { cn } from "@/lib/utils";
@@ -196,12 +197,25 @@ export function DataGrid<TRow>({
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
 	});
+	// A menu Paste lays out its cells when the menu opens and writes them once the
+	// clipboard is read, by when a filter may have hidden some of their rows.
 	const paste =
 		onPaste &&
 		((text: string, target: PasteTarget) => {
 			const { cells, dropped } = pastedCells(text, target);
+			if (!range.shows(cells)) {
+				toast.add({
+					title: t`The rows shown changed before the clipboard was read. Paste again.`,
+					type: "warning",
+				});
+				return;
+			}
 			onPaste(cells, dropped);
 		});
+	const editorContext = useMemo(
+		() => ({ selected: range.selected }),
+		[range.selected],
+	);
 	const defaultColumn = useMemo(
 		() =>
 			range.cellClassRules === undefined
@@ -309,10 +323,7 @@ export function DataGrid<TRow>({
 				paste &&
 				((event) => {
 					const target = range.pasteTarget();
-					const typing =
-						event.target instanceof HTMLInputElement ||
-						event.target instanceof HTMLTextAreaElement;
-					if (target === undefined || typing) return;
+					if (target === undefined || typingIn(event.target)) return;
 					event.preventDefault();
 					paste(event.clipboardData.getData("text/plain"), target);
 				})
@@ -357,6 +368,7 @@ export function DataGrid<TRow>({
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={range.shownChanged}
 				columnDefs={columnDefs}
+				context={editorContext}
 				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus
 				rowData={rows}

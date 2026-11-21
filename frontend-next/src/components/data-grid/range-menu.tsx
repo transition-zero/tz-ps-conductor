@@ -30,8 +30,6 @@ interface Held {
 	target: PasteTarget | undefined;
 }
 
-// The range's right-click menu: the grid's own Copy, Paste, Clear and Fill down, then
-// the page's groups of items, built from the range when the menu opens.
 export function RangeMenu({
 	area,
 	current,

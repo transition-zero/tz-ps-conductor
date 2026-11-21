@@ -2,7 +2,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -59,6 +59,7 @@ const Z3_SOLAR = {
 const GENERATORS = [Z1_GAS, Z2_WIND, Z3_SOLAR];
 
 beforeEach(() => {
+	vi.restoreAllMocks();
 	localStorage.clear();
 	arrange({
 		fields: { generators: FIELDS },
@@ -1226,7 +1227,7 @@ test("Space on a true/false range ticks every cell, and Untick clears them", asy
 
 	// Act
 	const menu = await rightClick("Z2 wind", "p_nom_extendable");
-	await user.click(menu.getByRole("menuitem", { name: "Untick" }));
+	await user.click(menu.getByRole("menuitem", { name: /^Untick/ }));
 
 	// Assert
 	const draft = await stored();
@@ -1499,6 +1500,7 @@ test("a paste wider than the columns left writes what fits and says how many it 
 	const shown = await screen.findByRole("dialog", {
 		name: "Pasted into 1 cell",
 	});
+	expect(shown).toHaveAttribute("data-type", "warning");
 	expect(
 		within(shown).getByText("1 pasted cell past the grid's edge left out."),
 	).toBeVisible();
@@ -1604,4 +1606,201 @@ test("Set selected cells… keeps its count while it closes", async () => {
 	expect(
 		within(dialog).getByText("One value for the 3 selected cells."),
 	).toBeInTheDocument();
+});
+
+test("a menu Paste whose read ends after a filter hid one of its rows writes nothing, and says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	let read: (text: string) => void = () => {};
+	vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				read = resolve;
+			}),
+	);
+	const menu = await rightClick("Z2 wind", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
+	);
+
+	// Act
+	await act(async () => read("1\n2"));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The rows shown changed before the clipboard was read. Paste again.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+describe.each(["Control", "Meta"])(
+	"%s+Enter in a cell's editor",
+	(modifier) => {
+		test("sets every selected cell as one Undo step, and lists the ones it cannot write", async () => {
+			// Arrange
+			const user = userEvent.setup();
+			await open();
+			await user.click(cell("Z1 gas", "p_nom"));
+			await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{ArrowRight}{/Shift}");
+			await user.keyboard("{Enter}");
+			const input = await screen.findByRole("textbox", { name: "P max pu" });
+			await user.clear(input);
+			await user.type(input, "0.5");
+
+			// Act
+			await user.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+			// Assert
+			expect((await stored())?.entries).toEqual([
+				update(
+					"Z1 gas",
+					{ p_nom: 0.5, p_max_pu: 0.5 },
+					{ p_nom: 1600, p_max_pu: null },
+				),
+				update("Z2 wind", { p_nom: 0.5 }, { p_nom: 900 }),
+				update(
+					"Z3 solar",
+					{ p_nom: 0.5, p_max_pu: 0.5 },
+					{ p_nom: 300, p_max_pu: null },
+				),
+			]);
+			const shown = await screen.findByRole("dialog", {
+				name: "1 cell not written",
+			});
+			expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
+			expect(
+				screen.queryByRole("textbox", { name: "P max pu" }),
+			).not.toBeInTheDocument();
+
+			// Act
+			await user.keyboard("{Control>}z{/Control}");
+
+			// Assert
+			expect(await stored()).toBeUndefined();
+		});
+	},
+);
+
+test("a copied blank cell pasted over an optional field resets it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Control>}c{/Control}");
+	const text = await copied();
+	await user.click(cell("Z2 wind", "carrier"));
+
+	// Act
+	await user.paste(text);
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z2 wind", { carrier: null }, { carrier: "wind" }),
+	]);
+});
+
+test("the menu shows Space beside Untick when every true/false cell is ticked", async () => {
+	// Arrange
+	withTicks();
+	await open();
+
+	// Act
+	const menu = await rightClick("Z2 wind", "p_nom_extendable");
+
+	// Assert
+	expect(menu.getByRole("menuitem", { name: /^Tick/ })).toHaveTextContent(
+		/^Tick$/,
+	);
+	expect(menu.getByRole("menuitem", { name: /^Untick/ })).toHaveTextContent(
+		"UntickSpace",
+	);
+});
+
+function withOutputTicks() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 4,
+				}),
+				field("committed", {
+					group: "capacity",
+					value_type: "bool",
+					rank: 5,
+					pairedInput: "p_nom_extendable",
+				}),
+			],
+		},
+		rows: {
+			generators: [Z1_GAS, { ...Z2_WIND, p_nom_extendable: true }, Z3_SOLAR],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+		outputs: {
+			generators: {
+				status: "succeeded",
+				values: {
+					"Z1 gas": { committed: 1 },
+					"Z2 wind": { committed: 0 },
+				},
+				series: {},
+			},
+		},
+	});
+}
+
+test("a range of a true/false output column offers no Tick, and leaves Space to the cell", async () => {
+	// Arrange
+	withOutputTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "committed"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "committed")).toBe(true));
+	const reached = vi.fn();
+	cell("Z2 wind", "committed").addEventListener("keydown", reached);
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect(reached).toHaveBeenCalled();
+	const menu = await rightClick("Z2 wind", "committed");
+	expect(menu.getByRole("menuitem", { name: /^Tick/ })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	expect(menu.queryByRole("menuitem", { name: /^Untick/ })).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Space on a range of a true/false input and its output takes its direction from the input alone", async () => {
+	// Arrange
+	withOutputTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "committed")).toBe(true));
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z2 wind", { p_nom_extendable: false }, { p_nom_extendable: true }),
+	]);
 });

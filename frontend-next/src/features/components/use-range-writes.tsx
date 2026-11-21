@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	createContext,
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
@@ -26,6 +27,7 @@ import {
 	planCells,
 	revertedCells,
 	type SkippedCells,
+	spaceTicks,
 	type TypeSeries,
 	tickedCells,
 } from "@/features/components/utils";
@@ -64,8 +66,14 @@ interface Written {
 	skipped: SkippedCells[];
 }
 
+type SetCells = (range: CellRange, text: string) => void;
+
+// Set selected cells…, for an editor's Ctrl/Cmd+Enter.
+export const SetCellsContext = createContext<SetCells | undefined>(undefined);
+
 export interface RangeWrites {
 	clear: (range: CellRange) => void;
+	set: SetCells;
 	fillDown: (range: CellRange) => void;
 	paste: (cells: PastedCell[], dropped: number) => void;
 	space: (range: CellRange) => boolean;
@@ -190,7 +198,10 @@ export function useRangeWrites({
 						),
 						type: "warning",
 					}
-				: { description: note }),
+				: {
+						description: note,
+						...(note !== undefined && { type: "warning" }),
+					}),
 			actionProps: {
 				children: t`Undo`,
 				onClick: () => {
@@ -210,17 +221,25 @@ export function useRangeWrites({
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
 	const holdsTrueFalse = (range: CellRange) =>
 		fields.some(
-			(each) => isTrueFalse(each) && range.colIds.includes(each.name),
+			(each) =>
+				isTrueFalse(each) &&
+				!each.is_output &&
+				range.colIds.includes(each.name),
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
 		warn(write(cells, [], true).skipped);
 	};
 
+	const set: SetCells = (range, text) => {
+		warn(write(allCells(range, text)).skipped);
+	};
+
 	return {
 		clear: (range) => {
 			warn(write(allCells(range, "")).skipped);
 		},
+		set,
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
 			const written = write(filled.cells, filled.skipped);
@@ -259,6 +278,8 @@ export function useRangeWrites({
 		menuItems: (range) => {
 			const reverted = revertedCells(range, rows);
 			const ticks = holdsTrueFalse(range);
+			const spaced = !ticks || spaceTicks(range, rows, fields, series);
+			const space = t`Space`;
 			return [
 				[
 					{
@@ -267,12 +288,18 @@ export function useRangeWrites({
 					},
 					{
 						label: t`Tick`,
-						shortcut: t`Space`,
+						...(spaced && { shortcut: space }),
 						disabled: !ticks,
 						onSelect: () => tick(range, true),
 					},
 					...(ticks
-						? [{ label: t`Untick`, onSelect: () => tick(range, false) }]
+						? [
+								{
+									label: t`Untick`,
+									...(!spaced && { shortcut: space }),
+									onSelect: () => tick(range, false),
+								},
+							]
 						: []),
 				],
 				reverted.length === 0
@@ -297,9 +324,7 @@ export function useRangeWrites({
 				}
 				onClose={() => setSetting(undefined)}
 				onSet={(text) => {
-					if (setting !== undefined) {
-						warn(write(allCells(setting, text)).skipped);
-					}
+					if (setting !== undefined) set(setting, text);
 				}}
 			/>
 		),

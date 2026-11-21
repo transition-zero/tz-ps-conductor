@@ -19,7 +19,10 @@ import {
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
-import { useRangeWrites } from "@/features/components/use-range-writes";
+import {
+	SetCellsContext,
+	useRangeWrites,
+} from "@/features/components/use-range-writes";
 import {
 	isSet,
 	isTrueFalse,
@@ -442,26 +445,28 @@ export function ComponentGrid({
 
 	return (
 		<EditScopeContext value={editing}>
-			<DataGrid<DraftRow>
-				ref={ref}
-				aria-label={label}
-				look="sheet"
-				framed={false}
-				columns={columns}
-				rows={shownRows}
-				rowId={rowId}
-				quickFilter={quickFilter}
-				rowFilter={rowFilter}
-				onShownChange={onShownChange}
-				noRows={noRows}
-				focusCell={focusCell}
-				cellRange
-				onCellRangeClear={writes?.clear}
-				onCellRangeFillDown={writes?.fillDown}
-				onCellRangeSpace={writes?.space}
-				onPaste={writes?.paste}
-				menuItems={writes?.menuItems}
-			/>
+			<SetCellsContext value={writes?.set}>
+				<DataGrid<DraftRow>
+					ref={ref}
+					aria-label={label}
+					look="sheet"
+					framed={false}
+					columns={columns}
+					rows={shownRows}
+					rowId={rowId}
+					quickFilter={quickFilter}
+					rowFilter={rowFilter}
+					onShownChange={onShownChange}
+					noRows={noRows}
+					focusCell={focusCell}
+					cellRange
+					onCellRangeClear={writes?.clear}
+					onCellRangeFillDown={writes?.fillDown}
+					onCellRangeSpace={writes?.space}
+					onPaste={writes?.paste}
+					menuItems={writes?.menuItems}
+				/>
+			</SetCellsContext>
 			{writes?.dialog}
 		</EditScopeContext>
 	);

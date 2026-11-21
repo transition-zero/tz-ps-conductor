@@ -53,13 +53,19 @@ function rangeColumnIds(api: GridApi | undefined): string[] {
 	return rangeColumns(api).map((column) => column.getColId());
 }
 
+export function typingIn(target: EventTarget | null): boolean {
+	return (
+		target instanceof Element &&
+		target.closest(
+			"input:not([type=checkbox]), textarea, select, [contenteditable=true]",
+		) !== null
+	);
+}
+
 function awayFromCells(target: EventTarget | null): boolean {
 	return (
 		target instanceof Element &&
-		(target.closest(".ag-cell") === null ||
-			target.closest(
-				"input:not([type=checkbox]), textarea, select, [contenteditable=true]",
-			) !== null)
+		(target.closest(".ag-cell") === null || typingIn(target))
 	);
 }
 
@@ -533,16 +539,35 @@ export function useCellRange<TRow>({
 					start === undefined
 						? undefined
 						: grid.getDisplayedRowAtIndex(start.rowIndex)?.id;
-				if (start === undefined || rowId === undefined) return undefined;
 				const ids = rangeColumnIds(grid);
+				if (
+					start === undefined ||
+					rowId === undefined ||
+					!ids.includes(start.colId)
+				) {
+					return undefined;
+				}
 				return {
 					at: { rowId, colId: start.colId },
 					rows: shownFrom(grid, start.rowIndex),
-					columns: ids.includes(start.colId)
-						? ids.slice(ids.indexOf(start.colId))
-						: [],
+					columns: ids.slice(ids.indexOf(start.colId)),
 					range,
 				};
+			},
+			// Whether every cell is still on a shown row, in a column that takes a range.
+			shows(cells: readonly { rowId: string; colId: string }[]): boolean {
+				const grid = api();
+				if (grid === undefined) return false;
+				const ids = rangeColumnIds(grid);
+				return cells.every(
+					({ rowId, colId }) =>
+						ids.includes(colId) && grid.getRowNode(rowId)?.rowIndex != null,
+				);
+			},
+			// The selected rectangle alone, never the focused cell in its place.
+			selected(): CellRange | undefined {
+				const grid = api();
+				return grid === undefined ? undefined : rangeOf(grid, shown());
 			},
 			// Native listeners on the element around the grid. The key listener captures,
 			// so a key the range takes never reaches the grid's own navigation.
