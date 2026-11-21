@@ -631,7 +631,7 @@ test("an axis of the same length and ends that differs in between counts as chan
 	);
 });
 
-test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked", async () => {
+test("a base the server no longer holds, with only the axis's length and ends stored, carries the series when they match, as frontend/ does", async () => {
 	// Arrange
 	current = "v8";
 	axes(null, [A, C, D]);
@@ -640,6 +640,25 @@ test("a base the server no longer holds, with only the axis's length and ends st
 		entries: [RAISE_Z1],
 		series: SERIES,
 		seriesBaseAxis: ENDS_ONLY,
+	});
+
+	// Act
+	await reapply(null);
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
+	);
+});
+
+test("a base the server no longer holds, with no axis stored, leaves the series out as unchecked", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
 	});
 
 	// Act

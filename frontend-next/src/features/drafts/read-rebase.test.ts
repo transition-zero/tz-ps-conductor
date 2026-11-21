@@ -125,3 +125,77 @@ test("a series the server will not read at the base is left unknown", async () =
 		Z4: "unknown",
 	});
 });
+
+function baseGone() {
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") {
+				throw HttpResponse.json(
+					{
+						type: "/problems/version-not-found",
+						title: "Not found",
+						status: 404,
+						detail: "No such version.",
+					},
+					{ status: 404 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+}
+
+test("a base the server no longer holds, with only the axis's length and ends stored, counts a match as the same axis and leaves each series uncompared", async () => {
+	// Arrange
+	baseGone();
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseAxis: { count: 2, first: "a", last: "b" } },
+	);
+
+	// Assert
+	expect(
+		rebase.series.map(({ outcome, changed, dropped }) => ({
+			outcome,
+			changed,
+			dropped,
+		})),
+	).toEqual(
+		Array.from({ length: 3 }, () => ({
+			outcome: "flagged",
+			changed: "unknown",
+			dropped: undefined,
+		})),
+	);
+});
+
+test("a base the server no longer holds, with no axis stored, leaves each series out as unverified", async () => {
+	// Arrange
+	baseGone();
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	expect(rebase.series.map((item) => item.dropped)).toEqual([
+		"axis-unverified",
+		"axis-unverified",
+		"axis-unverified",
+	]);
+});

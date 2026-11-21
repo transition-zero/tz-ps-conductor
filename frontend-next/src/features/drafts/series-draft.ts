@@ -76,7 +76,9 @@ export function matchAxis(
 	) {
 		return "changed";
 	}
-	if (kept.digest === undefined) return "unverified";
+	// `frontend/`'s rule for a fingerprint with no digest: its series are then carried
+	// uncompared, each flagged as one that could not be compared.
+	if (kept.digest === undefined) return "same";
 	return kept.digest === target.digest ? "same" : "changed";
 }
 
@@ -164,41 +166,6 @@ export function byComponent<T>(
 			),
 		]),
 	);
-}
-
-function without<T>(
-	byType: Record<string, Record<string, Record<string, T>>>,
-	type: string,
-	attribute: string,
-	component: string,
-): Record<string, Record<string, Record<string, T>>> {
-	const columns = byType[type]?.[attribute];
-	if (columns === undefined || !(component in columns)) {
-		return byType;
-	}
-	const { [component]: _, ...kept } = columns;
-	const { [attribute]: __, ...attributes } = byType[type] ?? {};
-	const { [type]: ___, ...types } = byType;
-	if (Object.keys(kept).length > 0) {
-		attributes[attribute] = kept;
-	}
-	if (Object.keys(attributes).length > 0) {
-		types[type] = attributes;
-	}
-	return types;
-}
-
-export function withoutSeries(
-	draft: SeriesDraft,
-	{ type, attribute, component }: Omit<ChangedSeries, "cells" | "values">,
-): SeriesDraft {
-	const values =
-		draft.values && without(draft.values, type, attribute, component);
-	return {
-		...draft,
-		changes: without(draft.changes, type, attribute, component),
-		...(values === undefined ? {} : { values }),
-	};
 }
 
 const isRecord = (item: unknown): item is Record<string, unknown> =>

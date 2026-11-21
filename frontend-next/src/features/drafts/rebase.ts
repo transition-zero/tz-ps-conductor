@@ -18,9 +18,10 @@ import {
 import {
 	type AxisFingerprint,
 	type AxisMatch,
+	byComponent,
 	changedSeries,
+	type SeriesAddress,
 	type SeriesDraft,
-	withoutSeries,
 } from "@/features/drafts/series-draft";
 
 export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
@@ -328,20 +329,44 @@ export function applyRebase(
 		const entry = onTarget(item, choice);
 		return entry === undefined ? [] : [entry];
 	});
-	let series: SeriesDraft = {
+	const dropped = new Set(
+		rebase.series.flatMap((item) =>
+			seriesLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+		),
+	);
+	const kept = <T>(
+		byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
+	) =>
+		byComponent(
+			[...addressed(byType)].filter(
+				([address]) => !dropped.has(seriesId(address)),
+			),
+		);
+	const series: SeriesDraft = {
 		baseVersion: rebase.target,
 		baseAxis: rebase.axis,
-		changes: record.series,
-		...(record.values === undefined ? {} : { values: record.values }),
+		changes: dropped.size === 0 ? record.series : kept(record.series),
+		...(record.values === undefined
+			? {}
+			: {
+					values: dropped.size === 0 ? record.values : kept(record.values),
+				}),
 	};
-	for (const item of rebase.series) {
-		if (seriesLeftOut(item, choices) !== undefined) {
-			series = withoutSeries(series, item.key);
-		}
-	}
 	const next = followCreates(
 		record,
 		recordOf({ baseVersion: rebase.target, entries }, series),
 	);
 	return recordOf(componentPart(next), seriesPart(next));
+}
+
+function* addressed<T>(
+	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
+): Generator<[SeriesAddress, T]> {
+	for (const [type, attributes] of Object.entries(byType)) {
+		for (const [attribute, components] of Object.entries(attributes)) {
+			for (const [component, value] of Object.entries(components)) {
+				yield [{ type, attribute, component }, value];
+			}
+		}
+	}
 }
