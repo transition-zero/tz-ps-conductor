@@ -72,7 +72,7 @@ afterEach(() => {
 async function openLoad(sheetButton: string) {
 	restoreBox = stubChartBox(600, 160);
 	const sheet = await openSheet(sheetButton);
-	const load = await sheet.findByRole("button", { name: "Load from CSV" });
+	const load = await sheet.findByRole("button", { name: "Load CSV" });
 	await waitFor(() => expect(load).toBeEnabled());
 	await userEvent.click(load);
 	return within(await screen.findByRole("dialog", { name: /^Load / }));

@@ -284,8 +284,8 @@ test("the chart and statistics follow the edited cells", async () => {
 });
 
 const WRITES = [
-	["Load from CSV", "dialog", /^Load /],
-	["Copy from another series", "dialog", "Copy from another series"],
+	["Load CSV", "dialog", /^Load /],
+	["Copy another", "dialog", "Copy from another series"],
 	["Remove series", "alertdialog", "Remove the p_max_pu series of ES1-solar?"],
 ] as const;
 
@@ -384,7 +384,7 @@ test("Cancel on the question keeps the cells and opens nothing", async () => {
 	const sheet = await openPanel();
 	await typeInto(1, "0.5");
 	await waitFor(() => expect(draftChanges()).toBeDefined());
-	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Load CSV" }));
 	const ask = within(await screen.findByRole("alertdialog"));
 
 	// Act
@@ -408,9 +408,7 @@ test("Save draft… writes the cells as one version with If-Match, then goes on"
 	await cell(0);
 	await typeInto(1, "0.5");
 	await waitFor(() => expect(draftChanges()).toBeDefined());
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(sheet.getByRole("button", { name: "Copy another" }));
 
 	// Act
 	await userEvent.click(
@@ -451,7 +449,7 @@ test("another series' cells in the draft raise no question", async () => {
 	const other = within(await screen.findByRole("dialog"));
 
 	// Act
-	await userEvent.click(other.getByRole("button", { name: "Load from CSV" }));
+	await userEvent.click(other.getByRole("button", { name: "Load CSV" }));
 
 	// Assert
 	expect(
@@ -470,9 +468,7 @@ test("a save of the sheet's draft the server finds unchanged says Nothing change
 	await cell(0);
 	await typeInto(1, "0.5");
 	await waitFor(() => expect(draftChanges()).toBeDefined());
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(sheet.getByRole("button", { name: "Copy another" }));
 
 	// Act
 	await userEvent.click(
@@ -530,7 +526,7 @@ test("Start from the static value fills every timestep of the draft with the com
 
 	// Act
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Start from the static value" }),
+		sheet.getByRole("button", { name: "Start with static series" }),
 	);
 
 	// Assert
@@ -559,7 +555,7 @@ test("Start from the static value is disabled while the network has no saved ver
 
 	// Assert
 	expect(
-		sheet.getByRole("button", { name: "Start from the static value" }),
+		sheet.getByRole("button", { name: "Start with static series" }),
 	).toBeDisabled();
 });
 
@@ -573,7 +569,7 @@ test("a field with no static value or default offers no start from the static va
 	// Assert
 	expect(sheet.getByText("No series held.")).toBeInTheDocument();
 	expect(
-		sheet.queryByRole("button", { name: "Start from the static value" }),
+		sheet.queryByRole("button", { name: "Start with static series" }),
 	).toBeNull();
 });
 

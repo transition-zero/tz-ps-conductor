@@ -104,12 +104,7 @@ test("an input series on the current version opens the editable panel, read at t
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
 	expect(reads.map(({ version }) => version)).toEqual([null]);
 	expect(sheet.queryByText("Read-only")).toBeNull();
-	for (const name of [
-		"Load from CSV",
-		"Copy from another series",
-		"Remove series",
-		"Done",
-	]) {
+	for (const name of ["Load CSV", "Copy another", "Remove series", "Done"]) {
 		expect(sheet.getByRole("button", { name })).toBeEnabled();
 	}
 	for (const name of [
@@ -229,7 +224,7 @@ test("a paste waiting on the save-or-discard question is dropped when it is canc
 	);
 
 	// Act
-	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Load CSV" }));
 	await userEvent.click(
 		within(await screen.findByRole("alertdialog")).getByRole("button", {
 			name: "Discard edits",
@@ -655,6 +650,43 @@ test("an optional field with no series opens the sheet from + Series, saying non
 	expect(
 		sheet.queryByRole("button", { name: "Remove series" }),
 	).not.toBeInTheDocument();
+});
+
+test("Download CSV template saves the timesteps under the series header, with no values, for a field with no series", async () => {
+	// Arrange
+	arrangeSeries();
+	const sheet = await openSheet("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Download CSV template" }),
+	);
+
+	// Assert
+	expect(downloads.map(({ fileName }) => fileName)).toEqual([
+		"ES1-ccgt-p_max_pu.csv",
+	]);
+	expect(await downloads[0]?.text).toBe(
+		[
+			"timestep,p_max_pu [per unit]",
+			...LABELS.map((label) => `${label},`),
+		].join("\r\n"),
+	);
+});
+
+test("a field that holds a series offers no CSV template", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	expect(
+		sheet.queryByRole("button", { name: "Download CSV template" }),
+	).toBeNull();
 });
 
 test("the static value a component sets is the one its series falls back to", async () => {

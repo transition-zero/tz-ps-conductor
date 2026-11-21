@@ -126,9 +126,7 @@ function captureWrites(answer?: () => Response | undefined) {
 async function openCopy() {
 	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(sheet.getByRole("button", { name: "Copy another" }));
 	return within(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	);
@@ -335,9 +333,7 @@ test("reopened with its source already read, the dialog still writes the title",
 	);
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Copy another" }));
 	dialog = within(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	);

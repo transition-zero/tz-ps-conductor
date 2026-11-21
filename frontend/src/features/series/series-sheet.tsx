@@ -470,13 +470,31 @@ function SeriesBoard({
 					)}
 				{!readOnly && (
 					<>
+						{held === undefined && (
+							<Button
+								variant="outline"
+								disabled={labels.length === 0}
+								onClick={() =>
+									saveCsv(
+										`${component}-${field.name}.csv`,
+										writeSeriesCsv(
+											seriesHeader(field.name, field.unit),
+											labels,
+										),
+									)
+								}
+							>
+								<DownloadSimpleIcon data-icon="inline-start" />
+								Download CSV template
+							</Button>
+						)}
 						<Button
 							variant="outline"
 							disabled={!writable}
 							onClick={() => begin("load")}
 						>
 							<UploadSimpleIcon data-icon="inline-start" />
-							Load from CSV
+							Load CSV
 						</Button>
 						<Button
 							variant="outline"
@@ -484,7 +502,7 @@ function SeriesBoard({
 							onClick={() => begin("copy")}
 						>
 							<CopyIcon data-icon="inline-start" />
-							Copy from another series
+							Copy another
 						</Button>
 						{held === undefined && column.fallback !== undefined && (
 							<Button
@@ -493,7 +511,7 @@ function SeriesBoard({
 								onClick={startFromStatic}
 							>
 								<EqualsIcon data-icon="inline-start" />
-								Start from the static value
+								Start with static series
 							</Button>
 						)}
 						{draftOnly ? (
