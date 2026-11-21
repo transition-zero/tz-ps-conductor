@@ -51,6 +51,8 @@ export function ReferenceEditor({
 	const retry = useRef<HTMLButtonElement>(null);
 	const highlighted = useRef<Choice | undefined>(undefined);
 	const firstMatch = useRef<Choice | undefined>(undefined);
+	// Base UI queues no highlight for a search changed while it does not highlight.
+	const searchedUnhighlighted = useRef(false);
 	const rows = useQueries({
 		queries: targets.map((target) =>
 			referenceRowsQueryOptions(project, name, target.token),
@@ -71,6 +73,7 @@ export function ReferenceEditor({
 	const pending = reads.some(
 		(read) => read.data === undefined && !read.isError,
 	);
+	const highlighting = !pending && failed.length === 0;
 	const components = targets
 		.flatMap((target, index) =>
 			overlayRows(
@@ -125,12 +128,11 @@ export function ReferenceEditor({
 				if (
 					event.key === "Enter" &&
 					event.target === input.current &&
-					typed !== undefined &&
-					query === typed &&
+					((typed !== undefined && query === typed) ||
+						searchedUnhighlighted.current) &&
 					highlighted.current === undefined &&
 					first !== undefined &&
-					!pending &&
-					failed.length === 0
+					highlighting
 				) {
 					event.preventDefault();
 					event.stopPropagation();
@@ -154,7 +156,7 @@ export function ReferenceEditor({
 				items={choices}
 				defaultOpen
 				// While names load or fail, a later character could highlight Reset alone.
-				autoHighlight={!pending && failed.length === 0}
+				autoHighlight={highlighting}
 				onItemHighlighted={(each) => {
 					highlighted.current = each;
 				}}
@@ -162,7 +164,10 @@ export function ReferenceEditor({
 				// character typed over the cell would not filter.
 				value={typed === undefined ? picked : null}
 				inputValue={query ?? picked?.label ?? ""}
-				onInputValueChange={setQuery}
+				onInputValueChange={(text) => {
+					if (!highlighting) searchedUnhighlighted.current = true;
+					setQuery(text);
+				}}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
 				// Clearing the text clears the value too, which is no pick.

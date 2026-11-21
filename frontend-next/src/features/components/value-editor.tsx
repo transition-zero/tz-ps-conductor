@@ -30,6 +30,7 @@ export function ValueEditor({
 			cell={cell}
 			check={(text) => parseValue(field, text)}
 			onCommit={(parsed) => edit(row, field.name, parsed)}
+			onKeep={() => edit(row, field.name, value ?? null)}
 			close={close}
 		/>
 	);

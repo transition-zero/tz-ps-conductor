@@ -22,6 +22,9 @@ export interface TextCellEditorProps<T> {
 	cell: { width: number; height: number };
 	check: (text: string) => { value: T } | { error: string };
 	onCommit: (value: T) => void;
+	// Enter on the text the editor opened with; it must change nothing, but has the
+	// store retry a write that failed.
+	onKeep: () => void;
 	close: () => void;
 }
 
@@ -36,6 +39,7 @@ export function TextCellEditor<T>({
 	cell,
 	check,
 	onCommit,
+	onKeep,
 	close,
 }: TextCellEditorProps<T>) {
 	const [text, setText] = useState(typed ?? initial);
@@ -93,14 +97,13 @@ export function TextCellEditor<T>({
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
-					const checked = check(text);
-					// Unchanged text still commits, so the store retries a write that failed.
 					if (text === initial) {
 						pending.current.settled = true;
-						if ("value" in checked) onCommit(checked.value);
+						onKeep();
 						close();
 						return;
 					}
+					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);
 						return;

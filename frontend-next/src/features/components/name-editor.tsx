@@ -31,6 +31,7 @@ export function NameEditor({
 			onCommit={(name) => {
 				if (name !== own) rename?.(row, name);
 			}}
+			onKeep={() => {}}
 			close={close}
 		/>
 	);
