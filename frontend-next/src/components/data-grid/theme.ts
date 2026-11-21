@@ -18,7 +18,8 @@ const NO_EDGE = "0 0 transparent";
 // 2px ring on the corner that moves.
 const cellRange = createPart({
 	feature: "cellRange",
-	css: `.ag-cell.${CELL_RANGE_CLASS} { background-color: color-mix(in srgb, var(--brand) 7%, var(--card)); box-shadow: var(--range-top, ${NO_EDGE}), var(--range-bottom, ${NO_EDGE}), var(--range-left, ${NO_EDGE}), var(--range-right, ${NO_EDGE}), var(--range-end, ${NO_EDGE}); }
+	css: `.ag-cell.${CELL_RANGE_CLASS}, .ag-cell.${CELL_RANGE_CLASS}-row { background-color: color-mix(in srgb, var(--brand) 7%, var(--card)); }
+.ag-cell.${CELL_RANGE_CLASS} { box-shadow: var(--range-top, ${NO_EDGE}), var(--range-bottom, ${NO_EDGE}), var(--range-left, ${NO_EDGE}), var(--range-right, ${NO_EDGE}), var(--range-end, ${NO_EDGE}); }
 .${CELL_RANGE_CLASS}-top { --range-top: inset 0 1.5px 0 var(--brand); }
 .${CELL_RANGE_CLASS}-bottom { --range-bottom: inset 0 -1.5px 0 var(--brand); }
 .${CELL_RANGE_CLASS}-left { --range-left: inset 1.5px 0 0 var(--brand); }
