@@ -21,6 +21,7 @@ import {
 import {
 	DataGrid,
 	type DataGridColumn,
+	type DataGridColumnGroup,
 	type DataGridColumnOrGroup,
 	type DataGridHandle,
 	gridEdition,
@@ -822,18 +823,22 @@ test("ticks the page holds survive new rows, and follow the page", async () => {
 	);
 	const box = (rowId: string) =>
 		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
-	const { rerender } = render(grid(PLANTS, ["p1", "p2"]));
+	// The same array throughout, so only the new rows can move the ticks.
+	const ticks = ["p1", "p2"];
+	const added = { id: "p4", name: "Dunes", technology: "solar", capacity: 40 };
+	const { rerender } = render(grid(PLANTS, ticks));
 	await screen.findByText("Cestas");
 	await waitFor(() => expect(box("p2")).toBeChecked());
 
 	// Act
-	rerender(grid([...PLANTS].reverse(), ["p1", "p2"]));
+	rerender(grid([...PLANTS, added], ticks));
 
 	// Assert
-	await waitFor(() => expect(box("p3")).toBeInTheDocument());
+	await waitFor(() => expect(box("p4")).toBeInTheDocument());
 	expect(box("p1")).toBeChecked();
 	expect(box("p2")).toBeChecked();
-	rerender(grid([...PLANTS].reverse(), []));
+	expect(box("p4")).not.toBeChecked();
+	rerender(grid([...PLANTS, added], []));
 	await waitFor(() => expect(box("p1")).not.toBeChecked());
 });
 
@@ -896,16 +901,18 @@ test("a click in the tick column beside the box does not open the row", async ()
 describe("a sheet", () => {
 	const downloads = captureDownloads();
 
+	const BASICS: DataGridColumnGroup<Plant> = {
+		groupId: "basics",
+		headerName: "Basics",
+		band: "var(--color-foreground)",
+		children: [
+			{ colId: "technology", field: "technology", headerName: "technology" },
+		],
+	};
+
 	const GROUPED: DataGridColumnOrGroup<Plant>[] = [
 		{ colId: "name", field: "name", headerName: "name" },
-		{
-			groupId: "basics",
-			headerName: "Basics",
-			band: "var(--color-foreground)",
-			children: [
-				{ colId: "technology", field: "technology", headerName: "technology" },
-			],
-		},
+		BASICS,
 		{
 			groupId: "capacity",
 			headerName: "Capacity",
@@ -941,6 +948,31 @@ describe("a sheet", () => {
 		expect(
 			await screen.findByRole("columnheader", { name: /^capacity/ }),
 		).toHaveTextContent("capacityMW");
+	});
+
+	test("an empty cell in the first group's band sits over the tick column", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[{ ...BASICS, band: "red" }]}
+				rows={PLANTS}
+				onSelectionChange={() => {}}
+			/>,
+		);
+
+		// Assert
+		await screen.findByText("solar");
+		const [over] = document.querySelectorAll<HTMLElement>(
+			".ag-header-row-group .ag-header-group-cell",
+		);
+		expect(over).toHaveTextContent("");
+		expect(over).toHaveAttribute("aria-colindex", "1");
+		expect(getComputedStyle(over as HTMLElement).boxShadow).toBe(
+			"rgb(255, 0, 0) 0px -3px inset",
+		);
 	});
 
 	test("the quick filter keeps the rows whose text holds it", async () => {

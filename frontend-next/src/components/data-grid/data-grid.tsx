@@ -26,6 +26,7 @@ import {
 	columnId,
 	type DataGridColumn,
 	type DataGridColumnOrGroup,
+	isColumnGroup,
 	leafColumns,
 	toColDefs,
 } from "@/components/data-grid/columns";
@@ -74,11 +75,14 @@ const ROW_SELECTION = {
 	enableClickSelection: false,
 } as const;
 
+const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
+
 const SHEET_SELECTION_COLUMN = {
 	pinned: "left",
 	width: 44,
 	minWidth: 44,
 	resizable: false,
+	suppressSpanHeaderHeight: true,
 } as const;
 
 export interface DataGridSort {
@@ -113,8 +117,10 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
-	// The ids of the ticked rows, held by the page. New rows then keep their ticks
-	// rather than clear them.
+	// The ticked rows the grid shows, after each tick, filter or change of rows.
+	onShownSelectionChange?: (rows: TRow[]) => void;
+	// The ids of the ticked rows, held by the page. New rows and a sort then keep their
+	// ticks rather than clear them.
 	selected?: readonly string[];
 	// Scrolled to and focused when it is set or changes, and once the rows render.
 	focusCell?: { rowId: string; colId: string };
@@ -179,6 +185,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	onShownSelectionChange,
 	selected,
 	focusCell,
 	cellRange = false,
@@ -339,6 +346,42 @@ export function DataGrid<TRow>({
 		return <>{empty}</>;
 	}
 
+	const [first] = columns;
+	const tickBand =
+		look === "sheet" &&
+		onSelectionChange !== undefined &&
+		first !== undefined &&
+		isColumnGroup(first)
+			? first.band
+			: undefined;
+	const at = `[data-grid-scope="${quoted(scope)}"]`;
+	const rules = [
+		...(range.heads.length === 0
+			? []
+			: [
+					`${range.heads
+						.map((colId) => `${at} .ag-header-cell[col-id="${quoted(colId)}"]`)
+						.join(", ")} { ${RANGE_HEAD_STYLE} }`,
+				]),
+		// AG Grid's id for the empty group cell over its tick column holds the column's.
+		...(tickBand === undefined
+			? []
+			: [
+					`${at} .ag-header-group-cell-no-group[col-id*="${SELECTION_COLUMN}"] { box-shadow: inset 0 -3px 0 ${tickBand}; }`,
+				]),
+	];
+	const reportShownTicks =
+		onShownSelectionChange &&
+		((api: GridApi<TRow>) => {
+			const shown: TRow[] = [];
+			for (let index = 0; index < api.getDisplayedRowCount(); index++) {
+				const node = api.getDisplayedRowAtIndex(index);
+				if (node?.isSelected() && node.data !== undefined)
+					shown.push(node.data);
+			}
+			onShownSelectionChange(shown);
+		});
+
 	const area = (
 		<div
 			data-grid=""
@@ -359,16 +402,7 @@ export function DataGrid<TRow>({
 				framed && "rounded-xl border border-border",
 			)}
 		>
-			{range.heads.length > 0 && (
-				<style>
-					{`${range.heads
-						.map(
-							(colId) =>
-								`[data-grid-scope="${quoted(scope)}"] .ag-header-cell[col-id="${quoted(colId)}"]`,
-						)
-						.join(", ")} { ${RANGE_HEAD_STYLE} }`}
-				</style>
-			)}
+			{rules.length > 0 && <style>{rules.join("\n")}</style>}
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
@@ -388,6 +422,7 @@ export function DataGrid<TRow>({
 				onModelUpdated={({ api }) => {
 					range.shownChanged();
 					onShownChange?.(api.getDisplayedRowCount());
+					reportShownTicks?.(api);
 				}}
 				onFilterChanged={range.clear}
 				onCellFocused={range.focusMoved}
@@ -420,14 +455,17 @@ export function DataGrid<TRow>({
 				}
 				onSelectionChanged={
 					onSelectionChange &&
-					(({ api }: SelectionChangedEvent<TRow>) =>
-						onSelectionChange(api.getSelectedRows()))
+					(({ api }: SelectionChangedEvent<TRow>) => {
+						onSelectionChange(api.getSelectedRows());
+						reportShownTicks?.(api);
+					})
 				}
 				onSortChanged={
 					controlled || onSelectionChange || cellRange
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
 								range.clear();
-								if (onSelectionChange) api.deselectAll();
+								if (onSelectionChange && selected === undefined)
+									api.deselectAll();
 								if (!controlled || source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());
 								const direction = sorted?.getSort();

@@ -58,6 +58,9 @@ export interface ComponentGridProps {
 	// The keys of the ticked rows; a grid that edits nothing has no checkboxes.
 	ticked?: readonly string[];
 	onTickedChange?: (keys: string[]) => void;
+	// The keys of the ticked rows the grid shows, which the menu's Delete counts.
+	shownTicked?: readonly string[];
+	onShownTickedChange?: (keys: string[]) => void;
 	noun: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
 	ref?: Ref<DataGridHandle>;
@@ -223,6 +226,8 @@ export function ComponentGrid({
 	refusals = NO_REFUSALS,
 	ticked = NO_TICKS,
 	onTickedChange,
+	shownTicked = NO_TICKS,
+	onShownTickedChange,
 	noun,
 	focusCell,
 	ref,
@@ -251,7 +256,7 @@ export function ComponentGrid({
 		rows,
 		fields,
 		series,
-		ticked,
+		ticked: shownTicked,
 		noun,
 	});
 	const onSelectionChange = useMemo(
@@ -260,6 +265,13 @@ export function ComponentGrid({
 				? undefined
 				: (chosen: DraftRow[]) => onTickedChange(chosen.map(rowId)),
 		[editing, onTickedChange],
+	);
+	const onShownSelectionChange = useMemo(
+		() =>
+			editing === undefined || onShownTickedChange === undefined
+				? undefined
+				: (shown: DraftRow[]) => onShownTickedChange(shown.map(rowId)),
+		[editing, onShownTickedChange],
 	);
 	const editable = editing !== undefined;
 	const tokens = editing?.tokens;
@@ -483,6 +495,7 @@ export function ComponentGrid({
 					noRows={noRows}
 					focusCell={focusCell}
 					onSelectionChange={onSelectionChange}
+					onShownSelectionChange={onShownSelectionChange}
 					selected={onSelectionChange && ticked}
 					cellRange
 					onCellRangeClear={writes?.clear}

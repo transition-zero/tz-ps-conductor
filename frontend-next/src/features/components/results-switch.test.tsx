@@ -49,7 +49,10 @@ function leafColumns() {
 	return screen
 		.getAllByRole("columnheader")
 		.map((header) => header.getAttribute("col-id") ?? "")
-		.filter((id) => !id.startsWith("group:"));
+		.filter(
+			(id) =>
+				!id.startsWith("group:") && !id.includes("ag-Grid-SelectionColumn"),
+		);
 }
 
 function cell(row: string, column: string) {

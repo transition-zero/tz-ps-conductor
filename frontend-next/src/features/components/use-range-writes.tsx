@@ -72,19 +72,13 @@ export interface TypeNoun {
 	other: string;
 }
 
-// The ticked rows when any is, else the rows the range covers; never one the draft
-// already deletes.
 function rowsToDelete(
 	range: CellRange,
 	rows: readonly DraftRow[],
 	ticked: readonly string[],
 ): DraftRow[] {
-	const live = rows.filter((row) => row.status !== "deleted");
-	const ticks = new Set(ticked);
-	const chosen = live.filter((row) => ticks.has(row.key));
-	if (chosen.length > 0) return chosen;
-	const covered = new Set(range.rowIds);
-	return live.filter((row) => covered.has(row.key));
+	const chosen = new Set(ticked.length > 0 ? ticked : range.rowIds);
+	return rows.filter((row) => chosen.has(row.key) && row.status !== "deleted");
 }
 
 // Set selected cells…, for an editor's Ctrl/Cmd+Enter.
@@ -338,15 +332,19 @@ export function useRangeWrites({
 									onSelect: () => editing.revertCells(reverted),
 								},
 							]),
-					{
-						label: plural(deleting.length, {
-							one: `Delete # ${item}`,
-							other: `Delete # ${items}`,
-						}),
-						variant: "destructive",
-						disabled: true,
-						onSelect: () => {},
-					},
+					...(deleting.length === 0
+						? []
+						: [
+								{
+									label: plural(deleting.length, {
+										one: `Delete # ${item}`,
+										other: `Delete # ${items}`,
+									}),
+									variant: "destructive" as const,
+									disabled: true,
+									onSelect: () => {},
+								},
+							]),
 				],
 			];
 		},

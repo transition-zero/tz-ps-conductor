@@ -69,6 +69,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 
+#. placeholder {0}: shownTicked.length
+#: src/features/components/components-page.tsx
+msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
@@ -491,10 +496,6 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
-
-#: src/features/components/components-page.tsx
-msgid "{tickedCount, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
-msgstr "{tickedCount, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"

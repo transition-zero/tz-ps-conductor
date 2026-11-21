@@ -176,6 +176,7 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [shown, setShown] = useState<number>();
 	const [ticked, setTicked] = useState(NO_TICKS);
+	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -397,28 +398,27 @@ export function ComponentsPageCard({
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);
-	const tickedCount = useMemo(() => {
-		const keys = new Set(ticked);
-		return draftRows.filter((row) => keys.has(row.key)).length;
-	}, [ticked, draftRows]);
 	const noun = useMemo(
 		() => ({ one: singular(componentType), other: lower }),
 		[componentType, lower],
 	);
 	const exportTicked = () => {
-		grid.current?.exportCsv({
+		const handle = grid.current;
+		if (handle === null) return;
+		handle.exportCsv({
 			fileName: `${type}-selected`,
 			allColumns: false,
 			onlySelected: true,
 		});
 		toast.add({
-			title: plural(tickedCount, {
+			title: plural(shownTicked.length, {
 				one: "Exported # selected row as CSV",
 				other: "Exported # selected rows as CSV",
 			}),
 			type: "success",
 		});
 	};
+	const gridShown = !error && loaded;
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
@@ -572,6 +572,8 @@ export function ComponentsPageCard({
 					refusals={refusals}
 					ticked={ticked}
 					onTickedChange={setTicked}
+					shownTicked={shownTicked}
+					onShownTickedChange={setShownTicked}
 					noun={noun}
 					focusCell={focusCell}
 					outputs={outputs.values}
@@ -592,8 +594,11 @@ export function ComponentsPageCard({
 					}
 				/>
 			)}
-			{editing !== undefined && (
-				<SelectionBar count={tickedCount} onClear={() => setTicked(NO_TICKS)}>
+			{gridShown && editing !== undefined && (
+				<SelectionBar
+					count={shownTicked.length}
+					onClear={() => setTicked(NO_TICKS)}
+				>
 					<SelectionBarAction disabled>
 						<CopyIcon />
 						{t`Duplicate`}

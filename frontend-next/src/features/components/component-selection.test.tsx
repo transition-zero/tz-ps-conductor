@@ -1,7 +1,10 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { delay } from "msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
@@ -9,12 +12,14 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -46,12 +51,13 @@ beforeEach(() => {
 });
 
 async function open(at = `${NETWORK}/components/generators`) {
-	await renderWithRouter({ initialLocation: at });
+	const rendered = await renderWithRouter({ initialLocation: at });
 	await screen.findByTestId(
 		gridTestId.cell("Z1 gas", "name"),
 		{},
 		{ timeout: 5000 },
 	);
+	return rendered;
 }
 
 const cell = (row: string, column: string) =>
@@ -61,6 +67,14 @@ const tick = async (row: string) =>
 	userEvent.click(screen.getByTestId(gridTestId.selectionColumnCheckbox(row)));
 
 const bar = () => within(screen.getByRole("toolbar", { name: "Selected" }));
+
+const noBar = () => screen.queryByRole("toolbar", { name: "Selected" });
+
+const filter = async (text: string) => {
+	const box = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.clear(box);
+	if (text !== "") await userEvent.type(box, text);
+};
 
 async function rightClick(row: string, column: string) {
 	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, column) });
@@ -162,6 +176,84 @@ test("an edit keeps the ticks", async () => {
 	).toBeChecked();
 });
 
+test("a filter counts only the ticked rows it shows, and clearing it brings the rest back", async () => {
+	// Arrange
+	await open();
+	await tick("Z1 gas");
+	await tick("Z3 solar");
+
+	// Act
+	await filter("solar");
+
+	// Assert
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+	await filter("");
+	await waitFor(() => expect(bar().getByText("2 selected")).toBeVisible());
+});
+
+test("a filter that hides every ticked row puts the bar away", async () => {
+	// Arrange
+	await open();
+	await tick("Z1 gas");
+	await tick("Z3 solar");
+
+	// Act
+	await filter("wind");
+
+	// Assert
+	await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+	expect(noBar()).toBeNull();
+});
+
+test("a sort keeps the ticks", async () => {
+	// Arrange
+	await open();
+	await tick("Z2 wind");
+
+	// Act
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_nom\s*MW/,
+	});
+	await userEvent.click(within(header).getByText("p_nom"));
+
+	// Assert
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z2 wind")),
+	).toBeChecked();
+	expect(bar().getByText("1 selected")).toBeVisible();
+});
+
+test("no bar while a refresh to a new version waits for its series", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await tick("Z1 gas");
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await delay("infinite");
+			return { version_id: "v8", series: {} };
+		}),
+	);
+
+	// Act
+	await act(async () => {
+		void queryClient.invalidateQueries();
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	expect(noBar()).toBeNull();
+});
+
 describe("Export selected", () => {
 	const downloads = captureDownloads();
 
@@ -186,6 +278,30 @@ describe("Export selected", () => {
 		]);
 		expect(
 			await screen.findByText("Exported 2 selected rows as CSV"),
+		).toBeVisible();
+	});
+
+	test("leaves out a ticked row the filter hides", async () => {
+		// Arrange
+		await open();
+		await tick("Z1 gas");
+		await tick("Z3 solar");
+		await filter("solar");
+		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+		// Act
+		await userEvent.click(
+			bar().getByRole("button", { name: "Export selected" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","carrier","p_nom"',
+			'"Z3 solar","gas","300"',
+		]);
+		expect(
+			await screen.findByText("Exported 1 selected row as CSV"),
 		).toBeVisible();
 	});
 });
@@ -251,6 +367,57 @@ describe("the menu's Delete", () => {
 		expect(
 			menu.getByRole("menuitem", { name: "Delete 2 generators" }),
 		).toBeVisible();
+	});
+
+	test("counts only the ticked rows the filter shows", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await tick("Z1 gas");
+		await tick("Z2 wind");
+		await filter("wind");
+		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+		await user.click(cell("Z2 wind", "p_nom"));
+
+		// Act
+		const menu = await rightClick("Z2 wind", "p_nom");
+
+		// Assert
+		expect(
+			menu.getByRole("menuitem", { name: "Delete 1 generator" }),
+		).toBeVisible();
+	});
+
+	test("takes the ticks over the range before leaving out deleted rows", async () => {
+		// Arrange
+		deleted("Z3 solar");
+		const user = userEvent.setup();
+		await open();
+		await tick("Z3 solar");
+		await user.click(cell("Z1 gas", "p_nom"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		const menu = await rightClick("Z2 wind", "p_nom");
+
+		// Assert
+		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
+	});
+
+	test("is not offered when every row it would count is already deleted", async () => {
+		// Arrange
+		deleted("Z2 wind");
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("Z2 wind", "p_nom"));
+
+		// Act
+		const menu = await rightClick("Z2 wind", "p_nom");
+
+		// Assert
+		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 	});
 
 	test("is not offered on an earlier version", async () => {
