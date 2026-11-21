@@ -18,6 +18,7 @@ import {
 	useState,
 } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -51,7 +52,7 @@ import { draftKey, updateDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import type { BatchRefusal } from "@/features/drafts/utils";
+import { type BatchRefusal, singular } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
@@ -59,9 +60,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
+	CopyIcon,
+	DownloadIcon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
 	SearchIcon,
+	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -99,6 +103,7 @@ export function componentSeriesQueryOptions(
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+const NO_TICKS: string[] = [];
 
 export interface ComponentsPageProps {
 	project: string;
@@ -170,6 +175,7 @@ export function ComponentsPageCard({
 	const grid = useRef<DataGridHandle>(null);
 	const [quickFilter, setQuickFilter] = useState("");
 	const [shown, setShown] = useState<number>();
+	const [ticked, setTicked] = useState(NO_TICKS);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -390,6 +396,28 @@ export function ComponentsPageCard({
 			},
 		};
 	}, [version, base, project, name, typeItems, shownFields, type]);
+	const tickedCount = useMemo(() => {
+		const keys = new Set(ticked);
+		return draftRows.filter((row) => keys.has(row.key)).length;
+	}, [ticked, draftRows]);
+	const noun = useMemo(
+		() => ({ one: singular(componentType), other: lower }),
+		[componentType, lower],
+	);
+	const exportTicked = () => {
+		grid.current?.exportCsv({
+			fileName: `${type}-selected`,
+			allColumns: false,
+			onlySelected: true,
+		});
+		toast.add({
+			title: plural(tickedCount, {
+				one: "Exported # selected row as CSV",
+				other: "Exported # selected rows as CSV",
+			}),
+			type: "success",
+		});
+	};
 	const shownRows = shown ?? items.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
@@ -541,6 +569,9 @@ export function ComponentsPageCard({
 					series={shownSeries}
 					editing={editing}
 					refusals={refusals}
+					ticked={ticked}
+					onTickedChange={setTicked}
+					noun={noun}
 					focusCell={focusCell}
 					outputs={outputs.values}
 					quickFilter={quickFilter}
@@ -559,6 +590,22 @@ export function ComponentsPageCard({
 						</div>
 					}
 				/>
+			)}
+			{editing !== undefined && (
+				<SelectionBar count={tickedCount} onClear={() => setTicked(NO_TICKS)}>
+					<SelectionBarAction disabled>
+						<CopyIcon />
+						{t`Duplicate`}
+					</SelectionBarAction>
+					<SelectionBarAction onClick={exportTicked}>
+						<DownloadIcon />
+						{t`Export selected`}
+					</SelectionBarAction>
+					<SelectionBarAction variant="destructive" disabled>
+						<Trash2Icon />
+						{t`Delete`}
+					</SelectionBarAction>
+				</SelectionBar>
 			)}
 		</Card>
 	);

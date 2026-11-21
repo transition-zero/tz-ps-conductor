@@ -64,6 +64,11 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: deleting.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
@@ -486,6 +491,10 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/components/components-page.tsx
+msgid "{tickedCount, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+msgstr "{tickedCount, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -1250,6 +1259,7 @@ msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
+#: src/features/components/components-page.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1392,6 +1402,10 @@ msgstr "Drop a .nc file here"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/components/components-page.tsx
+msgid "Duplicate"
+msgstr "Duplicate"
 
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -1548,6 +1562,10 @@ msgstr "Export"
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
+
+#: src/features/components/components-page.tsx
+msgid "Export selected"
+msgstr "Export selected"
 
 #: src/features/history/compare-table.tsx
 msgid "Expression"

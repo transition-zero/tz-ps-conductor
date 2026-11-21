@@ -4,6 +4,7 @@ import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
+	IRowNode,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
@@ -58,7 +59,11 @@ export interface DataGridHandle {
 	focus: () => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
-	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
+	exportCsv: (options: {
+		fileName: string;
+		allColumns: boolean;
+		onlySelected?: boolean;
+	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
 }
@@ -67,6 +72,13 @@ const ROW_SELECTION = {
 	mode: "multiRow",
 	selectAll: "currentPage",
 	enableClickSelection: false,
+} as const;
+
+const SHEET_SELECTION_COLUMN = {
+	pinned: "left",
+	width: 44,
+	minWidth: 44,
+	resizable: false,
 } as const;
 
 export interface DataGridSort {
@@ -101,6 +113,9 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// The ids of the ticked rows, held by the page. New rows then keep their ticks
+	// rather than clear them.
+	selected?: readonly string[];
 	// Scrolled to and focused when it is set or changes, and once the rows render.
 	focusCell?: { rowId: string; colId: string };
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
@@ -164,6 +179,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	selected,
 	focusCell,
 	cellRange = false,
 	onCellRangeClear,
@@ -236,9 +252,14 @@ export function DataGrid<TRow>({
 				at?.column ?? column,
 			);
 		},
-		exportCsv: ({ fileName, allColumns }) => {
+		exportCsv: ({ fileName, allColumns, onlySelected = false }) => {
 			const api = grid.current?.api;
-			if (api) exportCsv(api, leafColumns(columns), fileName, allColumns);
+			if (api) {
+				exportCsv(api, leafColumns(columns), fileName, {
+					allColumns,
+					onlySelected,
+				});
+			}
 		},
 		resetColumnWidths: () => {
 			grid.current?.api?.applyColumnState({
@@ -261,6 +282,10 @@ export function DataGrid<TRow>({
 	useEffect(() => {
 		focusOn(grid.current?.api, focusCell);
 	}, [focusCell]);
+
+	useEffect(() => {
+		if (selected !== undefined) selectOnly(grid.current?.api, selected);
+	}, [selected]);
 
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
@@ -381,7 +406,18 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				onFirstDataRendered={({ api }) => focusOn(api, focusCell)}
 				rowSelection={onSelectionChange && ROW_SELECTION}
-				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				selectionColumnDef={
+					onSelectionChange && look === "sheet"
+						? SHEET_SELECTION_COLUMN
+						: undefined
+				}
+				onRowDataUpdated={
+					onSelectionChange &&
+					(({ api }) => {
+						if (selected === undefined) api.deselectAll();
+						else selectOnly(api, selected);
+					})
+				}
 				onSelectionChanged={
 					onSelectionChange &&
 					(({ api }: SelectionChangedEvent<TRow>) =>
@@ -495,16 +531,35 @@ function exportCell<TRow>(
 		: String(exported);
 }
 
+function selectOnly<TRow>(
+	api: GridApi<TRow> | undefined,
+	selected: readonly string[],
+) {
+	if (api === undefined) return;
+	const wanted = new Set(selected);
+	const ticks: IRowNode<TRow>[] = [];
+	const unticks: IRowNode<TRow>[] = [];
+	api.forEachNode((node) => {
+		const want = node.id !== undefined && wanted.has(node.id);
+		if (node.isSelected() !== want) (want ? ticks : unticks).push(node);
+	});
+	if (ticks.length > 0) api.setNodesSelected({ nodes: ticks, newValue: true });
+	if (unticks.length > 0) {
+		api.setNodesSelected({ nodes: unticks, newValue: false });
+	}
+}
+
 function exportCsv<TRow>(
 	api: GridApi<TRow>,
 	columns: DataGridColumn<TRow>[],
 	fileName: string,
-	allColumns: boolean,
+	{ allColumns, onlySelected }: { allColumns: boolean; onlySelected: boolean },
 ) {
 	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	api.exportDataAsCsv({
 		fileName: `${fileName}.csv`,
 		allColumns,
+		onlySelected,
 		skipColumnGroupHeaders: true,
 		processCellCallback: (params) =>
 			exportCell(params, byId.get(params.column.getColId())),

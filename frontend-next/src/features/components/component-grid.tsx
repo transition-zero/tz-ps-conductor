@@ -21,6 +21,7 @@ import {
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import {
 	SetCellsContext,
+	type TypeNoun,
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
@@ -54,11 +55,16 @@ export interface ComponentGridProps {
 	editing?: EditScope;
 	// The last save's refusals of this type, each shown on its cell.
 	refusals?: readonly BatchRefusal[];
+	// The keys of the ticked rows; a grid that edits nothing has no checkboxes.
+	ticked?: readonly string[];
+	onTickedChange?: (keys: string[]) => void;
+	noun: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
 	ref?: Ref<DataGridHandle>;
 }
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+const NO_TICKS: readonly string[] = [];
 
 // The server's text, as received, on the cell it refused. A refusal of no field is
 // shown on the name.
@@ -215,6 +221,9 @@ export function ComponentGrid({
 	onShownChange,
 	editing,
 	refusals = NO_REFUSALS,
+	ticked = NO_TICKS,
+	onTickedChange,
+	noun,
 	focusCell,
 	ref,
 }: ComponentGridProps) {
@@ -237,7 +246,21 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
-	const writes = useRangeWrites({ editing, rows, fields, series });
+	const writes = useRangeWrites({
+		editing,
+		rows,
+		fields,
+		series,
+		ticked,
+		noun,
+	});
+	const onSelectionChange = useMemo(
+		() =>
+			editing === undefined || onTickedChange === undefined
+				? undefined
+				: (chosen: DraftRow[]) => onTickedChange(chosen.map(rowId)),
+		[editing, onTickedChange],
+	);
 	const editable = editing !== undefined;
 	const tokens = editing?.tokens;
 	const columns = useMemo(() => {
@@ -459,6 +482,8 @@ export function ComponentGrid({
 					onShownChange={onShownChange}
 					noRows={noRows}
 					focusCell={focusCell}
+					onSelectionChange={onSelectionChange}
+					selected={onSelectionChange && ticked}
 					cellRange
 					onCellRangeClear={writes?.clear}
 					onCellRangeFillDown={writes?.fillDown}

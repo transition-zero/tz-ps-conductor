@@ -35,7 +35,7 @@ export function changeCount(record: DraftRecord | undefined): number {
 }
 
 // `Generator` -> `generator`, `StorageUnit` -> `storage unit`.
-const singular = (componentType: string) =>
+export const singular = (componentType: string) =>
 	componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();
 
 function counted(

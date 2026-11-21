@@ -808,6 +808,35 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
 });
 
+test("ticks the page holds survive new rows, and follow the page", async () => {
+	// Arrange
+	const grid = (rows: Plant[], selected: string[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			onSelectionChange={() => {}}
+			selected={selected}
+		/>
+	);
+	const box = (rowId: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
+	const { rerender } = render(grid(PLANTS, ["p1", "p2"]));
+	await screen.findByText("Cestas");
+	await waitFor(() => expect(box("p2")).toBeChecked());
+
+	// Act
+	rerender(grid([...PLANTS].reverse(), ["p1", "p2"]));
+
+	// Assert
+	await waitFor(() => expect(box("p3")).toBeInTheDocument());
+	expect(box("p1")).toBeChecked();
+	expect(box("p2")).toBeChecked();
+	rerender(grid([...PLANTS].reverse(), []));
+	await waitFor(() => expect(box("p1")).not.toBeChecked());
+});
+
 test("a header click and a new sort each clear the ticks", async () => {
 	// Arrange
 	const onSelectionChange = vi.fn();

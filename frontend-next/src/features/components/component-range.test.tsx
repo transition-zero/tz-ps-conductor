@@ -1110,6 +1110,7 @@ test("the range's menu offers its actions in order", async () => {
 			"TickSpace",
 			"Untick",
 			"Revert 2 cells",
+			"Delete 2 generators",
 		],
 	);
 });
