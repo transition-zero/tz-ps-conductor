@@ -49,8 +49,8 @@ lists: git, GNU Make, bash, curl, uv, Node.js, pnpm, and Docker if you want to b
 image. Then set the whole repository up and start the dev servers:
 
 ```bash
-git clone https://github.com/transition-zero/tz-ps-composer.git
-cd tz-ps-composer
+git clone https://github.com/transition-zero/tz-ps-conductor.git
+cd tz-ps-conductor
 
 make install    # every subproject, and the git hooks
 make dev        # the API on :8080, the apps on :3000 and :5173

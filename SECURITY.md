@@ -4,7 +4,7 @@
 
 Do not open a public issue or a discussion for a security problem. Use GitHub private
 vulnerability reporting instead:
-[**Report a vulnerability**](https://github.com/transition-zero/tz-ps-composer/security/advisories/new),
+[**Report a vulnerability**](https://github.com/transition-zero/tz-ps-conductor/security/advisories/new),
 which is also the button on the repository's **Security** tab. The report stays private
 between you and the maintainers until we publish an advisory, and we take no report by
 email.
