@@ -605,8 +605,12 @@ function flush(key: string): Promise<void> {
 					!undone.includes(operation) &&
 					!undone.some(({ target }) => target === operation.id),
 			);
+			// The Undo did what it asked, so its restore hears no conflict.
 			for (const operation of log) {
-				if (!left.includes(operation)) operation.settle?.("changed");
+				if (!left.includes(operation))
+					operation.settle?.(
+						operation.kind === "restore" ? "stored" : "changed",
+					);
 			}
 			const life = loaded.get(key)?.life;
 			logs.set(key, left);
