@@ -4,6 +4,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Attributes,
+	type CreateEntry,
 	currentName,
 	type Draft,
 	type DraftEntry,
@@ -223,9 +224,27 @@ function cascadeOf(root: Node, rows: Rows): Candidate[] {
 	return found;
 }
 
-function rootNode(draft: Draft, root: DeleteRoot): Node | undefined {
+// Each create of the draft by type and `id`, so a chosen create is found wherever a
+// rename moved it without scanning the entries for each.
+const createsById = (draft: Draft) =>
+	new Map(
+		draft.entries.flatMap((entry) =>
+			entry.op === "create" && entry.id !== undefined
+				? [[JSON.stringify([entry.type, entry.id]), entry] as const]
+				: [],
+		),
+	);
+
+function rootNode(
+	draft: Draft,
+	root: DeleteRoot,
+	creates: ReadonlyMap<string, CreateEntry>,
+): Node | undefined {
 	if (root.created) {
-		const entry = findCreate(draft, root.key, root.id);
+		const entry =
+			root.id === undefined
+				? findCreate(draft, root.key, undefined)
+				: creates.get(JSON.stringify([root.key.type, root.id]));
 		return entry === undefined
 			? undefined
 			: { key: { type: entry.type, name: entry.name }, names: [entry.name] };
@@ -255,9 +274,10 @@ export function takenTypes(
 	graph: ReferenceGraph,
 ): Set<string> {
 	const rows = rowsOf(draft, graph);
+	const creates = createsById(draft);
 	const types = new Set<string>();
 	const nodes = [
-		...roots.flatMap((root) => rootNode(draft, root) ?? []),
+		...roots.flatMap((root) => rootNode(draft, root, creates) ?? []),
 		...existingDeletes(draft),
 	];
 	for (const node of nodes) {
@@ -281,8 +301,9 @@ export function planDeletes(
 	graph: ReferenceGraph,
 ): DeletePlan {
 	const rows = rowsOf(draft, graph);
+	const creates = createsById(draft);
 	const chosen = roots.flatMap((root) => {
-		const node = rootNode(draft, root);
+		const node = rootNode(draft, root, creates);
 		return node === undefined ? [] : [{ node, created: root.created }];
 	});
 	const removed = new Map<string, EntryKey>();
@@ -370,6 +391,8 @@ export function planDeletes(
 			(entry?.op === "delete" ? entry.referrers : []).map(id),
 		);
 		const before = new Set(cascadeOf(node, rows).map((each) => id(each.key)));
+		// One that took nothing turns its cascade on, which takes every row naming it.
+		const takes = entry?.op === "delete" && entry.cascade;
 		const reached = closureIn(final)(node).cascade;
 		const reachedIds = new Set(reached.map((each) => id(each.key)));
 		const fromRoots = savedRoots
@@ -380,7 +403,9 @@ export function planDeletes(
 		for (const each of [
 			...reached.filter(
 				(candidate) =>
-					!before.has(id(candidate.key)) || rootIds.has(id(candidate.key)),
+					!before.has(id(candidate.key)) ||
+					rootIds.has(id(candidate.key)) ||
+					!takes,
 			),
 			...fromRoots,
 		]) {
@@ -468,6 +493,7 @@ export function planDeletes(
 	];
 	const goneIds = new Set(gone.map((each) => id(each.key)));
 	const advisory: ComponentReferrer[] = [];
+	const warned = new Set<string>();
 	for (const node of gone) {
 		for (const { candidate, attribute, required } of referencesTo(
 			final,
@@ -480,17 +506,14 @@ export function planDeletes(
 			) {
 				continue;
 			}
-			const name = shown(candidate.key);
-			if (
-				!advisory.some(
-					(each) =>
-						each.type === candidate.key.type &&
-						each.name === name &&
-						each.attribute === attribute,
-				)
-			) {
-				advisory.push({ type: candidate.key.type, name, attribute });
-			}
+			const once = JSON.stringify([id(candidate.key), attribute]);
+			if (warned.has(once)) continue;
+			warned.add(once);
+			advisory.push({
+				type: candidate.key.type,
+				name: shown(candidate.key),
+				attribute,
+			});
 		}
 	}
 

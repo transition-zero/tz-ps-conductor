@@ -31,11 +31,13 @@ import {
 	requiredMessage,
 } from "@/features/components/utils";
 import {
+	type CreateEntry,
 	type Draft,
 	deletedBy,
 	type EntryKey,
 	emptyDraft,
 	toBatch,
+	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	afterBatch,
@@ -110,6 +112,18 @@ const SHOWN_WARNINGS = 5;
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
+
+// Shared structurally by the query client, so a memo keyed on it holds while no read
+// changes.
+function readsOf<T>(
+	results: readonly { data: T | undefined; isError: boolean }[],
+) {
+	return {
+		data: results.map((each) => each.data),
+		reading: results.map((each) => each.data === undefined && !each.isError),
+		failed: results.map((each) => each.data === undefined && each.isError),
+	};
+}
 
 export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
@@ -208,21 +222,36 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
-	const creates = useMemo(
-		() => (draft?.entries ?? []).filter((entry) => entry.op === "create"),
-		[draft],
-	);
+	// A create a cascade takes is not sent, so nothing of it is read or checked.
 	const written = useMemo(
-		() => (draft?.entries ?? []).filter((entry) => entry.op !== "delete"),
+		() =>
+			draft === undefined
+				? []
+				: draft.entries.filter(
+						(entry): entry is CreateEntry | UpdateEntry =>
+							entry.op !== "delete" && deletedBy(draft, entry) === undefined,
+					),
 		[draft],
 	);
-	const writtenTypes = [...new Set(written.map((entry) => entry.type))];
+	const creates = useMemo(
+		() => written.filter((entry) => entry.op === "create"),
+		[written],
+	);
+	const writtenTypes = useMemo(
+		() => [...new Set(written.map((entry) => entry.type))],
+		[written],
+	);
 	const described = useQueries({
 		queries: writtenTypes.map((type) => ({
 			...componentTypeQueryOptions(framework, type),
 			enabled: framework !== "",
 		})),
+		combine: readsOf,
 	});
+	const descriptionOf = useMemo(
+		() => new Map(writtenTypes.map((type, at) => [type, described.data[at]])),
+		[writtenTypes, described.data],
+	);
 	// An update's type is waited on only while the draft deletes something it could
 	// name; a create's always, for its required fields.
 	const deletes =
@@ -230,42 +259,47 @@ function SaveVersionDialogBody({
 	const waited = new Set(
 		(deletes ? written : creates).map((entry) => entry.type),
 	);
+	// Each type's typed required references, a field or a port family, read once.
+	const typedOf = useMemo(
+		() =>
+			new Map(
+				[...descriptionOf].map(([type, description]) => [
+					type,
+					description === undefined
+						? []
+						: [
+								...description.fields.map((field) => ({
+									matches: (attribute: string) => attribute === field.name,
+									references: field.references,
+								})),
+								...description.port_families.map((family) => {
+									const pattern = new RegExp(family.pattern);
+									return {
+										matches: (attribute: string) => pattern.test(attribute),
+										references: family.references,
+									};
+								}),
+							].flatMap(({ matches, references }) =>
+								references?.kind === "component" &&
+								references.strength === "required" &&
+								typeof references.type_from_field === "string"
+									? [{ matches, typeField: references.type_from_field }]
+									: [],
+							),
+				]),
+			),
+		[descriptionOf],
+	);
 	// The saved rows of each update that writes a typed required reference, or the type
 	// field of one: they hold the half of the pair the patch leaves out.
-	const updatedTypes = useMemo(() => {
-		const typedPairs = (type: string) => {
-			const description = described.find(
-				(each) => each.data?.url_token === type,
-			)?.data;
-			return description === undefined
-				? []
-				: [
-						...description.fields.map((field) => ({
-							matches: (attribute: string) => attribute === field.name,
-							references: field.references,
-						})),
-						...description.port_families.map((family) => {
-							const pattern = new RegExp(family.pattern);
-							return {
-								matches: (attribute: string) => pattern.test(attribute),
-								references: family.references,
-							};
-						}),
-					].flatMap(({ matches, references }) =>
-						references?.kind === "component" &&
-						references.strength === "required" &&
-						typeof references.type_from_field === "string"
-							? [{ matches, typeField: references.type_from_field }]
-							: [],
-					);
-		};
-		return [
+	const updatedTypes = useMemo(
+		() => [
 			...new Set(
 				written
 					.filter(
 						(entry) =>
 							entry.op === "update" &&
-							typedPairs(entry.type).some(
+							(typedOf.get(entry.type) ?? []).some(
 								({ matches, typeField }) =>
 									typeField in entry.patch ||
 									Object.keys(entry.patch).some(matches),
@@ -273,8 +307,9 @@ function SaveVersionDialogBody({
 					)
 					.map((entry) => entry.type),
 			),
-		];
-	}, [written, described]);
+		],
+		[written, typedOf],
+	);
 	const savedRows = useQueries({
 		queries: updatedTypes.map((type) => ({
 			...getListComponentsQueryOptions(project, name, type, {
@@ -282,37 +317,40 @@ function SaveVersionDialogBody({
 			}),
 			enabled: deletes && draft !== undefined,
 		})),
+		combine: readsOf,
 	});
-	const typesReading =
-		described.some(
-			(each, at) =>
-				waited.has(writtenTypes[at] ?? "") &&
-				each.data === undefined &&
-				!each.isError,
-		) ||
-		(deletes && savedRows.some((each) => each.isPending && !each.isError));
-	const unread = deletes
-		? savedRows.filter((each) => each.data === undefined && each.isError)
-		: [];
-	const undescribed = described.filter(
-		(each, at) =>
-			waited.has(writtenTypes[at] ?? "") &&
-			each.data === undefined &&
-			each.isError,
+	const savedByKey = useMemo(
+		() =>
+			new Map(
+				updatedTypes.flatMap((type, at) =>
+					(savedRows.data[at]?.items ?? []).map(
+						(body) => [JSON.stringify([type, body.name]), body] as const,
+					),
+				),
+			),
+		[updatedTypes, savedRows.data],
 	);
-	const empty: BatchRefusal[] = creates.flatMap((entry) => {
-		if (draft !== undefined && deletedBy(draft, entry) !== undefined) return [];
-		const fields = described.find((each) => each.data?.url_token === entry.type)
-			?.data?.fields;
-		return (fields ?? [])
+	const typesReading =
+		writtenTypes.some(
+			(type, at) => waited.has(type) && described.reading[at] === true,
+		) ||
+		(deletes && savedRows.reading.some((each) => each));
+	const unread = deletes
+		? updatedTypes.filter((_, at) => savedRows.failed[at] === true)
+		: [];
+	const undescribed = writtenTypes.filter(
+		(type, at) => waited.has(type) && described.failed[at] === true,
+	);
+	const empty: BatchRefusal[] = creates.flatMap((entry) =>
+		(descriptionOf.get(entry.type)?.fields ?? [])
 			.filter((field) => requiredEmpty(field, entry.body))
 			.map((field) => ({
 				entry: { type: entry.type, name: entry.name },
 				field: field.name,
 				message: requiredMessage(field),
 				part: undefined,
-			}));
-	});
+			})),
+	);
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -328,20 +366,15 @@ function SaveVersionDialogBody({
 			draft === undefined || !deletes
 				? []
 				: written.flatMap((entry) => {
-						if (deletedBy(draft, entry) !== undefined) return [];
 						const own = entry.op === "create" ? entry.body : entry.patch;
 						const values =
 							entry.op === "create"
 								? own
 								: {
-										...savedRows[
-											updatedTypes.indexOf(entry.type)
-										]?.data?.items.find((each) => each.name === entry.name),
+										...savedByKey.get(JSON.stringify([entry.type, entry.name])),
 										...own,
 									};
-						const description = described.find(
-							(each) => each.data?.url_token === entry.type,
-						)?.data;
+						const description = descriptionOf.get(entry.type);
 						// With the port members the entry writes, as the grid lists them.
 						const fields =
 							description === undefined
@@ -367,7 +400,7 @@ function SaveVersionDialogBody({
 									];
 						});
 					}),
-		[draft, deletes, written, described, savedRows, updatedTypes, tokens],
+		[draft, deletes, written, descriptionOf, savedByKey, tokens],
 	);
 	const [typed, setTitle] = useState<string>();
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
@@ -757,7 +790,10 @@ function SaveVersionDialogBody({
 						variant="outline"
 						size="sm"
 						onClick={() => {
-							for (const each of undescribed) void each.refetch();
+							for (const type of undescribed)
+								void queryClient.refetchQueries({
+									queryKey: componentTypeQueryOptions(framework, type).queryKey,
+								});
 						}}
 					>
 						{t`Try again`}
@@ -774,7 +810,12 @@ function SaveVersionDialogBody({
 						variant="outline"
 						size="sm"
 						onClick={() => {
-							for (const each of unread) void each.refetch();
+							for (const type of unread)
+								void queryClient.refetchQueries({
+									queryKey: getListComponentsQueryOptions(project, name, type, {
+										version: draft?.baseVersion ?? "",
+									}).queryKey,
+								});
 						}}
 					>
 						{t`Try again`}

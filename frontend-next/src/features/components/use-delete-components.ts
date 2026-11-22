@@ -141,6 +141,34 @@ async function extendGraph(
 	}
 }
 
+// An update of a typed reference, its value or its type field, is read through the
+// saved row, which holds the half the patch leaves out.
+function patchesTypedReference(draft: Draft, graph: ReferenceGraph): boolean {
+	const typed = [...graph.incoming.values()].flat().flatMap((field) => {
+		if (field.typeFromField === null) return [];
+		const pattern = field.pattern === null ? null : new RegExp(field.pattern);
+		return [
+			{
+				type: field.type,
+				typeField: field.typeFromField,
+				matches: (attribute: string) =>
+					pattern === null
+						? attribute === field.field
+						: pattern.test(attribute),
+			},
+		];
+	});
+	return draft.entries.some(
+		(entry) =>
+			entry.op === "update" &&
+			typed.some(
+				({ type, typeField, matches }) =>
+					type === entry.type &&
+					(typeField in entry.patch || Object.keys(entry.patch).some(matches)),
+			),
+	);
+}
+
 const touchesSaved = (plan: DeletePlan) =>
 	plan.deletes.length > 0 ||
 	plan.folded.length > 0 ||
@@ -260,22 +288,24 @@ export function useDeleteComponents({
 	// unless a read failed, which it says, or a later run took over.
 	const run = async (
 		label: string,
-		work: () => Promise<() => void>,
+		work: (announce: () => void) => Promise<() => void>,
 		failed?: () => void,
 		quietly = false,
 	): Promise<void> => {
 		const mine = ++ticket.current;
 		setReading(true);
-		const progress = quietly
-			? undefined
-			: toast.add({
-					title: t`Reading what refers to ${label}…`,
-					type: "loading",
-					timeout: 0,
-				});
+		let progress: string | undefined;
+		const announce = () => {
+			progress ??= toast.add({
+				title: t`Reading what refers to ${label}…`,
+				type: "loading",
+				timeout: 0,
+			});
+		};
+		if (!quietly) announce();
 		let finish: () => void;
 		try {
-			finish = await work();
+			finish = await work(announce);
 		} catch (error) {
 			if (mine !== ticket.current) return;
 			toast.add({
@@ -331,7 +361,7 @@ export function useDeleteComponents({
 		const createsOnly = roots.every((root) => root.created);
 		void run(
 			label,
-			async () => {
+			async (announce) => {
 				const version = readDraft(project, name)?.baseVersion ?? base;
 				const readings = await Promise.all(
 					roots
@@ -360,7 +390,11 @@ export function useDeleteComponents({
 				const now = readDraft(project, name) ?? emptyDraft(version);
 				let planned = planDeletes(now, roots, graph);
 				// A saved row the draft points at a create needs its saved row after all.
-				if (!graph.savedRead && touchesSaved(planned)) {
+				if (
+					!graph.savedRead &&
+					(touchesSaved(planned) || patchesTypedReference(now, graph))
+				) {
+					announce();
 					graph = newGraph(tokens, true);
 					await extendGraph(queryClient, place, tokens, roots, seed, graph);
 					planned = planDeletes(now, roots, graph);

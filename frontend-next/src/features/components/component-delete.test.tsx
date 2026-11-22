@@ -2680,3 +2680,170 @@ test("after a bulk delete, focus goes to the first deleted row still shown", asy
 	// Assert
 	await waitFor(() => expect(cell("Z1_3", "name")).toHaveFocus());
 });
+
+test("a create a cascade takes does not make Save wait on its type", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types/stores", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	storeDraft([
+		{ op: "create", type: "stores", name: "S9", id: "s9", body: {} },
+		{
+			op: "update",
+			type: "buses",
+			name: "Z2_1",
+			patch: { carrier: "DC" },
+			before: { carrier: "AC" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: true,
+			referrers: [{ type: "stores", name: "S9" }],
+		},
+	]);
+	await open();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save a new version",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeEnabled(),
+	);
+	expect(within(dialog).queryByRole("alert")).toBeNull();
+});
+
+test("folding into a delete that took nothing lists every row its cascade will now take", async () => {
+	// Arrange
+	setUp({
+		lines: [line("L1", "Z1_1", "Z2_1"), line("L2", "Z1_1", "Z2_1")],
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "lines",
+			name: "L1",
+			patch: { bus0: "Z2_1" },
+			before: { bus0: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
+	await screen.findByTestId(
+		gridTestId.cell("L1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	await deleteTicked("L1");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete line L1?" }),
+	);
+
+	// Assert
+	expect(listed(dialog)).toEqual(["L2Line"]);
+
+	// Act
+	await confirm();
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1_1",
+				cascade: true,
+				referrers: [
+					{ type: "lines", name: "L1" },
+					{ type: "lines", name: "L2" },
+				],
+			},
+		]),
+	);
+});
+
+test("deleting a create a saved Shape's idx alone points at warns that the Shape will name nothing", async () => {
+	// Arrange
+	setUp({
+		shapes: [
+			{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z2_1" },
+		] as ComponentBody[],
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
+		{
+			op: "update",
+			type: "shapes",
+			name: "S1",
+			patch: { idx: "B9" },
+			before: { idx: "Z2_1" },
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+
+	// Act
+	await deleteTicked("B9");
+
+	// Assert
+	expect(
+		within(
+			await screen.findByRole("dialog", { name: "Delete bus B9?" }),
+		).getByText("Shape S1's idx will name nothing."),
+	).toBeVisible();
+});
+
+test("a delete of creates that turns out to need saved rows says it is reading", async () => {
+	// Arrange
+	setUp({ lines: [LINE_OFF] });
+	storeDraft(MOVED_OFF);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			async ({ params }) => {
+				if (params.type === "lines") await held;
+				return undefined;
+			},
+		),
+	);
+
+	// Act
+	await deleteTicked("B9");
+
+	// Assert
+	expect(await screen.findByText("Reading what refers to B9…")).toBeVisible();
+	release();
+	await confirm();
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([TAKES_LINE]),
+	);
+});
