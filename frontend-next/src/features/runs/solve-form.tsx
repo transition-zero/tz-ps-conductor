@@ -469,7 +469,7 @@ function OptionsForm({
 	const unavailable =
 		refused?.method === values.method
 			? refused.detail
-			: judged?.is_available === false
+			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
 	const repeated =

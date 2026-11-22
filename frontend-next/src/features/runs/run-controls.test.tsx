@@ -473,6 +473,46 @@ test("with a draft, Save and solve keeps the slot while a run is in flight, and 
 	).toBeVisible();
 });
 
+test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "other" },
+		}),
+	);
+
+	// Assert
+	expect(dialog.getByText(/zonal/)).toBeVisible();
+	expect(dialog.queryByText(/other/)).toBeNull();
+});
+
 test("the ⋯ menu's Cancel solve cancels the run it was opened for, though another run takes the slot", async () => {
 	// Arrange
 	server.use(
