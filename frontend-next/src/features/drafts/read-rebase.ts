@@ -18,9 +18,13 @@ import {
 	type Draft,
 	type IncomingField,
 	type RenameScope,
-	typedReferences,
 } from "@/features/drafts/draft";
-import { entryId, planRebase, type Rebase } from "@/features/drafts/rebase";
+import {
+	entryId,
+	planRebase,
+	type Rebase,
+	untypedReferences,
+} from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { isApiNotFound } from "@/lib/errors";
@@ -127,7 +131,7 @@ export async function rowsAt(
 	}
 }
 
-// The rows, at the draft's base version, of each type an update patches a typed
+// The rows, at the draft's base version, of each type an update sets a typed
 // reference of without its type field, which say the type the reference was drafted
 // to name. None of a type whose rows storage no longer keeps at that version.
 async function rowsDraftedOn(
@@ -141,9 +145,7 @@ async function rowsDraftedOn(
 	const types = new Set(
 		record.entries.flatMap((entry) =>
 			entry.op === "update" &&
-			typedReferences(entry, typed.get(entry.type) ?? []).some(
-				({ typeField }) => !(typeField in entry.patch),
-			)
+			untypedReferences(entry, typed.get(entry.type) ?? []).length > 0
 				? [entry.type]
 				: [],
 		),

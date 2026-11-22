@@ -368,8 +368,10 @@ function ReapplyDraftDialogBody({
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
 		// Rows read without their results go under the key without them, so the grid
-		// never shows them as a version that holds none.
-		for (const { type, page, results } of landed)
+		// never shows them as a version that holds none. Rows read with them also
+		// replace a held list of names, so a reference picker offers none the target
+		// removed.
+		for (const { type, page, results } of landed) {
 			queryClient.setQueryData(
 				(results ? componentRowsQueryOptions : referenceRowsQueryOptions)(
 					project,
@@ -378,6 +380,13 @@ function ReapplyDraftDialogBody({
 				).queryKey,
 				page,
 			);
+			if (!results) continue;
+			const { outputs: _outputs, ...names } = page;
+			queryClient.setQueryData(
+				referenceRowsQueryOptions(project, name, type).queryKey,
+				(held) => held && names,
+			);
+		}
 		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		toast.add({
@@ -447,7 +456,8 @@ function ReapplyDraftDialogBody({
 	);
 }
 
-// The types whose current rows the cache holds at a version other than `target`.
+// The types whose current rows, or names alone, the cache holds at a version other
+// than `target`.
 function heldElsewhere(
 	queryClient: QueryClient,
 	project: string,
@@ -464,12 +474,14 @@ function heldElsewhere(
 				!path.slice(prefix.length).includes("/"),
 		})
 		.map(({ queryKey: [path] }) => String(path).slice(prefix.length))
-		.filter((type) => {
-			const held = queryClient.getQueryData(
-				componentRowsQueryOptions(project, name, type).queryKey,
-			);
-			return held !== undefined && held.version_id !== target;
-		});
+		.filter((type) =>
+			[componentRowsQueryOptions, referenceRowsQueryOptions].some((options) => {
+				const held = queryClient.getQueryData(
+					options(project, name, type).queryKey,
+				);
+				return held !== undefined && held.version_id !== target;
+			}),
+		);
 }
 
 function ReapplyDraftDialogAlert({

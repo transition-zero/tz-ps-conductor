@@ -44,8 +44,8 @@ export interface AtVersion {
 	// By `entryId`, for each rename or create onto a name the target holds, and each
 	// rename from a component the target removed: what can name it.
 	scopes: ReadonlyMap<string, RenameScope>;
-	// By url token, the rows at the draft's base version of each type an update patches
-	// a typed reference of without its type field; none where that version is gone.
+	// By url token, the rows at the draft's base version of each type an update sets a
+	// typed reference of without its type field; none where that version is gone.
 	drafted: ReadonlyMap<string, readonly ComponentBody[]>;
 }
 
@@ -222,6 +222,17 @@ function without(entry: UpdateEntry, fields: ReadonlySet<string>) {
 		: { ...entry, patch, before };
 }
 
+// The patched typed references that name a component without the type to read it by.
+// A clear names none.
+export const untypedReferences = (
+	entry: UpdateEntry,
+	typed: readonly IncomingField[],
+) =>
+	typedReferences(entry, typed).filter(
+		({ attribute, typeField }) =>
+			!(typeField in entry.patch) && entry.patch[attribute] !== null,
+	);
+
 // A typed reference names a component of the type its row held when it was drafted,
 // so where the target retyped the row, the draft keeps that type, as for a field both
 // changed.
@@ -233,10 +244,9 @@ function withDraftedTypes(
 ): UpdateEntry {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
-	for (const { typeField } of typedReferences(entry, typed)) {
+	for (const { typeField } of untypedReferences(entry, typed)) {
 		const type = drafted?.[typeField];
 		if (
-			typeField in entry.patch ||
 			type === undefined ||
 			type === null ||
 			sameType(type, theirs[typeField])
@@ -371,16 +381,20 @@ function retargetsOf(
 	return notes;
 }
 
-export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
-	const saved = new Map(
-		[...atVersion.components].map(([type, bodies]) => [
+const byName = (rows: ReadonlyMap<string, readonly ComponentBody[]>) =>
+	new Map(
+		[...rows].map(([type, bodies]) => [
 			type,
 			new Map(bodies.map((body) => [body.name, body])),
 		]),
 	);
+
+export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
+	const saved = byName(atVersion.components);
 	const savedOf = (type: string) => saved.get(type) ?? new Map();
+	const drafted = byName(atVersion.drafted);
 	const draftedOf = (type: string, name: string) =>
-		atVersion.drafted.get(type)?.find((body) => body.name === name);
+		drafted.get(type)?.get(name);
 	const draft: Draft = {
 		baseVersion: atVersion.target,
 		entries: record.entries,

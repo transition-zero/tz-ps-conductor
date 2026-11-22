@@ -1539,13 +1539,19 @@ test("a version saved while Apply reads is seen though a read of the network beg
 	let applying = false;
 	let slowNext = false;
 	let captured = () => {};
+	let nextRead = () => {};
 	server.use(
 		getGetNetworkMockHandler(async () => {
 			const version = current;
+			nextRead();
 			if (slowNext) {
 				slowNext = false;
+				const answer = new Promise<void>((resolve) => {
+					nextRead = resolve;
+				});
 				captured();
-				await delay(300);
+				// Answers only once another read of the network has begun.
+				await answer;
 			}
 			return getGetNetworkResponseMock({
 				project: "gb",
@@ -1853,6 +1859,84 @@ test("Apply shows the new version's rows of the type on screen, one the draft do
 	await waitFor(() =>
 		expect(screen.queryByTestId(gridTestId.cell("gone", "name"))).toBeNull(),
 	);
+});
+
+test("after Re-apply a reference picker offers no name the new version removed, though it read the names on the old version", async () => {
+	// Arrange
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: null,
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+	});
+	storeDraft([RAISE_Z1]);
+	let busReads = 0;
+	server.use(
+		getListComponentsMockHandler(async ({ params, request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (params.type === "buses" && version === null) {
+				busReads += 1;
+				// The picker's own read again never answers: only Apply can move it.
+				if (busReads > 1) await delay("infinite");
+			}
+			const items =
+				params.type !== "buses"
+					? AT_V8
+					: (version ?? current) === "v8"
+						? [bus("north"), bus("south")]
+						: [bus("north"), bus("south"), bus("gone")];
+			return {
+				version_id: version ?? current,
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const { queryClient } = await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "bus")),
+	);
+	await screen.findByRole("option", { name: "gone" }, { timeout: 5000 });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: /^Re-apply your changes/ }),
+		).toBeNull(),
+	);
+
+	// Act
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "bus")),
+	);
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "north" })).toBeVisible();
+	expect(screen.queryByRole("option", { name: "gone" })).toBeNull();
 });
 
 test("a plan whose read of the new version's results fails plans on the inputs, and Apply lands", async () => {
@@ -2588,6 +2672,38 @@ test("a typed reference edited without its type re-applies as drafted where stor
 	);
 	expect(changes.getByText("idx: north → south")).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
+});
+
+test("a typed reference the draft clears takes no type back where the new version retyped the row", async () => {
+	// Arrange
+	current = "v8";
+	serveRetypedShape();
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { idx: null },
+			before: { idx: "north" },
+		},
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.queryByText(/^component:/)).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{ op: "update", type: "shapes", name: "S0", body: { idx: null } },
+	]);
 });
 
 // S0 and L0 each name Bus north at v7, which v8 retypes to Link north; the draft
