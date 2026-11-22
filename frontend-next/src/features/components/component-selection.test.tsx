@@ -99,13 +99,13 @@ async function refreshTo(
 ) {
 	server.use(
 		getListComponentsMockHandler({
-			version_id: "v8",
+			version_id: "v7",
 			items,
 			total: items.length,
 			limit: null,
 			offset: 0,
 		}),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v8", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v7", series: {} }),
 	);
 	await act(async () => {
 		void queryClient.invalidateQueries();
@@ -803,7 +803,8 @@ const EDITING: EditScope = {
 	rename: () => {},
 	namesInUse: () => new Set(),
 	addRow: () => undefined,
-	addComponents: async () => false,
+	addComponents: async () => "stored",
+	applyEdit: async () => "dropped" as const,
 };
 
 function Held({
@@ -996,17 +997,134 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 	).toBeChecked();
 });
 
+test("a tick on a row the draft created waits for the refetch when the draft clears first", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 hydro",
+				id: "4a7e1c5e-0000-4000-8000-000000000001",
+				body: { component_type: "Generator", name: "Z4 hydro", p_nom: 5 },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await open();
+	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await tick("Z4 hydro");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+	await act(() => delay(300));
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await waitFor(
+		() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"),
+		{ timeout: 5000 },
+	);
+	await act(() => delay(300));
+
+	// Assert
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z4 hydro")),
+	).toBeChecked();
+});
+
+test("Clear selection during the refetch gap leaves the created row unticked when the rows land", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 hydro",
+				id: "4a7e1c5e-0000-4000-8000-000000000001",
+				body: { component_type: "Generator", name: "Z4 hydro", p_nom: 5 },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await open();
+	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await tick("Z4 hydro");
+	await tick("Z1 gas");
+	await waitFor(() => expect(bar().getByText("2 selected")).toBeVisible());
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	await act(() => delay(1000));
+
+	// Assert
+	expect(noBar()).toBeNull();
+	expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
+});
+
+test("a tick on a created row with no id waits for the refetch when the draft clears first", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 hydro",
+				body: { component_type: "Generator", name: "Z4 hydro", p_nom: 5 },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await open();
+	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await tick("Z4 hydro");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+	await act(() => delay(300));
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+
+	// Assert
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible(), {
+		timeout: 5000,
+	});
+});
+
 describe("Space", () => {
 	test("on a value cell ticks nothing", async () => {
 		// Arrange
 		const user = userEvent.setup();
 		await open();
 		await user.click(cell("Z1 gas", "p_nom"));
+		let prevented = false;
+		const watch = (event: KeyboardEvent) => {
+			prevented = event.defaultPrevented;
+		};
+		document.addEventListener("keydown", watch);
 
 		// Act
 		await user.keyboard(" ");
+		document.removeEventListener("keydown", watch);
 
 		// Assert
+		expect(prevented).toBe(true);
 		expect(noBar()).toBeNull();
 		expect(
 			screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
@@ -1028,6 +1146,39 @@ describe("Space", () => {
 
 		// Assert
 		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+	});
+
+	test("on the tick cell under Ctrl+A ticks the row and writes no cell", async () => {
+		// Arrange
+		arrange({
+			fields: {
+				generators: [
+					...FIELDS,
+					field("p_nom_extendable", {
+						value_type: "bool",
+						default: false,
+						rank: 3,
+					}),
+				],
+			},
+			rows: { generators: GENERATORS },
+			versionRows: { generators: GENERATORS },
+		});
+		const user = userEvent.setup();
+		await open();
+		const box = screen.getByTestId(
+			gridTestId.selectionColumnCheckbox("Z1 gas"),
+		);
+		await user.click(box.closest(".ag-cell") as HTMLElement);
+		await user.keyboard("{Control>}a{/Control}");
+
+		// Act
+		await user.keyboard(" ");
+
+		// Assert
+		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+		await act(() => delay(300));
+		expect(readDraftRecord("gb", "zonal")?.entries ?? []).toEqual([]);
 	});
 });
 

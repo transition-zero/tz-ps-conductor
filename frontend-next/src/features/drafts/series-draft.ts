@@ -22,8 +22,8 @@ export type SeriesValues = Record<
 // component a save renamed while the series stayed on that base.
 export type BaseNames = Record<string, Record<string, string>>;
 
-// `digest` covers every label in order. A draft stored before it, or by `frontend/`,
-// holds only the count and the ends, which cannot tell two axes of one span apart.
+// `digest` covers every label in order. Without it, the count and the ends cannot tell
+// two axes of one span apart.
 export interface AxisFingerprint {
 	count: number;
 	first: string;
@@ -68,7 +68,8 @@ export function matchAxis(
 	kept: AxisFingerprint | undefined,
 	target: AxisFingerprint,
 ): AxisMatch {
-	if (kept === undefined) return "unverified";
+	// With no digest the axis cannot be checked, whatever its count and ends say.
+	if (kept?.digest === undefined) return "unverified";
 	if (
 		kept.count !== target.count ||
 		kept.first !== target.first ||
@@ -76,9 +77,6 @@ export function matchAxis(
 	) {
 		return "changed";
 	}
-	// Not `frontend/`'s rule, which carries the series when the count and ends match:
-	// an axis that differs between them would put each cell on another timestep.
-	if (kept.digest === undefined) return "unverified";
 	return kept.digest === target.digest ? "same" : "changed";
 }
 

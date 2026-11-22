@@ -1,12 +1,15 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
+import { overlayRows } from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	applyRebase,
 	planRebase,
+	type ReferenceFields,
 	seriesId,
+	seriesLeftOutCounts,
 } from "@/features/drafts/rebase";
-import type { DraftRecord } from "@/features/drafts/record";
+import { afterBatch, type DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 
 const NAMES = Array.from({ length: 4000 }, (_, index) => `G${index}`);
@@ -60,6 +63,10 @@ function atV8(axis: "same" | "changed"): AtVersion {
 				]),
 			),
 		},
+		references: new Map(),
+		typed: new Map(),
+		componentTypes: new Map(),
+		scopes: new Map(),
 	};
 }
 
@@ -86,4 +93,476 @@ test("thousands of series edits to one attribute keep exactly those whose compon
 	// Assert
 	expect(Object.keys(next?.series.generators?.p_max_pu ?? {})).toEqual(KEPT);
 	expect(Object.keys(next?.values?.generators?.p_max_pu ?? {})).toEqual(KEPT);
+});
+
+test("a series edit to a component the target no longer holds is dropped as gone", () => {
+	// Act
+	const rebase = planRebase(RECORD, atV8("same"));
+
+	// Assert
+	const gone = rebase.series.find((item) => item.key.component === "G1");
+	expect(gone).toMatchObject({ outcome: "dropped", dropped: "component-gone" });
+});
+
+test("a series edit to a component the draft itself deletes is left out uncounted", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G1: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("same"));
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
+	expect(next).toBeUndefined();
+});
+
+test("a series edit to a component the draft deletes is left out even when the target still holds it", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G0",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G0: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("same"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({
+		outcome: "dropped",
+		dropped: "already-deleted",
+	});
+	expect(applyRebase(record, rebase, new Map())?.series).toEqual({});
+});
+
+test("a series edit to a component the draft deletes is left out uncounted even when the time axis changed", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G0",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G0: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("changed"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
+});
+
+// As the descriptions declare them: a Shape's `idx` names a component of the type its
+// `component` holds.
+const SHAPE_IDX = {
+	type: "shapes",
+	field: "idx",
+	pattern: null,
+	typeFromField: "component",
+};
+
+const REFERENCES: ReferenceFields = new Map([
+	[
+		"buses",
+		{
+			componentType: "Bus",
+			incoming: [
+				{
+					type: "generators",
+					field: "bus",
+					pattern: null,
+					typeFromField: null,
+				},
+				{ type: "loads", field: "bus", pattern: null, typeFromField: null },
+				{ type: "lines", field: "bus0", pattern: null, typeFromField: null },
+				SHAPE_IDX,
+			],
+		},
+	],
+	["lines", { componentType: "Line", incoming: [SHAPE_IDX] }],
+	[
+		"carriers",
+		{
+			componentType: "Carrier",
+			incoming: [
+				{
+					type: "generators",
+					field: "carrier",
+					pattern: null,
+					typeFromField: null,
+				},
+			],
+		},
+	],
+]);
+
+const CASCADE: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [
+				{ type: "generators", name: "G" },
+				{ type: "loads", name: "L" },
+			],
+		},
+	],
+	series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+};
+
+function cascadeAtV8(generator: Record<string, string>): AtVersion {
+	return {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"generators",
+				[
+					{
+						component_type: "Generator",
+						name: "G",
+						...generator,
+					} as ComponentBody,
+				],
+			],
+			[
+				"loads",
+				[{ component_type: "Load", name: "L", bus: "B" } as ComponentBody],
+			],
+		]),
+		series: {
+			axis: "same",
+			changed: new Map([
+				[
+					seriesId({
+						type: "generators",
+						attribute: "p_max_pu",
+						component: "G",
+					}),
+					false,
+				],
+			]),
+		},
+		references: REFERENCES,
+		typed: new Map(),
+		componentTypes: new Map(),
+		scopes: new Map(),
+	};
+}
+
+test("a series edit to a component a cascade delete takes is left out while the target's bus still names the cascade's root", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B" }));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a series edit to a component the target moved off the cascade's root is kept", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2" }));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+});
+
+test("a field that does not reference the root's type does not keep a component in the cascade, though it holds the root's name", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2", carrier: "B" }));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+});
+
+test("a component the target moved off the cascade's root keeps its series through Save and is not drawn as deleted", () => {
+	// Arrange
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2" }));
+
+	// Act
+	const next = applyRebase(CASCADE, rebase, new Map());
+
+	// Assert
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual(CASCADE.series);
+	expect(
+		overlayRows(component, "generators", "Generator", [
+			{ component_type: "Generator", name: "G", bus: "B2" } as ComponentBody,
+		])[0]?.status,
+	).toBeUndefined();
+});
+
+const THROUGH: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [
+				{ type: "lines", name: "L" },
+				{ type: "shapes", name: "S" },
+			],
+		},
+	],
+	series: { shapes: { p_max_pu: { S: { "0": "0.5" } } } },
+};
+
+function throughAtV8(heldType: string): AtVersion {
+	return {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"lines",
+				[{ component_type: "Line", name: "L", bus0: "B" } as ComponentBody],
+			],
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: heldType,
+						idx: "L",
+					} as ComponentBody,
+				],
+			],
+		]),
+		series: { axis: "same", changed: new Map() },
+		references: REFERENCES,
+		typed: new Map(),
+		componentTypes: new Map(),
+		scopes: new Map(),
+	};
+}
+
+test("a series edit to a component that reaches the cascade's root only through another taken referrer is left out", () => {
+	// Act
+	const rebase = planRebase(THROUGH, throughAtV8("Line"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a typed reference keeps a component in the cascade only while the type it holds is the taken component's", () => {
+	// Act
+	const rebase = planRebase(THROUGH, throughAtV8("Generator"));
+
+	// Assert
+	expect(rebase.series[0]?.dropped).toBeUndefined();
+});
+
+test("a component the target moved onto the cascade's root is taken by it: its series is left out of Save and it is drawn as deleted", () => {
+	// Arrange
+	const record: DraftRecord = {
+		...CASCADE,
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: [{ type: "loads", name: "L" }],
+			},
+		],
+	};
+	const rebase = planRebase(record, cascadeAtV8({ bus: "B" }));
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map()).size).toBe(0);
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual({});
+	expect(
+		overlayRows(component, "generators", "Generator", [
+			{ component_type: "Generator", name: "G", bus: "B" } as ComponentBody,
+		])[0]?.status,
+	).toBe("deleted");
+});
+
+test("a cascade of twenty thousand referrers, half moved off its root, is planned at once", () => {
+	// Arrange
+	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: names.map((name) => ({ type: "generators", name })),
+			},
+		],
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"generators",
+				names.map(
+					(name, index) =>
+						({
+							component_type: "Generator",
+							name,
+							bus: index % 2 === 0 ? "B" : "B2",
+						}) as ComponentBody,
+				),
+			],
+		]),
+		references: REFERENCES,
+		typed: new Map(),
+		componentTypes: new Map(),
+		scopes: new Map(),
+	};
+	const started = performance.now();
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(400);
+	const [item] = rebase.items;
+	expect(item?.entry.op === "delete" && item.entry.referrers.length).toBe(
+		10000,
+	);
+});
+
+test("a component the draft moves off a cascade's root, which the target put on it, keeps its series edit: Save sends the move before the delete", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G",
+				patch: { bus: "C" },
+				before: { bus: "A" },
+			},
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: [{ type: "loads", name: "L" }],
+			},
+		],
+		series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+	};
+	const rebase = planRebase(record, cascadeAtV8({ bus: "B" }));
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+	const deleted = rebase.items.find((item) => item.entry.op === "delete");
+	expect(deleted?.entry.op === "delete" && deleted.entry.referrers).toEqual([
+		{ type: "loads", name: "L" },
+	]);
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual(record.series);
+});
+
+test("five hundred cascade deletes over twenty thousand referrers are planned at once", () => {
+	// Arrange
+	const buses = Array.from({ length: 500 }, (_, index) => `B${index}`);
+	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: buses.map((name) => ({
+			op: "delete" as const,
+			type: "buses",
+			name,
+			cascade: true,
+			referrers: [],
+		})),
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			[
+				"buses",
+				buses.map((name) => ({ component_type: "Bus", name }) as ComponentBody),
+			],
+			[
+				"generators",
+				names.map(
+					(name, index) =>
+						({
+							component_type: "Generator",
+							name,
+							bus: `B${index % 1000}`,
+							carrier: "gas",
+							p_nom: 10,
+							marginal_cost: 3,
+						}) as ComponentBody,
+				),
+			],
+		]),
+		references: REFERENCES,
+		typed: new Map(),
+		componentTypes: new Map(),
+		scopes: new Map(),
+	};
+	const started = performance.now();
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(400);
+	const taken = rebase.items.reduce(
+		(sum, item) =>
+			sum + (item.entry.op === "delete" ? item.entry.referrers.length : 0),
+		0,
+	);
+	expect(taken).toBe(10000);
 });
