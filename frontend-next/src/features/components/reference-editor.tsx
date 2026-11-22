@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
@@ -53,6 +59,22 @@ export function ReferenceEditor({
 	const firstMatch = useRef<Choice | undefined>(undefined);
 	// Base UI queues no highlight for a search changed while it does not highlight.
 	const searchedUnhighlighted = useRef(false);
+	// Emptying the search clears the pick without closing; the clear is written when
+	// the editor closes, unless a pick or Escape has already settled it.
+	const clearing = useRef({ pending: false, settled: false });
+	const latest = useRef({ field, edit, row });
+	useLayoutEffect(() => {
+		latest.current = { field, edit, row };
+	}, [field, edit, row]);
+	useEffect(
+		() => () => {
+			const { pending, settled } = clearing.current;
+			const { field, edit, row } = latest.current;
+			if (pending && !settled && field !== undefined && field.required !== true)
+				edit(row, field.name, null);
+		},
+		[],
+	);
 	const rows = useQueries({
 		queries: targets.map((target) =>
 			referenceRowsQueryOptions(project, name, target.token),
@@ -136,6 +158,7 @@ export function ReferenceEditor({
 				) {
 					event.preventDefault();
 					event.stopPropagation();
+					clearing.current.settled = true;
 					edit(row, field.name, first.name);
 					close();
 					return;
@@ -143,6 +166,7 @@ export function ReferenceEditor({
 				if (event.key === "Escape") {
 					event.preventDefault();
 					event.stopPropagation();
+					clearing.current.settled = true;
 					close();
 					return;
 				}
@@ -170,9 +194,12 @@ export function ReferenceEditor({
 				}}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
-				// Clearing the text clears the value too, which is no pick.
 				onValueChange={(choice) => {
-					if (choice === null) return;
+					if (choice === null) {
+						clearing.current.pending = true;
+						return;
+					}
+					clearing.current.settled = true;
 					edit(row, field.name, choice.name);
 					close();
 				}}

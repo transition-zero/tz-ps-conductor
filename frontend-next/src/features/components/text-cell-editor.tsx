@@ -9,6 +9,8 @@ import { usePopupEditGuard } from "@/components/data-grid/editor";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
 
+const GESTURE = ["pointerdown", "mousedown", "click"] as const;
+
 // Safari reports a composing IME's key by keyCode 229 alone.
 const composing = (event: KeyboardEvent<HTMLInputElement>) =>
 	event.nativeEvent.isComposing || event.keyCode === 229;
@@ -29,8 +31,9 @@ export interface TextCellEditorProps<T> {
 	close: () => void;
 }
 
-// Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
-// check when focus leaves, leaves the cell as it was.
+// Enter or a click elsewhere keeps a valid edit; Escape leaves the cell as it was. A
+// click elsewhere with text that does not check is swallowed, so the editor stays open
+// with the reason.
 export function TextCellEditor<T>({
 	label,
 	initial,
@@ -46,6 +49,7 @@ export function TextCellEditor<T>({
 	const [text, setText] = useState(typed ?? initial);
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
+	const wrapper = useRef<HTMLDivElement>(null);
 	// Read on unmount, which a click elsewhere causes without a blur.
 	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ check, onCommit });
@@ -72,6 +76,33 @@ export function TextCellEditor<T>({
 		else element.setSelectionRange(typed.length, typed.length);
 	}, [typed]);
 
+	// Capture on the window, ahead of the grid, which ends a popup edit on a press or
+	// click outside it and offers no way to refuse.
+	useEffect(() => {
+		const refuse = (event: Event) => {
+			const { text, settled } = pending.current;
+			if (
+				settled ||
+				text === initial ||
+				!(event.target instanceof Node) ||
+				wrapper.current?.contains(event.target) !== false
+			) {
+				return;
+			}
+			const checked = latest.current.check(text);
+			if (!("error" in checked)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			setError(checked.error);
+			input.current?.focus();
+		};
+		for (const type of GESTURE) window.addEventListener(type, refuse, true);
+		return () => {
+			for (const type of GESTURE)
+				window.removeEventListener(type, refuse, true);
+		};
+	}, [initial]);
+
 	useEffect(
 		() => () => {
 			const { text, settled } = pending.current;
@@ -83,7 +114,7 @@ export function TextCellEditor<T>({
 	);
 
 	return (
-		<div style={{ width: cell.width }}>
+		<div ref={wrapper} style={{ width: cell.width }}>
 			<Input
 				ref={input}
 				value={text}
