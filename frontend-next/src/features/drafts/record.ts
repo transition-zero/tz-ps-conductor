@@ -67,7 +67,10 @@ function isEntry(value: unknown): value is DraftEntry {
 			return (
 				typeof value.cascade === "boolean" &&
 				Array.isArray(value.referrers) &&
-				value.referrers.every(isKey)
+				value.referrers.every(isKey) &&
+				(value.restoredWith === undefined ||
+					(Array.isArray(value.restoredWith) &&
+						value.restoredWith.every(isKey)))
 			);
 		default:
 			return false;

@@ -57,7 +57,7 @@ import {
 	defaultColumns,
 	defaultOutputs,
 	defaultStatistics,
-	deletedReference,
+	deletedReferenceIn,
 	gridFields,
 	incomingFields,
 	inDeclaredOrder,
@@ -700,6 +700,7 @@ export function ComponentsPageCard({
 		framework,
 		type,
 		base,
+		current: networkVersion,
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
@@ -1248,14 +1249,12 @@ export function ComponentsPageCard({
 			type: "success",
 		});
 	};
-	const deletedReferenceOf = useMemo(
-		() =>
-			draft === undefined || version !== undefined
-				? undefined
-				: (field: FieldDescription, row: DraftRow) =>
-						deletedReference(field, row.body, tokens, draft),
-		[draft, version, tokens],
-	);
+	const deletedReferenceOf = useMemo(() => {
+		if (draft === undefined || version !== undefined) return undefined;
+		const deletedReference = deletedReferenceIn(tokens, draft);
+		return (field: FieldDescription, row: DraftRow) =>
+			deletedReference(field, row.body);
+	}, [draft, version, tokens]);
 	const glyphOf = (token: string) =>
 		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
 		"generic";
