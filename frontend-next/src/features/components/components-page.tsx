@@ -51,6 +51,7 @@ import {
 	editFields,
 	findCreate,
 	holdTypedFields,
+	holdTypedFieldsOf,
 	isHeldAsSaved,
 	nameIn,
 	overlayRows,
@@ -647,26 +648,29 @@ export function ComponentsPageCard({
 								rowCreate(record, type, row) !== undefined,
 						);
 						if (kept.length === 0) return record;
-						const rows = new Map(kept.map(({ row }) => [row.key, row]));
-						const held = [...rows.values()].reduce(
-							(draft, row) =>
-								holdTypedFields(
-									draft,
-									{ type, name: row.key },
-									row.saved,
-									typed,
-								),
-							editFields(
-								record,
-								type,
-								kept.map(({ row, field, value }) => ({
-									name: row.key,
-									field,
-									value,
-									saved: row.saved,
-								})),
-							),
+						const edited = editFields(
+							record,
+							type,
+							kept.map(({ row, field, value }) => ({
+								name: row.key,
+								field,
+								value,
+								saved: row.saved,
+							})),
 						);
+						const held =
+							typed.length === 0
+								? edited
+								: holdTypedFieldsOf(
+										edited,
+										type,
+										[
+											...new Map(
+												kept.map(({ row }) => [row.key, row]),
+											).values(),
+										].map((row) => ({ name: row.key, saved: row.saved })),
+										typed,
+									);
 						return sameValue(held, record) ? record : held;
 					}),
 				);

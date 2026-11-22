@@ -886,6 +886,65 @@ test("a click in the tick column beside the box does not open the row", async ()
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
+test.each([true, false])(
+	"with cellRange %s, Shift+Arrow selects a range only when it is on",
+	async (cellRange) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange={cellRange}
+			/>,
+		);
+		await userEvent.click(await screen.findByText("520"));
+
+		// Act
+		await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen
+					.getByTestId(gridTestId.cell("p2", "capacity"))
+					.classList.contains("data-grid-range"),
+			).toBe(cellRange),
+		);
+	},
+);
+
+test("Delete in a column with no value is left alone by the range", async () => {
+	// Arrange
+	const onCellRangeClear = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeClear={onCellRangeClear}
+			onSelectionChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	const tick = (
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("p1"))
+	).closest("[col-id=ag-Grid-SelectionColumn]") as Element;
+	await userEvent.click(tick);
+
+	// Act
+	const unprevented = fireEvent.keyDown(document.activeElement as Element, {
+		key: "Delete",
+	});
+
+	// Assert
+	expect(unprevented).toBe(true);
+	expect(onCellRangeClear).not.toHaveBeenCalled();
+});
+
 describe("a sheet", () => {
 	const downloads = captureDownloads();
 

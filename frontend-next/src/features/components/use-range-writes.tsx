@@ -29,9 +29,14 @@ function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 	const more = i18n.number(skipped.length - LISTED);
 	return (
 		<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
-			{skipped.slice(0, LISTED).map(({ key, reason }) => (
+			{skipped.slice(0, LISTED).map(({ key, name, reason }) => (
 				<li key={`${key}/${reason}`} className="flex gap-1.5">
-					<span className="shrink-0 font-medium text-foreground">{key}</span>
+					<span
+						className="min-w-0 truncate font-medium text-foreground"
+						title={name}
+					>
+						{name}
+					</span>
 					<span>{reason}</span>
 				</li>
 			))}

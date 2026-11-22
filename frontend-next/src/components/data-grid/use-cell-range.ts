@@ -322,13 +322,45 @@ export function useCellRange<TRow>({
 			},
 		};
 
-		function copyRange(grid: GridApi<TRow>, headers: boolean) {
+		function copied(grid: GridApi<TRow>, headers: boolean) {
 			const range = reported(grid, shown());
-			if (range === undefined) return;
-			const cells = range.rowIds.length * range.colIds.length;
-			void writeClipboard(
-				rangeText(grid, range, latest.current.columns, headers),
-			).then((copied) => latest.current.onCopied(cells, copied));
+			return range === undefined
+				? undefined
+				: {
+						cells: range.rowIds.length * range.colIds.length,
+						text: rangeText(grid, range, latest.current.columns, headers),
+					};
+		}
+
+		// Edit > Copy from the desktop app's menu raises this with no key press, which
+		// is why the copy is made here and not on Ctrl/⌘C.
+		function onCopy(event: ClipboardEvent, element: HTMLElement) {
+			const grid = api();
+			const active = document.activeElement;
+			if (
+				grid === undefined ||
+				event.clipboardData === null ||
+				active === null ||
+				!element.contains(active) ||
+				awayFromCells(active) ||
+				grid.getEditingCells().length > 0
+			) {
+				return;
+			}
+			const at = copied(grid, false);
+			if (at === undefined) return;
+			event.clipboardData.setData("text/plain", at.text);
+			event.preventDefault();
+			latest.current.onCopied(at.cells, true);
+		}
+
+		function copyWithHeaders(grid: GridApi<TRow>) {
+			const at = copied(grid, true);
+			if (at === undefined) return false;
+			void writeClipboard(at.text).then((done) =>
+				latest.current.onCopied(at.cells, done),
+			);
+			return true;
 		}
 
 		function rangeCell(event: Event): CellCoord | undefined {
@@ -380,6 +412,10 @@ export function useCellRange<TRow>({
 		}
 
 		function onMouseOver(event: MouseEvent) {
+			if (dragging.current && (event.buttons & 1) === 0) {
+				onMouseUp();
+				return;
+			}
 			const coord = dragging.current ? rangeCell(event) : undefined;
 			if (coord !== undefined && store.extendTo(coord)) {
 				dragged.current = true;
@@ -417,22 +453,29 @@ export function useCellRange<TRow>({
 			const key = event.key.toLowerCase();
 			const step = ARROWS[event.key];
 			const { onClear: clear, onFillDown: fillDown } = latest.current;
+			let handled: boolean;
 			if (command && key === "a") {
 				selectAll(grid);
+				handled = true;
 			} else if (command && key === "c") {
-				copyRange(grid, event.shiftKey);
-			} else if (fillDown !== undefined && command && key === "d") {
+				handled = event.shiftKey && copyWithHeaders(grid);
+			} else if (command && key === "d") {
 				const range = rangeOf(grid, shown());
-				if (range !== undefined && range.rowIds.length > 1) fillDown(range);
+				handled =
+					fillDown !== undefined &&
+					range !== undefined &&
+					range.rowIds.length > 1;
+				if (handled && range !== undefined) fillDown?.(range);
 			} else if (
-				clear !== undefined &&
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
 				const range = reported(grid, shown());
-				if (range !== undefined) clear(range);
+				handled = clear !== undefined && range !== undefined;
+				if (handled && range !== undefined) clear?.(range);
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
+				handled = true;
 			} else {
 				if (
 					event.key === "Escape" ||
@@ -443,8 +486,10 @@ export function useCellRange<TRow>({
 				}
 				return;
 			}
-			event.preventDefault();
-			event.stopPropagation();
+			if (handled) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
 		}
 
 		return {
@@ -452,9 +497,9 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
-			// A corner's row or column that is no longer shown ends the range, which
-			// would otherwise come back when it is shown again; rows or columns added or
-			// removed around it move its highlight.
+			// A corner's row or column that is no longer shown, or rows that a re-sort has
+			// moved into or out of the range, end it; rows or columns added or removed
+			// around it move its highlight.
 			shownChanged() {
 				cached = null;
 				if (store.lost()) changed(store.clear());
@@ -477,8 +522,9 @@ export function useCellRange<TRow>({
 					changed(store.clear());
 				}
 			},
-			// Native listeners on the element around the grid. The key listener captures,
-			// so a key the range takes never reaches the grid's own navigation.
+			// Native listeners on the element around the grid, and a copy listener on the
+			// document, where the event bubbles to. The key listener captures, so a key the
+			// range takes never reaches the grid's own navigation.
 			attach(element: HTMLElement | null) {
 				if (!enabled || element === null) return;
 				element.addEventListener("pointerdown", onPointerDown, true);
@@ -487,7 +533,10 @@ export function useCellRange<TRow>({
 				element.addEventListener("keydown", onKeyDown, true);
 				element.addEventListener("click", onClick, true);
 				window.addEventListener("mouseup", onMouseUp);
+				const copy = (event: ClipboardEvent) => onCopy(event, element);
+				document.addEventListener("copy", copy);
 				return () => {
+					document.removeEventListener("copy", copy);
 					element.removeEventListener("pointerdown", onPointerDown, true);
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);

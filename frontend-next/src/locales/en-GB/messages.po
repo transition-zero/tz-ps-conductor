@@ -442,6 +442,10 @@ msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
 #: src/features/components/utils.ts
+msgid "{name} is read-only"
+msgstr "{name} is read-only"
+
+#: src/features/components/utils.ts
 msgid "{name} is required"
 msgstr "{name} is required"
 

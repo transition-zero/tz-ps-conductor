@@ -646,6 +646,8 @@ export interface CellWrite {
 
 export interface SkippedCells {
 	key: string;
+	// The component's name now, which a draft rename changes and `key` does not.
+	name: string;
 	reason: string;
 	cells: number;
 }
@@ -665,8 +667,11 @@ function heldApart(
 		: undefined;
 }
 
-// A name is never written, and is not listed. A deleted row is listed once. A cell
-// the text leaves as it is is neither written nor listed.
+const readOnly = (name: string) => t`${name} is read-only`;
+
+// A name is never written, and is not listed. A Results cell is listed as read-only.
+// A deleted row is listed once. A cell the text leaves as it is is neither written
+// nor listed.
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
@@ -681,15 +686,22 @@ export function planCells(
 	for (const cell of cells) {
 		const row = rowsByKey.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
-		if (row === undefined || field === undefined || field.is_output) continue;
+		if (row === undefined || field === undefined) continue;
 		const name = field.name;
 		const skip = (reason: string) =>
-			skipped.push({ key: row.key, reason, cells: 1 });
+			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
 		const apart = heldApart(row, field, series);
-		if (row.status === "deleted") {
+		if (field.is_output) {
+			skip(readOnly(name));
+		} else if (row.status === "deleted") {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
-				const entry = { key: row.key, reason: t`Deleted`, cells: 1 };
+				const entry = {
+					key: row.key,
+					name: row.body.name,
+					reason: t`Deleted`,
+					cells: 1,
+				};
 				deleted.set(row.key, entry);
 				skipped.push(entry);
 			} else {
@@ -727,27 +739,52 @@ export function filledCells(
 	const [first, ...below] = rowIds;
 	const source = rows.find((row) => row.key === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
-	const filled = colIds.flatMap((colId) => {
+	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
-		return field === undefined || field.is_output ? [] : [field];
+		return field === undefined ? [] : [field];
 	});
+	const filled = chosen.filter((field) => !field.is_output);
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
+	const readOnlyCells = chosen
+		.filter((field) => field.is_output)
+		.map((field) => ({
+			key: source.key,
+			name: source.body.name,
+			reason: readOnly(field.name),
+			cells: below.length,
+		}));
 	if (source.status === "deleted") {
 		const cells = below.length * filled.length;
 		return {
 			cells: [],
-			skipped:
-				cells === 0 ? [] : [{ key: source.key, reason: t`Deleted`, cells }],
+			skipped: [
+				...readOnlyCells,
+				...(cells === 0
+					? []
+					: [
+							{
+								key: source.key,
+								name: source.body.name,
+								reason: t`Deleted`,
+								cells,
+							},
+						]),
+			],
 		};
 	}
 	const cells: GridCell[] = [];
-	const skipped: SkippedCells[] = [];
+	const skipped: SkippedCells[] = [...readOnlyCells];
 	for (const field of filled) {
 		const apart = heldApart(source, field, series);
 		if (apart !== undefined) {
-			skipped.push({ key: source.key, reason: apart, cells: below.length });
+			skipped.push({
+				key: source.key,
+				name: source.body.name,
+				reason: apart,
+				cells: below.length,
+			});
 			continue;
 		}
 		const value = source.body[field.name];
