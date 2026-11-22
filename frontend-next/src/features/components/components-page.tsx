@@ -99,7 +99,7 @@ const NO_REFUSALS: readonly BatchRefusal[] = [];
 // until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry: { type, name }, field, sent, sentValue }: BatchRefusal,
+	{ entry: { type, name }, field, sent, sentValue, sentOp }: BatchRefusal,
 ): boolean {
 	if (!sent) return true;
 	const entry = record?.entries.find(
@@ -109,6 +109,7 @@ function holdsRefused(
 		return (
 			field !== undefined && record?.series[type]?.[field]?.[name] !== undefined
 		);
+	if (sentOp === "delete" && entry.op !== "delete") return false;
 	return (
 		entry.op !== "update" ||
 		field === undefined ||

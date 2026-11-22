@@ -37,6 +37,7 @@ import {
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import {
 	abortIndexedDbCommits,
@@ -1136,6 +1137,33 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 			).queryByTitle("p_nom must be at most 1000 (got 1200)."),
 		).toBeNull(),
 	);
+});
+
+test("a refusal of a delete marks nothing once Undo has brought the component back with its earlier update", async () => {
+	// Arrange
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: undefined,
+				message: "Z1 gas is used by Z1 line.",
+				sent: true,
+				sentOp: "delete",
+			},
+		]),
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
+			"Z1 gas is used by Z1 line.",
+		),
+	).toBeNull();
 });
 
 test("a refusal of a rename taken back by Undo marks nothing while another edit of the component is kept", async () => {
@@ -2693,6 +2721,39 @@ test("⌘S in a cell's editor opens nothing once a dialog opened while the edit 
 	).toBeNull();
 });
 
+test("⌘S in a cell's editor opens nothing once the page was left while the edit settled", async () => {
+	// Arrange
+	const { unmount } = await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	unmount();
+
+	// Act
+	release();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(useSaveVersion.getState().network).toBeNull();
+});
+
 test("⌘S ends the edit in a cell's editor, so the batch carries what was typed", async () => {
 	// Arrange
 	saves();
@@ -2749,6 +2810,7 @@ async function emptyDuringSettle(base: string, press: () => void) {
 
 test("Save and solve of a draft that settles away entirely solves the base version", async () => {
 	// Arrange
+	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Save and solve" });
@@ -2767,6 +2829,7 @@ test("Save and solve of a draft that settles away entirely solves the base versi
 
 test("a solve that fails after the draft settled away can be tried again, on the base version", async () => {
 	// Arrange
+	saves();
 	let posted = 0;
 	server.use(
 		getCreateRunMockHandler(({ request }) => {
@@ -2815,6 +2878,7 @@ test("a solve that fails after the draft settled away can be tried again, on the
 
 test("Save version of a draft that settles away entirely closes without a batch", async () => {
 	// Arrange
+	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "More ways to save" });
@@ -2888,7 +2952,14 @@ test("an edit after a save lands waits for the rows of the saved version, and th
 			if (batches.length > 0) await held;
 			return {
 				version_id: current,
-				items: params.type === "generators" ? GENERATORS : [],
+				items:
+					params.type === "generators"
+						? GENERATORS.map((each) =>
+								current === "v8" && each.name === "Z1 gas"
+									? { ...each, p_nom: 2000 }
+									: each,
+							)
+						: [],
 				total: 2,
 				limit: null,
 				offset: 0,
@@ -2914,6 +2985,13 @@ test("an edit after a save lands waits for the rows of the saved version, and th
 		screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
 	).toBeNull();
 	release();
+	await waitFor(() =>
+		expect(
+			within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).getByText(
+				"2,000",
+			),
+		).toBeVisible(),
+	);
 	await waitFor(async () => {
 		await userEvent.dblClick(carrier());
 		expect(

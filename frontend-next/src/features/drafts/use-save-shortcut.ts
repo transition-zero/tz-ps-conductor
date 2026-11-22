@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
 	editorPopupClass,
 	endPopupEdit,
@@ -26,6 +26,13 @@ export function useSaveShortcut(
 	onSave: () => void,
 	savable: () => boolean,
 ): void {
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (
@@ -49,7 +56,11 @@ export function useSaveShortcut(
 			void new Promise((resolve) => setTimeout(resolve))
 				.then(draftsSettled)
 				.then(() => {
-					if (savable() && document.querySelector(OPEN_DIALOG) === null)
+					if (
+						mounted.current &&
+						savable() &&
+						document.querySelector(OPEN_DIALOG) === null
+					)
 						onSave();
 				});
 		};
