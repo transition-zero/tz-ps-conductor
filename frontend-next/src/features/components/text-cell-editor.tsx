@@ -5,6 +5,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { usePopupEditGuard } from "@/components/data-grid/editor";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
 
@@ -51,6 +52,17 @@ export function TextCellEditor<T>({
 	useLayoutEffect(() => {
 		latest.current = { check, onCommit };
 	}, [check, onCommit]);
+
+	usePopupEditGuard(() => {
+		const { text } = pending.current;
+		if (text === initial) return true;
+		const checked = check(text);
+		if ("error" in checked) {
+			setError(checked.error);
+			return false;
+		}
+		return true;
+	});
 
 	useLayoutEffect(() => {
 		const element = input.current;

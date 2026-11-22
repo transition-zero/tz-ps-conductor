@@ -381,6 +381,10 @@ msgstr "{name} is already in use."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#: src/features/runs/solve-form.tsx
+msgid "{name} now has a newer version, so nothing was solved."
+msgstr "{name} now has a newer version, so nothing was solved."
+
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
 msgid "{number}, {0}"
@@ -3301,6 +3305,10 @@ msgstr "Updated"
 msgid "Updated {updated}"
 msgstr "Updated {updated}"
 
+#: src/features/components/components-page.tsx
+msgid "Updating…"
+msgstr "Updating…"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Upload CSV"
 msgstr "Upload CSV"
@@ -3465,6 +3473,10 @@ msgstr "What would you like to be able to do?"
 #: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
+
+#: src/features/runs/solve-form.tsx
+msgid "Whether the solve started could not be confirmed."
+msgstr "Whether the solve started could not be confirmed."
 
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"

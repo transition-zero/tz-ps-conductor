@@ -7,6 +7,7 @@ import type {
 	RunCreate,
 	RunMethod,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -48,6 +49,29 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { toast } from "@/ui/toast";
+
+const onMac = vi.hoisted(() => ({ value: true }));
+
+vi.mock("@/features/drafts/constants", () => ({
+	get ON_MAC() {
+		return onMac.value;
+	},
+}));
+
+const gate = vi.hoisted(() => ({
+	hold: undefined as Promise<void> | undefined,
+}));
+
+vi.mock("@/features/drafts/store", async (original) => {
+	const store = await original<typeof import("@/features/drafts/store")>();
+	return {
+		...store,
+		draftsSettled: async () => {
+			await gate.hold;
+			return store.draftsSettled();
+		},
+	};
+});
 
 const KEY = draftKey("gb", "zonal");
 const BATCH = "*/projects/:project/networks/:name/components\\:batch";
@@ -121,8 +145,8 @@ const update = (
 let current: string;
 let batches: { body: ComponentBatch; ifMatch: string | null }[];
 let solves: { body: RunCreate | null; ifMatch: string | null }[];
-
 beforeEach(() => {
+	onMac.value = true;
 	current = "v7";
 	batches = [];
 	solves = [];
@@ -309,7 +333,7 @@ function storeEntries(entries: unknown[], series: object = {}) {
 }
 
 const pressSave = (init: KeyboardEventInit = {}) =>
-	fireEvent.keyDown(window, { key: "s", metaKey: true, ...init });
+	fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, ...init });
 
 async function refuseAndGoTo() {
 	const dialog = await openSave();
@@ -419,7 +443,7 @@ test("⌘S opens Save a new version while the draft holds a change", async () =>
 	await open();
 
 	// Act
-	fireEvent.keyDown(window, { key: "s", metaKey: true });
+	fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
 
 	// Assert
 	expect(
@@ -708,7 +732,7 @@ test("⌘S another handler took opens nothing", async () => {
 	document.addEventListener("keydown", take);
 
 	// Act
-	fireEvent.keyDown(document.body, { key: "s", metaKey: true });
+	fireEvent.keyDown(document.body, { key: "s", code: "KeyS", metaKey: true });
 
 	// Assert
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -1781,7 +1805,7 @@ test("a retry refused as stale after a solve whose answer was lost does not clai
 	// Assert
 	expect(
 		await dialog.findByText(
-			"The version was saved, but whether the solve started could not be confirmed.",
+			"Whether the solve started could not be confirmed.",
 		),
 	).toBeVisible();
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
@@ -3296,4 +3320,709 @@ test("a title the series route refuses is shown on the title field", async () =>
 		).toHaveAccessibleDescription("The title is too long."),
 	);
 	expect(dialog.getAllByText("The title is too long.")).toHaveLength(1);
+});
+
+test("the draft is cleared before a slow refetch of the network's queries answers", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			if (batches.length > 0) await held;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: current,
+				status: "not_run",
+				timesteps: [],
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	release();
+});
+
+test("a save that lands marks Home's list of all networks stale", async () => {
+	// Arrange
+	saves();
+	const { queryClient } = await open();
+	const key = getListAllNetworksQueryKey({ sort: "-updated_at", limit: 6 });
+	queryClient.setQueryData(key, { items: [], total: 0, limit: 6, offset: 0 });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true),
+	);
+});
+
+test("Save and solve whose component edits settle away solves the base version without a batch", async () => {
+	// Arrange
+	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		held: { "Z2 wind": [0.5, 0.9, 0.8] },
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	fireEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	updateDraft("gb", "zonal", "v7", (draft) => ({ ...draft, entries: [] }));
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(1));
+	expect(solves[0]?.ifMatch).toBe('"v7"');
+	expect(batches).toHaveLength(0);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+});
+
+test("a retry refused as stale after a solve whose answer was lost goes to the run that started although the network cannot be read", async () => {
+	// Arrange
+	saves();
+	let landed: Run | undefined;
+	server.use(
+		http.post(RUNS, () => {
+			if (landed === undefined) {
+				landed = getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "v8" },
+				}) as Run;
+				return HttpResponse.error();
+			}
+			current = "v9";
+			return stale();
+		}),
+		getListRunsMockHandler(() => {
+			const items = landed === undefined ? [] : [landed];
+			return { items, total: items.length, limit: 200, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json({ title: "Down", status: 500 }, { status: 500 }),
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(
+		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
+		{ timeout: 5000 },
+	);
+	expect(batches).toHaveLength(1);
+});
+
+test("Save only is offered while the solve options load, and saves without them", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getListFrameworkMethodsMockHandler(async () => {
+			await held;
+			return { items: METHODS };
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Save only" }),
+	);
+
+	// Assert
+	expect(dialog.queryByRole("combobox", { name: "Solver" })).toBeNull();
+	await waitFor(() => expect(batches).toHaveLength(1));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(solves).toHaveLength(0);
+});
+
+test("a solve refused as stale after a save the server found unchanged does not say the version was saved", async () => {
+	// Arrange
+	saves("v7");
+	server.use(
+		http.post(RUNS, () => {
+			current = "v9";
+			return stale();
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText(/was saved/)).toBeNull();
+});
+
+test("a solve whose answer was lost, refused as stale after a save the server found unchanged, does not say the version was saved", async () => {
+	// Arrange
+	saves("v7");
+	let tries = 0;
+	server.use(
+		http.post(RUNS, () => {
+			tries += 1;
+			if (tries === 1) return HttpResponse.error();
+			current = "v9";
+			return stale();
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Whether the solve started could not be confirmed.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText(/was saved/)).toBeNull();
+});
+
+test("Ctrl+S on a Mac opens nothing", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("Ctrl+S opens Save a new version off a Mac, and ⌘S does not", async () => {
+	// Arrange
+	onMac.value = false;
+	await open();
+
+	// Act
+	fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+	fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
+	expect(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+});
+
+test("⌘S opens Save a new version on a layout whose S key types another letter", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.keyDown(window, { key: "ы", code: "KeyS", metaKey: true });
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+});
+
+test("an edit of a refused cell that the browser refuses to store leaves the refusal marked", async () => {
+	// Arrange
+	refuses([
+		{ location: "Generator.Z1 gas.carrier", message: "No carrier gas." },
+	]);
+	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const carrier = () =>
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier"));
+	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+
+	// Act
+	await userEvent.dblClick(carrier());
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "coal{Enter}");
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
+});
+
+test("the toast lists a warning the server repeats once", async () => {
+	// Arrange
+	server.use(
+		http.post(BATCH, () => {
+			current = "v8";
+			return HttpResponse.json({
+				version_id: "v8",
+				components: [],
+				removed: [],
+				warnings: Array.from({ length: 2 }, () => ({
+					type: "unusual-value",
+					location: "generators.G1",
+					message: "Warning.",
+				})),
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v4")).toBeVisible();
+	expect(screen.getAllByText("generators.G1: Warning.")).toHaveLength(1);
+});
+
+test("a refused numeric cell keeps its value right-aligned beside the mark", async () => {
+	// Arrange
+	refuses();
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).getByTitle(
+			"p_nom must be at least 0 (got -5).",
+		),
+	).toHaveClass("justify-end");
+});
+
+test("⌘S opens Save a new version on a layout where S sits on another key", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.keyDown(window, { key: "s", code: "Semicolon", metaKey: true });
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+});
+
+test("⌘ and the key that sits where S is on QWERTY but types R opens nothing", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.keyDown(window, { key: "r", code: "KeyS", metaKey: true });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("⌘S opens Save a new version while a cell's editor is open", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+});
+
+test("⌘S ends the edit in a cell's editor, so the batch carries what was typed", async () => {
+	// Arrange
+	saves();
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "solar");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeVisible();
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toContainEqual(
+		expect.objectContaining({
+			op: "update",
+			name: "Z2 wind",
+			body: { carrier: "solar" },
+		}),
+	);
+});
+
+// Clears the draft once the save has begun and is waiting on the store to settle.
+async function emptyDuringSettle(base: string, press: () => void) {
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	press();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Keep editing" })).toBeDisabled(),
+	);
+	updateDraft("gb", "zonal", base, (draft) => ({ ...draft, entries: [] }));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	release();
+}
+
+test("Save and solve of a draft that settles away entirely solves the base version", async () => {
+	// Arrange
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await emptyDuringSettle("v7", () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Save and solve" })),
+	);
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(1));
+	expect(solves[0]?.ifMatch).toBe('"v7"');
+	expect(batches).toHaveLength(0);
+});
+
+test("a solve that fails after the draft settled away can be tried again, on the base version", async () => {
+	// Arrange
+	let posted = 0;
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			posted += 1;
+			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
+			if (posted === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: current },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	const dialog = await openSaveAndSolve();
+	await emptyDuringSettle("v7", () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Save and solve" })),
+	);
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+
+	// Act
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Save and solve" }),
+		).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(2));
+	expect(solves[1]?.ifMatch).toBe('"v7"');
+	expect(batches).toHaveLength(0);
+});
+
+test("Save version of a draft that settles away entirely closes without a batch", async () => {
+	// Arrange
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await emptyDuringSettle("v7", () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Save v4" })),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches).toHaveLength(0);
+	expect(solves).toHaveLength(0);
+});
+
+test("the solve after a save is posted although the new version's number cannot be read yet", async () => {
+	// Arrange
+	saves();
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await delay("infinite");
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(1), { timeout: 5000 });
+	expect(solves[0]?.ifMatch).toBe('"v8"');
+});
+
+test("an edit after a save lands waits for the rows of the saved version, and then lands on it", async () => {
+	// Arrange
+	saves();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			if (batches.length > 0) await held;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: current,
+				status: "not_run",
+				timesteps: [],
+				component_counts: { generators: 2 },
+			});
+		}),
+		getListComponentsMockHandler(async ({ params }) => {
+			if (batches.length > 0) await held;
+			return {
+				version_id: current,
+				items: params.type === "generators" ? GENERATORS : [],
+				total: 2,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	const carrier = () =>
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier"));
+
+	// Act
+	await userEvent.dblClick(carrier());
+
+	// Assert
+	expect(
+		screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+	).toBeNull();
+	release();
+	await waitFor(async () => {
+		await userEvent.dblClick(carrier());
+		expect(
+			screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeVisible();
+	});
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+		"x{Enter}",
+	);
+	expect(await stored()).toMatchObject({ baseVersion: "v8" });
+});
+
+test("a solve refused as stale when the settled-away draft sent no batch does not say the version was saved", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [update("generators", "Z1 gas", "p_nom", 1600, 2000)],
+		series: {},
+	});
+	server.use(http.post(RUNS, () => stale()));
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await emptyDuringSettle("v6", () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Save and solve" })),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"zonal now has a newer version, so nothing was solved.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText(/was saved/)).toBeNull();
+	expect(batches).toHaveLength(0);
+});
+
+async function openClean() {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+	});
+	const rendered = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	return rendered;
+}
+
+test("⌘S in a first edit still open in a cell's editor opens Save with that edit", async () => {
+	// Arrange
+	saves();
+	await openClean();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "solar");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(dialog.getByText("1 change")).toBeVisible();
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toContainEqual(
+		expect.objectContaining({ name: "Z2 wind", body: { carrier: "solar" } }),
+	);
+});
+
+test("⌘S over text the editor refuses keeps the editor open with its reason and opens nothing", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
+	);
+	const typed = await screen.findByRole("textbox", { name: /of Z2 wind/ });
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "abc");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toBeVisible();
+	expect(typed).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
 });

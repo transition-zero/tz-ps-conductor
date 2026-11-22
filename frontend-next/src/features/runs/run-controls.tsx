@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { readDraftRecord } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -44,7 +45,10 @@ export function RunControls({
 	const drafted = changeCount(useDraftRecord(project, name)) > 0;
 	const openSave = (solve: boolean) =>
 		useSaveVersion.getState().open({ project, name }, solve);
-	useSaveShortcut(() => openSave(false), drafted);
+	useSaveShortcut(
+		() => openSave(false),
+		() => readDraftRecord(project, name) !== undefined,
+	);
 	return (
 		<>
 			{run && (

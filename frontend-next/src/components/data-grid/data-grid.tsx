@@ -38,6 +38,8 @@ import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
+	// Closes an open cell editor, which keeps what it held out of the row.
+	cancelEdit: () => void;
 	focus: () => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
@@ -154,6 +156,7 @@ export function DataGrid<TRow>({
 	const grid = useRef<AgGridReact<TRow>>(null);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
+		cancelEdit: () => grid.current?.api?.stopEditing(true),
 		focus: () => {
 			const api = grid.current?.api;
 			const [column] = api?.getAllDisplayedColumns() ?? [];

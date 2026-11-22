@@ -207,6 +207,7 @@ export function ComponentsPageCard({
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
+	const networkVersion = network.data?.version_id;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
@@ -222,6 +223,16 @@ export function ComponentsPageCard({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
 	});
+	// The rows are those of a version the network has moved past, such as one a save just
+	// wrote, and are read again.
+	const behind =
+		version === undefined &&
+		networkVersion !== undefined &&
+		rows.data !== undefined &&
+		rows.data.version_id !== networkVersion;
+	// The network read gave out on an older version than the rows answered at, so
+	// nothing will move the page onto a version both agree on until it is read again.
+	const networkStuck = behind && network.isError;
 	const router = useRouter();
 	// The history's search, not the router's location: that one is re-written from the
 	// parsed values, which turns a typed `1e3` into `1000`.
@@ -240,6 +251,8 @@ export function ComponentsPageCard({
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
+		(behind && rows.isError && rows.error) ||
+		(networkStuck && network.error) ||
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
@@ -428,6 +441,12 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	useEffect(() => {
+		if (!behind) return;
+		void queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions(project, name, type).queryKey,
+		});
+	}, [behind, queryClient, project, name, type]);
 	// How often this tab has renamed each created row with no id, so a second rename
 	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());
@@ -453,6 +472,10 @@ export function ComponentsPageCard({
 	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
+		// The rows are those of a version the network has moved past, such as one a save
+		// just wrote, until they are read again.
+		if (networkVersion !== undefined && networkVersion !== base)
+			return undefined;
 		const tokens = new Map(
 			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
@@ -544,7 +567,7 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write((current, currentLife) => {
+				const outcome = await write((current, currentLife) => {
 					refusal = undefined;
 					stale = false;
 					const refuse = (title: string, description?: string) => {
@@ -600,6 +623,7 @@ export function ComponentsPageCard({
 				}, release);
 				if (stale) return attempt(true);
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+				else if (outcome === "stored") clear(row, "name");
 			};
 			void holdUnload(guard);
 			void attempt(false).finally(release);
@@ -613,9 +637,8 @@ export function ComponentsPageCard({
 			fields: shownFields,
 			// Checked against the draft the change applies to, which the store can replay it
 			// over: a row the draft added takes no edit once another tab drops the create.
-			edit: (row, field, value) => {
-				clear(row, field);
-				return write((record) => {
+			edit: (row, field, value) =>
+				write((record) => {
 					const key = { type, name: row.key };
 					if (
 						row.status === "created" &&
@@ -628,15 +651,18 @@ export function ComponentsPageCard({
 						editField(record, key, field, value, row.saved),
 						row,
 					);
-				});
-			},
+				}).then((outcome) => {
+					if (outcome === "stored") clear(row, field);
+					return outcome;
+				}),
 			revert: (row, field) => {
-				clear(row, field);
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) =>
+					void write((record) =>
 						holding(record, revertField(record, key, field), row),
-					);
+					).then((outcome) => {
+						if (outcome === "stored") clear(row, field);
+					});
 					return;
 				}
 				if (typeItems === undefined) return;
@@ -650,7 +676,6 @@ export function ComponentsPageCard({
 			},
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
-					clear(row, "name");
 					const from = row.body.name;
 					renaming(
 						row,
@@ -684,6 +709,7 @@ export function ComponentsPageCard({
 	}, [
 		version,
 		base,
+		networkVersion,
 		project,
 		name,
 		framework,
@@ -697,6 +723,9 @@ export function ComponentsPageCard({
 		queryClient,
 		t,
 	]);
+	useEffect(() => {
+		if (editing === undefined) grid.current?.cancelEdit();
+	}, [editing]);
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
@@ -794,6 +823,11 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
 					{withResults.length > fields.length && (
 						<ResultsSwitch
 							shown={resultsShown}
@@ -836,7 +870,8 @@ export function ComponentsPageCard({
 					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
-						if (rows.isError) void rows.refetch();
+						if (network.isError) void network.refetch();
+						if (rows.isError || networkStuck) void rows.refetch();
 						if (description.isError) void description.refetch();
 						if (seriesIndex.isError) void seriesIndex.refetch();
 					}}

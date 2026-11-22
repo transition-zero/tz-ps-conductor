@@ -69,9 +69,9 @@ export interface SaveFirst {
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
-	// Resolves to the version to solve (the base when the save changed nothing), or
-	// undefined when the save did not land.
-	save: () => Promise<string | undefined>;
+	// Resolves to the version to solve (the base when the save changed nothing; `saved`
+	// is whether a version was written), or undefined when the save did not land.
+	save: () => Promise<{ version: string; saved: boolean } | undefined>;
 	onSaveOnly: () => void;
 	// Whether the save or the solve after it is being sent.
 	onSubmittingChange: (submitting: boolean) => void;
@@ -129,6 +129,28 @@ export function SolveForm({
 					<Skeleton className="h-14" />
 					<Skeleton className="h-14" />
 					<Skeleton className="h-24 rounded-xl" />
+					<DialogFooter>
+						<Button
+							type="button"
+							variant={saveFirst === undefined ? "ghost" : "outline"}
+							size="lg"
+							disabled={saveFirst?.busy === true}
+							onClick={onDone}
+						>
+							{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
+						</Button>
+						{saveFirst !== undefined && (
+							<Button
+								type="button"
+								variant="outline"
+								size="lg"
+								disabled={saveFirst.disabled}
+								onClick={saveFirst.onSaveOnly}
+							>
+								{t`Save only`}
+							</Button>
+						)}
+					</DialogFooter>
 				</div>
 			) : (
 				<OptionsForm
@@ -211,10 +233,9 @@ function OptionsForm({
 
 	const runIdsOn = async (version: string) => {
 		try {
-			const listed = await queryClient.fetchQuery({
-				...networkRunsQueryOptions(project, name),
-				staleTime: 0,
-			});
+			const listed = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, name),
+			);
 			return listed
 				.filter((run) => run.network?.version_id === version)
 				.map((run) => run.id);
@@ -228,13 +249,9 @@ function OptionsForm({
 	const runOn = async (version: string, known: string[] | undefined) => {
 		if (known === undefined) return undefined;
 		try {
-			const [, runs] = await Promise.all([
-				queryClient.fetchQuery({
-					...getGetNetworkQueryOptions(project, name),
-					staleTime: 0,
-				}),
-				queryClient.fetchQuery(networkRunsQueryOptions(project, name)),
-			]);
+			const runs = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, name),
+			);
 			return runs.find(
 				(run) => run.network?.version_id === version && !known.includes(run.id),
 			);
@@ -280,10 +297,13 @@ function OptionsForm({
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
 			let solving = versionId;
+			let nothingSaved = true;
 			if (saveFirst !== undefined) {
-				const saved = await saveFirst.save();
-				if (saved === undefined) return;
+				const result = await saveFirst.save();
+				if (result === undefined) return;
+				const saved = result.version;
 				solving = saved;
+				nothingSaved = !result.saved;
 				// What the method can run on is judged again on the version just saved.
 				try {
 					const judged = await queryClient.fetchQuery({
@@ -364,12 +384,16 @@ function OptionsForm({
 								return;
 							}
 							setAlert(
-								t`The version was saved, but whether the solve started could not be confirmed.`,
+								nothingSaved
+									? t`Whether the solve started could not be confirmed.`
+									: t`The version was saved, but whether the solve started could not be confirmed.`,
 							);
 							return;
 						}
 						setAlert(
-							t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+							nothingSaved
+								? t`${name} now has a newer version, so nothing was solved.`
+								: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
 						);
 						return;
 					}
