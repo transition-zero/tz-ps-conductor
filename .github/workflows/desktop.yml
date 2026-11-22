@@ -106,8 +106,9 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
-    timeout-minutes: 90
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build. A
+    # signed Mac leg waits on Apple's notarization, which took over 75 min for the first.
+    timeout-minutes: ${{ matrix.os == 'macos-self-hosted' && inputs.version != '' && 240 || 90 }}
     strategy:
       fail-fast: false
       # A push or same-repository pull_request run has no inputs, so it builds every OS. The
