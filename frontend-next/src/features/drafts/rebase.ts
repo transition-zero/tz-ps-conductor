@@ -44,6 +44,9 @@ export interface AtVersion {
 	// By `entryId`, for each rename or create onto a name the target holds, and each
 	// rename from a component the target removed: what can name it.
 	scopes: ReadonlyMap<string, RenameScope>;
+	// By url token, the rows at the draft's base version of each type an update patches
+	// a typed reference of without its type field; none where that version is gone.
+	drafted: ReadonlyMap<string, readonly ComponentBody[]>;
 }
 
 export interface FieldConflict {
@@ -219,6 +222,32 @@ function without(entry: UpdateEntry, fields: ReadonlySet<string>) {
 		: { ...entry, patch, before };
 }
 
+// A typed reference names a component of the type its row held when it was drafted,
+// so where the target retyped the row, the draft keeps that type, as for a field both
+// changed.
+function withDraftedTypes(
+	entry: UpdateEntry,
+	typed: readonly IncomingField[],
+	drafted: ComponentBody | undefined,
+	theirs: Attributes,
+): UpdateEntry {
+	const patch = { ...entry.patch };
+	const before = { ...entry.before };
+	for (const { typeField } of typedReferences(entry, typed)) {
+		const type = drafted?.[typeField];
+		if (
+			typeField in entry.patch ||
+			type === undefined ||
+			type === null ||
+			sameType(type, theirs[typeField])
+		)
+			continue;
+		patch[typeField] = type;
+		before[typeField] = type;
+	}
+	return { ...entry, patch, before };
+}
+
 function planUpdate(
 	entry: UpdateEntry,
 	saved: ReadonlyMap<string, ComponentBody>,
@@ -226,6 +255,7 @@ function planUpdate(
 	pending: ReadonlyMap<string, readonly string[]>,
 	retargeted: readonly { field: string }[],
 	renamedFrom: readonly Renamed[],
+	drafted: ComponentBody | undefined,
 ): RebaseItem {
 	const name = currentName(entry);
 	const taken = name !== entry.name && saved.has(name) ? { name } : undefined;
@@ -245,13 +275,14 @@ function planUpdate(
 			...typedReferences(entry, typed).map(({ typeField }) => typeField),
 		].map((field) => [field, body[field] ?? null]),
 	);
+	const typedAsDrafted = withDraftedTypes(entry, typed, drafted, theirs);
 	const unsettled = new Set([
 		...pending.keys(),
 		...retargeted.map(({ field }) => field),
 	]);
 	const next = without(
-		entry,
-		alreadySo(entry, theirs, typed, { unsettled, renamedFrom }),
+		typedAsDrafted,
+		alreadySo(typedAsDrafted, theirs, typed, { unsettled, renamedFrom }),
 	);
 	if (next === undefined) {
 		return dropped(entry, "already-applied");
@@ -259,7 +290,7 @@ function planUpdate(
 	const held = new Map([...pending].filter(([field]) => field in next.patch));
 	const conflicts = conflictsOf(
 		next,
-		entry.before,
+		typedAsDrafted.before,
 		theirs,
 		new Set(held.keys()),
 	);
@@ -348,6 +379,8 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 		]),
 	);
 	const savedOf = (type: string) => saved.get(type) ?? new Map();
+	const draftedOf = (type: string, name: string) =>
+		atVersion.drafted.get(type)?.find((body) => body.name === name);
 	const draft: Draft = {
 		baseVersion: atVersion.target,
 		entries: record.entries,
@@ -395,6 +428,7 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 			pending.get(entryId(entry)) ?? new Map(),
 			notes ?? [],
 			renamedFrom,
+			draftedOf(entry.type, entry.name),
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
 		return noted(

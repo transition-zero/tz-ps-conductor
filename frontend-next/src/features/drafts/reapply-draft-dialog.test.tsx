@@ -1511,11 +1511,13 @@ test("a version saved while Apply reads is seen though a read of the network beg
 	storeDraft([RAISE_Z1]);
 	let applying = false;
 	let slowNext = false;
+	let captured = () => {};
 	server.use(
 		getGetNetworkMockHandler(async () => {
 			const version = current;
 			if (slowNext) {
 				slowNext = false;
+				captured();
 				await delay(300);
 			}
 			return getGetNetworkResponseMock({
@@ -1536,11 +1538,14 @@ test("a version saved while Apply reads is seen though a read of the network beg
 				new URL(request.url).searchParams.get("version") ?? current;
 			if (applying && version === "v8") {
 				applying = false;
+				const read = new Promise<void>((resolve) => {
+					captured = resolve;
+				});
 				slowNext = true;
 				void queryClient.refetchQueries({
 					queryKey: getGetNetworkQueryKey("gb", "zonal"),
 				});
-				await delay(50);
+				await read;
 				current = "v9";
 			}
 			return { version_id: version, series: {} };
@@ -2390,6 +2395,110 @@ test("a held typed reference at its saved text that the new version changed read
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	);
 	expect(changes.getByText("idx: L1 (kept) · v4 has L2")).toBeVisible();
+});
+
+// S0 names Bus north at v7, which v8 retypes to Link north; the draft points it at
+// south.
+function serveRetypedShape() {
+	serve({ fields: { generators: FIELDS, shapes: SHAPE_FIELDS } });
+	server.use(
+		getListComponentsMockHandler(({ params, request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			const items =
+				params.type === "generators"
+					? AT_V8
+					: params.type === "shapes"
+						? ([
+								{
+									component_type: "Shape",
+									name: "S0",
+									component: version === "v7" ? "Bus" : "Link",
+									idx: "north",
+								},
+							] as ComponentBody[])
+						: [];
+			return {
+				version_id: version ?? current,
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { idx: "south" },
+			before: { idx: "north" },
+		},
+	]);
+}
+
+test("a typed reference the draft edits without its type keeps the type it was drafted on where the new version retyped the row", async () => {
+	// Arrange
+	current = "v8";
+	serveRetypedShape();
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(
+		changes.getByText("component: Bus (kept) · v4 has Link"),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			body: { idx: "south", component: "Bus" },
+		},
+	]);
+});
+
+test("a typed reference edited without its type re-applies as drafted where storage no longer keeps the version it was drafted on", async () => {
+	// Arrange
+	current = "v8";
+	serveRetypedShape();
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request }) =>
+				new URL(request.url).searchParams.get("version") === "v7"
+					? HttpResponse.json(
+							{
+								type: "/problems/not-found",
+								title: "Not found",
+								status: 404,
+								detail: "No such version.",
+							},
+							{ status: 404 },
+						)
+					: undefined,
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("idx: north → south")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
 });
 
 test("Try again after a failed Apply waits, as Apply does, while a choice is cleared", async () => {

@@ -16,7 +16,9 @@ import {
 import {
 	currentName,
 	type Draft,
+	type IncomingField,
 	type RenameScope,
+	typedReferences,
 } from "@/features/drafts/draft";
 import { entryId, planRebase, type Rebase } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -73,11 +75,14 @@ export async function readRebase(
 				),
 			]);
 			const components = new Map(pages);
+			const typedFieldsOf = new Map(
+				typed.map(({ type, fields }) => [type, fields]),
+			);
 			return planRebase(record, {
 				target,
 				axis: axisFingerprint(network.timesteps ?? []),
 				components,
-				typed: new Map(typed.map(({ type, fields }) => [type, fields])),
+				typed: typedFieldsOf,
 				componentTypes: new Map(
 					typed.map(({ type, componentType }) => [type, componentType]),
 				),
@@ -86,6 +91,13 @@ export async function readRebase(
 					{ ...place, framework: network.framework },
 					{ baseVersion: target, entries: record.entries },
 					components,
+				),
+				drafted: await rowsDraftedOn(
+					queryClient,
+					place,
+					record,
+					typedFieldsOf,
+					target,
 				),
 			});
 		} catch (error) {
@@ -112,6 +124,44 @@ export async function rowsAt(
 			referenceRowsQueryOptions(project, name, type, version),
 		);
 		return { page, results: false };
+	}
+}
+
+// The rows, at the draft's base version, of each type an update patches a typed
+// reference of without its type field, which say the type the reference was drafted
+// to name. None where storage no longer keeps that version.
+async function rowsDraftedOn(
+	queryClient: QueryClient,
+	{ project, name }: Place,
+	record: DraftRecord,
+	typed: ReadonlyMap<string, readonly IncomingField[]>,
+	target: string,
+): Promise<Map<string, ComponentBody[]>> {
+	if (record.baseVersion === target) return new Map();
+	const types = new Set(
+		record.entries.flatMap((entry) =>
+			entry.op === "update" &&
+			typedReferences(entry, typed.get(entry.type) ?? []).some(
+				({ typeField }) => !(typeField in entry.patch),
+			)
+				? [entry.type]
+				: [],
+		),
+	);
+	try {
+		return new Map(
+			await Promise.all(
+				[...types].map(async (type): Promise<[string, ComponentBody[]]> => {
+					const page = await queryClient.ensureQueryData(
+						referenceRowsQueryOptions(project, name, type, record.baseVersion),
+					);
+					return [type, page.items];
+				}),
+			),
+		);
+	} catch (error) {
+		if (isApiNotFound(error)) return new Map();
+		throw error;
 	}
 }
 
