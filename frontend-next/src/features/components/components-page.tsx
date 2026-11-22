@@ -717,10 +717,16 @@ export function ComponentsPageCard({
 					.clearRefusals(draftKey(project, name), type, reverts);
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
 				write((current) => {
-					const held = [...rows.values()].reduce(
-						(draft, row) =>
-							holdTypedFields(draft, { type, name: row.key }, row.saved, typed),
+					const held = holdTypedFieldsOf(
 						revertFields(current, type, reverts),
+						current,
+						type,
+						[...rows.values()].map((row) => ({
+							name: row.key,
+							saved: row.saved,
+						})),
+						typed,
+						tokens,
 					);
 					return sameValue(held, current) ? current : held;
 				});
