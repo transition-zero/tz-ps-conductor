@@ -69,6 +69,11 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: names.length
+#: src/features/components/add-panel.tsx
+msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
+msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
+
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
@@ -255,6 +260,10 @@ msgstr "{count, plural, one {# series edit is left out: the time axis changed.} 
 #: src/features/networks/network-facts.tsx
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/components/add-panel.tsx
+msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
+msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {day} other {days}}"
@@ -460,13 +469,17 @@ msgstr "{name} is a curve"
 msgid "{name} is a series"
 msgstr "{name} is a series"
 
-#: src/features/components/name-editor.tsx
+#: src/features/components/utils.ts
 msgid "{name} is already in use."
 msgstr "{name} is already in use."
 
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/components/add-panel.tsx
+msgid "{name} is listed twice."
+msgstr "{name} is listed twice."
 
 #: src/features/components/utils.ts
 msgid "{name} is not a checkbox"
@@ -612,7 +625,7 @@ msgstr "⌘Z"
 msgid "2 picked"
 msgstr "2 picked"
 
-#: src/features/components/name-editor.tsx
+#: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
 msgstr "A component cannot be named {name}."
 
@@ -636,7 +649,8 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
-#: src/features/components/name-editor.tsx
+#: src/features/components/add-panel.tsx
+#: src/features/components/utils.ts
 msgid "A name is required."
 msgstr "A name is required."
 
@@ -687,6 +701,10 @@ msgstr "Actions for {name}"
 msgid "Add {one}"
 msgstr "Add {one}"
 
+#: src/features/components/add-panel.tsx
+msgid "Add {other}"
+msgstr "Add {other}"
+
 #: src/features/drafts/utils.ts
 msgid "add {parts}"
 msgstr "add {parts}"
@@ -715,6 +733,10 @@ msgstr "Add one in Components."
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
+
+#: src/features/components/add-panel.tsx
+msgid "Add to draft"
+msgstr "Add to draft"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
@@ -801,6 +823,10 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
+#: src/features/components/add-panel.tsx
+msgid "Apply to draft"
+msgstr "Apply to draft"
+
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
@@ -885,6 +911,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/components/add-panel.tsx
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
@@ -969,6 +996,10 @@ msgstr "Changes to discard"
 msgid "Changes to re-apply"
 msgstr "Changes to re-apply"
 
+#: src/features/components/add-panel.tsx
+msgid "Choose a {kinds}"
+msgstr "Choose a {kinds}"
+
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
@@ -1005,6 +1036,7 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
+#: src/features/components/add-panel.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
@@ -1350,6 +1382,11 @@ msgstr "Current version"
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
+#. placeholder {0}: listOf(heldCurves)
+#: src/features/components/add-panel.tsx
+msgid "Curves are not edited here: {0}."
+msgstr "Curves are not edited here: {0}."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -1478,6 +1515,7 @@ msgstr "Description"
 msgid "Differ by kind"
 msgstr "Differ by kind"
 
+#: src/features/components/add-panel.tsx
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
@@ -1495,6 +1533,10 @@ msgstr "Discard draft"
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Discard the draft?"
 msgstr "Discard the draft?"
+
+#: src/features/components/add-panel.tsx
+msgid "Discard your input?"
+msgstr "Discard your input?"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -1552,6 +1594,15 @@ msgstr "Drop one file at a time."
 msgid "Duplicate"
 msgstr "Duplicate"
 
+#. placeholder {0}: row.body.name
+#: src/features/components/add-panel.tsx
+msgid "Duplicate {0}"
+msgstr "Duplicate {0}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Duplicate…"
+msgstr "Duplicate…"
+
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -1559,6 +1610,11 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
+#. placeholder {0}: row.body.name
+#: src/features/components/add-panel.tsx
+msgid "Edit {0}"
+msgstr "Edit {0}"
 
 #. placeholder {0}: first.attribute
 #: src/features/drafts/utils.ts
@@ -1584,6 +1640,10 @@ msgstr "Edit snapshot weightings"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Edit time axis"
 msgstr "Edit time axis"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Edit…"
+msgstr "Edit…"
 
 #: src/features/components/component-grid.tsx
 msgid "Edited in your draft"
@@ -1736,6 +1796,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
+#: src/features/components/add-panel.tsx
 #: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
@@ -2040,6 +2101,7 @@ msgstr "Its {networks, plural, one {# network is} other {# networks are}} delete
 msgid "just now"
 msgstr "just now"
 
+#: src/features/components/add-panel.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/solve-form.tsx
@@ -2267,6 +2329,10 @@ msgstr "Months without day {day} use their last day."
 msgid "More"
 msgstr "More"
 
+#: src/features/components/add-panel.tsx
+msgid "More fields…"
+msgstr "More fields…"
+
 #: src/ui/pagination.tsx
 msgid "More pages"
 msgstr "More pages"
@@ -2288,6 +2354,7 @@ msgid "Move to project…"
 msgstr "Move to project…"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/add-panel.tsx
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
@@ -2308,6 +2375,10 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/components/add-panel.tsx
+msgid "Names"
+msgstr "Names"
 
 #: src/features/components/type-list.tsx
 #: src/features/networks/network-card.tsx
@@ -2351,6 +2422,10 @@ msgstr "Networks in this project"
 #: src/features/components/components-page.tsx
 msgid "New {base}"
 msgstr "New {base}"
+
+#: src/features/components/add-panel.tsx
+msgid "New {one}"
+msgstr "New {one}"
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
@@ -2428,6 +2503,7 @@ msgstr "no longer in {on}"
 msgid "No matching rows"
 msgstr "No matching rows"
 
+#: src/features/components/add-panel.tsx
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
 msgstr "No name matches."
@@ -2578,6 +2654,11 @@ msgstr "On"
 #: src/features/history/compare-versions.tsx
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
+
+#. placeholder {0}: i18n.number(MOST_NAMES)
+#: src/features/components/add-panel.tsx
+msgid "One per line, up to {0}."
+msgstr "One per line, up to {0}."
 
 #: src/features/components/components-page.tsx
 msgid "Only {onlyCount} {lower}"
@@ -3080,6 +3161,16 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
+#. placeholder {0}: listOf(heldSeries)
+#: src/features/components/add-panel.tsx
+msgid "Series are not copied: {0}."
+msgstr "Series are not copied: {0}."
+
+#. placeholder {0}: listOf(heldSeries)
+#: src/features/components/add-panel.tsx
+msgid "Series are not edited here: {0}."
+msgstr "Series are not edited here: {0}."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Series edits left out"
 msgstr "Series edits left out"
@@ -3465,6 +3556,10 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
+#: src/features/components/add-panel.tsx
+msgid "The panel adds up to {most} names. Import a file for more."
+msgstr "The panel adds up to {most} names. Import a file for more."
+
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
@@ -3655,6 +3750,7 @@ msgstr "Transformers"
 msgid "true"
 msgstr "true"
 
+#: src/features/components/add-panel.tsx
 #: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
@@ -3907,6 +4003,10 @@ msgstr "What would you like to be able to do?"
 #: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
+
+#: src/features/components/utils.ts
+msgid "With == the total is held at the constant; a cap needs <=."
+msgstr "With == the total is held at the constant; a cap needs <=."
 
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"

@@ -19,9 +19,10 @@ import {
 export interface AddMenuProps {
 	noun: TypeNoun;
 	disabled: boolean;
+	// The main click, which repeats the way this browser last added.
+	onRepeat: () => void;
 	onAddRow: () => void;
-	// Absent until the panel can open.
-	onAddInPanel?: () => void;
+	onAddInPanel: () => void;
 }
 
 const OUTLINE =
@@ -30,6 +31,7 @@ const OUTLINE =
 export function AddMenu({
 	noun,
 	disabled,
+	onRepeat,
 	onAddRow,
 	onAddInPanel,
 }: AddMenuProps) {
@@ -40,7 +42,7 @@ export function AddMenu({
 			<Button
 				variant="outline"
 				disabled={disabled}
-				onClick={onAddRow}
+				onClick={onRepeat}
 				className={cn(OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
@@ -65,10 +67,7 @@ export function AddMenu({
 						<ListPlusIcon />
 						{t`Add a row`}
 					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={onAddInPanel === undefined}
-						onClick={onAddInPanel}
-					>
+					<DropdownMenuItem onClick={onAddInPanel}>
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>

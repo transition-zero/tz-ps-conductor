@@ -16,6 +16,7 @@ import {
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { AddMenu } from "@/features/components/add-menu";
+import { AddPanel, type AddPanelSource } from "@/features/components/add-panel";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -23,6 +24,7 @@ import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
+import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
@@ -233,6 +235,7 @@ export function ComponentsPageCard({
 		select: () => router.history.location.search,
 	});
 	const only = useMemo(() => new Set(readOnlyNames(typed)), [typed]);
+	const askedToAdd = new URLSearchParams(typed).has("add");
 	// `only` names saved names, so a row the draft renames stays shown.
 	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
@@ -782,6 +785,13 @@ export function ComponentsPageCard({
 				});
 				return outcome === "stored" ? added : undefined;
 			},
+			addComponents: async (bodies) =>
+				(await write((record) =>
+					bodies.reduce(
+						(draft, body) => createComponent(draft, type, body),
+						record,
+					),
+				)) === "stored",
 			retry: () => void write((record) => record),
 		};
 	}, [
@@ -844,6 +854,30 @@ export function ComponentsPageCard({
 			if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 		});
 	};
+	// Undefined while closed; an empty object for a blank panel.
+	const [panel, setPanel] = useState<{ source?: AddPanelSource }>();
+	const [askSeen, setAskSeen] = useState(false);
+	if (askedToAdd !== askSeen) {
+		setAskSeen(askedToAdd);
+		if (askedToAdd) setPanel({});
+	}
+	const way = useAddWay((state) => state.way);
+	const closePanel = () => {
+		setPanel(undefined);
+		if (askedToAdd)
+			void navigate({
+				to: ".",
+				search: ({ add: _, ...rest }: Record<string, unknown>) => rest,
+			});
+	};
+	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
+		setPanel({ source: { mode, row } });
+	const duplicating =
+		shownTicked.length === 1
+			? draftRows.find(
+					(row) => tickId(row) === shownTicked[0] && row.status !== "deleted",
+				)
+			: undefined;
 	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
@@ -869,194 +903,230 @@ export function ComponentsPageCard({
 	};
 
 	return (
-		<Card
-			aria-labelledby={title}
-			aria-busy={!error && !loaded}
-			className={cn("min-h-0 flex-1", barUp && "pb-20")}
-		>
-			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-					<div className="flex items-center gap-3 self-stretch">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={
-								listHidden ? t`Show components list` : t`Hide components list`
-							}
-							title={
-								listHidden ? t`Show components list` : t`Hide components list`
-							}
-							onClick={toggleList}
-							className="text-muted-foreground"
-						>
-							{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-						</Button>
-						<span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />
-					</div>
-					<h1 id={title} className="flex min-w-0 items-center">
-						<TypeSwitcher
-							project={project}
-							name={name}
-							version={version ?? null}
-							type={type}
-							declared={types.data?.items ?? []}
-							counts={counts}
-						/>
-					</h1>
-					<InputGroup
-						variant="filled"
-						className="h-8 w-55 min-w-40 shrink rounded-md"
-					>
-						<InputGroupAddon className="ps-3 text-foreground-secondary">
-							<SearchIcon />
-						</InputGroupAddon>
-						<InputGroupInput
-							type="search"
-							value={quickFilter}
-							onChange={(event) => setQuickFilter(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Escape") setQuickFilter("");
-							}}
-							placeholder={t`Filter rows`}
-							aria-label={t`Filter rows`}
-						/>
-					</InputGroup>
-					{only.size > 0 && (
-						<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-							{t`Only ${onlyCount} ${lower}`}
-							<button
-								type="button"
-								aria-label={t`Show every row`}
-								onClick={() =>
-									void navigate({
-										to: ".",
-										search: ({ only: _, ...rest }: Record<string, unknown>) =>
-											rest,
-									})
+		<div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+			<Card
+				aria-labelledby={title}
+				aria-busy={!error && !loaded}
+				className={cn("min-h-0 min-w-0 flex-1", barUp && "pb-20")}
+			>
+				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+						<div className="flex items-center gap-3 self-stretch">
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={
+									listHidden ? t`Show components list` : t`Hide components list`
 								}
-								className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+								title={
+									listHidden ? t`Show components list` : t`Hide components list`
+								}
+								onClick={toggleList}
+								className="text-muted-foreground"
 							>
-								<XIcon className="size-3" />
-							</button>
-						</span>
-					)}
-				</div>
-				<div className="flex shrink-0 items-center gap-3">
-					{withResults.length > fields.length && (
-						<ResultsSwitch
-							shown={resultsShown}
-							disabled={!loaded}
-							onChange={showResults}
-						/>
-					)}
-					<ColumnChooser
-						fields={listed}
-						visible={visible}
-						disabled={!showsGrid}
-						onChange={choose}
-						onResetWidths={() => grid.current?.resetColumnWidths()}
-					/>
-					<span aria-hidden className="h-5 w-px bg-border" />
-					<ExportMenu
-						shown={shownRows}
-						total={draftRows.length}
-						filtered={narrowed}
-						shownColumns={
-							shownFields.filter((each) => visible.has(each.name)).length
-						}
-						allColumns={shownFields.length}
-						disabled={!showsGrid}
-						onExport={exportCsv}
-					/>
-					{version === undefined && (
-						<AddMenu
-							noun={noun}
-							disabled={!showsGrid || editing === undefined}
-							onAddRow={addRow}
-						/>
-					)}
-				</div>
-			</div>
-			{version === undefined && loaded && (
-				<ResultsBanner
-					project={project}
-					name={name}
-					type={type}
-					current={current?.version}
-					status={current?.outputs?.status}
-				/>
-			)}
-			{error ? (
-				<ReadFailed
-					title={t`${label} could not be read`}
-					error={error}
-					onRetry={() => {
-						if (rows.isError) void rows.refetch();
-						if (description.isError) void description.refetch();
-						if (seriesIndex.isError) void seriesIndex.refetch();
-					}}
-					className="items-center p-10 text-center"
-				/>
-			) : !loaded ? (
-				<SkeletonRows />
-			) : (
-				<ComponentGrid
-					ref={grid}
-					label={label}
-					fields={shownFields}
-					visible={visible}
-					rows={draftRows}
-					series={shownSeries}
-					editing={editing}
-					refusals={refusals}
-					ticked={ticked}
-					onTickedChange={setTicked}
-					shownTicked={shownTicked}
-					onShownTickedChange={setShownTicked}
-					noun={noun}
-					focusCell={focusCell}
-					onFocusCellUsed={onFocusCellUsed}
-					outputs={outputValues}
-					quickFilter={quickFilter}
-					rowFilter={only.size > 0 ? rowFilter : undefined}
-					onShownChange={onShownChange}
-					noRows={
-						<div className="mx-auto max-w-110 px-6 py-14 text-center">
-							<p className="font-medium text-foreground">
-								{t`No ${lower} in this network`}
-							</p>
-							{summary?.description && (
-								<p className="mt-1.5 text-muted-foreground">
-									{summary.description}
-								</p>
-							)}
+								{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
+							</Button>
+							<span
+								aria-hidden
+								className="mx-0.5 w-px self-stretch bg-border"
+							/>
 						</div>
+						<h1 id={title} className="flex min-w-0 items-center">
+							<TypeSwitcher
+								project={project}
+								name={name}
+								version={version ?? null}
+								type={type}
+								declared={types.data?.items ?? []}
+								counts={counts}
+							/>
+						</h1>
+						<InputGroup
+							variant="filled"
+							className="h-8 w-55 min-w-40 shrink rounded-md"
+						>
+							<InputGroupAddon className="ps-3 text-foreground-secondary">
+								<SearchIcon />
+							</InputGroupAddon>
+							<InputGroupInput
+								type="search"
+								value={quickFilter}
+								onChange={(event) => setQuickFilter(event.target.value)}
+								onKeyDown={(event) => {
+									if (event.key === "Escape") setQuickFilter("");
+								}}
+								placeholder={t`Filter rows`}
+								aria-label={t`Filter rows`}
+							/>
+						</InputGroup>
+						{only.size > 0 && (
+							<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
+								{t`Only ${onlyCount} ${lower}`}
+								<button
+									type="button"
+									aria-label={t`Show every row`}
+									onClick={() =>
+										void navigate({
+											to: ".",
+											search: ({ only: _, ...rest }: Record<string, unknown>) =>
+												rest,
+										})
+									}
+									className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+								>
+									<XIcon className="size-3" />
+								</button>
+							</span>
+						)}
+					</div>
+					<div className="flex shrink-0 items-center gap-3">
+						{withResults.length > fields.length && (
+							<ResultsSwitch
+								shown={resultsShown}
+								disabled={!loaded}
+								onChange={showResults}
+							/>
+						)}
+						<ColumnChooser
+							fields={listed}
+							visible={visible}
+							disabled={!showsGrid}
+							onChange={choose}
+							onResetWidths={() => grid.current?.resetColumnWidths()}
+						/>
+						<span aria-hidden className="h-5 w-px bg-border" />
+						<ExportMenu
+							shown={shownRows}
+							total={draftRows.length}
+							filtered={narrowed}
+							shownColumns={
+								shownFields.filter((each) => visible.has(each.name)).length
+							}
+							allColumns={shownFields.length}
+							disabled={!showsGrid}
+							onExport={exportCsv}
+						/>
+						{version === undefined && (
+							<AddMenu
+								noun={noun}
+								disabled={!showsGrid || editing === undefined}
+								onRepeat={way === "panel" ? () => setPanel({}) : addRow}
+								onAddRow={() => {
+									useAddWay.getState().setWay("row");
+									addRow();
+								}}
+								onAddInPanel={() => setPanel({})}
+							/>
+						)}
+					</div>
+				</div>
+				{version === undefined && loaded && (
+					<ResultsBanner
+						project={project}
+						name={name}
+						type={type}
+						current={current?.version}
+						status={current?.outputs?.status}
+					/>
+				)}
+				{error ? (
+					<ReadFailed
+						title={t`${label} could not be read`}
+						error={error}
+						onRetry={() => {
+							if (rows.isError) void rows.refetch();
+							if (description.isError) void description.refetch();
+							if (seriesIndex.isError) void seriesIndex.refetch();
+						}}
+						className="items-center p-10 text-center"
+					/>
+				) : !loaded ? (
+					<SkeletonRows />
+				) : (
+					<ComponentGrid
+						ref={grid}
+						label={label}
+						fields={shownFields}
+						visible={visible}
+						rows={draftRows}
+						series={shownSeries}
+						editing={editing}
+						refusals={refusals}
+						ticked={ticked}
+						onTickedChange={setTicked}
+						shownTicked={shownTicked}
+						onShownTickedChange={setShownTicked}
+						noun={noun}
+						onEditRow={openRow("edit")}
+						onDuplicateRow={openRow("duplicate")}
+						focusCell={focusCell}
+						onFocusCellUsed={onFocusCellUsed}
+						outputs={outputValues}
+						quickFilter={quickFilter}
+						rowFilter={only.size > 0 ? rowFilter : undefined}
+						onShownChange={onShownChange}
+						noRows={
+							<div className="mx-auto max-w-110 px-6 py-14 text-center">
+								<p className="font-medium text-foreground">
+									{t`No ${lower} in this network`}
+								</p>
+								{summary?.description && (
+									<p className="mt-1.5 text-muted-foreground">
+										{summary.description}
+									</p>
+								)}
+							</div>
+						}
+					/>
+				)}
+				{showsGrid && editing !== undefined && (
+					<SelectionBar
+						count={shownTicked.length}
+						onClear={() => {
+							setTicked(NO_TICKS);
+							grid.current?.focus();
+						}}
+					>
+						<SelectionBarAction
+							disabled={duplicating === undefined}
+							onClick={() => {
+								if (duplicating !== undefined)
+									openRow("duplicate")(duplicating);
+							}}
+						>
+							<CopyIcon />
+							{t`Duplicate`}
+						</SelectionBarAction>
+						<SelectionBarAction onClick={exportTicked}>
+							<DownloadIcon />
+							{t`Export selected`}
+						</SelectionBarAction>
+						<SelectionBarAction variant="destructive" disabled>
+							<Trash2Icon />
+							{t`Delete`}
+						</SelectionBarAction>
+					</SelectionBar>
+				)}
+			</Card>
+			{panel !== undefined && editing !== undefined && description.data && (
+				<AddPanel
+					key={
+						panel.source === undefined
+							? "add"
+							: `${panel.source.mode}/${panel.source.row.key}`
 					}
+					editing={editing}
+					componentType={componentType}
+					noun={noun}
+					fields={description.data.fields}
+					shownColumns={visible}
+					series={series}
+					source={panel.source}
+					onAdded={() => useAddWay.getState().setWay("panel")}
+					onClose={closePanel}
 				/>
 			)}
-			{showsGrid && editing !== undefined && (
-				<SelectionBar
-					count={shownTicked.length}
-					onClear={() => {
-						setTicked(NO_TICKS);
-						grid.current?.focus();
-					}}
-				>
-					<SelectionBarAction disabled>
-						<CopyIcon />
-						{t`Duplicate`}
-					</SelectionBarAction>
-					<SelectionBarAction onClick={exportTicked}>
-						<DownloadIcon />
-						{t`Export selected`}
-					</SelectionBarAction>
-					<SelectionBarAction variant="destructive" disabled>
-						<Trash2Icon />
-						{t`Delete`}
-					</SelectionBarAction>
-				</SelectionBar>
-			)}
-		</Card>
+		</div>
 	);
 }
 

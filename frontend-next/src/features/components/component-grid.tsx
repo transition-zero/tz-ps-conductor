@@ -74,6 +74,9 @@ export interface ComponentGridProps {
 	shownTicked?: readonly string[];
 	onShownTickedChange?: (keys: string[]) => void;
 	noun: TypeNoun;
+	// The range menu's Edit… and Duplicate…, on a range of one row.
+	onEditRow?: (row: DraftRow) => void;
+	onDuplicateRow?: (row: DraftRow) => void;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -324,6 +327,8 @@ export function ComponentGrid({
 	shownTicked = NO_TICKS,
 	onShownTickedChange,
 	noun,
+	onEditRow,
+	onDuplicateRow,
 	focusCell,
 	onFocusCellUsed,
 	ref,
@@ -355,6 +360,8 @@ export function ComponentGrid({
 		ticked,
 		shownTicked,
 		noun,
+		onEditRow,
+		onDuplicateRow,
 	});
 	const onSelectionChange = useMemo(
 		() =>

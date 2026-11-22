@@ -330,6 +330,39 @@ export const requiredMessage = (field: FieldDescription) => {
 	return t`${label} is required.`;
 };
 
+// `frontend/`'s component name rules; `own` is the name the component already holds.
+export function nameProblem(
+	text: string,
+	own: string,
+	inUse: ReadonlySet<string>,
+): string | undefined {
+	const name = text.trim();
+	if (name === "") return t`A name is required.`;
+	if (name === "." || name === "..")
+		return t`A component cannot be named ${name}.`;
+	if (name !== own && inUse.has(name)) return t`${name} is already in use.`;
+	return undefined;
+}
+
+// PyPSA defaults a GlobalConstraint's sense to `==`, so a CO2 limit left at the default
+// holds emissions at the constant rather than capping them.
+export function senseWarning(
+	componentType: string,
+	fields: readonly FieldDescription[],
+	texts: Readonly<Record<string, string>>,
+): string | undefined {
+	if (componentType !== "GlobalConstraint") return undefined;
+	const effective = (name: string) => {
+		const text = texts[name]?.trim() ?? "";
+		return text !== ""
+			? text
+			: fields.find((field) => field.name === name)?.default;
+	};
+	return effective("type") === "primary_energy" && effective("sense") === "=="
+		? t`With == the total is held at the constant; a cap needs <=.`
+		: undefined;
+}
+
 // One past the highest `<base> N` taken, never a gap below it.
 export function nextFreeName(base: string, names: Iterable<string>): string {
 	let highest = 0;
