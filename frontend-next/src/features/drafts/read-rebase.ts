@@ -16,7 +16,6 @@ import {
 import {
 	currentName,
 	type Draft,
-	type IncomingField,
 	type RenameScope,
 } from "@/features/drafts/draft";
 import { entryId, planRebase, type Rebase } from "@/features/drafts/rebase";
@@ -61,17 +60,16 @@ export async function readRebase(
 					}),
 				),
 				Promise.all(
-					updated.map(
-						async (type): Promise<[string, IncomingField[]]> => [
+					updated.map(async (type) => {
+						const description = await queryClient.ensureQueryData(
+							componentTypeQueryOptions(network.framework, type),
+						);
+						return {
 							type,
-							typedFields(
-								await queryClient.ensureQueryData(
-									componentTypeQueryOptions(network.framework, type),
-								),
-								type,
-							),
-						],
-					),
+							fields: typedFields(description, type),
+							componentType: description.component_type,
+						};
+					}),
 				),
 			]);
 			const components = new Map(pages);
@@ -79,7 +77,10 @@ export async function readRebase(
 				target,
 				axis: axisFingerprint(network.timesteps ?? []),
 				components,
-				typed: new Map(typed),
+				typed: new Map(typed.map(({ type, fields }) => [type, fields])),
+				componentTypes: new Map(
+					typed.map(({ type, componentType }) => [type, componentType]),
+				),
 				scopes: await renameScopes(
 					queryClient,
 					{ ...place, framework: network.framework },

@@ -2548,3 +2548,158 @@ test("a reference to a name only Drop can answer that is the row's only change, 
 	expect(changes.getByText("bus now names v4's south")).toBeVisible();
 	expect(changes.queryByText("already so in v4")).toBeNull();
 });
+
+const SHAPE_REFERENCES = {
+	buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+};
+
+test("a held typed reference retyped only in case from what the new version holds keeps its retype", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: AT_V8,
+			buses: [bus("north")],
+			shapes: [
+				{ component_type: "Shape", name: "S0", component: "Bus", idx: "north" },
+			] as ComponentBody[],
+		},
+		referencedBy: SHAPE_REFERENCES,
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { component: "bus", idx: "north" },
+			before: { component: "Line", idx: "L1" },
+		},
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("component: Line → bus · v4 has Bus")).toBeVisible();
+	expect(changes.queryByText("already so in v4")).toBeNull();
+});
+
+test("a held typed reference to a taken rename's old name, which the new version already holds, reads as already so once Keep is chosen", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: AT_V8,
+			buses: [bus("north"), bus("south")],
+			shapes: [
+				{ component_type: "Shape", name: "S0", component: "Bus", idx: "north" },
+			] as ComponentBody[],
+		},
+		referencedBy: SHAPE_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { component: "Bus", idx: "north" },
+			before: { component: "Line", idx: "L1" },
+		},
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+
+	// Assert
+	const row = (await changes.findByText("already so in v4")).closest("li");
+	expect(row).toHaveTextContent("S0");
+	expect(row).toHaveClass("opacity-60");
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
+});
+
+test("a typed reference to a component of another type that shares a renamed name is already so", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: [
+				...AT_V8,
+				{ component_type: "Generator", name: "north" },
+			] as ComponentBody[],
+			buses: [bus("north")],
+			shapes: [
+				{
+					component_type: "Shape",
+					name: "S0",
+					component: "Generator",
+					idx: "north",
+				},
+			] as ComponentBody[],
+		},
+		referencedBy: SHAPE_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "north2"),
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { component: "Generator", idx: "north" },
+			before: { component: "Line", idx: "L1" },
+		},
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const row = (await changes.findByText("already so in v4")).closest("li");
+	expect(row).toHaveTextContent("S0");
+});
+
+test("a row the new version removed says nothing of what its references now name, as only Drop can answer it", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: AT_V8,
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z9 oil", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("no longer in v4")).toBeVisible();
+	expect(changes.queryByText("bus now names v4's south")).toBeNull();
+});
