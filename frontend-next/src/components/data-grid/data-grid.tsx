@@ -650,6 +650,7 @@ export function DataGrid<TRow>({
 		<RangeMenu
 			area={area}
 			current={range.current}
+			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}
 			onPaste={paste}
