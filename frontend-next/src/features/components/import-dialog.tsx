@@ -364,6 +364,7 @@ function ImportDialogContent({
 						<div className="flex items-center gap-2">
 							<Button
 								type="button"
+								variant="outline"
 								size="sm"
 								disabled={reading}
 								onClick={choose}
