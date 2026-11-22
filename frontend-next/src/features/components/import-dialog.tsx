@@ -71,11 +71,9 @@ const SHOWN_ROWS = 200;
 
 const NAMED = 3;
 
-// Files dropped on the window outside a dialog; `at` tells a second drop of the same
-// files apart.
+// Files dropped on the window outside a dialog.
 export interface DroppedFiles {
 	files: readonly File[];
-	at: number;
 }
 
 export interface ImportDialogProps {
@@ -83,6 +81,8 @@ export interface ImportDialogProps {
 	onOpenChange: (open: boolean) => void;
 	dropped: DroppedFiles | undefined;
 	editing: EditScope;
+	// The version the table shows.
+	version: string;
 	description: ComponentTypeDescription;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
@@ -130,9 +130,31 @@ export function ImportDialog({
 	);
 }
 
+interface ReadPages<T> {
+	data: (T | undefined)[];
+	failed: boolean;
+	pending: boolean;
+}
+
+// A read that failed again after it answered keeps its answer.
+function readPages<T>(
+	results: readonly { data: T | undefined; isError: boolean }[],
+): ReadPages<T> {
+	return {
+		data: results.map((result) => result.data),
+		failed: results.some(
+			(result) => result.isError && result.data === undefined,
+		),
+		pending: results.some((result) => result.data === undefined),
+	};
+}
+
+// Read at `version`, the one the table shows. A reference whose type another field
+// names may name any type, so every type is read for it.
 function useReferenceNames(
 	editing: EditScope,
 	description: ComponentTypeDescription,
+	version: string,
 ): ReferenceNames | "failed" | undefined {
 	const { project, name, framework, tokens } = editing;
 	const draft = useDraft(project, name);
@@ -147,6 +169,11 @@ function useReferenceNames(
 		];
 		for (const reference of references) {
 			if (reference?.strength == null) continue;
+			if (reference.type_from_field !== null) {
+				for (const [componentType, token] of tokens) {
+					components.set(componentType, token);
+				}
+			}
 			for (const target of referenceTargets(reference, tokens)) {
 				components.set(target.componentType, target.token);
 				if (reference.also_catalogue) {
@@ -158,46 +185,48 @@ function useReferenceNames(
 	}, [description, tokens]);
 	const rows = useQueries({
 		queries: components.map(([, token]) =>
-			referenceRowsQueryOptions(project, name, token),
+			referenceRowsQueryOptions(project, name, token, version),
 		),
+		combine: readPages,
 	});
 	const catalogue = useQueries({
 		queries: standard.map(([, token]) =>
 			getListFrameworkStandardTypesQueryOptions(framework, token),
 		),
+		combine: readPages,
 	});
-	if ([...rows, ...catalogue].some((read) => read.isError)) return "failed";
-	if ([...rows, ...catalogue].some((read) => read.data === undefined)) {
-		return undefined;
-	}
-	return {
-		components: new Map(
-			components.map(([componentType, token], index) => [
-				componentType,
-				new Set(
-					overlayRows(
-						draft,
-						token,
-						componentType,
-						rows[index]?.data?.items ?? [],
-					)
-						.filter((row) => row.status !== "deleted")
-						.map((row) => row.body.name),
-				),
-			]),
-		),
-		standard: new Map(
-			standard.map(([componentType], index) => [
-				componentType,
-				new Set((catalogue[index]?.data?.items ?? []).map((item) => item.name)),
-			]),
-		),
-	};
+	const failed = rows.failed || catalogue.failed;
+	const pending = rows.pending || catalogue.pending;
+	const pages = rows.data;
+	const shipped = catalogue.data;
+	return useMemo(() => {
+		if (failed) return "failed";
+		if (pending) return undefined;
+		return {
+			components: new Map(
+				components.map(([componentType, token], index) => [
+					componentType,
+					new Set(
+						overlayRows(draft, token, componentType, pages[index]?.items ?? [])
+							.filter((row) => row.status !== "deleted")
+							.map((row) => row.body.name),
+					),
+				]),
+			),
+			standard: new Map(
+				standard.map(([componentType], index) => [
+					componentType,
+					new Set((shipped[index]?.items ?? []).map((item) => item.name)),
+				]),
+			),
+		};
+	}, [failed, pending, components, standard, draft, pages, shipped]);
 }
 
 function ImportDialogContent({
 	dropped,
 	editing,
+	version,
 	description,
 	rows,
 	series,
@@ -214,7 +243,7 @@ function ImportDialogContent({
 	const [tooMany, setTooMany] = useState(false);
 	const [existing, setExisting] = useState<Existing>("update");
 	const [over, setOver] = useState(false);
-	const references = useReferenceNames(editing, description);
+	const references = useReferenceNames(editing, description, version);
 	const { one, other } = noun;
 
 	const take = (files: readonly File[]) => {
@@ -333,6 +362,14 @@ function ImportDialogContent({
 	const outcome = plan === undefined ? undefined : outcomeOf(plan, existing);
 	const total =
 		outcome === undefined ? 0 : outcome.changed.length + outcome.added.length;
+	const importButton = useRef<HTMLButtonElement>(null);
+	const focusedFor = useRef<Loaded | undefined>(undefined);
+	const ready = applied === undefined && total > 0;
+	useEffect(() => {
+		if (!ready || focusedFor.current === loaded) return;
+		focusedFor.current = loaded;
+		importButton.current?.focus();
+	}, [ready, loaded]);
 
 	const apply = () => {
 		if (plan === undefined || outcome === undefined || total === 0) return;
@@ -555,10 +592,27 @@ function ImportDialogContent({
 				</>
 			)}
 			<DialogFooter>
+				{plan !== undefined && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="lg"
+						className="sm:me-auto"
+						onClick={template}
+					>
+						{t`Download template`}
+					</Button>
+				)}
 				<Button type="button" variant="ghost" size="lg" onClick={onDone}>
 					{t`Cancel`}
 				</Button>
-				<Button type="button" size="lg" disabled={total === 0} onClick={apply}>
+				<Button
+					ref={importButton}
+					type="button"
+					size="lg"
+					disabled={total === 0}
+					onClick={apply}
+				>
 					{total === 0
 						? t`Import`
 						: plural(total, {
@@ -677,7 +731,7 @@ function ImportSummary({
 	]
 		.filter((each) => each !== "")
 		.join(" · ");
-	const notTaken = useNotTaken(plan);
+	const notTaken = useNotTaken(plan, existing);
 	const warned = outcome.shown.some((row) => row.warnings.length > 0);
 	const clean =
 		total > 0 && left.length === 0 && !warned && notTaken.length === 0;
@@ -731,8 +785,12 @@ function ImportSummary({
 }
 
 // By attribute, the series cells of the rows Import does not leave out.
-function seriesCells(plan: ImportPlan): Map<string, number> {
+function seriesCells(
+	plan: ImportPlan,
+	existing: Existing,
+): Map<string, number> {
 	const counts = new Map<string, number>();
+	if (existing === "skip") return counts;
 	for (const row of plan.rows) {
 		if (row.state === "left") continue;
 		for (const attribute of row.seriesKept) {
@@ -742,7 +800,7 @@ function seriesCells(plan: ImportPlan): Map<string, number> {
 	return counts;
 }
 
-function useNotTaken(plan: ImportPlan): string[] {
+function useNotTaken(plan: ImportPlan, existing: Existing): string[] {
 	const { t, i18n } = useLingui();
 	const names = (headers: readonly string[]) => {
 		const shown = headers.slice(0, NAMED).join(", ");
@@ -783,7 +841,7 @@ function useNotTaken(plan: ImportPlan): string[] {
 		...(Object.keys(words) as Ignored[])
 			.filter((why) => plan.ignored[why].length > 0)
 			.map((why) => words[why](plan.ignored[why])),
-		...[...seriesCells(plan)].map(([attribute, cells]) =>
+		...[...seriesCells(plan, existing)].map(([attribute, cells]) =>
 			plural(cells, {
 				one: `${attribute}: # series cell is left as it is.`,
 				other: `${attribute}: # series cells are left as they are.`,
@@ -834,10 +892,10 @@ function useReasonText() {
 				});
 			}
 			case "reference": {
-				const label = reason.label;
+				const { header, label } = reason;
 				return plural(count, {
-					one: `# row names a ${label} this network doesn't have`,
-					other: `# rows name a ${label} this network doesn't have`,
+					one: `${header}: # row names a ${label} this network doesn't have`,
+					other: `${header}: # rows name a ${label} this network doesn't have`,
 				});
 			}
 			case "held":
@@ -893,8 +951,12 @@ function ImportReasons({
 }) {
 	const { t, i18n } = useLingui();
 	const text = useReasonText();
-	const rowLabel = ({ row, name }: PlannedRow) => {
+	const rowLabel = ({ row, name, read }: PlannedRow, reason: Reason) => {
 		const number = i18n.number(row);
+		if (reason.kind === "reference") {
+			const named = String(read[reason.field] ?? "");
+			return t`Row ${number} · ${name} · ${named}`;
+		}
 		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
 	};
 	const lines = [
@@ -942,7 +1004,7 @@ function ImportReasons({
 						</summary>
 						<ul className="max-h-40 overflow-auto px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums">
 							{rows.map((row) => (
-								<li key={row.row}>{rowLabel(row)}</li>
+								<li key={row.row}>{rowLabel(row, reason)}</li>
 							))}
 						</ul>
 					</details>

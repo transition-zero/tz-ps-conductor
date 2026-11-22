@@ -276,6 +276,10 @@ msgstr "{components} · no time axis"
 msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
+msgstr "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
+
 #: src/features/drafts/utils.ts
 msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
@@ -320,10 +324,6 @@ msgstr "{count, plural, one {# row has spaces around its name} other {# rows hav
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
 msgstr "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
-
-#: src/features/components/import-dialog.tsx
-msgid "{count, plural, one {# row names a {label} this network doesn't have} other {# rows name a {label} this network doesn't have}}"
-msgstr "{count, plural, one {# row names a {label} this network doesn't have} other {# rows name a {label} this network doesn't have}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
@@ -3350,6 +3350,10 @@ msgstr "Row {number}"
 msgid "Row {number} · {name}"
 msgstr "Row {number} · {name}"
 
+#: src/features/components/import-dialog.tsx
+msgid "Row {number} · {name} · {named}"
+msgstr "Row {number} · {name} · {named}"
+
 #: src/lib/csv.ts
 msgid "Row {number} could not be read."
 msgstr "Row {number} could not be read."
@@ -4325,6 +4329,10 @@ msgstr "viewing"
 #: src/features/shell/placeholder.tsx
 msgid "Visualisation"
 msgstr "Visualisation"
+
+#: src/features/components/components-page.tsx
+msgid "Wait for the table to load, then drop the file again."
+msgstr "Wait for the table to load, then drop the file again."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Waiting"

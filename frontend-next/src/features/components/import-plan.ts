@@ -190,7 +190,7 @@ export type Reason =
 	| { kind: "renamed" }
 	| { kind: "cell"; header: string; error: CellError }
 	| { kind: "required"; field: string }
-	| { kind: "reference"; header: string; label: string }
+	| { kind: "reference"; header: string; field: string; label: string }
 	| { kind: "held" }
 	| { kind: "trimmed" };
 
@@ -498,6 +498,7 @@ export function planImport(
 				const reason: Reason = {
 					kind: "reference",
 					header,
+					field: each.name,
 					label: allowed.label,
 				};
 				if (allowed.ownType && created.has(value as string)) {
@@ -507,6 +508,31 @@ export function planImport(
 						required: allowed.required,
 					});
 				} else if (allowed.required) {
+					reasons.push(reason);
+					refused.add(each.name);
+				} else {
+					warnings.push(reason);
+				}
+			}
+			for (const { header, field: each } of fields) {
+				const sibling = each.references?.type_from_field;
+				const value = values[each.name];
+				if (sibling == null || typeof value !== "string" || value === "") {
+					continue;
+				}
+				const named = read[sibling] ?? target?.body[sibling];
+				const known =
+					typeof named === "string"
+						? references.components.get(named)
+						: undefined;
+				if (known === undefined || known.has(value)) continue;
+				const reason: Reason = {
+					kind: "reference",
+					header,
+					field: each.name,
+					label: singular(named as string),
+				};
+				if (each.references?.strength === "required") {
 					reasons.push(reason);
 					refused.add(each.name);
 				} else {

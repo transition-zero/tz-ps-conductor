@@ -949,8 +949,19 @@ export function ComponentsPageCard({
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport =
-		showsGrid && editing !== undefined && description.data !== undefined;
-	useWindowFileDrop(canImport, (files) => {
+		showsGrid &&
+		editing !== undefined &&
+		description.data !== undefined &&
+		base !== undefined;
+	useWindowFileDrop((files) => {
+		if (version !== undefined) return;
+		if (!canImport) {
+			toast.add({
+				title: t`Wait for the table to load, then drop the file again.`,
+				type: "warning",
+			});
+			return;
+		}
 		const [file] = files;
 		if (
 			files.length === 1 &&
@@ -965,7 +976,7 @@ export function ComponentsPageCard({
 			});
 			return;
 		}
-		setDropped({ files, at: Date.now() });
+		setDropped({ files });
 		setImporting(true);
 	});
 	const closePanel = () => {
@@ -1251,6 +1262,7 @@ export function ComponentsPageCard({
 					dropped={dropped}
 					onOpenChange={setImporting}
 					editing={editing}
+					version={base}
 					description={description.data}
 					rows={draftRows}
 					series={series}
