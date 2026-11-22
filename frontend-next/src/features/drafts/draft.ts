@@ -408,17 +408,11 @@ export function isHeldAsSaved(
 	);
 }
 
-// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
-// that `saved` sets is held while the row is retyped, and one at its saved text is let
-// go once it is not.
-export function holdTypedFields(
-	draft: Draft,
-	key: EntryKey,
-	saved: ComponentBody | undefined,
+function heldUpdate(
+	entry: UpdateEntry,
+	saved: ComponentBody,
 	fields: readonly IncomingField[],
-): Draft {
-	const entry = findEntry(draft, key);
-	if (entry?.op !== "update" || saved === undefined) return draft;
+): UpdateEntry | undefined {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
 	const attributes = new Set([...Object.keys(saved), ...Object.keys(patch)]);
@@ -443,11 +437,49 @@ export function holdTypedFields(
 			delete before[attribute];
 		}
 	}
-	return replaceEntry(
-		draft,
-		key,
-		Object.keys(patch).length === 0 ? undefined : { ...entry, patch, before },
-	);
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...entry, patch, before };
+}
+
+// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
+// that `saved` sets is held while the row is retyped, and one at its saved text is let
+// go once it is not.
+export function holdTypedFields(
+	draft: Draft,
+	key: EntryKey,
+	saved: ComponentBody | undefined,
+	fields: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || saved === undefined) return draft;
+	return replaceEntry(draft, key, heldUpdate(entry, saved, fields));
+}
+
+// `holdTypedFields` for many rows in one pass over the entries, where it would scan
+// them once for each row.
+export function holdTypedFieldsOf(
+	draft: Draft,
+	type: string,
+	rows: readonly { name: string; saved: ComponentBody | undefined }[],
+	fields: readonly IncomingField[],
+): Draft {
+	const next = new Map<DraftEntry, UpdateEntry | undefined>();
+	for (const { name, saved } of rows) {
+		const entry = findEntry(draft, { type, name });
+		if (entry?.op !== "update" || saved === undefined) continue;
+		const held = heldUpdate(entry, saved, fields);
+		if (!sameValue(entry, held)) next.set(entry, held);
+	}
+	if (next.size === 0) return draft;
+	return {
+		...draft,
+		entries: draft.entries.flatMap((entry) => {
+			if (!next.has(entry)) return [entry];
+			const held = next.get(entry);
+			return held === undefined ? [] : [held];
+		}),
+	};
 }
 
 function withoutNoOps(

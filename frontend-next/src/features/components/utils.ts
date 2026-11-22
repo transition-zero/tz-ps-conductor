@@ -647,6 +647,8 @@ export interface CellWrite {
 
 export interface SkippedCells {
 	key: string;
+	// The component's name now, which a draft rename changes and `key` does not.
+	name: string;
 	reason: string;
 	cells: number;
 }
@@ -666,8 +668,11 @@ function heldApart(
 		: undefined;
 }
 
-// A deleted row is listed once. A cell the text leaves as it is is neither written nor
-// listed. A name or a result is never written, and is listed only with `listUnwritable`.
+const readOnly = (name: string) => t`${name} is read-only`;
+
+// A Results cell is listed as read-only. A name is never written, and is listed only
+// with `listUnwritable`. A deleted row is listed once. A cell the text leaves as it
+// is is neither written nor listed.
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
@@ -686,33 +691,35 @@ export function planCells(
 		const field = fieldsByName.get(cell.colId);
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
-			skipped.push({ key: row.key, reason, cells: 1 });
-		if (field === undefined || field.is_output) {
-			const unwritable =
-				field === undefined
-					? cell.colId === "name"
-						? t`name can't be written`
-						: undefined
-					: t`${field.name} is a result`;
-			if (
-				listUnwritable &&
-				unwritable !== undefined &&
-				row.status !== "deleted"
-			)
-				skip(unwritable);
-			continue;
-		}
-		const name = field.name;
-		const apart = heldApart(row, field, series);
-		if (row.status === "deleted") {
+			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const listDeleted = () => {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
-				const entry = { key: row.key, reason: t`Deleted`, cells: 1 };
+				const entry = {
+					key: row.key,
+					name: row.body.name,
+					reason: t`Deleted`,
+					cells: 1,
+				};
 				deleted.set(row.key, entry);
 				skipped.push(entry);
 			} else {
 				listed.cells++;
 			}
+		};
+		if (field === undefined) {
+			if (listUnwritable && cell.colId === "name") {
+				if (row.status === "deleted") listDeleted();
+				else skip(t`name can't be written`);
+			}
+			continue;
+		}
+		const name = field.name;
+		const apart = heldApart(row, field, series);
+		if (field.is_output) {
+			skip(readOnly(name));
+		} else if (row.status === "deleted") {
+			listDeleted();
 		} else if (checkboxesOnly && !isTrueFalse(field)) {
 			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
@@ -747,27 +754,52 @@ export function filledCells(
 	const [first, ...below] = rowIds;
 	const source = rows.find((row) => row.key === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
-	const filled = colIds.flatMap((colId) => {
+	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
-		return field === undefined || field.is_output ? [] : [field];
+		return field === undefined ? [] : [field];
 	});
+	const filled = chosen.filter((field) => !field.is_output);
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
+	const readOnlyCells = chosen
+		.filter((field) => field.is_output)
+		.map((field) => ({
+			key: source.key,
+			name: source.body.name,
+			reason: readOnly(field.name),
+			cells: below.length,
+		}));
 	if (source.status === "deleted") {
 		const cells = below.length * filled.length;
 		return {
 			cells: [],
-			skipped:
-				cells === 0 ? [] : [{ key: source.key, reason: t`Deleted`, cells }],
+			skipped: [
+				...readOnlyCells,
+				...(cells === 0
+					? []
+					: [
+							{
+								key: source.key,
+								name: source.body.name,
+								reason: t`Deleted`,
+								cells,
+							},
+						]),
+			],
 		};
 	}
 	const cells: GridCell[] = [];
-	const skipped: SkippedCells[] = [];
+	const skipped: SkippedCells[] = [...readOnlyCells];
 	for (const field of filled) {
 		const apart = heldApart(source, field, series);
 		if (apart !== undefined) {
-			skipped.push({ key: source.key, reason: apart, cells: below.length });
+			skipped.push({
+				key: source.key,
+				name: source.body.name,
+				reason: apart,
+				cells: below.length,
+			});
 			continue;
 		}
 		const value = source.body[field.name];

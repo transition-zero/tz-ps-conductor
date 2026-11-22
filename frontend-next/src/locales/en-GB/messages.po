@@ -101,11 +101,6 @@ msgstr "{0} changed"
 msgid "{0} GW"
 msgstr "{0} GW"
 
-#. placeholder {0}: field.name
-#: src/features/components/utils.ts
-msgid "{0} is a result"
-msgstr "{0} is a result"
-
 #. placeholder {0}: values.file.name
 #: src/features/networks/import-network-dialog.tsx
 msgid "{0} is not a .nc file."
@@ -466,6 +461,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 #: src/features/components/utils.ts
 msgid "{name} is not a checkbox"
 msgstr "{name} is not a checkbox"
+
+#: src/features/components/utils.ts
+msgid "{name} is read-only"
+msgstr "{name} is read-only"
 
 #: src/features/components/utils.ts
 msgid "{name} is required"
