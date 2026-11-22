@@ -167,10 +167,10 @@ test("a create never replaces an entry already under its name", () => {
 	expect(created).toBe(edited);
 });
 
-test("5,000 creates land in one pass, after the entries held, skipping a name already taken", () => {
+test("20,000 creates land in one pass, after the entries held, skipping a name already taken", () => {
 	// Arrange
 	const held = createComponent(emptyDraft("v7"), "generators", { name: "g7" });
-	const bodies = Array.from({ length: 5000 }, (_, index) => ({
+	const bodies = Array.from({ length: 20_000 }, (_, index) => ({
 		name: `g${index}`,
 		p_nom: index,
 	}));
@@ -180,8 +180,8 @@ test("5,000 creates land in one pass, after the entries held, skipping a name al
 	const draft = createComponents(held, "generators", bodies);
 
 	// Assert
-	expect(performance.now() - started).toBeLessThan(250);
-	expect(draft.entries).toHaveLength(5000);
+	expect(performance.now() - started).toBeLessThan(2000);
+	expect(draft.entries).toHaveLength(20_000);
 	expect(draft.entries[0]).toBe(held.entries[0]);
 	expect(draft.entries[1]).toMatchObject({
 		op: "create",

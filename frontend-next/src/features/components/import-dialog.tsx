@@ -67,8 +67,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const MAX_BYTES = 5_000_000;
 
-const SHOWN_ROWS = 200;
-
 const NAMED = 3;
 
 // Files dropped on the window outside a dialog.
@@ -362,6 +360,14 @@ function ImportDialogContent({
 	const outcome = plan === undefined ? undefined : outcomeOf(plan, existing);
 	const total =
 		outcome === undefined ? 0 : outcome.changed.length + outcome.added.length;
+	const planRows = plural(plan?.rows.length ?? 0, {
+		one: "# row",
+		other: "# rows",
+	});
+	const planColumns = plural(plan?.columns ?? 0, {
+		one: "# column",
+		other: "# columns",
+	});
 	const importButton = useRef<HTMLButtonElement>(null);
 	const focusedFor = useRef<Loaded | undefined>(undefined);
 	const ready = applied === undefined && total > 0;
@@ -515,7 +521,7 @@ function ImportDialogContent({
 							{loaded.file.name}
 						</span>
 						<span className="block text-xs text-muted-foreground tabular-nums">
-							<FileSize plan={plan} />
+							{t`${planRows} · ${planColumns}`}
 						</span>
 					</span>
 					<button
@@ -580,7 +586,7 @@ function ImportDialogContent({
 						onExistingChange={setExisting}
 						noun={noun}
 					/>
-					<ImportReasons plan={plan} outcome={outcome} />
+					<ImportReasons outcome={outcome} />
 					{outcome.shown.length > 0 && (
 						<ImportPreview
 							outcome={outcome}
@@ -623,13 +629,6 @@ function ImportDialogContent({
 			</DialogFooter>
 		</DialogContent>
 	);
-}
-
-function FileSize({ plan }: { plan: ImportPlan }) {
-	const { t } = useLingui();
-	const rows = plural(plan.rows.length, { one: "# row", other: "# rows" });
-	const columns = plural(plan.columns, { one: "# column", other: "# columns" });
-	return <>{t`${rows} · ${columns}`}</>;
 }
 
 interface Outcome {
@@ -936,29 +935,17 @@ function grouped(
 			pick(row).map((each) => [reasonId(each), each]),
 		).values()) {
 			const id = reasonId(reason);
-			by.set(id, { reason, rows: [...(by.get(id)?.rows ?? []), row] });
+			const group = by.get(id);
+			if (group === undefined) by.set(id, { reason, rows: [row] });
+			else group.rows.push(row);
 		}
 	}
 	return [...by.values()].sort((a, b) => b.rows.length - a.rows.length);
 }
 
-function ImportReasons({
-	plan,
-	outcome,
-}: {
-	plan: ImportPlan;
-	outcome: Outcome;
-}) {
-	const { t, i18n } = useLingui();
+function ImportReasons({ outcome }: { outcome: Outcome }) {
+	const { t } = useLingui();
 	const text = useReasonText();
-	const rowLabel = ({ row, name, read }: PlannedRow, reason: Reason) => {
-		const number = i18n.number(row);
-		if (reason.kind === "reference") {
-			const named = String(read[reason.field] ?? "");
-			return t`Row ${number} · ${name} · ${named}`;
-		}
-		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
-	};
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
@@ -971,46 +958,96 @@ function ImportReasons({
 			note: each.reason.kind === "trimmed" ? t`Trimmed` : t`Saving will warn`,
 		})),
 	];
-	if (lines.length === 0 || plan.rows.length === 0) return null;
+	if (lines.length === 0) return null;
 	return (
 		<ul
 			aria-label={t`Problems`}
 			className="-mt-2 overflow-hidden rounded-lg border"
 		>
 			{lines.map(({ reason, rows, tone, note }) => (
-				<li
+				<ImportReasonsLine
 					key={`${tone}/${reasonId(reason)}`}
-					className="border-t first:border-t-0"
-				>
-					<details className="group">
-						<summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-							<TriangleAlertIcon
-								strokeWidth={1.75}
-								className={cn(
-									"size-3.5 shrink-0",
-									tone === "destructive" ? "text-destructive" : "text-warning",
-								)}
-							/>
-							<span className="min-w-0 flex-1 truncate tabular-nums">
-								{text(reason, rows.length)}
-							</span>
-							<span className="shrink-0 text-xs text-muted-foreground">
-								{note}
-							</span>
-							<ChevronRightIcon
-								aria-hidden
-								className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
-							/>
-						</summary>
-						<ul className="max-h-40 overflow-auto px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums">
-							{rows.map((row) => (
-								<li key={row.row}>{rowLabel(row, reason)}</li>
-							))}
-						</ul>
-					</details>
-				</li>
+					reason={reason}
+					text={text(reason, rows.length)}
+					rows={rows}
+					tone={tone}
+					note={note}
+				/>
 			))}
 		</ul>
+	);
+}
+
+const PAGE = 200;
+
+// The rows are drawn only while open, a page at a time.
+function ImportReasonsLine({
+	reason,
+	text,
+	rows,
+	tone,
+	note,
+}: {
+	reason: Reason;
+	text: ReactNode;
+	rows: readonly PlannedRow[];
+	tone: "destructive" | "warning";
+	note: string;
+}) {
+	const { t, i18n } = useLingui();
+	const [open, setOpen] = useState(false);
+	const [count, setCount] = useState(PAGE);
+	const rowLabel = ({ row, name, read }: PlannedRow) => {
+		const number = i18n.number(row);
+		if (reason.kind === "reference") {
+			const named = String(read[reason.field] ?? "");
+			return t`Row ${number} · ${name} · ${named}`;
+		}
+		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
+	};
+	const more = i18n.number(Math.min(PAGE, rows.length - count));
+	return (
+		<li className="border-t first:border-t-0">
+			<details
+				className="group"
+				onToggle={(event) => setOpen(event.currentTarget.open)}
+			>
+				<summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+					<TriangleAlertIcon
+						strokeWidth={1.75}
+						className={cn(
+							"size-3.5 shrink-0",
+							tone === "destructive" ? "text-destructive" : "text-warning",
+						)}
+					/>
+					<span className="min-w-0 flex-1 truncate tabular-nums">{text}</span>
+					<span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+					<ChevronRightIcon
+						aria-hidden
+						className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+					/>
+				</summary>
+				{open && (
+					<div className="max-h-40 overflow-auto px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums">
+						<ul>
+							{rows.slice(0, count).map((row) => (
+								<li key={row.row}>{rowLabel(row)}</li>
+							))}
+						</ul>
+						{rows.length > count && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="xs"
+								onClick={() => setCount(count + PAGE)}
+							>
+								{t`Show ${more} more`}
+							</Button>
+						)}
+					</div>
+				)}
+			</details>
+		</li>
 	);
 }
 
@@ -1033,7 +1070,7 @@ function ImportPreview({
 	series: TypeSeries;
 }) {
 	const { t, i18n } = useLingui();
-	const [all, setAll] = useState(false);
+	const [count, setCount] = useState(PAGE);
 	const steps = (row: PlannedRow, field: FieldDescription) =>
 		row.target === undefined
 			? undefined
@@ -1045,14 +1082,17 @@ function ImportPreview({
 	const writes = (row: PlannedRow, field: FieldDescription) =>
 		(row.state === "added" ? row.read : row.values)[field.name] !== undefined;
 	const columns = fields.filter((field) =>
-		outcome.shown.some((row) => writes(row, field)),
+		outcome.shown.some(
+			(row) => writes(row, field) || row.seriesKept.includes(field.name),
+		),
 	);
 	const show = (value: unknown) =>
 		value === undefined || value === null || value === ""
 			? "—"
 			: shownValue(i18n, value);
-	const shown = i18n.number(SHOWN_ROWS);
+	const shown = i18n.number(Math.min(count, outcome.shown.length));
 	const of = i18n.number(outcome.shown.length);
+	const more = i18n.number(Math.min(PAGE, outcome.shown.length - count));
 	return (
 		<>
 			<div className="max-h-96 overflow-auto rounded-lg border">
@@ -1079,85 +1119,80 @@ function ImportPreview({
 						</tr>
 					</thead>
 					<tbody>
-						{(all ? outcome.shown : outcome.shown.slice(0, SHOWN_ROWS)).map(
-							(row) => (
-								<tr key={row.name}>
-									<td
-										className={cn(
-											CELL,
-											"sticky start-0 z-1 bg-card font-medium",
-										)}
-									>
-										<span>{row.name}</span>
-										{row.state === "added" && (
-											<Badge
-												variant="secondary"
-												className="ms-2 bg-brand-soft align-middle text-brand"
-											>
-												{t`New`}
-											</Badge>
-										)}
-									</td>
-									{columns.map((field) => {
-										const next =
-											row.state === "added"
-												? row.read[field.name]
-												: row.values[field.name];
-										const kept =
-											next === undefined ? steps(row, field) : undefined;
-										return (
-											<td
-												key={field.name}
-												className={cn(CELL, isNumber(field) && "text-end")}
-											>
-												{row.state === "changed" && next !== undefined ? (
-													<>
-														<span className="text-muted-foreground">
-															{show(held(row, field))}
-														</span>
-														<ArrowRightIcon
-															aria-hidden
-															className="mx-1.5 inline size-3 text-foreground-faint"
-														/>
-														<span className="rounded-md bg-warning/15 px-1.5 py-0.5">
-															{show(next)}
-														</span>
-													</>
-												) : (
-													<span
-														className={
-															row.state === "added"
-																? undefined
-																: "text-foreground-secondary"
-														}
-													>
-														{kept === undefined
-															? show(next ?? held(row, field))
-															: plural(kept, {
-																	one: "Series · # step",
-																	other: "Series · # steps",
-																})}
+						{outcome.shown.slice(0, count).map((row) => (
+							<tr key={row.name}>
+								<td
+									className={cn(CELL, "sticky start-0 z-1 bg-card font-medium")}
+								>
+									<span>{row.name}</span>
+									{row.state === "added" && (
+										<Badge
+											variant="secondary"
+											className="ms-2 bg-brand-soft align-middle text-brand"
+										>
+											{t`New`}
+										</Badge>
+									)}
+								</td>
+								{columns.map((field) => {
+									const next =
+										row.state === "added"
+											? row.read[field.name]
+											: row.values[field.name];
+									const kept =
+										next === undefined ? steps(row, field) : undefined;
+									return (
+										<td
+											key={field.name}
+											className={cn(CELL, isNumber(field) && "text-end")}
+										>
+											{row.state === "changed" && next !== undefined ? (
+												<>
+													<span className="text-muted-foreground">
+														{show(held(row, field))}
 													</span>
-												)}
-											</td>
-										);
-									})}
-								</tr>
-							),
-						)}
+													<ArrowRightIcon
+														aria-hidden
+														className="mx-1.5 inline size-3 text-foreground-faint"
+													/>
+													<span className="rounded-md bg-warning/15 px-1.5 py-0.5">
+														{show(next)}
+													</span>
+												</>
+											) : (
+												<span
+													className={
+														row.state === "added"
+															? undefined
+															: "text-foreground-secondary"
+													}
+												>
+													{kept === undefined
+														? show(next ?? held(row, field))
+														: plural(kept, {
+																one: "Series · # step",
+																other: "Series · # steps",
+															})}
+												</span>
+											)}
+										</td>
+									);
+								})}
+							</tr>
+						))}
 					</tbody>
 				</table>
 			</div>
-			{!all && outcome.shown.length > SHOWN_ROWS && (
+			{outcome.shown.length > count && (
 				<p className="-mt-4 flex items-center gap-2 text-xs text-foreground-faint tabular-nums">
 					{t`Showing ${shown} of ${of}`}
 					<Button
 						type="button"
 						variant="ghost"
 						size="xs"
-						onClick={() => setAll(true)}
+						onClick={() => setCount(count + PAGE)}
 					>
-						{t`Show all ${of}`}
+						{t`Show ${more} more`}
 					</Button>
 				</p>
 			)}

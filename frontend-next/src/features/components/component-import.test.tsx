@@ -144,11 +144,20 @@ const reasons = (dialog: ReturnType<typeof within>) =>
 			.querySelectorAll("li > details > summary"),
 	].map((each) => each.textContent);
 
-const rowsOf = (dialog: ReturnType<typeof within>, text: string) => {
-	const details = dialog.getByText(text).closest("details");
-	if (details === null) throw new Error("No details");
+// Opens the reason's rows, which are drawn only while open.
+async function rowsOf(dialog: ReturnType<typeof within>, text: string) {
+	const summary = dialog.getByText(text).closest("summary");
+	const details = summary?.closest("details");
+	if (
+		summary === null ||
+		summary === undefined ||
+		details === null ||
+		details === undefined
+	)
+		throw new Error("No details");
+	if (!details.open) await userEvent.click(summary);
 	return [...details.querySelectorAll("ul li")].map((each) => each.textContent);
-};
+}
 
 const previewRows = (dialog: ReturnType<typeof within>) =>
 	dialog
@@ -451,10 +460,13 @@ test("a row naming a bus the network doesn't have is left out, and a carrier it 
 		"carrier: 1 row names a carrier this network doesn't haveSaving will warn",
 	]);
 	expect(
-		rowsOf(dialog, "bus: 1 row names a bus this network doesn't have"),
+		await rowsOf(dialog, "bus: 1 row names a bus this network doesn't have"),
 	).toEqual(["Row 2 · New B · Z9"]);
 	expect(
-		rowsOf(dialog, "carrier: 1 row names a carrier this network doesn't have"),
+		await rowsOf(
+			dialog,
+			"carrier: 1 row names a carrier this network doesn't have",
+		),
 	).toEqual(["Row 3 · New C · hydro"]);
 
 	// Act
@@ -613,20 +625,11 @@ test("each reason lists the rows it leaves out by file row and name", async () =
 
 	// Assert
 	await dialog.findByRole("status");
-	const list = dialog.getByRole("list", { name: "Problems" });
-	const rowsOf = (text: string) => {
-		const summary = within(list).getByText(text);
-		const details = summary.closest("details");
-		if (details === null) throw new Error("No details");
-		return [...details.querySelectorAll("ul li")].map(
-			(each) => each.textContent,
-		);
-	};
-	expect(rowsOf("1 row has a p_nom that isn't a number")).toEqual([
-		"Row 2 · Z1 gas",
-	]);
-	expect(rowsOf("1 row has no name")).toEqual(["Row 3"]);
-	expect(rowsOf("1 row has no bus")).toEqual(["Row 4 · New A"]);
+	expect(await rowsOf(dialog, "1 row has a p_nom that isn't a number")).toEqual(
+		["Row 2 · Z1 gas"],
+	);
+	expect(await rowsOf(dialog, "1 row has no name")).toEqual(["Row 3"]);
+	expect(await rowsOf(dialog, "1 row has no bus")).toEqual(["Row 4 · New A"]);
 });
 
 test("the preview shows a series a changed row keeps, and a series cell of a refused row is not counted", async () => {
@@ -724,7 +727,7 @@ test("a name the draft still holds under an entry is left out, not dropped", asy
 	]);
 });
 
-test("Show all lists every row past the first 200", async () => {
+test("the preview shows 200 rows, then 200 more at each click", async () => {
 	// Arrange
 	await open();
 	const lines = Array.from({ length: 201 }, (_, index) => `New ${index},Z1`);
@@ -737,10 +740,91 @@ test("Show all lists every row past the first 200", async () => {
 	expect(previewRows(dialog)).toHaveLength(200);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Show all 201" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Show 1 more" }));
 
 	// Assert
 	expect(previewRows(dialog)).toHaveLength(201);
+	expect(dialog.queryByRole("button", { name: /^Show/ })).toBeNull();
+});
+
+test("a reason's rows are drawn only once it opens, 200 at a time, however many it leaves out", async () => {
+	// Arrange
+	await open();
+	const lines = Array.from({ length: 5000 }, (_, index) => `New ${index},5`);
+
+	// Act
+	const dialog = await upload(["name,p_nom", ...lines].join("\n"));
+
+	// Assert
+	await dialog.findByRole("status");
+	const summary = dialog.getByText("5,000 rows have no bus").closest("summary");
+	const details = summary?.closest("details");
+	if (
+		summary === null ||
+		summary === undefined ||
+		details === null ||
+		details === undefined
+	)
+		throw new Error("No details");
+	expect(details.querySelectorAll("ul li")).toHaveLength(0);
+
+	// Act
+	await userEvent.click(summary);
+
+	// Assert
+	expect(details.querySelectorAll("ul li")).toHaveLength(200);
+
+	// Act
+	await userEvent.click(
+		within(details).getByRole("button", { name: "Show 200 more" }),
+	);
+
+	// Assert
+	expect(details.querySelectorAll("ul li")).toHaveLength(400);
+});
+
+test("text that reads like an export's series label is kept where the field holds no series", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,carrier\nNew A,Z1,Series · 7\n");
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [{ op: "create", name: "New A", body: { carrier: "Series · 7" } }],
+	});
+});
+
+test("a column whose only cell is a kept series still shows in the preview", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,p_nom,p_max_pu\nZ2 wind,950,0.5\n");
+
+	// Assert
+	await dialog.findByRole("status");
+	const rows = [...previewRows(dialog)].map((row) =>
+		[...row.querySelectorAll("td")].map((each) => each.textContent),
+	);
+	expect(rows).toEqual([["Z2 wind", "900950", "Series · 24 steps"]]);
+});
+
+test("blank lines before the header are skipped", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("\n\nname,p_nom\nZ1 gas,1700\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
 });
 
 test("Download template stays in the footer while a file is reviewed", async () => {
@@ -881,7 +965,7 @@ test("a reference whose type another field names is checked against that type", 
 		"target: 1 row names a bus this network doesn't haveSaving will warn",
 	]);
 	expect(
-		rowsOf(dialog, "target: 1 row names a bus this network doesn't have"),
+		await rowsOf(dialog, "target: 1 row names a bus this network doesn't have"),
 	).toEqual(["Row 2 · New A · Z9"]);
 });
 
