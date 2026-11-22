@@ -863,7 +863,8 @@ export function ComponentsPageCard({
 						...(to === undefined ? [] : ["name"]),
 					].map((field) => ({ name: row.key, field })),
 				);
-				if (to === undefined) {
+				// A rename the grid already made leaves only the fields to write.
+				if (to === undefined || to === row.body.name) {
 					const outcome = await settledWrite((record) =>
 						row.status === "created" &&
 						rowCreate(record, type, row) === undefined
@@ -967,6 +968,7 @@ export function ComponentsPageCard({
 		opened: number;
 	}>();
 	const openings = useRef(0);
+	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
 	const onPanelUnsaved = useCallback((unsaved: boolean) => {
 		panelUnsaved.current = unsaved;
@@ -1003,7 +1005,9 @@ export function ComponentsPageCard({
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
-			grid.current?.focus();
+			// An empty grid has no cell to take focus.
+			if (draftRows.length === 0) addTrigger.current?.focus();
+			else grid.current?.focus();
 			setPanel(undefined);
 			return;
 		}
@@ -1018,8 +1022,9 @@ export function ComponentsPageCard({
 			(panel.source !== undefined &&
 				tickId(next.source.row) === tickId(panel.source.row)));
 	const requestPanel = (next: PanelRequest | undefined) => {
+		if (samePanel(next)) return;
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
-		else if (!samePanel(next)) showPanel(next);
+		else showPanel(next);
 	};
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
@@ -1171,6 +1176,7 @@ export function ComponentsPageCard({
 						/>
 						{version === undefined && (
 							<AddMenu
+								ref={addTrigger}
 								noun={noun}
 								disabled={!showsGrid || editing === undefined}
 								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
@@ -1282,7 +1288,7 @@ export function ComponentsPageCard({
 					</SelectionBar>
 				)}
 			</Card>
-			{panel !== undefined && editing !== undefined && (
+			{panel !== undefined && editing !== undefined && showsGrid && (
 				<AddPanel
 					key={panel.opened}
 					editing={editing}
@@ -1301,7 +1307,10 @@ export function ComponentsPageCard({
 						).find((each) => tickId(each) === tickId(row))
 					}
 					reserved={barUp}
-					onAdded={(names) => {
+					onAdded={(names, mounted) => {
+						if (panel.source === undefined)
+							useAddWay.getState().setWay("panel");
+						if (!mounted) return;
 						setQuickFilter("");
 						// One history step for both, so neither undoes the other.
 						if (askedToAdd) takeOff(["add", "only"]);
@@ -1309,8 +1318,6 @@ export function ComponentsPageCard({
 						const [first] = names;
 						if (first !== undefined)
 							setAddedFocus({ rowId: first, colId: "name" });
-						if (panel.source === undefined)
-							useAddWay.getState().setWay("panel");
 					}}
 					onUnsavedChange={onPanelUnsaved}
 					onDone={() => showPanel(undefined)}

@@ -913,7 +913,7 @@ test("asking for the panel already open, with no input, changes nothing", async 
 	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBe(form);
 });
 
-test("discarding input to reopen the same panel starts it afresh, and it guards new input", async () => {
+test("a panel reopened after its input was discarded starts afresh, and guards new input", async () => {
 	// Arrange
 	await open();
 	const edit = async () =>
@@ -922,25 +922,26 @@ test("discarding input to reopen the same panel starts it afresh, and it guards 
 				name: "Edit…",
 			}),
 		);
+	const discard = async () =>
+		userEvent.click(
+			within(
+				await screen.findByRole("dialog", { name: "Discard your input?" }),
+			).getByRole("button", { name: "Discard" }),
+		);
 	await edit();
 	let panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
 	await setText(panel, "P nom", "2000");
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
+	await discard();
 
 	// Act
 	await edit();
-	await userEvent.click(
-		within(
-			await screen.findByRole("dialog", { name: "Discard your input?" }),
-		).getByRole("button", { name: "Discard" }),
-	);
 
 	// Assert
 	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
-	await waitFor(() =>
-		expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("1600"),
-	);
+	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("1600");
 	await setText(panel, "P nom", "3000");
-	await edit();
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
 	expect(
 		await screen.findByRole("dialog", { name: "Discard your input?" }),
 	).toBeVisible();
@@ -1140,4 +1141,232 @@ test("?add on an earlier version comes off the address", async () => {
 	// Assert
 	await waitFor(() => expect(router.history.location.search).toBe(""));
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+});
+
+const COMPONENT_TYPE = "*/frameworks/:framework/component-types/:type";
+
+test("?add waits for the type's fields before the panel shows", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get(COMPONENT_TYPE, async ({ params }) => {
+			if (params.type !== "generators") return undefined;
+			await held;
+			return undefined;
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators?add=true`,
+	});
+	await screen.findByRole("button", { name: "Add generator" });
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+
+	// Act
+	release();
+
+	// Assert
+	const panel = within(
+		await screen.findByRole(
+			"form",
+			{ name: "Add generators" },
+			{ timeout: 5000 },
+		),
+	);
+	expect(panel.getByRole("combobox", { name: /^Bus/ })).toBeVisible();
+});
+
+test("asking again for the open panel with input keeps it, without asking", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "50");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to add generators" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+});
+
+test("Apply writes its field changes when the grid already made its rename", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "Name", "Z1 ocgt");
+	await setText(panel, "P nom", "2000");
+	await userEvent.dblClick(cell("Z1 gas", "name"));
+	const editor = await waitFor(() => {
+		const outside = screen
+			.getAllByRole("textbox", { name: "Name" })
+			.find((each) => each.closest("form") === null);
+		if (outside === undefined) throw new Error("No name editor");
+		return outside;
+	});
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Z1 ocgt{Enter}");
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [{ patch: { name: "Z1 ocgt" } }],
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					name: "Z1 gas",
+					patch: { name: "Z1 ocgt", p_nom: 2000 },
+				},
+			],
+		}),
+	);
+});
+
+test("a field whose column is hidden after its text was typed keeps its check", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				{ ...GENERATORS[0], efficiency: 0.9 },
+				GENERATORS[1],
+			] as ComponentBody[],
+			buses: BUSES,
+		},
+	});
+	await open();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "Efficiency", "abc");
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const chooser = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await userEvent.click(
+		chooser.getByRole("checkbox", { name: "Show Efficiency" }),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(await panel.findByText("Enter a number.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a panel add that lands after the panel was replaced still records the way", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	const next = within(
+		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+	);
+	release();
+	await act(() => draftsSettled());
+	await userEvent.click(next.getByRole("button", { name: "Cancel" }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("form", { name: "Add generators" }),
+	).toBeVisible();
+});
+
+test("Cancel on an empty type returns focus to the Add button", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
+	await userEvent.click(
+		await screen.findByRole(
+			"button",
+			{ name: "More ways to add stores" },
+			{ timeout: 5000 },
+		),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+	const panel = within(await screen.findByRole("form", { name: "Add stores" }));
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add store" })).toHaveFocus(),
+	);
+});
+
+test("Duplicate says a curve is not copied", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [...FIELDS, field("p_set", { group: "operation", rank: 5 })],
+		},
+		rows: {
+			generators: [
+				{ ...GENERATORS[0], p_set: { "0": 1, "1": 2 } },
+			] as ComponentBody[],
+			buses: BUSES,
+		},
+	});
+	await open();
+
+	// Act
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+
+	// Assert
+	const panel = within(
+		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+	);
+	expect(panel.getByText("Curves are not copied: P set.")).toBeVisible();
 });

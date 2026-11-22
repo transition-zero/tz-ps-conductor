@@ -2,7 +2,14 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
@@ -75,7 +82,8 @@ export interface AddPanelProps {
 	liveRow: (row: DraftRow) => DraftRow | undefined;
 	// Room for the selection bar, which floats over the page's foot.
 	reserved: boolean;
-	onAdded: (names: readonly string[]) => void;
+	// Runs once the add lands, `mounted` false when the panel has gone since.
+	onAdded: (names: readonly string[], mounted: boolean) => void;
 	onUnsavedChange: (unsaved: boolean) => void;
 	// Closes after the panel's work is done; Cancel and the close button ask first.
 	onDone: () => void;
@@ -140,19 +148,24 @@ export function AddPanel({
 	const heading = useId();
 	const row = source?.row;
 	const editRow = source?.mode === "edit" ? row : undefined;
-	const held = (field: FieldDescription) =>
-		row !== undefined && stepsOf(series, field.name, row.key) !== undefined;
-	const heldSeries = fields.filter(held);
-	const heldCurves =
-		editRow === undefined
-			? []
-			: fields.filter((field) => isCurve(editRow.body[field.name]));
-	const inputs = fields.filter(
-		(field) =>
-			offered(field) &&
-			!(editRow !== undefined && held(field)) &&
-			!heldCurves.includes(field),
-	);
+	const { heldSeries, curves, inputs } = useMemo(() => {
+		const held = (field: FieldDescription) =>
+			row !== undefined && stepsOf(series, field.name, row.key) !== undefined;
+		const curves =
+			row === undefined
+				? []
+				: fields.filter((field) => isCurve(row.body[field.name]));
+		return {
+			heldSeries: fields.filter(held),
+			curves,
+			inputs: fields.filter(
+				(field) =>
+					offered(field) &&
+					!(editRow !== undefined && held(field)) &&
+					!(editRow !== undefined && curves.includes(field)),
+			),
+		};
+	}, [fields, series, row, editRow]);
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
@@ -171,6 +184,18 @@ export function AddPanel({
 				!shownColumns.has(field.name) &&
 				defaults.values[keyOf(field.name)] !== "",
 		),
+	);
+	// Fixed at opening, so hiding a column does not unmount a field holding text.
+	const [usualNames] = useState(
+		() =>
+			new Set(
+				inputs
+					.filter(
+						(field) =>
+							field.default_rank !== null || shownColumns.has(field.name),
+					)
+					.map((field) => field.name),
+			),
 	);
 	const [problem, setProblem] = useState<string>();
 	const mounted = useRef(true);
@@ -295,7 +320,7 @@ export function AddPanel({
 				);
 			return;
 		}
-		if (mounted.current) onAdded(names);
+		onAdded(names, mounted.current);
 		if (names.length > 1) {
 			toast.add({
 				title: plural(names.length, {
@@ -357,9 +382,7 @@ export function AddPanel({
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
-		(field) =>
-			field.required !== true &&
-			(field.default_rank !== null || shownColumns.has(field.name)),
+		(field) => field.required !== true && usualNames.has(field.name),
 	);
 	const others = inputs.filter(
 		(field) => !required.includes(field) && !usual.includes(field),
@@ -472,9 +495,11 @@ export function AddPanel({
 									: t`Series are not edited here: ${listOf(heldSeries)}.`}
 							</p>
 						)}
-						{heldCurves.length > 0 && (
+						{curves.length > 0 && (
 							<p className="text-muted-foreground">
-								{t`Curves are not edited here: ${listOf(heldCurves)}.`}
+								{editRow === undefined
+									? t`Curves are not copied: ${listOf(curves)}.`
+									: t`Curves are not edited here: ${listOf(curves)}.`}
 							</p>
 						)}
 						<form.Field

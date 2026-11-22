@@ -1387,7 +1387,12 @@ msgstr "Current version"
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
-#. placeholder {0}: listOf(heldCurves)
+#. placeholder {0}: listOf(curves)
+#: src/features/components/add-panel.tsx
+msgid "Curves are not copied: {0}."
+msgstr "Curves are not copied: {0}."
+
+#. placeholder {0}: listOf(curves)
 #: src/features/components/add-panel.tsx
 msgid "Curves are not edited here: {0}."
 msgstr "Curves are not edited here: {0}."
