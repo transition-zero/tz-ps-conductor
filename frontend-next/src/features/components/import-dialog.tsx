@@ -589,6 +589,7 @@ function ImportDialogContent({
 							</Button>
 							<Button
 								type="button"
+								variant="outline"
 								size="sm"
 								disabled={reading}
 								onClick={choose}
