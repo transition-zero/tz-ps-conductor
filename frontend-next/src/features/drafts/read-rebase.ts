@@ -1,5 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBody,
+	ComponentPage,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
@@ -10,13 +13,13 @@ import {
 	referenceRowsQueryOptions,
 	typedFields,
 } from "@/features/components/utils";
-import type { IncomingField } from "@/features/drafts/draft";
 import {
-	canKeepName,
-	planRebase,
-	type Rebase,
-	type RebaseItem,
-} from "@/features/drafts/rebase";
+	currentName,
+	type Draft,
+	type IncomingField,
+	type RenameScope,
+} from "@/features/drafts/draft";
+import { entryId, planRebase, type Rebase } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { isApiNotFound } from "@/lib/errors";
@@ -53,7 +56,7 @@ export async function readRebase(
 			const [pages, typed] = await Promise.all([
 				Promise.all(
 					types.map(async (type): Promise<[string, ComponentBody[]]> => {
-						const page = await rowsAt(queryClient, place, type, target);
+						const { page } = await rowsAt(queryClient, place, type, target);
 						return [type, page.items];
 					}),
 				),
@@ -71,21 +74,19 @@ export async function readRebase(
 					),
 				),
 			]);
-			const rebase = planRebase(record, {
+			const components = new Map(pages);
+			return planRebase(record, {
 				target,
 				axis: axisFingerprint(network.timesteps ?? []),
-				components: new Map(pages),
+				components,
 				typed: new Map(typed),
-			});
-			return {
-				...rebase,
-				items: await withRenameScopes(
+				scopes: await renameScopes(
 					queryClient,
 					{ ...place, framework: network.framework },
-					target,
-					rebase.items,
+					{ baseVersion: target, entries: record.entries },
+					components,
 				),
-			};
+			});
 		} catch (error) {
 			if (read >= READS || !isApiNotFound(error)) throw error;
 		}
@@ -98,29 +99,48 @@ export async function rowsAt(
 	{ project, name }: Place,
 	type: string,
 	version: string,
-) {
+): Promise<{ page: ComponentPage; results: boolean }> {
 	try {
-		return await queryClient.fetchQuery(
+		const page = await queryClient.fetchQuery(
 			componentRowsQueryOptions(project, name, type, version),
 		);
+		return { page, results: true };
 	} catch (error) {
 		if (isApiNotFound(error)) throw error;
-		return queryClient.fetchQuery(
+		const page = await queryClient.fetchQuery(
 			referenceRowsQueryOptions(project, name, type, version),
 		);
+		return { page, results: false };
 	}
 }
 
-// Keeping or dropping a taken rename takes back the draft's references to its new
-// name, as a Revert of the name does, in the planned entries, against the components
-// the target holds.
-async function withRenameScopes(
+// What can name each component a rename or create of the draft gives a name the target
+// holds. Saved components are the target's of every type the draft touches: the
+// planned entries, less what the target already holds, may need any of them.
+async function renameScopes(
 	queryClient: QueryClient,
 	place: Place & { framework: string },
-	target: string,
-	items: RebaseItem[],
-): Promise<RebaseItem[]> {
-	if (!items.some(canKeepName)) return items;
+	draft: Draft,
+	components: ReadonlyMap<string, readonly ComponentBody[]>,
+): Promise<Map<string, RenameScope>> {
+	const saved = new Map(
+		[...components].map(([type, bodies]) => [
+			type,
+			new Map(bodies.map((body) => [body.name, body])),
+		]),
+	);
+	const savedOf = (type: string, component: string) =>
+		saved.get(type)?.get(component);
+	const holds = (type: string, component: string) =>
+		savedOf(type, component) !== undefined;
+	const taken = draft.entries.filter((entry) =>
+		entry.op === "create"
+			? holds(entry.type, entry.name)
+			: entry.op === "update" &&
+				currentName(entry) !== entry.name &&
+				holds(entry.type, currentName(entry)),
+	);
+	if (taken.length === 0) return new Map();
 	const { framework } = place;
 	const types = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
@@ -128,21 +148,22 @@ async function withRenameScopes(
 	const tokens = new Map(
 		types.items.map((each) => [each.component_type, each.url_token]),
 	);
-	return Promise.all(
-		items.map(async (item) => {
-			if (!canKeepName(item)) return item;
-			const description = await queryClient.ensureQueryData(
-				componentTypeQueryOptions(framework, item.entry.type),
-			);
-			const { scope } = await loadRenameScope(
-				queryClient,
-				place,
-				description.component_type,
-				incomingFields(description.referenced_by, tokens),
-				{ baseVersion: target, entries: items.map(({ entry }) => entry) },
-				item.entry,
-			);
-			return { ...item, scope };
-		}),
+	return new Map(
+		await Promise.all(
+			taken.map(async (entry): Promise<[string, RenameScope]> => {
+				const description = await queryClient.ensureQueryData(
+					componentTypeQueryOptions(framework, entry.type),
+				);
+				const { scope } = await loadRenameScope(
+					queryClient,
+					place,
+					description.component_type,
+					incomingFields(description.referenced_by, tokens),
+					draft,
+					entry,
+				);
+				return [entryId(entry), { ...scope, savedOf }];
+			}),
+		),
 	);
 }

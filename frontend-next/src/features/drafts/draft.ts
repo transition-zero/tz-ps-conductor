@@ -270,15 +270,14 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 		: new RegExp(incoming.pattern).test(attribute);
 }
 
-function rewrite(
+function attributesNaming(
 	attributes: Attributes,
 	type: string,
-	from: string,
-	to: string,
+	name: string,
 	scope: RenameScope,
 	// The component's attributes as the draft leaves them, which hold each field's type.
 	held: Attributes,
-): Attributes {
+): string[] {
 	const fields = scope.incoming.filter((field) => field.type === type);
 	const namesTheRenamed = (field: IncomingField) => {
 		if (field.typeFromField === null) return true;
@@ -287,19 +286,53 @@ function rewrite(
 			typeof chosen === "string" && sameTypeName(chosen, scope.componentType)
 		);
 	};
-	let rewritten: Attributes | undefined;
-	for (const [attribute, value] of Object.entries(attributes)) {
-		if (
-			value === from &&
-			fields.some(
-				(field) => namesTheType(attribute, field) && namesTheRenamed(field),
-			)
-		) {
-			rewritten ??= { ...attributes };
-			rewritten[attribute] = to;
-		}
-	}
-	return rewritten ?? attributes;
+	return Object.entries(attributes).flatMap(([attribute, value]) =>
+		value === name &&
+		fields.some(
+			(field) => namesTheType(attribute, field) && namesTheRenamed(field),
+		)
+			? [attribute]
+			: [],
+	);
+}
+
+function rewrite(
+	attributes: Attributes,
+	type: string,
+	from: string,
+	to: string,
+	scope: RenameScope,
+	held: Attributes,
+): Attributes {
+	const naming = attributesNaming(attributes, type, from, scope, held);
+	if (naming.length === 0) return attributes;
+	const rewritten = { ...attributes };
+	for (const attribute of naming) rewritten[attribute] = to;
+	return rewritten;
+}
+
+// Each field of another entry that names the component `key` by the name the draft
+// gives it: what a rename of it would rewrite.
+export function referencesTo(
+	draft: Draft,
+	key: EntryKey,
+	scope: RenameScope,
+): { key: EntryKey; attribute: string }[] {
+	const name = nameIn(draft, key);
+	return draft.entries.flatMap((entry) => {
+		if (entry.op === "delete" || sameKey(entry, key)) return [];
+		const naming =
+			entry.op === "create"
+				? attributesNaming(entry.body, entry.type, name, scope, entry.body)
+				: attributesNaming(entry.patch, entry.type, name, scope, {
+						...scope.savedOf(entry.type, entry.name),
+						...entry.patch,
+					});
+		return naming.map((attribute) => ({
+			key: { type: entry.type, name: entry.name },
+			attribute,
+		}));
+	});
 }
 
 // A change only of case or spaces is not a retype.

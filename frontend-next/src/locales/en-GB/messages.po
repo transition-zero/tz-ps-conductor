@@ -282,12 +282,24 @@ msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{entryName}.{field} now names {on}'s {retargeted}."
+msgstr "{entryName}.{field} now names {on}'s {retargeted}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field} now names {on}'s {retargeted}"
+msgstr "{field} now names {on}'s {retargeted}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field}: {before} → {mine} · {on} has {theirs}"
 msgstr "{field}: {before} → {mine} · {on} has {theirs}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field}: {mine} (kept) · {on} has {theirs}"
+msgstr "{field}: {mine} (kept) · {on} has {theirs}"
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts

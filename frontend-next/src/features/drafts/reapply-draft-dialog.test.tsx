@@ -1876,3 +1876,427 @@ test("a value that only shares a taken name, and that the new version already ho
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
+
+const STORAGE_DOWN = () =>
+	HttpResponse.json(
+		{
+			type: "/problems/storage",
+			title: "Down",
+			status: 503,
+			detail: "The results cannot be read.",
+		},
+		{ status: 503 },
+	);
+
+test("a dropped rename from a component the new version removed, onto a name it holds, says each reference to that name now names the new version's component", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("bus now names v4's south")).toBeVisible();
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Z1 gas.bus now names v4's south."),
+	).toBeVisible();
+	await saveFromMenu("Save v5");
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "Z1 gas",
+			body: { bus: "south" },
+		},
+	]);
+});
+
+test("a dropped create whose name the new version holds says each reference to that name now names the new version's component", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("bus now names v4's south")).toBeVisible();
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop south" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Z1 gas.bus now names v4's south."),
+	).toBeVisible();
+});
+
+test("a held typed reference the new version already holds is kept when the draft renames the component it names, so Save's cascade does not move it", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: AT_V8,
+			buses: [bus("Z3")],
+			shapes: [
+				{ component_type: "Shape", name: "S0", component: "Bus", idx: "Z3" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeDraft([
+		RENAME("buses", "Z3", "Z9"),
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { component: "Bus", idx: "Z3" },
+			before: { component: "Line", idx: "Z3" },
+		},
+	]);
+	await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toEqual([
+		{ op: "update", type: "buses", name: "Z3", body: { name: "Z9" } },
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			body: { component: "Bus", idx: "Z3" },
+		},
+	]);
+});
+
+test("a reference held back for a taken rename's choice still shows the new version's value, and Keep the old name shows it against the old name", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "south" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("bus: west → south · v4 has south")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	expect(
+		await changes.findByText("bus: west → north · v4 has south"),
+	).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Z1 gas.bus was south in v4; yours wins."),
+	).toBeVisible();
+});
+
+test("an Apply whose rows read finds the version retired re-reads the network and plans afresh", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let retired = false;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request }) =>
+				retired && new URL(request.url).searchParams.get("version") === "v8"
+					? HttpResponse.json(
+							{
+								type: "/problems/not-found",
+								title: "Not found",
+								status: 404,
+								detail: "No such version.",
+							},
+							{ status: 404 },
+						)
+					: undefined,
+		),
+	);
+	const { queryClient } = await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	// The plan's reads have gone stale, so Apply reads the rows again.
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				JSON.stringify(queryKey).includes('"version":"v8"'),
+		}),
+	);
+	retired = true;
+	current = "v9";
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A newer version was saved, so check your changes again.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("an Apply whose read of the new version's series index fails writes nothing and offers Try again", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let down = false;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series\\:index",
+			({ request }) =>
+				down && new URL(request.url).searchParams.get("version") === "v8"
+					? STORAGE_DOWN()
+					: undefined,
+		),
+	);
+	await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	down = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByRole("button", { name: "Try again" })).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a plan with a taken rename whose read of the new version's results fails plans on the inputs", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: AT_V8,
+			buses: [bus("north"), bus("south")],
+			shapes: [
+				{ component_type: "Shape", name: "S0", component: "Bus", idx: "west" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { idx: "south" },
+			before: { idx: "west" },
+		},
+	]);
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request }) => {
+				const asked = new URL(request.url).searchParams;
+				return asked.get("version") !== null && asked.get("outputs") === "true"
+					? STORAGE_DOWN()
+					: undefined;
+			},
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("an Apply that read the new version without its results leaves the grid's results to its own read, rather than showing none", async () => {
+	// Arrange
+	storeDraft([update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })]);
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_opt", {
+					group: "capacity",
+					rank: 1,
+					pairedInput: "p_nom",
+				}),
+			],
+		},
+		rows: { generators: AT_V8 },
+		outputs: {
+			generators: {
+				status: "succeeded",
+				values: { "Z1 gas": { p_nom_opt: 850 } },
+				series: {},
+			},
+		},
+	});
+	let reads = 0;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/generators",
+			async ({ request }) => {
+				const asked = new URL(request.url).searchParams;
+				if (asked.get("version") === null) {
+					reads += 1;
+					// The grid's own read again never answers: only Apply can move it.
+					if (reads > 1) await delay("infinite");
+					return undefined;
+				}
+				return asked.get("outputs") === "true" ? STORAGE_DOWN() : undefined;
+			},
+		),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	expect(
+		await screen.findByTestId(
+			gridTestId.cell("Z1 gas", "p_nom_opt"),
+			{},
+			{ timeout: 5000 },
+		),
+	).toHaveTextContent("850");
+	current = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom_opt")),
+	).toHaveTextContent("850");
+});
+
+test("a value that only shares a taken name in a field that names no component of the renamed type is already so before the choice", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [
+				{ ...AT_V8[0], carrier: "south" },
+				AT_V8[1],
+			] as ComponentBody[],
+			buses: [bus("north"), bus("south")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { carrier: "south" }, { carrier: "gas" }),
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("already so in v4")).toBeVisible();
+});
+
+test("a held typed reference at its saved text that the new version changed reads as kept", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: AT_V8,
+			shapes: [
+				{ component_type: "Shape", name: "S0", component: "Line", idx: "L2" },
+			] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { component: "Bus", idx: "L1" },
+			before: { component: "Line", idx: "L1" },
+		},
+	]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("idx: L1 (kept) · v4 has L2")).toBeVisible();
+});
