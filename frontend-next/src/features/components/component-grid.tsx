@@ -6,12 +6,14 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	createContext,
 	type ReactNode,
 	type Ref,
 	use,
 	useLayoutEffect,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
 import {
 	DataGrid,
@@ -36,6 +38,7 @@ import {
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
+	deletedMessage,
 	isSet,
 	isStatisticName,
 	isTrueFalse,
@@ -82,6 +85,8 @@ export interface ComponentGridProps {
 	// The range menu's and the row menu's Delete, and a deleted row's Restore.
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
+	// The name a live row's required reference holds when the draft deletes it.
+	deletedReference?: DeletedReference;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -108,11 +113,13 @@ function Refused({
 	refusals,
 	row,
 	field,
+	numeric = false,
 	children,
 }: {
 	refusals: readonly BatchRefusal[];
 	row: string;
 	field: string;
+	numeric?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -121,7 +128,10 @@ function Refused({
 	return (
 		<span
 			title={refusal.message}
-			className="flex w-full min-w-0 items-center gap-1 text-destructive"
+			className={cn(
+				"flex w-full min-w-0 items-center gap-1 text-destructive",
+				numeric && "justify-end",
+			)}
 		>
 			<span
 				aria-hidden
@@ -133,11 +143,53 @@ function Refused({
 	);
 }
 
-// A row the draft adds that leaves a required field empty, which Save waits on.
-function Missing({ message }: { message: string }) {
+type DeletedReference = (
+	field: FieldDescription,
+	row: DraftRow,
+) => string | undefined;
+
+// Read by each cell rather than by the columns, which the grid would otherwise build
+// again on every draft change.
+const DeletedReferenceContext = createContext<DeletedReference | undefined>(
+	undefined,
+);
+
+// A live row whose required reference names a component the draft deletes, which Save
+// waits on.
+function Gone({
+	field,
+	row,
+	children,
+}: {
+	field: FieldDescription;
+	row: DraftRow;
+	children: ReactNode;
+}) {
+	const lookup = use(DeletedReferenceContext);
+	const named = row.status === "deleted" ? undefined : lookup?.(field, row);
+	if (named === undefined) return children;
+	const message = deletedMessage(named);
 	return (
 		<span
 			title={message}
+			className="flex w-full min-w-0 items-center text-destructive"
+		>
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+			/>
+			{children}
+			<span className="sr-only">{message}</span>
+		</span>
+	);
+}
+
+// A row the draft adds that leaves a required field empty, which Save waits on. It
+// takes no title under a refusal, whose own title is the server's words.
+function Missing({ message, titled }: { message: string; titled: boolean }) {
+	return (
+		<span
+			title={titled ? message : undefined}
 			className="flex w-full min-w-0 items-center text-destructive"
 		>
 			<span
@@ -317,6 +369,12 @@ function NameCell({
 }) {
 	const { t } = useLingui();
 	const savedName = data.saved?.name ?? data.key;
+	if (data.status === "deleted")
+		return (
+			<span title={data.body.name} className="block truncate line-through">
+				{data.body.name}
+			</span>
+		);
 	return data.changed.includes("name") ? (
 		<DraftedCell
 			row={data}
@@ -338,10 +396,7 @@ function NameCell({
 						? data.body.name
 						: undefined
 				}
-				className={cn(
-					"block truncate",
-					data.status === "deleted" && "line-through",
-				)}
+				className="block truncate"
 			>
 				{data.status === "created" && (
 					<DraftMark label={t`Added in your draft`} />
@@ -388,6 +443,7 @@ export function ComponentGrid({
 	onDuplicateRow,
 	onDeleteRows,
 	onRestoreRow,
+	deletedReference,
 	focusCell,
 	onFocusCellUsed,
 	ref,
@@ -454,21 +510,42 @@ export function ComponentGrid({
 		[editing, onShownTickedChange],
 	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
-	// scope from context, and Space, Delete and Backspace from `scope`. They are still
+	// scope from context, and Space from `scope`. They are still
 	// rebuilt whenever `fields` is a new array, as it is after every edit.
-	const editable = editing !== undefined;
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
 		scope.current = editing;
 	}, [editing]);
+	// An editor open when the grid stops editing keeps the last scope, which writes
+	// nothing, until the page closes it.
+	const [lastScope, setLastScope] = useState(editing);
+	if (editing !== undefined && editing !== lastScope) setLastScope(editing);
+	const inertScope = useMemo(
+		() =>
+			lastScope && {
+				...lastScope,
+				edit: () => {},
+				revert: () => {},
+				revertible: () => false,
+				rename: undefined,
+				retry: () => {},
+			},
+		[lastScope],
+	);
+	const editorScope = editing ?? inertScope;
+	// Stays true once the grid has edited, so an editor open when it stops keeps its
+	// definition; a cell is editable only while `scope` holds a scope.
+	const editable = editorScope !== undefined;
 	const actions = useRef<RowMenuActions | undefined>(undefined);
 	useLayoutEffect(() => {
 		actions.current =
-			onEditRow && onDuplicateRow && onDeleteRows && onRestoreRow
+			onEditRow && onDuplicateRow && onRestoreRow
 				? {
 						onEdit: onEditRow,
 						onDuplicate: onDuplicateRow,
-						onDelete: (row) => onDeleteRows([row]),
+						...(onDeleteRows && {
+							onDelete: (row: DraftRow) => onDeleteRows([row]),
+						}),
 						onRestore: onRestoreRow,
 					}
 				: undefined;
@@ -518,11 +595,17 @@ export function ComponentGrid({
 					if (data.status === "created" && requiredEmpty(field, data.body))
 						return (
 							<Refused refusals={refusals} row={data.key} field={field.name}>
-								<Missing message={requiredMessage(field)} />
+								<Missing
+									message={requiredMessage(field)}
+									titled={
+										refusalAt(refusals, data.key, field.name) === undefined
+									}
+								/>
 							</Refused>
 						);
 					const cell = shown(field, data);
-					const changed = data.changed.includes(field.name);
+					const changed =
+						data.status !== "deleted" && data.changed.includes(field.name);
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
@@ -538,8 +621,15 @@ export function ComponentGrid({
 							</span>
 						);
 					const value = (
-						<Refused refusals={refusals} row={data.key} field={field.name}>
-							{plain}
+						<Refused
+							refusals={refusals}
+							row={data.key}
+							field={field.name}
+							numeric={isNumeric(field)}
+						>
+							<Gone field={field} row={data}>
+								{plain}
+							</Gone>
 						</Refused>
 					);
 					return changed ? (
@@ -567,16 +657,9 @@ export function ComponentGrid({
 				minWidth: headerWidth(field),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
-					editable: canEdit,
+					editable: (row: DraftRow) =>
+						scope.current !== undefined && canEdit(row),
 					editor: isBool ? BoolEditor : FieldEditor,
-					// Always handled: the grid's own clear writes through no `field` and warns.
-					onClear: (row: DraftRow) => {
-						const edit = scope.current?.edit;
-						if (edit !== undefined && canEdit(row) && field.required !== true) {
-							edit(row, field.name, null);
-						}
-						return true;
-					},
 				}),
 				...(editable &&
 					isBool && {
@@ -651,9 +734,6 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							// Always handled: a name has no default to clear to, and only the
-							// hover Revert and Undo put back a rename.
-							onClear: () => true,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],
@@ -663,37 +743,39 @@ export function ComponentGrid({
 	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
 
 	return (
-		<EditScopeContext value={editing}>
-			<SetCellsContext value={writes?.set}>
-				<DataGrid<DraftRow>
-					ref={ref}
-					aria-label={label}
-					look="sheet"
-					fitContent
-					framed={false}
-					columns={columns}
-					rows={shownRows}
-					rowId={rowId}
-					rowClasses={ROW_CLASSES}
-					uncounted={isDeleted}
-					quickFilter={quickFilter}
-					rowFilter={rowFilter}
-					onShownChange={onShownChange}
-					noRows={noRows}
-					focusCell={focusCell}
-					onSelectionChange={onSelectionChange}
-					onShownSelectionChange={onShownSelectionChange}
-					selected={onSelectionChange && tickedKeys}
-					cellRange
-					onCellRangeClear={writes?.clear}
-					onCellRangeFillDown={writes?.fillDown}
-					onCellRangeSpace={writes?.space}
-					onPaste={writes?.paste}
-					menuItems={writes?.menuItems}
-					onFocusCellUsed={onFocusCellUsed}
-				/>
-			</SetCellsContext>
-			{writes?.dialog}
-		</EditScopeContext>
+		<DeletedReferenceContext value={deletedReference}>
+			<EditScopeContext value={editorScope}>
+				<SetCellsContext value={writes?.set}>
+					<DataGrid<DraftRow>
+						ref={ref}
+						aria-label={label}
+						look="sheet"
+						fitContent
+						framed={false}
+						columns={columns}
+						rows={shownRows}
+						rowId={rowId}
+						rowClasses={ROW_CLASSES}
+						uncounted={isDeleted}
+						quickFilter={quickFilter}
+						rowFilter={rowFilter}
+						onShownChange={onShownChange}
+						noRows={noRows}
+						focusCell={focusCell}
+						onSelectionChange={onSelectionChange}
+						onShownSelectionChange={onShownSelectionChange}
+						selected={onSelectionChange && tickedKeys}
+						cellRange
+						onCellRangeClear={writes?.clear}
+						onCellRangeFillDown={writes?.fillDown}
+						onCellRangeSpace={writes?.space}
+						onPaste={writes?.paste}
+						menuItems={writes?.menuItems}
+						onFocusCellUsed={onFocusCellUsed}
+					/>
+				</SetCellsContext>
+				{writes?.dialog}
+			</EditScopeContext>
+		</DeletedReferenceContext>
 	);
 }

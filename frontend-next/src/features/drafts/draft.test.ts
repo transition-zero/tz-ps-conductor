@@ -2,11 +2,15 @@ import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
 import {
 	createComponent,
+	createComponents,
 	type Draft,
 	type DraftEntry,
 	editField,
 	emptyDraft,
+	holdTypedFields,
+	holdTypedFieldsOf,
 	overlayRows,
+	toBatch,
 } from "@/features/drafts/draft";
 
 const G1 = { type: "generators", name: "g1" };
@@ -164,4 +168,135 @@ test("a create never replaces an entry already under its name", () => {
 
 	// Assert
 	expect(created).toBe(edited);
+});
+
+test("20,000 creates land in one pass, after the entries held, skipping a name already taken", () => {
+	// Arrange
+	const held = createComponent(emptyDraft("v7"), "generators", { name: "g7" });
+	const bodies = Array.from({ length: 20_000 }, (_, index) => ({
+		name: `g${index}`,
+		p_nom: index,
+	}));
+	const started = performance.now();
+
+	// Act
+	const draft = createComponents(held, "generators", bodies);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(2000);
+	expect(draft.entries).toHaveLength(20_000);
+	expect(draft.entries[0]).toBe(held.entries[0]);
+	expect(draft.entries[1]).toMatchObject({
+		op: "create",
+		type: "generators",
+		name: "g0",
+		body: { p_nom: 0 },
+	});
+	expect(draft.entries.filter((each) => each.name === "g7")).toHaveLength(1);
+});
+
+test("typed references of 10,000 retyped rows are held in one pass, as one row at a time holds them", () => {
+	// Arrange
+	const fields = [
+		{ type: "shapes", field: "idx", pattern: null, typeFromField: "component" },
+	];
+	const shapes = (count: number) => {
+		const saved = new Map(
+			Array.from({ length: count }, (_, index) => [
+				`s${index}`,
+				{
+					component_type: "Shape",
+					name: `s${index}`,
+					component: "Bus",
+					idx: "Z1",
+				},
+			]),
+		);
+		const draft: Draft = {
+			baseVersion: "v7",
+			entries: [...saved.keys()].map((name) => ({
+				op: "update",
+				type: "shapes",
+				name,
+				patch: { component: "Line" },
+				before: { component: "Bus" },
+			})),
+		};
+		return { saved, draft };
+	};
+	const few = shapes(100);
+	const many = shapes(10_000);
+	const oneAtATime = [...few.saved].reduce(
+		(each, [name, body]) =>
+			holdTypedFields(
+				each,
+				few.draft,
+				{ type: "shapes", name },
+				body,
+				fields,
+				new Map(),
+			),
+		few.draft,
+	);
+	const rowsOf = (saved: typeof many.saved) =>
+		[...saved].map(([name, body]) => ({ name, saved: body }));
+	const started = performance.now();
+
+	// Act
+	const held = holdTypedFieldsOf(
+		many.draft,
+		many.draft,
+		"shapes",
+		rowsOf(many.saved),
+		fields,
+		new Map(),
+	);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(2000);
+	expect(
+		holdTypedFieldsOf(
+			few.draft,
+			few.draft,
+			"shapes",
+			rowsOf(few.saved),
+			fields,
+			new Map(),
+		),
+	).toEqual(oneAtATime);
+	expect(held.entries[0]).toMatchObject({
+		patch: { component: "Line", idx: "Z1" },
+		before: { component: "Bus", idx: "Z1" },
+	});
+});
+
+test("the batch sends no create a cascade takes", () => {
+	// Arrange
+	const draft = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create" as const,
+				type: "links",
+				name: "K9",
+				body: { bus0: "B1" },
+			},
+			{
+				op: "delete" as const,
+				type: "buses",
+				name: "B1",
+				cascade: true,
+				referrers: [{ type: "links", name: "K9" }],
+			},
+		],
+	};
+
+	// Act
+	const { batch, sources } = toBatch(draft, "Title", "");
+
+	// Assert
+	expect(batch.operations).toEqual([
+		{ op: "delete", type: "buses", name: "B1", cascade: true },
+	]);
+	expect(sources).toEqual([{ type: "buses", name: "B1" }]);
 });

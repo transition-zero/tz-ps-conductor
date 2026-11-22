@@ -463,7 +463,8 @@ function DraftBlock({
 }: {
 	project: string;
 	name: string;
-	number: string;
+	// Undefined only while a stale draft's newer version is read.
+	number: string | undefined;
 	count: number;
 	// While the draft is stale, what its changes rest on.
 	staleLine?: string;
@@ -497,7 +498,7 @@ function DraftBlock({
 						>
 							{staleLine === undefined
 								? t`· on v${number}`
-								: t`· now v${number}`}
+								: number !== undefined && t`· now v${number}`}
 						</span>
 					</span>
 					<CheckIcon className="size-4 shrink-0" />
@@ -513,7 +514,9 @@ function DraftBlock({
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 							className="h-8 w-auto border bg-card px-2.5"
 						>
-							{t`Re-apply on v${number}`}
+							{number === undefined
+								? t`Re-apply on the new version`
+								: t`Re-apply on v${number}`}
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuItem
@@ -559,9 +562,11 @@ export function VersionBadge({
 	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
-	if (number === undefined) return null;
+	// A stale draft's chip is drawn without the number, so Re-apply and Discard stay
+	// within reach while the version cannot be read.
+	if (number === undefined && !stale) return null;
 	const title = locked ? readOnly.title || undefined : undefined;
-	const shown = i18n.number(number);
+	const shown = number === undefined ? undefined : i18n.number(number);
 	const count = changeCount(draft);
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
@@ -572,16 +577,15 @@ export function VersionBadge({
 			: changes;
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
-	const draftedOn = stale ? (staleOn ?? shown) : shown;
-	const staleCount = changeCount(draft);
+	const draftedOn = stale ? staleOn : shown;
 	const staleLine = !words.oneBase
 		? words.behind
 		: staleOn === undefined
-			? t`${plural(staleCount, {
+			? t`${plural(count, {
 					one: "# change drafted on an earlier version",
 					other: "# changes drafted on an earlier version",
 				})}`
-			: t`${plural(staleCount, {
+			: t`${plural(count, {
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
@@ -593,13 +597,20 @@ export function VersionBadge({
 				locked
 					? t`Version ${shown}, read-only, open versions`
 					: stale
-						? t`Version ${staleOn ?? shown}, stale draft, open versions`
+						? staleOn === undefined
+							? t`Stale draft, open versions`
+							: t`Version ${staleOn}, stale draft, open versions`
 						: count > 0
 							? t`Version ${shown}, draft with ${changes}, open versions`
 							: t`Version ${shown}, open versions`
 			}
 			title={
-				title ?? (count >= 1000 ? t`${changes} on v${draftedOn}` : undefined)
+				title ??
+				(count < 1000
+					? undefined
+					: draftedOn === undefined
+						? t`${changes} on an earlier version`
+						: t`${changes} on v${draftedOn}`)
 			}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
@@ -616,7 +627,9 @@ export function VersionBadge({
 						{title !== undefined
 							? t`V${shown} · ${title}`
 							: stale
-								? t`V${staleOn ?? shown} · Stale`
+								? staleOn === undefined
+									? t`Stale`
+									: t`V${staleOn} · Stale`
 								: count > 0
 									? t`V${shown} · Draft · ${short}`
 									: t`V${shown}`}
@@ -645,7 +658,7 @@ export function VersionBadge({
 						project={project}
 						name={name}
 						number={shown}
-						count={stale ? staleCount : count}
+						count={count}
 						staleLine={stale ? staleLine : undefined}
 					/>
 				)

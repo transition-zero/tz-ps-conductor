@@ -56,6 +56,7 @@ import {
 } from "@/components/data-grid/theme";
 import {
 	type CellRange,
+	inCell,
 	takesRange,
 	typingIn,
 	useCellRange,
@@ -65,6 +66,8 @@ import { toast } from "@/ui/toast";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
+	// Closes an open cell editor, which keeps what it held out of the row.
+	cancelEdit: () => void;
 	focus: () => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
@@ -75,6 +78,9 @@ export interface DataGridHandle {
 	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
+	// Whether the row is shown, past every filter.
+	isShown: (rowId: string) => boolean;
+	hasShownRows: () => boolean;
 }
 
 const ROW_SELECTION = {
@@ -153,7 +159,17 @@ interface DataGridProps<TRow> {
 	onCellRangeSpace?: (range: CellRange) => boolean;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
-	onPaste?: (cells: PastedCell[], dropped: number) => void;
+	// Returns the cells it took, which the grid then selects, and whether any value
+	// changed, which is when a model update follows.
+	onPaste?: (
+		cells: PastedCell[],
+		dropped: number,
+	) =>
+		| {
+				cells: readonly { rowId: string; colId: string }[];
+				wrote: boolean;
+		  }
+		| undefined;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
@@ -165,18 +181,21 @@ const DEFAULT_WIDTH = 200;
 
 type FocusTarget = { rowId: string; colId: string };
 
-function focusOn<TRow>(api: GridApi<TRow>, target: FocusTarget): boolean {
+function focusOn<TRow>(
+	api: GridApi<TRow>,
+	target: FocusTarget,
+): "focused" | "waiting" | "absent" {
 	const node = api.getRowNode(target.rowId);
-	if (node === undefined) return false;
+	if (node === undefined) return "absent";
 	if (node.rowIndex == null) {
 		if (api.isColumnFilterPresent()) api.setFilterModel(null);
-		return false;
+		return "waiting";
 	}
-	if (api.getColumn(target.colId)?.isVisible() !== true) return false;
+	if (api.getColumn(target.colId)?.isVisible() !== true) return "waiting";
 	api.ensureNodeVisible(node);
 	api.ensureColumnVisible(target.colId);
 	api.setFocusedCell(node.rowIndex, target.colId);
-	return true;
+	return "focused";
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -252,6 +271,7 @@ export function DataGrid<TRow>({
 		onPaste &&
 		((text: string, target: PasteTarget) => {
 			const { cells, dropped } = pastedCells(text, target);
+			if (cells.length === 0) return;
 			if (!range.shows(target, cells)) {
 				toast.add({
 					title: t`The cells shown changed before the clipboard was read. Paste again.`,
@@ -259,14 +279,15 @@ export function DataGrid<TRow>({
 				});
 				return;
 			}
-			onPaste(cells, dropped);
-			range.select(cells);
+			const written = onPaste(cells, dropped);
+			if (written !== undefined) range.select(written.cells, written.wrote);
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),
 		[range.selected],
 	);
 	const ticking = onSelectionChange !== undefined;
+	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
 		() =>
 			range.cellClassRules === undefined && !ticking
@@ -275,18 +296,17 @@ export function DataGrid<TRow>({
 						...DEFAULT_COLUMN,
 						cellClassRules: {
 							...range.cellClassRules,
-							...(ticking && {
-								[TICKED_CELL_CLASS]: ({ node, column }: CellClassParams) =>
-									node.isSelected() === true &&
-									column.getPinned() === "left" &&
-									takesRange(column),
+							...(tickOnlyInCell && {
+								[TICKED_CELL_CLASS]: ({ node, column, api }: CellClassParams) =>
+									node.isSelected() === true && column === leadingColumn(api),
 							}),
 						},
 					},
-		[range.cellClassRules, ticking],
+		[range.cellClassRules, ticking, tickOnlyInCell],
 	);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
+		cancelEdit: () => grid.current?.api?.stopEditing(true),
 		focus: () => {
 			const api = grid.current?.api;
 			const columns = api?.getAllDisplayedColumns().filter(takesRange) ?? [];
@@ -311,6 +331,9 @@ export function DataGrid<TRow>({
 				});
 			}
 		},
+		isShown: (rowId) =>
+			grid.current?.api?.getRowNode(rowId)?.displayed === true,
+		hasShownRows: () => (grid.current?.api?.getDisplayedRowCount() ?? 0) > 0,
 		resetColumnWidths: () => {
 			if (fitContent) {
 				grid.current?.api?.autoSizeAllColumns();
@@ -334,9 +357,14 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
+	// A row the grid does not hold, once it has its rows, is not waited for: a later row
+	// of that name would otherwise take the focus.
+	const rowsRead = useRef(false);
 	const tryFocus = useCallback((api: GridApi<TRow> | undefined) => {
 		const target = pendingFocus.current;
-		if (api === undefined || target === undefined || !focusOn(api, target))
+		if (api === undefined || target === undefined) return;
+		const outcome = focusOn(api, target);
+		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
 		focusUsed.current?.();
@@ -375,7 +403,7 @@ export function DataGrid<TRow>({
 	const columnDefs = useMemo(
 		() =>
 			toColDefs(identified, edition, (own) => {
-				const def = ticking ? withoutRowTick(own) : own;
+				const def = tickOnlyInCell ? withoutRowTick(own) : own;
 				return controlled
 					? {
 							...def,
@@ -391,7 +419,7 @@ export function DataGrid<TRow>({
 		[
 			identified,
 			edition,
-			ticking,
+			tickOnlyInCell,
 			controlled,
 			sortOnClient,
 			sortColId,
@@ -466,7 +494,14 @@ export function DataGrid<TRow>({
 				paste &&
 				((event) => {
 					const target = range.pasteTarget();
-					if (target === undefined || typingIn(event.target)) return;
+					if (
+						target === undefined ||
+						!inCell(event.target) ||
+						typingIn(event.target) ||
+						range.editing()
+					) {
+						return;
+					}
 					event.preventDefault();
 					paste(event.clipboardData.getData("text/plain"), target);
 				})
@@ -496,6 +531,7 @@ export function DataGrid<TRow>({
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) api.autoSizeAllColumns();
 					if (selected !== undefined) selectOnly(api, selected);
+					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				quickFilterText={quickFilter}
@@ -505,6 +541,7 @@ export function DataGrid<TRow>({
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);
+					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				onFilterChanged={range.clear}
@@ -546,12 +583,9 @@ export function DataGrid<TRow>({
 						onSelectionChange(api.getSelectedRows());
 						reportShownTicks?.(api);
 						api.refreshCells({
-							columns: api
-								.getAllDisplayedColumns()
-								.filter(
-									(column) =>
-										column.getPinned() === "left" && takesRange(column),
-								),
+							columns: [leadingColumn(api)].filter(
+								(column) => column !== undefined,
+							),
 							force: true,
 						});
 					})
@@ -638,18 +672,29 @@ export function DataGrid<TRow>({
 	);
 }
 
+// The leftmost value column, whether or not it is pinned; the ticked row's tint.
+const leadingColumn = (api: GridApi) =>
+	api.getAllDisplayedColumns().find(takesRange);
+
 // AG Grid ticks the focused row on any Space a cell leaves unhandled; only the tick
 // column's cell does here.
 function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
 	const own = def.suppressKeyboardEvent;
 	return {
 		...def,
-		suppressKeyboardEvent: (params) =>
-			own?.(params) === true ||
-			(!params.editing &&
-				params.event.type === "keydown" &&
-				params.event.key === " " &&
-				onCellItself(params.event.target)),
+		suppressKeyboardEvent: (params) => {
+			if (own?.(params) === true) return true;
+			if (
+				params.editing ||
+				params.event.type !== "keydown" ||
+				params.event.key !== " " ||
+				!onCellItself(params.event.target)
+			) {
+				return false;
+			}
+			params.event.preventDefault();
+			return true;
+		},
 	};
 }
 

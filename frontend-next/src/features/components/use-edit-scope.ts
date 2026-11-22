@@ -1,6 +1,7 @@
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { WriteOutcome } from "@/features/drafts/store";
 
 // Takes back one write while it is still the last. `onStale` calls its listener once
 // it no longer is, and answers the unsubscribe.
@@ -28,11 +29,16 @@ export interface EditScope {
 	revert: (row: DraftRow, field: string) => void;
 	// False where a Revert would change nothing, though the cell is changed.
 	revertible: (row: DraftRow, field: string) => boolean;
-	// Every write, then every create, as one draft change, which one Undo takes back.
-	// Answers none when the draft did not change.
+	// Every write as one draft change, which one Undo takes back. Answers none when
+	// the draft did not change.
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
-		creates?: readonly (Attributes & { name: string })[],
+	) => WriteUndo | undefined;
+	// As `editCells`, then every create, in the same change. Its Undo outlives a draft
+	// the change empties, until anything else writes.
+	importRows: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+		creates: readonly (Attributes & { name: string })[],
 	) => WriteUndo | undefined;
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
@@ -45,10 +51,18 @@ export interface EditScope {
 	// Appends an empty component named `<base> N`, N free, as one draft change, and
 	// answers its name at once; none when the draft took no create.
 	addRow: (base: string) => string | undefined;
-	// Every body as a create, in one draft change; answers whether it was stored.
+	// Every body as a create, in one draft change. Settles a refused write too.
 	addComponents: (
 		bodies: readonly (Attributes & { name: string })[],
-	) => Promise<boolean>;
+	) => Promise<WriteOutcome>;
+	// The fields and, with `to`, the name as one draft change, which one Undo takes
+	// back. "told" when a refused rename already said why in a toast; "dropped" when
+	// the draft took the change back before it landed.
+	applyEdit: (
+		row: DraftRow,
+		writes: readonly { field: string; value: unknown }[],
+		to?: string,
+	) => Promise<"applied" | "told" | "dropped">;
 	// Writes again every edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }

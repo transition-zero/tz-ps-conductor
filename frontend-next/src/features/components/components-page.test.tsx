@@ -1,12 +1,21 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import { componentRowsQueryOptions } from "@/features/components/utils";
 import {
 	arrange,
 	BRANCHES,
 	CALLIOPE,
+	field,
 	GENERIC,
 	NETWORK,
 	PYPSA,
@@ -14,6 +23,7 @@ import {
 } from "@/test/components";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -678,4 +688,228 @@ test("an earlier version's page lists that version's counts", async () => {
 		"href",
 		`${NETWORK}/versions/v3/components/loads`,
 	);
+});
+
+const G2 = {
+	version_id: "v8",
+	items: [{ component_type: "Generator", name: "G2", carrier: "gas" }],
+	total: 1,
+	limit: null,
+	offset: 0,
+};
+
+const moveNetworkTo = (queryClient: QueryClient, version: string) =>
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: version },
+		);
+	});
+
+async function openGeneratorsAtV7() {
+	arrange({
+		fields: {
+			generators: [field("carrier", { value_type: "string", rank: 1 })],
+		},
+	});
+	server.use(
+		getListComponentsMockHandler({
+			...G1,
+			items: [{ component_type: "Generator", name: "G1", carrier: "gas" }],
+		}),
+	);
+	const rendered = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	return rendered;
+}
+
+test("the network moving past the rows reads the rows again, and editing resumes on them", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(getListComponentsMockHandler(G2));
+
+	// Act
+	await moveNetworkTo(queryClient, "v8");
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("G2", "name"));
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("G2", "carrier")),
+	);
+	expect(
+		await screen.findByRole("textbox", { name: "Carrier of G2" }),
+	).toBeVisible();
+});
+
+test("the rows read again after the network moved past them failing says so, and Try again reads them", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getListComponentsMockHandler(() => {
+			throw HttpResponse.json(
+				{ title: "Unavailable", status: 503, detail: "Gone." },
+				{ status: 503 },
+			);
+		}),
+	);
+
+	// Act
+	await moveNetworkTo(queryClient, "v8");
+
+	// Assert
+	const table = screen.getByRole("region", { name: "Generators" });
+	expect(
+		await within(table).findByText("Gone.", {}, { timeout: 10000 }),
+	).toBeVisible();
+	server.use(getListComponentsMockHandler(G2));
+	await userEvent.click(
+		within(table).getByRole("button", { name: "Try again" }),
+	);
+	expect(await within(table).findByText("G2")).toBeVisible();
+}, 20000);
+
+test("the network moving past the rows closes an open editor without an error", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("G1", "carrier")),
+	);
+	await screen.findByRole("textbox", { name: "Carrier of G1" });
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			return G2;
+		}),
+	);
+
+	// Act
+	await moveNetworkTo(queryClient, "v8");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "Carrier of G1" })).toBeNull(),
+	);
+	expect(screen.getByTestId(gridTestId.cell("G1", "name"))).toBeVisible();
+});
+
+test("rows behind the network, read again, say Updating", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			return G2;
+		}),
+	);
+
+	// Act
+	await moveNetworkTo(queryClient, "v8");
+
+	// Assert
+	expect(await screen.findByText("Updating…")).toBeVisible();
+});
+
+test("Delete on a cell of rows behind the network is left to the browser", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			return G2;
+		}),
+	);
+	await moveNetworkTo(queryClient, "v8");
+	await screen.findByText("Updating…");
+	const cell = screen.getByTestId(gridTestId.cell("G1", "carrier"));
+	await userEvent.click(cell);
+
+	// Act
+	const left = fireEvent.keyDown(cell, { key: "Delete", code: "Delete" });
+
+	// Assert
+	expect(left).toBe(true);
+});
+
+test("rows newer than a network read that keeps failing say so, and Try again reads the network", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw HttpResponse.json(
+				{ title: "Unavailable", status: 503, detail: "Network gone." },
+				{ status: 503 },
+			);
+		}),
+		getListComponentsMockHandler(G2),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+		}),
+	);
+
+	// Assert
+	const table = screen.getByRole("region", { name: "Generators" });
+	expect(
+		await within(table).findByText("Network gone.", {}, { timeout: 10000 }),
+	).toBeVisible();
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v8",
+			}),
+		),
+	);
+	await userEvent.click(
+		within(table).getByRole("button", { name: "Try again" }),
+	);
+	await userEvent.dblClick(
+		await within(table).findByTestId(gridTestId.cell("G2", "carrier")),
+	);
+	expect(
+		await screen.findByRole("textbox", { name: "Carrier of G2" }),
+	).toBeVisible();
+}, 20000);
+
+test("rows read at a version newer than the network read the network again, and editing resumes", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v8",
+			}),
+		),
+		getListComponentsMockHandler(G2),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+		}),
+	);
+
+	// Assert
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("G2", "carrier")),
+	);
+	expect(
+		await screen.findByRole("textbox", { name: "Carrier of G2" }),
+	).toBeVisible();
 });

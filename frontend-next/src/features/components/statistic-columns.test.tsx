@@ -363,6 +363,33 @@ test("a row the draft changes shows no statistic", async () => {
 	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
 });
 
+test("a row the draft deletes shows no statistic", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 wind",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent("0"),
+	);
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
+});
+
 test("an earlier version shows its own version's measures", async () => {
 	// Arrange
 	localStorage.setItem(
@@ -1172,11 +1199,12 @@ test("a failure told on one version is told again on the next, though neither na
 	);
 });
 
+// `failing` fails only the reads at a named version, which the statistics make.
 function movingNetwork(runId: string | null) {
 	const state = { at: "v7", failing: false };
 	server.use(
-		getGetNetworkMockHandler(() => {
-			if (state.failing)
+		getGetNetworkMockHandler(({ request }) => {
+			if (state.failing && new URL(request.url).searchParams.has("version"))
 				throw problem(
 					503,
 					"/problems/unavailable",
@@ -1500,7 +1528,7 @@ test("ticking a measure whose read has not answered yet does not read the custom
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
-test("an earlier failed network read neither ends a later wait nor is told", async () => {
+test("a failed network read being read again holds Export once more, and is not told again", async () => {
 	// Arrange
 	choose(["statistic:wind_share"]);
 	const network = movingNetwork("run-1");
@@ -1508,17 +1536,15 @@ test("an earlier failed network read neither ends a later wait nor is told", asy
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
 	);
+	network.at = "v8";
 	network.failing = true;
-	await act(() =>
-		queryClient.invalidateQueries({
-			predicate: ({ queryKey }) =>
-				String(queryKey[0]).endsWith("/networks/zonal"),
-		}),
+	await act(() => queryClient.invalidateQueries());
+	expect(await screen.findByText("The network can't be read.")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
 	);
 
 	// Act
-	network.failing = false;
-	network.at = "v8";
 	server.use(
 		getGetNetworkMockHandler(async () => {
 			await delay("infinite");
@@ -1526,16 +1552,16 @@ test("an earlier failed network read neither ends a later wait nor is told", asy
 		}),
 	);
 	act(() => {
-		void queryClient.invalidateQueries();
+		void queryClient.invalidateQueries({
+			predicate: ({ queryKey }) => queryKey.at(-1) === "statistics",
+		});
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
 	);
-	await settle();
-	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
-	expect(screen.queryByText("The network can't be read.")).toBeNull();
+	expect(screen.getAllByText("The network can't be read.")).toHaveLength(1);
 });
 
 function computingThen(run: { computing: string[] }) {

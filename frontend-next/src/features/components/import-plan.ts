@@ -14,13 +14,14 @@ import {
 	takesNonFinite,
 } from "@/features/components/utils";
 import { type DraftRow, sameValue } from "@/features/drafts/draft";
-import { singular } from "@/features/drafts/utils";
 import { parseCsv, readValue } from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";
 
 export interface ComponentFile {
 	headers: string[];
-	rows: { row: number; cells: ReadonlyMap<string, string> }[];
+	// header -> the column it heads
+	columns: ReadonlyMap<string, number>;
+	rows: { row: number; cells: readonly string[] }[];
 	delimiter: string;
 }
 
@@ -32,33 +33,39 @@ export type FileProblem =
 	| { kind: "repeated"; header: string }
 	| { kind: "no-name" }
 	| { kind: "claimed"; first: string; second: string; target: string }
-	| { kind: "too-many"; rows: number };
+	| { kind: "too-many"; rows: number }
+	| { kind: "too-wide"; columns: number };
 
 export const MAX_ROWS = 5000;
+
+export const MAX_COLUMNS = 1000;
 
 export function readComponentFile(
 	text: string,
 ): ComponentFile | { problem: FileProblem } {
-	const table = parseCsv(text.startsWith("﻿") ? text.slice(1) : text);
+	const table = parseCsv(text.startsWith("\uFEFF") ? text.slice(1) : text);
 	if ("problem" in table) {
 		return { problem: { kind: "csv", message: table.problem } };
 	}
-	const [first, ...body] = table.rows;
-	const rows = body.filter(({ cells }) =>
+	const filled = table.rows.filter(({ cells }) =>
 		cells.some((cell) => cell.trim() !== ""),
 	);
+	const [first, ...rows] = filled;
 	if (first === undefined || rows.length === 0) {
 		return { problem: { kind: "empty" } };
 	}
 	if (rows.length > MAX_ROWS) {
 		return { problem: { kind: "too-many", rows: rows.length } };
 	}
+	const width = rows.reduce(
+		(widest, row) => Math.max(widest, row.cells.length),
+		first.cells.length,
+	);
+	if (width > MAX_COLUMNS) {
+		return { problem: { kind: "too-wide", columns: width } };
+	}
 	const headers = first.cells.map((cell) => cell.trim());
 	const columns = new Map<string, number>();
-	const width = Math.max(
-		headers.length,
-		...rows.map((row) => row.cells.length),
-	);
 	for (let index = 0; index < width; index++) {
 		const header = headers[index] ?? "";
 		if (header === "") {
@@ -75,12 +82,8 @@ export function readComponentFile(
 	return {
 		delimiter: table.delimiter,
 		headers: [...columns.keys()],
-		rows: rows.map(({ row, cells }) => ({
-			row,
-			cells: new Map(
-				[...columns].map(([header, index]) => [header, cells[index] ?? ""]),
-			),
-		})),
+		columns,
+		rows,
 	};
 }
 
@@ -133,7 +136,8 @@ function mapColumns(
 		const text = unguardFormula(header);
 		const found = byText(text);
 		if (found !== undefined) return found;
-		const [, name, unit] = UNIT_HEADER.exec(text) ?? [];
+		const [, name, spaced] = UNIT_HEADER.exec(text) ?? [];
+		const unit = spaced?.trim();
 		const named = name === undefined ? undefined : byText(name);
 		if (named === undefined) return { ignored: "unknown" };
 		return "role" in named &&
@@ -176,6 +180,28 @@ function mapColumns(
 	return { columns, ignored };
 }
 
+// The fields the file's columns write, for reading only what their references need;
+// none for a file whose columns cannot be mapped.
+export function columnFields(
+	file: ComponentFile,
+	{
+		description,
+		rows,
+		series,
+	}: Pick<ImportTarget, "description" | "rows" | "series">,
+): FieldDescription[] {
+	const mapped = mapColumns(
+		description,
+		file.headers,
+		rows.map((row) => row.body),
+		series,
+	);
+	if ("problem" in mapped) return [];
+	return [...mapped.columns.values()].flatMap((column) =>
+		column.role === "field" ? [column.field] : [],
+	);
+}
+
 export type CellError = "number" | "whole" | "bool" | "series" | "curve";
 
 // Why a row is left out, or warned about. `header` is the file's column.
@@ -188,7 +214,9 @@ export type Reason =
 	| { kind: "renamed" }
 	| { kind: "cell"; header: string; error: CellError }
 	| { kind: "required"; field: string }
-	| { kind: "reference"; header: string; label: string }
+	// `types` are the component types the value may name.
+	| { kind: "reference"; header: string; field: string; types: string[] }
+	| { kind: "held" }
 	| { kind: "trimmed" };
 
 export const reasonId = (reason: Reason) => JSON.stringify(reason);
@@ -196,6 +224,8 @@ export const reasonId = (reason: Reason) => JSON.stringify(reason);
 export type RowState = "added" | "changed" | "unchanged" | "left";
 
 export interface PlannedRow {
+	// The file's record number, counted from 1.
+	row: number;
 	name: string;
 	state: RowState;
 	// The row the file names, as the draft leaves it; undefined for a new one.
@@ -206,6 +236,8 @@ export interface PlannedRow {
 	read: Readonly<Record<string, unknown>>;
 	reasons: Reason[];
 	warnings: Reason[];
+	// The attributes whose cells the row skips because it holds a series there.
+	seriesKept: string[];
 }
 
 export interface ImportPlan {
@@ -215,8 +247,6 @@ export interface ImportPlan {
 	nameHeader: string;
 	columns: number;
 	ignored: Record<Ignored, string[]>;
-	// attribute -> how many cells were skipped because the row holds a series there.
-	seriesCells: Map<string, number>;
 	// Live rows the file does not name.
 	missing: number;
 }
@@ -235,13 +265,18 @@ export interface ImportTarget {
 	rows: readonly DraftRow[];
 	series: TypeSeries;
 	references: ReferenceNames;
+	// Every name the draft holds for the type, under any entry, which a new row may not
+	// take.
+	held: ReadonlySet<string>;
 }
 
 const TRUE = new Set(["true", "1", "yes"]);
 const FALSE = new Set(["false", "0", "no"]);
 
 // What a grid export writes for a series or a curve, which reads back as no change.
-const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/i;
+const SERIES_LABEL = /^series · \S+$/i;
+
+const CURVE_LABEL = /^curve · \d+ points?$/i;
 
 type Cell = "skip" | { value: unknown } | { error: CellError };
 
@@ -251,7 +286,9 @@ function readCell(
 	delimiter: string,
 ): Cell {
 	const text = unguardFormula(raw.trim());
-	if (text === "" || EXPORT_LABEL.test(text)) return "skip";
+	if (text === "") return "skip";
+	if (field.series_support !== "none" && SERIES_LABEL.test(text)) return "skip";
+	if (field.curve !== null && CURVE_LABEL.test(text)) return "skip";
 	if (field.curve !== null && text.startsWith("{")) return { error: "curve" };
 	if (field.series_support !== "none" && text.startsWith("[")) {
 		return { error: "series" };
@@ -276,7 +313,7 @@ function readCell(
 			return "error" in parsed ? { error: "whole" } : parsed;
 		}
 		default:
-			return { value: text };
+			return { value: unguardFormula(raw) };
 	}
 }
 
@@ -285,7 +322,7 @@ interface Allowed {
 	// Whether a component the file creates may be named, as the reference reaches this
 	// type.
 	ownType: boolean;
-	label: string;
+	types: string[];
 	required: boolean;
 }
 
@@ -316,7 +353,7 @@ function allowedFor(
 	return {
 		names: names.filter((each) => each !== undefined),
 		ownType: types.includes(description.component_type),
-		label: types.map(singular).join(" or "),
+		types,
 		required: reference.strength === "required",
 	};
 }
@@ -351,7 +388,7 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 // may name a component the file adds.
 export function planImport(
 	file: ComponentFile,
-	{ description, rows, series, references }: ImportTarget,
+	{ description, rows, series, references, held }: ImportTarget,
 ): ImportPlan | { problem: FileProblem } {
 	const mapped = mapColumns(
 		description,
@@ -365,8 +402,11 @@ export function planImport(
 		entries.find(([, column]) => column.role === role)?.[0];
 	const nameHeader = headerOf("name") ?? "name";
 	const typeHeader = headerOf("type");
+	const at = (header: string) => file.columns.get(header) ?? -1;
 	const fields = entries.flatMap(([header, column]) =>
-		column.role === "field" ? [[header, column.field] as const] : [],
+		column.role === "field"
+			? [{ header, field: column.field, index: at(header) }]
+			: [],
 	);
 	const required = description.fields.filter(
 		(each) =>
@@ -375,6 +415,21 @@ export function planImport(
 			each.series_support !== "required" &&
 			each.name !== "name",
 	);
+	const typed = description.fields.filter(
+		(each) => !each.is_output && each.references?.type_from_field != null,
+	);
+	const headerOfField = new Map(
+		fields.map(({ header, field }) => [field.name, header]),
+	);
+	// Type names match trimmed and lowercased, as the server matches them.
+	const byLowerType = new Map(
+		[...references.components.keys()].map((type) => [
+			type.trim().toLowerCase(),
+			type,
+		]),
+	);
+	const typeNamed = (text: string) =>
+		byLowerType.get(text.trim().toLowerCase());
 	const live = new Map<string, DraftRow>();
 	const deleted = new Set<string>();
 	const givenUp = new Set<string>();
@@ -386,7 +441,9 @@ export function planImport(
 		live.set(row.body.name, row);
 		if (row.key !== row.body.name) givenUp.add(row.key);
 	}
-	const raws = file.rows.map((row) => row.cells.get(nameHeader) ?? "");
+	const nameAt = at(nameHeader);
+	const typeAt = typeHeader === undefined ? -1 : at(typeHeader);
+	const raws = file.rows.map((row) => row.cells[nameAt] ?? "");
 	const names = raws.map((raw) => unguardFormula(raw.trim()));
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -399,10 +456,7 @@ export function planImport(
 		if (name === "") reasons.push({ kind: "no-name" });
 		else if (name === "." || name === "..") reasons.push({ kind: "bad-name" });
 		else if ((counts.get(name) ?? 0) > 1) reasons.push({ kind: "twice" });
-		const named =
-			typeHeader === undefined
-				? ""
-				: unguardFormula((fileRow.cells.get(typeHeader) ?? "").trim());
+		const named = unguardFormula((fileRow.cells[typeAt] ?? "").trim());
 		if (named !== "" && named !== description.component_type) {
 			reasons.push({ kind: "other-type" });
 		}
@@ -415,6 +469,8 @@ export function planImport(
 			givenUp.has(name)
 		) {
 			reasons.push({ kind: "renamed" });
+		} else if (target === undefined && reasons.length === 0 && held.has(name)) {
+			reasons.push({ kind: "held" });
 		}
 		return { fileRow, name, target, reasons, warnings };
 	});
@@ -425,30 +481,37 @@ export function planImport(
 			)
 			.map(({ name }) => name),
 	);
-	const seriesCells = new Map<string, number>();
 	const leans: Lean[][] = [];
 	const planned = landed.map(
 		({ fileRow, name, target, reasons, warnings }): PlannedRow => {
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
+			const seriesKept: string[] = [];
+			const row = fileRow.row;
 			const own: Lean[] = [];
 			leans.push(own);
 			if (reasons.length > 0) {
-				return { name, state: "left", target, values, read, reasons, warnings };
+				return {
+					row,
+					name,
+					state: "left",
+					target,
+					values,
+					read,
+					reasons,
+					warnings,
+					seriesKept,
+				};
 			}
 			const refused = new Set<string>();
-			for (const [header, each] of fields) {
-				const cell = readCell(
-					each,
-					fileRow.cells.get(header) ?? "",
-					file.delimiter,
-				);
+			for (const { header, field: each, index } of fields) {
+				const cell = readCell(each, fileRow.cells[index] ?? "", file.delimiter);
 				if (cell === "skip") continue;
 				if (
 					target !== undefined &&
 					stepsOf(series, each.name, target.key) !== undefined
 				) {
-					seriesCells.set(each.name, (seriesCells.get(each.name) ?? 0) + 1);
+					seriesKept.push(each.name);
 					continue;
 				}
 				if ("error" in cell) {
@@ -479,7 +542,8 @@ export function planImport(
 				const reason: Reason = {
 					kind: "reference",
 					header,
-					label: allowed.label,
+					field: each.name,
+					types: allowed.types,
 				};
 				if (allowed.ownType && created.has(value as string)) {
 					own.push({
@@ -488,6 +552,36 @@ export function planImport(
 						required: allowed.required,
 					});
 				} else if (allowed.required) {
+					reasons.push(reason);
+					refused.add(each.name);
+				} else {
+					warnings.push(reason);
+				}
+			}
+			for (const each of typed) {
+				const sibling = each.references?.type_from_field;
+				if (sibling == null || each.references?.strength == null) continue;
+				const retyped = values[sibling] !== undefined;
+				const value =
+					values[each.name] ??
+					(retyped ? (read[each.name] ?? target?.body[each.name]) : undefined);
+				if (typeof value !== "string" || value === "") continue;
+				const named = read[sibling] ?? target?.body[sibling];
+				if (typeof named !== "string" || named.trim() === "") continue;
+				const type = typeNamed(named);
+				const known =
+					type === undefined ? undefined : references.components.get(type);
+				if (known?.has(value)) continue;
+				const reason: Reason = {
+					kind: "reference",
+					header: headerOfField.get(each.name) ?? each.name,
+					field: each.name,
+					types: [type ?? named.trim()],
+				};
+				const strong = each.references?.strength === "required";
+				if (type === description.component_type && created.has(value)) {
+					own.push({ name: value, reason, required: strong });
+				} else if (strong) {
 					reasons.push(reason);
 					refused.add(each.name);
 				} else {
@@ -510,6 +604,7 @@ export function planImport(
 							? "changed"
 							: "unchanged";
 			return {
+				row,
 				name,
 				state,
 				target,
@@ -517,6 +612,7 @@ export function planImport(
 				read,
 				reasons,
 				warnings,
+				seriesKept,
 			};
 		},
 	);
@@ -524,11 +620,10 @@ export function planImport(
 	const inFile = new Set(names);
 	return {
 		rows: planned,
-		fields: fields.map(([, each]) => each),
+		fields: fields.map(({ field }) => field),
 		nameHeader,
 		columns: file.headers.length,
 		ignored: mapped.ignored,
-		seriesCells,
 		missing: [...live.keys()].filter((name) => !inFile.has(name)).length,
 	};
 }

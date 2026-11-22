@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ReactElement, useEffect, useRef, useState } from "react";
+import { onMac } from "@/components/data-grid/cell-range";
 import type { PasteTarget } from "@/components/data-grid/paste";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 import {
@@ -20,9 +21,7 @@ export interface DataGridMenuItem {
 	onSelect: () => void;
 }
 
-const MAC =
-	typeof navigator !== "undefined" &&
-	/Mac|iP(hone|ad)/.test(navigator.platform);
+const MAC = onMac();
 const COMMAND = MAC ? "⌘" : "Ctrl+";
 
 interface Held {

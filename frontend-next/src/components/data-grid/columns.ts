@@ -65,7 +65,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Space on the cell, not editing; true when it handled the key.
 	onSpace?: (row: TRow) => boolean;
-	// Delete or Backspace on the cell, not editing; true when it handled the key.
+	// Delete or Backspace on the cell, not editing; true when it handled the key. A grid
+	// with `cellRange` takes those keys first, so it never runs there.
 	onClear?: (row: TRow) => boolean;
 };
 
