@@ -162,7 +162,7 @@ export function useDeleteComponents({
 	incoming: readonly IncomingField[];
 	// False on an earlier version, which never opens the draft database.
 	enabled: boolean;
-	// Given the saved components whose delete the plan wrote.
+	// Given the saved components the plan deletes as roots, a folded one among them.
 	onDeleted: (deleted: readonly EntryKey[]) => void;
 	// After a confirm whose reads failed, once the dialog has closed.
 	onConfirmFailed: () => void;
@@ -278,7 +278,7 @@ export function useDeleteComponents({
 		let deleted: readonly EntryKey[] = [];
 		write((current) => {
 			const made = planDeletes(current, planned.roots, planned.graph);
-			deleted = made.deletes.map(({ key }) => key);
+			deleted = [...made.deletes.map(({ key }) => key), ...made.folded];
 			return applyDeletePlan(current, made, (draft, key) => {
 				const held = scopes.get(keyId(key));
 				return held === undefined ? draft : revertName(draft, key, held.scope);

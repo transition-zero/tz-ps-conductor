@@ -74,11 +74,6 @@ const id = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
 const sameTypeName = (a: unknown, b: string) =>
 	typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const namesTheType = (attribute: string, field: IncomingField) =>
-	field.pattern === null
-		? attribute === field.field
-		: new RegExp(field.pattern).test(attribute);
-
 function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
 	const found: Candidate[] = [];
 	for (const [type, rows] of graph.rows) {
@@ -124,41 +119,56 @@ interface Rows {
 
 function rowsOf(draft: Draft, graph: ReferenceGraph): Rows {
 	const candidates = candidatesOf(draft, graph);
-	const held = new Map<string, { target: string; field: ReferenceField }[]>();
+	const held = new Map<
+		string,
+		{
+			target: string;
+			componentType: string;
+			field: ReferenceField;
+			names: (attribute: string) => boolean;
+		}[]
+	>();
 	for (const [target, fields] of graph.incoming) {
+		const componentType = graph.componentTypeOf(target);
 		for (const field of fields) {
+			const pattern = field.pattern === null ? null : new RegExp(field.pattern);
 			const list = held.get(field.type) ?? [];
-			list.push({ target, field });
+			list.push({
+				target,
+				componentType,
+				field,
+				names: (attribute) =>
+					pattern === null
+						? attribute === field.field
+						: pattern.test(attribute),
+			});
 			held.set(field.type, list);
 		}
 	}
 	const naming = new Map<string, Reference[]>();
+	const seen = new Set<string>();
 	for (const candidate of candidates) {
 		const fields = held.get(candidate.key.type);
 		if (fields === undefined) continue;
+		const at = id(candidate.key);
 		for (const [attribute, value] of Object.entries(candidate.values)) {
 			if (typeof value !== "string") continue;
-			for (const { target, field } of fields) {
+			for (const { target, componentType, field, names } of fields) {
 				if (
-					!namesTheType(attribute, field) ||
+					!names(attribute) ||
 					(field.typeFromField !== null &&
-						!sameTypeName(
-							candidate.values[field.typeFromField],
-							graph.componentTypeOf(target),
-						))
+						!sameTypeName(candidate.values[field.typeFromField], componentType))
 				) {
 					continue;
 				}
-				const at = id({ type: target, name: value });
-				const list = naming.get(at) ?? [];
-				if (
-					!list.some(
-						(each) =>
-							each.candidate === candidate && each.attribute === attribute,
-					)
-				)
-					list.push({ candidate, attribute, required: field.required });
-				naming.set(at, list);
+				const once = JSON.stringify([at, attribute, target]);
+				if (seen.has(once)) continue;
+				seen.add(once);
+				const named = id({ type: target, name: value });
+				const list = naming.get(named);
+				const reference = { candidate, attribute, required: field.required };
+				if (list === undefined) naming.set(named, [reference]);
+				else list.push(reference);
 			}
 		}
 	}
@@ -340,22 +350,45 @@ export function planDeletes(
 	};
 	const final = rowsOf(after, graph);
 	// A held delete takes only what this plan newly ties to it.
+	// A saved root it takes joins it with the root's own cascade, found under both the
+	// root's names, so the batch never deletes a row the server's cascade removed
+	// earlier in it.
+	const rootIds = new Set(savedRoots.map((node) => id(node.key)));
 	const widened = existingDeletes(draft).flatMap((node) => {
 		if (!graph.incoming.has(node.key.type)) return [];
 		const entry = deletedBy(draft, node.key);
-		const held = entry?.op === "delete" ? entry.referrers : [];
-		const before = new Set(cascadeOf(node, rows).map((each) => id(each.key)));
-		const added = closureIn(final)(node).cascade.filter(
-			(each) =>
-				!before.has(id(each.key)) &&
-				!held.some((key) => sameKey(key, each.key)),
+		const held = new Set(
+			(entry?.op === "delete" ? entry.referrers : []).map(id),
 		);
+		const before = new Set(cascadeOf(node, rows).map((each) => id(each.key)));
+		const reached = closureIn(final)(node).cascade;
+		const reachedIds = new Set(reached.map((each) => id(each.key)));
+		const fromRoots = savedRoots
+			.filter((root) => reachedIds.has(id(root.key)))
+			.flatMap((root) => closureIn(final)(root).cascade);
+		const added: Candidate[] = [];
+		const addedIds = new Set<string>();
+		for (const each of [
+			...reached.filter(
+				(candidate) =>
+					!before.has(id(candidate.key)) || rootIds.has(id(candidate.key)),
+			),
+			...fromRoots,
+		]) {
+			const at = id(each.key);
+			if (held.has(at) || addedIds.has(at) || at === id(node.key)) continue;
+			addedIds.add(at);
+			added.push(each);
+		}
 		return added.length === 0
 			? []
 			: [
 					{
 						key: node.key,
-						referrers: [...held, ...added.map((each) => each.key)],
+						referrers: [
+							...(entry?.op === "delete" ? entry.referrers : []),
+							...added.map((each) => each.key),
+						],
 						added,
 					},
 				];
@@ -382,12 +415,21 @@ export function planDeletes(
 		unsaved: findEntry(draft, key)?.op === "create",
 	}));
 	const listed = new Set(planned.map((row) => id(row)));
+	const binding = new Map<string, string[]>();
+	for (const target of targets) {
+		for (const { candidate, attribute, required } of referencesTo(
+			rows,
+			target,
+		)) {
+			if (!required) continue;
+			const at = id(candidate.key);
+			const list = binding.get(at);
+			if (list === undefined) binding.set(at, [attribute]);
+			else if (!list.includes(attribute)) list.push(attribute);
+		}
+	}
 	const attributesOf = (candidate: Candidate) =>
-		targets.flatMap((target) =>
-			naming(rows, candidate, target)
-				.filter((each) => each.required)
-				.map((each) => each.attribute),
-		);
+		binding.get(id(candidate.key)) ?? [];
 	const taken = [
 		...rows.candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
@@ -484,7 +526,7 @@ function applyChanges(
 export const isQuiet = (plan: DeletePlan) =>
 	plan.deletes.length === 0 &&
 	plan.widened.length === 0 &&
-	plan.rows.every((row) => row.target) &&
+	plan.rows.every((row) => row.target || row.unsaved) &&
 	plan.advisory.length === 0;
 
 // `revertName` takes back a rename of a saved root, with its references, before the

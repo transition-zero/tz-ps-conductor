@@ -3565,6 +3565,10 @@ msgstr "The component types could not be read."
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The components the draft changes could not be read."
+msgstr "The components the draft changes could not be read."
+
 #: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo or Discard brings it back."
 msgstr "The delete goes to your draft. Undo or Discard brings it back."

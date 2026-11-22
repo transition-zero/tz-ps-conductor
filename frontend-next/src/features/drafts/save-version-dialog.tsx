@@ -259,6 +259,9 @@ function SaveVersionDialogBody({
 				!each.isError,
 		) ||
 		(deletes && savedRows.some((each) => each.isPending && !each.isError));
+	const unread = deletes
+		? savedRows.filter((each) => each.data === undefined && each.isError)
+		: [];
 	const undescribed = described.filter(
 		(each, at) =>
 			waited.has(writtenTypes[at] ?? "") &&
@@ -306,7 +309,12 @@ function SaveVersionDialogBody({
 							? []
 							: gridFields(description, [values as ComponentBody], {});
 					return fields.flatMap((field) => {
-						if (!(field.name in own)) return [];
+						const typeField = field.references?.type_from_field;
+						if (
+							!(field.name in own) &&
+							!(typeof typeField === "string" && typeField in own)
+						)
+							return [];
 						const named = deletedReference(field, values, tokens, draft);
 						return named === undefined
 							? []
@@ -644,6 +652,7 @@ function SaveVersionDialogBody({
 				record === undefined ||
 				typesReading ||
 				undescribed.length > 0 ||
+				unread.length > 0 ||
 				empty.length > 0 ||
 				gone.length > 0));
 	const next = current.data?.version_number;
@@ -708,6 +717,23 @@ function SaveVersionDialogBody({
 						size="sm"
 						onClick={() => {
 							for (const each of undescribed) void each.refetch();
+						}}
+					>
+						{t`Try again`}
+					</Button>
+				</div>
+			)}
+			{landed === undefined && unread.length > 0 && (
+				<div className="flex items-center gap-3">
+					<p role="alert" className="flex-1 text-destructive text-sm">
+						{t`The components the draft changes could not be read.`}
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => {
+							for (const each of unread) void each.refetch();
 						}}
 					>
 						{t`Try again`}
