@@ -791,7 +791,7 @@ const EDITING: EditScope = {
 	namesInUse: () => new Set(),
 	addRow: () => undefined,
 	addComponents: async () => "stored",
-	applyEdit: async () => false,
+	applyEdit: async () => "dropped" as const,
 };
 
 function Held({

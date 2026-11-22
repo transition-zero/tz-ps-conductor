@@ -2,6 +2,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useAddWay } from "@/features/components/use-add-way";
@@ -25,6 +26,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -615,9 +617,9 @@ test("a required reference must name a listed component, and an advisory one war
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	expect(await panel.findByText("No Bus named Z9.")).toBeVisible();
+	expect(await panel.findByText("No bus named Z9.")).toBeVisible();
 	expect(
-		panel.getByText("No Carrier named coal; saving will warn, not refuse."),
+		panel.getByText("No carrier named coal; saving will warn, not refuse."),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	await pickBus(panel, "Z1");
@@ -850,4 +852,292 @@ test("the panel keeps room for the selection bar", async () => {
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
 	).toHaveClass("pb-20");
+});
+
+const COMPONENTS = "*/projects/:project/networks/:name/components/:type";
+
+test("a field whose name holds brackets is read and written under its own name", async () => {
+	// Arrange
+	const dimensioned = "cost_flow_cap[costs=monetary]";
+	arrange({
+		fields: {
+			generators: [...FIELDS, field(dimensioned, { default: 0, rank: 4 })],
+		},
+		rows: {
+			generators: [{ ...GENERATORS[0], [dimensioned]: 5 }] as ComponentBody[],
+			buses: BUSES,
+		},
+	});
+	await open();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	const input = panel.getByLabelText(/cost_flow_cap/);
+	expect(input).toHaveValue("5");
+
+	// Act
+	await userEvent.clear(input);
+	await userEvent.type(input, "7");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [{ op: "update", name: "Z1 gas", patch: { [dimensioned]: 7 } }],
+	});
+});
+
+test("asking for the panel already open, with no input, changes nothing", async () => {
+	// Arrange
+	await open();
+	const edit = async () =>
+		userEvent.click(
+			(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+				name: "Edit…",
+			}),
+		);
+	await edit();
+	const form = await screen.findByRole("form", { name: "Edit Z1 gas" });
+
+	// Act
+	await edit();
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBe(form);
+});
+
+test("discarding input to reopen the same panel starts it afresh, and it guards new input", async () => {
+	// Arrange
+	await open();
+	const edit = async () =>
+		userEvent.click(
+			(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+				name: "Edit…",
+			}),
+		);
+	await edit();
+	let panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	await setText(panel, "P nom", "2000");
+
+	// Act
+	await edit();
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
+	await waitFor(() =>
+		expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("1600"),
+	);
+	await setText(panel, "P nom", "3000");
+	await edit();
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+});
+
+test("an add from ?only and ?add takes both off the address, so the new row shows", async () => {
+	// Arrange
+	const { router } = await open(
+		`${NETWORK}/components/generators?only=Z1%20gas&add=true`,
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Add generators" }),
+	);
+	await setText(panel, "Names", "G1");
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	await waitFor(() => expect(router.history.location.search).toBe(""));
+});
+
+test("a required reference waits while its names are read", async () => {
+	// Arrange
+	server.use(
+		http.get(COMPONENTS, async ({ params }) => {
+			if (params.type !== "buses") return undefined;
+			await delay("infinite");
+			return HttpResponse.json({});
+		}),
+	);
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await panel.findByText("Reading the bus names…")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a failed read of a reference's names shows the error and Try again", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		http.get(COMPONENTS, ({ params }) =>
+			params.type === "buses" && fail
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: undefined,
+		),
+	);
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	expect(
+		await panel.findByText("The bus names could not be read."),
+	).toBeVisible();
+	fail = false;
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Try again" }));
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [create("New generator 1", { bus: "Z1" })],
+	});
+});
+
+test("leaving the page asks while the panel holds input", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	const leave = () => {
+		const event = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	expect(leave()).toBe(false);
+
+	// Act
+	await setText(panel, "P nom", "50");
+
+	// Assert
+	expect(leave()).toBe(true);
+});
+
+test("a replaced panel's late add leaves the next panel's focus and filter alone", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	const next = within(
+		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+	);
+	const names = next.getByLabelText("Names", { exact: false });
+	await userEvent.click(names);
+
+	// Act
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(names).toHaveFocus();
+});
+
+test("the panel takes no input while its add is pending", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+	expect(panel.getByRole("button", { name: "Cancel" })).toBeDisabled();
+	expect(panel.getByRole("button", { name: "Close" })).toBeDisabled();
+	expect(panel.getByLabelText("Names", { exact: false })).toBeDisabled();
+});
+
+test("Cancel returns focus to the grid", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.activeElement?.closest("[role=grid], [role=treegrid]"),
+		).not.toBeNull(),
+	);
+});
+
+test("Escape closes the panel, asking first when it holds input", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "50");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	const ask = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+
+	// Assert
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+	await openPanel();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+});
+
+test("?add on an earlier version comes off the address", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		versionRows: { generators: GENERATORS },
+	});
+
+	// Act
+	const { router } = await open(
+		`${NETWORK}/versions/v3/components/generators?add=true`,
+	);
+
+	// Assert
+	await waitFor(() => expect(router.history.location.search).toBe(""));
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });

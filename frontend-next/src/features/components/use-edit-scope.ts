@@ -50,12 +50,13 @@ export interface EditScope {
 		bodies: readonly (Attributes & { name: string })[],
 	) => Promise<WriteOutcome>;
 	// The fields and, with `to`, the name as one draft change, which one Undo takes
-	// back; answers whether it applied. A refused rename says why in a toast.
+	// back. "told" when a refused rename already said why in a toast; "dropped" when
+	// the draft took the change back before it landed.
 	applyEdit: (
 		row: DraftRow,
 		writes: readonly { field: string; value: unknown }[],
 		to?: string,
-	) => Promise<boolean>;
+	) => Promise<"applied" | "told" | "dropped">;
 	// Writes again every edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }

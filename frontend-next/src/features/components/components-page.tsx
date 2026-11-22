@@ -145,6 +145,10 @@ function holdsRefused(
 	);
 }
 
+interface PanelRequest {
+	source?: AddPanelSource;
+}
+
 export interface ComponentsPageProps {
 	project: string;
 	name: string;
@@ -599,7 +603,9 @@ export function ComponentsPageCard({
 			const guard = new Promise<void>((resolve) => {
 				release = resolve;
 			});
-			const attempt = async (retried: boolean): Promise<boolean> => {
+			const attempt = async (
+				retried: boolean,
+			): Promise<"applied" | "told" | "dropped"> => {
 				let loaded: LoadedRenameScope;
 				try {
 					loaded = await loadRenameScope(
@@ -616,7 +622,7 @@ export function ComponentsPageCard({
 						description: t`The components that name it could not be read.`,
 						type: "error",
 					});
-					return false;
+					return "told";
 				}
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
@@ -681,9 +687,9 @@ export function ComponentsPageCard({
 				if (stale) return attempt(true);
 				if (refusal !== undefined) {
 					toast.add({ ...refusal, type: "error" });
-					return false;
+					return "told";
 				}
-				return outcome !== "changed";
+				return outcome === "changed" ? "dropped" : "applied";
 			};
 			void holdUnload(guard);
 			return attempt(false).finally(release);
@@ -864,7 +870,7 @@ export function ComponentsPageCard({
 							? record
 							: holding(record, fields(record, row.key), row),
 					);
-					return outcome !== "changed";
+					return outcome === "changed" ? "dropped" : "applied";
 				}
 				const from = row.body.name;
 				return renaming(
@@ -954,14 +960,19 @@ export function ComponentsPageCard({
 		useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });
 	};
-	// Undefined while closed; an empty object for a blank panel.
-	const [panel, setPanel] = useState<{ source?: AddPanelSource }>();
+	// Undefined while closed. `opened` counts each opening, so one reopened over
+	// discarded input starts afresh.
+	const [panel, setPanel] = useState<{
+		source?: AddPanelSource;
+		opened: number;
+	}>();
+	const openings = useRef(0);
 	const panelUnsaved = useRef(false);
 	const onPanelUnsaved = useCallback((unsaved: boolean) => {
 		panelUnsaved.current = unsaved;
 	}, []);
 	// The panel that would replace one holding input, while Discard your input? asks.
-	const [asking, setAsking] = useState<{ next: typeof panel }>();
+	const [asking, setAsking] = useState<{ next: PanelRequest | undefined }>();
 	const blocker = useBlocker({
 		shouldBlockFn: ({ current, next }) =>
 			panelUnsaved.current && current.pathname !== next.pathname,
@@ -969,32 +980,58 @@ export function ComponentsPageCard({
 		enableBeforeUnload: false,
 	});
 	// Off the address as typed, with no step in history, so Back does not reopen it.
-	const takeAddOff = () => {
+	const takeOff = (keys: readonly string[]) => {
 		const { pathname, search } = router.history.location;
 		const kept = search
 			.replace(/^\?/, "")
 			.split("&")
 			.filter(
 				(part) =>
-					part !== "" && decodeURIComponent(part.split("=")[0] ?? "") !== "add",
+					part !== "" &&
+					!keys.includes(decodeURIComponent(part.split("=")[0] ?? "")),
 			)
 			.join("&");
-		router.history.replace(kept === "" ? pathname : `${pathname}?${kept}`);
+		// Past the panel's own blocker, which would make the change wait a turn and let a
+		// second change read the address before the first.
+		router.history.replace(
+			kept === "" ? pathname : `${pathname}?${kept}`,
+			undefined,
+			{ ignoreBlocker: true },
+		);
 	};
-	const showPanel = (next: typeof panel) => {
+	const showPanel = (next: PanelRequest | undefined) => {
 		panelUnsaved.current = false;
-		if (next === undefined && askedToAdd) takeAddOff();
-		setPanel(next);
+		if (next === undefined) {
+			if (askedToAdd) takeOff(["add"]);
+			grid.current?.focus();
+			setPanel(undefined);
+			return;
+		}
+		openings.current += 1;
+		setPanel({ ...next, opened: openings.current });
 	};
-	const requestPanel = (next: typeof panel) => {
+	const samePanel = (next: PanelRequest | undefined) =>
+		next !== undefined &&
+		panel !== undefined &&
+		next.source?.mode === panel.source?.mode &&
+		(next.source === undefined ||
+			(panel.source !== undefined &&
+				tickId(next.source.row) === tickId(panel.source.row)));
+	const requestPanel = (next: PanelRequest | undefined) => {
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
-		else showPanel(next);
+		else if (!samePanel(next)) showPanel(next);
 	};
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
-		if (askedToAdd && panel === undefined) setPanel({});
+		if (askedToAdd && panel === undefined && version === undefined) {
+			openings.current += 1;
+			setPanel({ opened: openings.current });
+		}
 	}
+	useEffect(() => {
+		if (askedToAdd && version !== undefined) takeOff(["add"]);
+	});
 	const way = useAddWay((state) => state.way);
 	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
@@ -1247,11 +1284,7 @@ export function ComponentsPageCard({
 			</Card>
 			{panel !== undefined && editing !== undefined && (
 				<AddPanel
-					key={
-						panel.source === undefined
-							? "add"
-							: `${panel.source.mode}/${panel.source.row.key}`
-					}
+					key={panel.opened}
 					editing={editing}
 					componentType={componentType}
 					noun={noun}
@@ -1269,7 +1302,10 @@ export function ComponentsPageCard({
 					}
 					reserved={barUp}
 					onAdded={(names) => {
-						unhide();
+						setQuickFilter("");
+						// One history step for both, so neither undoes the other.
+						if (askedToAdd) takeOff(["add", "only"]);
+						else unhide();
 						const [first] = names;
 						if (first !== undefined)
 							setAddedFocus({ rowId: first, colId: "name" });

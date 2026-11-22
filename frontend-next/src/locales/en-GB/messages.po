@@ -2919,6 +2919,10 @@ msgstr "Re-apply your changes on {on}"
 msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
 msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
 
+#: src/features/components/add-panel.tsx
+msgid "Reading the {kinds} names…"
+msgstr "Reading the {kinds} names…"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
@@ -3484,6 +3488,10 @@ msgstr "Techs"
 msgid "That number is too large to keep exactly."
 msgstr "That number is too large to keep exactly."
 
+#: src/features/components/add-panel.tsx
+msgid "The {kinds} names could not be read."
+msgstr "The {kinds} names could not be read."
+
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
 msgstr "The axis needs at least 2 snapshots to set weightings from their spacing."
@@ -3788,6 +3796,7 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
+#: src/features/components/add-panel.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx

@@ -31,6 +31,12 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@/ui/combobox";
+import {
+	Field,
+	FieldError,
+	FieldLabel,
+	FieldDescription as FieldNote,
+} from "@/ui/field";
 import { AsteriskIcon, XIcon } from "@/ui/icons";
 import {
 	InputGroup,
@@ -78,6 +84,14 @@ export interface AddPanelProps {
 
 type Texts = Record<string, string>;
 
+// TanStack Form reads `.` and `[` in a field's name as a path, as a Calliope
+// dimensioned attribute such as `cost_flow_cap[costs=monetary]` holds.
+const keyOf = (name: string) =>
+	name.replace(
+		/[^A-Za-z0-9_]/g,
+		(char) => `$${char.charCodeAt(0).toString(16)}$`,
+	);
+
 // A series-only field takes no single value, so the panel cannot set it.
 const offered = (field: FieldDescription) =>
 	!field.is_output && field.series_support !== "required";
@@ -98,7 +112,7 @@ function textsOf(
 		fields.map((field) => {
 			const value = row?.body[field.name];
 			return [
-				field.name,
+				keyOf(field.name),
 				value === null || value === undefined || isCurve(value)
 					? ""
 					: String(value),
@@ -155,7 +169,7 @@ export function AddPanel({
 				field.required !== true &&
 				field.default_rank === null &&
 				!shownColumns.has(field.name) &&
-				defaults.values[field.name] !== "",
+				defaults.values[keyOf(field.name)] !== "",
 		),
 	);
 	const [problem, setProblem] = useState<string>();
@@ -184,7 +198,8 @@ export function AddPanel({
 		}
 		return [...new Set(errors)];
 	};
-	// A name the targets lack refuses a required reference and warns of an advisory one.
+	// A name the targets lack refuses a required reference, which waits for the names,
+	// and warns of an advisory one.
 	const unlisted = (field: FieldDescription, text: string) => {
 		const listed = references.get(field.name);
 		const trimmed = text.trim();
@@ -197,12 +212,20 @@ export function AddPanel({
 	const valueError = (field: FieldDescription, text: string) => {
 		const parsed = parseValue(field, text);
 		if ("error" in parsed) return parsed.error;
+		const listed = references.get(field.name);
+		if (
+			listed === undefined ||
+			field.references?.strength !== "required" ||
+			text.trim() === ""
+		)
+			return undefined;
+		const { kinds } = listed;
+		if (listed.failed) return t`The ${kinds} names could not be read.`;
+		if (listed.names === undefined) return t`Reading the ${kinds} names…`;
 		const missing = unlisted(field, text);
-		if (missing !== undefined && field.references?.strength === "required") {
-			const { kinds, name } = missing;
-			return t`No ${kinds} named ${name}.`;
-		}
-		return undefined;
+		if (missing === undefined) return undefined;
+		const { name } = missing;
+		return t`No ${kinds} named ${name}.`;
 	};
 	const referenceWarning = (field: FieldDescription, text: string) => {
 		const missing = unlisted(field, text);
@@ -233,8 +256,8 @@ export function AddPanel({
 			return;
 		}
 		const writes = inputs.flatMap((field) => {
-			const text = value.values[field.name] ?? "";
-			return text === defaults.values[field.name]
+			const text = value.values[keyOf(field.name)] ?? "";
+			return text === defaults.values[keyOf(field.name)]
 				? []
 				: [{ field: field.name, value: parsedValue(field, text) }];
 		});
@@ -244,16 +267,20 @@ export function AddPanel({
 			onDone();
 			return;
 		}
-		const applied = await editing.applyEdit(live, writes, to);
+		const outcome = await editing.applyEdit(live, writes, to);
 		if (!mounted.current) return;
-		if (applied) onDone();
-		else setProblem(t`The change to ${shown} was not applied.`);
+		if (outcome === "applied") onDone();
+		else if (outcome === "dropped")
+			setProblem(t`The change to ${shown} was not applied.`);
 	};
 
 	const submitAdd = async (value: { names: string; values: Texts }) => {
 		const shared = Object.fromEntries(
 			inputs.flatMap((field) => {
-				const parsed = parsedValue(field, value.values[field.name] ?? "");
+				const parsed = parsedValue(
+					field,
+					value.values[keyOf(field.name)] ?? "",
+				);
 				return parsed === null ? [] : [[field.name, parsed] as const];
 			}),
 		);
@@ -268,7 +295,7 @@ export function AddPanel({
 				);
 			return;
 		}
-		onAdded(names);
+		if (mounted.current) onAdded(names);
 		if (names.length > 1) {
 			toast.add({
 				title: plural(names.length, {
@@ -294,16 +321,37 @@ export function AddPanel({
 		form.store,
 		(state) => state.submissionAttempts > 0,
 	);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const unsaved =
 		values.names !== defaults.names ||
 		inputs.some(
-			(field) => values.values[field.name] !== defaults.values[field.name],
+			(field) =>
+				values.values[keyOf(field.name)] !== defaults.values[keyOf(field.name)],
 		);
+	// The draft store guards only the draft; the panel's input is the panel's.
+	useEffect(() => {
+		if (!unsaved) return;
+		const ask = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = "";
+		};
+		window.addEventListener("beforeunload", ask);
+		return () => window.removeEventListener("beforeunload", ask);
+	}, [unsaved]);
 	useEffect(() => {
 		onUnsavedChange(unsaved);
 	}, [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
-	const sense = senseWarning(componentType, inputs, values.values);
+	const sense = senseWarning(
+		componentType,
+		inputs,
+		Object.fromEntries(
+			inputs.map((field) => [
+				field.name,
+				values.values[keyOf(field.name)] ?? "",
+			]),
+		),
+	);
 	const count =
 		editRow === undefined ? Math.max(linesOf(values.names).length, 1) : 1;
 
@@ -327,7 +375,7 @@ export function AddPanel({
 	const renderField = (field: FieldDescription) => (
 		<form.Field
 			key={field.name}
-			name={`values.${field.name}`}
+			name={`values.${keyOf(field.name)}`}
 			validators={{
 				onChange: ({ value }) => valueError(field, value ?? ""),
 				onSubmit: ({ value }) => valueError(field, value ?? ""),
@@ -340,6 +388,7 @@ export function AddPanel({
 				const warning =
 					(field.name === "sense" ? sense : undefined) ??
 					referenceWarning(field, text);
+				const listed = references.get(field.name);
 				return (
 					<AddPanelRow
 						id={id}
@@ -348,6 +397,11 @@ export function AddPanel({
 						required={field.required === true}
 						error={typeof error === "string" ? error : undefined}
 						warning={warning}
+						retry={
+							error !== undefined && listed?.failed === true
+								? listed.retry
+								: undefined
+						}
 					>
 						<AddPanelControl
 							id={id}
@@ -374,10 +428,24 @@ export function AddPanel({
 			<form
 				noValidate
 				aria-labelledby={heading}
+				aria-busy={submitting}
 				className="flex min-h-0 flex-1 flex-col"
 				onSubmit={(event) => {
 					event.preventDefault();
 					void form.handleSubmit();
+				}}
+				// An open list's own Escape closes the list, not the panel.
+				onKeyDown={(event) => {
+					if (
+						event.key !== "Escape" ||
+						event.defaultPrevented ||
+						submitting ||
+						(event.target as HTMLElement).getAttribute("aria-expanded") ===
+							"true"
+					)
+						return;
+					event.preventDefault();
+					onCancel();
 				}}
 			>
 				<div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
@@ -389,13 +457,14 @@ export function AddPanel({
 						variant="ghost"
 						size="icon-sm"
 						aria-label={t`Close`}
+						disabled={submitting}
 						onClick={onCancel}
 					>
 						<XIcon />
 					</Button>
 				</div>
 				<ScrollArea className="min-h-0 flex-1">
-					<div className="flex flex-col gap-4 p-4">
+					<fieldset disabled={submitting} className="flex flex-col gap-4 p-4">
 						{heldSeries.length > 0 && (
 							<p className="text-muted-foreground">
 								{editRow === undefined
@@ -493,7 +562,7 @@ export function AddPanel({
 									{t`More fields…`}
 								</Button>
 							))}
-					</div>
+					</fieldset>
 				</ScrollArea>
 				{problem !== undefined && (
 					<p
@@ -504,10 +573,15 @@ export function AddPanel({
 					</p>
 				)}
 				<div className="flex shrink-0 justify-end gap-2 border-t p-3">
-					<Button type="button" variant="ghost" onClick={onCancel}>
+					<Button
+						type="button"
+						variant="ghost"
+						disabled={submitting}
+						onClick={onCancel}
+					>
 						{t`Cancel`}
 					</Button>
-					<Button type="submit">
+					<Button type="submit" disabled={submitting}>
 						{editRow !== undefined
 							? t`Apply to draft`
 							: count > 1
@@ -543,6 +617,7 @@ export function AddPanelRow({
 	error,
 	warning,
 	hint,
+	retry,
 	children,
 }: {
 	id: string;
@@ -552,38 +627,56 @@ export function AddPanelRow({
 	error?: string;
 	warning?: string;
 	hint?: string;
+	retry?: () => void;
 	children: ReactNode;
 }) {
+	const { t } = useLingui();
 	return (
-		<div className="flex flex-col gap-1.5">
-			<label htmlFor={id} className="flex items-baseline gap-1.5">
+		<Field data-invalid={error !== undefined} className="gap-1.5">
+			<FieldLabel htmlFor={id} className="items-baseline gap-1.5">
 				<span className="font-medium text-foreground">{label}</span>
 				{required && (
 					<AsteriskIcon aria-hidden className="-ms-1 size-3 text-destructive" />
 				)}
 				{attribute !== undefined && attribute !== label && (
-					<span className="text-foreground-faint text-xs">{attribute}</span>
+					<span className="font-normal text-foreground-faint text-xs">
+						{attribute}
+					</span>
 				)}
-			</label>
+			</FieldLabel>
 			{children}
 			{hint !== undefined && error === undefined && (
-				<p id={`${id}-hint`} className="text-muted-foreground text-xs">
+				<FieldNote id={`${id}-hint`} className="text-xs">
 					{hint}
-				</p>
+				</FieldNote>
 			)}
 			{error !== undefined && (
-				<div id={`${id}-error`} className="text-destructive text-xs">
+				<FieldError id={`${id}-error`} className="text-xs">
 					{error.split("\n").map((line) => (
 						<p key={line}>{line}</p>
 					))}
-				</div>
+					{retry !== undefined && (
+						<Button
+							type="button"
+							variant="link"
+							size="xs"
+							className="h-auto p-0"
+							onClick={retry}
+						>
+							{t`Try again`}
+						</Button>
+					)}
+				</FieldError>
 			)}
 			{warning !== undefined && (
-				<p id={`${id}-warning`} className="text-warning-foreground text-xs">
+				<FieldNote
+					id={`${id}-warning`}
+					className="text-warning-foreground text-xs"
+				>
 					{warning}
-				</p>
+				</FieldNote>
 			)}
-		</div>
+		</Field>
 	);
 }
 
