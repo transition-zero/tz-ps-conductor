@@ -2337,6 +2337,9 @@ async function expectReapply() {
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
 }
 
 function seriesWrites() {
@@ -2555,6 +2558,9 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "More ways to save" }),
+	).toBeNull();
 
 	// Act
 	pressSave();
@@ -2563,9 +2569,6 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 	expect(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v3" }),
 	).toBeVisible();
-	expect(
-		screen.queryByRole("button", { name: "More ways to save" }),
-	).toBeNull();
 	expect(batches).toEqual([]);
 	expect(await stored()).toMatchObject({ seriesBaseVersion: "v6" });
 });
