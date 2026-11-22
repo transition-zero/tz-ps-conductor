@@ -558,9 +558,9 @@ async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
 	);
 	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
-	const note = dialog.queryByRole("note", { name: "Series edits left out" });
+	const note = dialog.getByRole("status", { name: "Series edits left out" });
 	if (leftOut === null) {
-		expect(note).toBeNull();
+		expect(note).toBeEmptyDOMElement();
 	} else {
 		expect(note).toHaveTextContent(leftOut);
 	}
@@ -901,7 +901,7 @@ test("a draft of series alone says which edits it leaves out, and that nothing i
 	expect(await stored()).toBeUndefined();
 });
 
-test("dropping a create whose name the new version holds drops its series edits too, and the note and toast count them", async () => {
+test("dropping a create whose name the new version holds drops its series edits too, which the status region already mounted announces and the toast counts", async () => {
 	// Arrange
 	current = "v8";
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -927,13 +927,14 @@ test("dropping a create whose name the new version holds drops its series edits 
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	);
 
+	const leftOut = dialog.getByRole("status", { name: "Series edits left out" });
+	expect(leftOut).toBeEmptyDOMElement();
+
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop Z2 wind" }));
 
 	// Assert
-	expect(
-		dialog.getByRole("note", { name: "Series edits left out" }),
-	).toHaveTextContent(
+	expect(leftOut).toHaveTextContent(
 		"2 series edits are left out with the components they belong to.",
 	);
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
@@ -989,9 +990,45 @@ test("Re-apply lists a series it carries and not one it leaves out, which the no
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z3 coal")).toBeNull();
 	expect(
-		dialog.getByRole("note", { name: "Series edits left out" }),
+		dialog.getByRole("status", { name: "Series edits left out" }),
 	).toHaveTextContent("1 series edit is left out: its component is gone.");
 	expect(dialog.queryByText("Z3 coal")).toBeNull();
+});
+
+test("Re-apply does not list a series of a component the draft deletes, nor counts it", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 gas",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {
+			generators: {
+				p_nom: { "Z1 gas": { "0": "1" }, "Z2 wind": { "0": "0.5" } },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.queryByText("Z1 gas")).toBeNull();
+	expect(
+		dialog.getByRole("status", { name: "Series edits left out" }),
+	).toBeEmptyDOMElement();
 });
 
 async function openReapply() {
