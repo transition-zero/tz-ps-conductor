@@ -479,17 +479,20 @@ function ReapplyDraftDialogBody({
 					series={{ label: t`Series to re-apply`, rows: series }}
 				/>
 			)}
-			{seriesLeftOut.length > 0 && (
-				<div
-					role="note"
-					aria-label={t`Series edits left out`}
-					className="rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
-				>
-					{seriesLeftOut.map((sentence) => (
-						<p key={sentence}>{sentence}</p>
-					))}
-				</div>
-			)}
+			{/* Mounted while empty, so a choice that leaves series out is announced. */}
+			<div
+				role="status"
+				aria-label={t`Series edits left out`}
+				className={
+					seriesLeftOut.length > 0
+						? "rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
+						: "sr-only"
+				}
+			>
+				{seriesLeftOut.map((sentence) => (
+					<p key={sentence}>{sentence}</p>
+				))}
+			</div>
 			<DialogFooter>
 				<Button
 					type="button"

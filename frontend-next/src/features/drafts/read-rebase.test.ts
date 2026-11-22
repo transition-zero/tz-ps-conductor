@@ -1820,3 +1820,168 @@ test("a stored referrer of a type no cascade reaches at the target is read, so o
 		])[0]?.status,
 	).toBeUndefined();
 });
+
+test("a referrer the draft moves off the cascade's root by a rename onto a taken name is followed, so Drop takes what names it and Keep the old name does not", async () => {
+	// Arrange
+	const types = describedTypes("advisory");
+	serveCascade(
+		{
+			buses: [{ name: "B" }],
+			links: [
+				{ name: "K", bus0: "X", bus1: "Y", bus2: "B" },
+				{ name: "K2", bus0: "X", bus1: "Y" },
+			],
+			stores: [{ name: "T", link: "K" }],
+		},
+		"advisory",
+		{
+			links: {
+				...types.links,
+				referenced_by: [
+					...types.links.referenced_by,
+					{ component_type: "Store", field: "link", pattern: null },
+				],
+			},
+			stores: {
+				component_type: "Store",
+				fields: [
+					{
+						...field("link", { value_type: "string" }),
+						references: reference(["Link"], "required"),
+					},
+				],
+				port_families: [],
+				referenced_by: [],
+			},
+		},
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "links",
+				name: "K",
+				patch: { bus2: "B3", name: "K2" },
+				before: { bus2: "B", name: "K" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { stores: { p_set: { T: { "0": "9" } } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	const storesAfter = (choice: "drop" | "keep-name") =>
+		applyRebase(record, rebase, new Map([["links/K", choice]]))?.series.stores;
+	expect(storesAfter("drop")).toBeUndefined();
+	expect(storesAfter("keep-name")).toEqual({ p_set: { T: { "0": "9" } } });
+});
+
+test.each([
+	{ during: "a type's description", slow: "description:generators" },
+	{ during: "a type's rows at the draft's base", slow: "rows:shapes@v7" },
+	{ during: "a cascade root's description", slow: "description:buses" },
+])(
+	"closing the plan during $during starts no further read once it arrives",
+	async ({ slow }) => {
+		// Arrange
+		const rows: Record<string, Record<string, unknown>[]> = {
+			buses: [{ name: "B" }],
+			generators: [{ name: "Z1", bus: "B" }, { name: "Z2" }, { name: "Z4" }],
+			shapes: [{ name: "S1", component: "Bus", idx: "B" }],
+		};
+		const types = describedTypes("advisory");
+		let reached = false;
+		let after = 0;
+		const controller = new AbortController();
+		const seen = async (request: string) => {
+			if (controller.signal.aborted) after += 1;
+			if (request === slow) {
+				reached = true;
+				await delay(50);
+			}
+		};
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+				const token = String(params.type) as keyof typeof types;
+				await seen(`description:${token}`);
+				return { ...types[token], url_token: token, display: GENERIC };
+			}),
+			getListFrameworkComponentTypesMockHandler(async () => {
+				await seen("types");
+				return {
+					items: Object.entries(types).map(([token, each], index) =>
+						type(token, each.component_type, GRID, index + 1, "always"),
+					),
+				};
+			}),
+			getListComponentsMockHandler(async ({ params, request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				const token = String(params.type) as keyof typeof types;
+				await seen(`rows:${token}@${version}`);
+				const items = (rows[token] ?? []).map(
+					(row) =>
+						({
+							component_type: types[token]?.component_type,
+							...row,
+						}) as ComponentBody,
+				);
+				return {
+					version_id: "v8",
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				};
+			}),
+		);
+		const plan = readRebase(
+			new QueryClient(),
+			{ project: "gb", name: "zonal" },
+			{
+				...RECORD,
+				entries: [
+					{
+						op: "update",
+						type: "generators",
+						name: "Z1",
+						patch: { p_nom: 2 },
+						before: { p_nom: 1 },
+					},
+					{
+						op: "update",
+						type: "shapes",
+						name: "S1",
+						patch: { idx: "B2" },
+						before: { idx: "B" },
+					},
+					{
+						op: "delete",
+						type: "buses",
+						name: "B",
+						cascade: true,
+						referrers: [],
+					},
+				],
+			},
+			controller.signal,
+		);
+		plan.catch(() => undefined);
+		await until(() => reached, plan);
+
+		// Act
+		controller.abort();
+		await expect(plan).rejects.toBeDefined();
+		await delay(80);
+
+		// Assert
+		expect(after).toBe(0);
+	},
+);

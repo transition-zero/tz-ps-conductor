@@ -39,6 +39,7 @@ import {
 	planRebase,
 	type Rebase,
 	type ReferenceFields,
+	renamesOntoHeld,
 	seriesDeleted,
 	seriesId,
 	untypedReferences,
@@ -417,6 +418,7 @@ export async function readRebase(
 					}),
 				),
 			);
+			signal?.throwIfAborted();
 			const components = new Map(pages);
 			const typedFieldsOf = new Map(
 				typed.map(({ type, fields }) => [type, fields]),
@@ -428,6 +430,7 @@ export async function readRebase(
 				typedFieldsOf,
 				target,
 			);
+			signal?.throwIfAborted();
 			const { references, landing } = await readCascades(
 				queryClient,
 				{ ...place, framework: network.framework },
@@ -507,9 +510,11 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade takes one of its components. The first pass also reads the types of the
-// referrers the draft stored: one the rows do not hold counts as gone and stays taken.
-// The descriptions come from the cache and are not aborted.
+// the cascade can take one of its components, whichever way each rename onto a taken
+// name is chosen, so the cascade can be found again once the choices apply. The first
+// pass also reads the types of the referrers the draft stored: one the rows do not
+// hold counts as gone and stays taken. The descriptions come from the cache and are
+// not aborted.
 async function readCascades(
 	queryClient: QueryClient,
 	{ project, name, framework }: Place & { framework: string },
@@ -540,6 +545,7 @@ async function readCascades(
 	);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
+	const eitherWay = renamesOntoHeld(record.entries, components);
 	let pending = new Set(roots.map(({ type }) => type));
 	let stored = new Set(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
@@ -551,6 +557,7 @@ async function readCascades(
 				description: await readDescription(type),
 			})),
 		);
+		signal?.throwIfAborted();
 		const holders = [
 			...new Set(
 				described.flatMap(({ description }) =>
@@ -619,7 +626,7 @@ async function readCascades(
 			return known.has(component);
 		};
 		pending = new Set(
-			landing
+			landingDeletes(record, rows, eitherWay)
 				.flatMap((entry) => (entry.cascade ? entry.referrers : []))
 				.filter((key) => !references.has(key.type) && held(key))
 				.map(({ type }) => type),

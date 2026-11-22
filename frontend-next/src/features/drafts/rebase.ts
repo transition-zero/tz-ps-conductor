@@ -458,10 +458,12 @@ interface Candidate {
 
 // By the name a required reference holds, each component that holds it, over the
 // target's rows with the draft's updates on them as Apply writes them: Save sends every
-// update before the deletes, so the server's cascade sees those rows.
+// update before the deletes, so the server's cascade sees those rows. The row of each
+// update in `eitherWay` is also taken as the target holds it, as Drop leaves it.
 function candidatesOf(
 	entries: readonly DraftEntry[],
 	{ components, references, typed, drafted }: CascadeRows,
+	eitherWay: ReadonlySet<string> = new Set(),
 ): ReadonlyMap<string, readonly Candidate[]> {
 	const fieldsOf = new Map<
 		string,
@@ -484,27 +486,36 @@ function candidatesOf(
 		for (const saved of components.get(type) ?? []) {
 			const key = { type, name: saved.name };
 			const update = updates.get(entryId(key));
-			const row: ComponentBody =
+			const rows: { row: ComponentBody; name: string }[] =
 				update === undefined
-					? saved
-					: {
-							...saved,
-							...withDraftedTypes(
-								update,
-								typed.get(type) ?? [],
-								draftedRows.get(type)?.get(saved.name),
-								saved,
-							).patch,
-						};
-			const name = update === undefined ? saved.name : currentName(update);
-			for (const attribute in row) {
-				const value = row[attribute];
-				if (typeof value !== "string") continue;
-				for (const { named, field, componentType } of fields) {
-					if (!namesThrough(row, attribute, field, componentType)) continue;
-					const held = index.get(value) ?? [];
-					held.push({ key, name, named });
-					index.set(value, held);
+					? [{ row: saved, name: saved.name }]
+					: [
+							{
+								row: {
+									...saved,
+									...withDraftedTypes(
+										update,
+										typed.get(type) ?? [],
+										draftedRows.get(type)?.get(saved.name),
+										saved,
+									).patch,
+								},
+								name: currentName(update),
+							},
+							...(eitherWay.has(entryId(key))
+								? [{ row: saved, name: saved.name }]
+								: []),
+						];
+			for (const { row, name } of rows) {
+				for (const attribute in row) {
+					const value = row[attribute];
+					if (typeof value !== "string") continue;
+					for (const { named, field, componentType } of fields) {
+						if (!namesThrough(row, attribute, field, componentType)) continue;
+						const held = index.get(value) ?? [];
+						held.push({ key, name, named });
+						index.set(value, held);
+					}
 				}
 			}
 		}
@@ -549,12 +560,32 @@ function cascadeOf(
 	return found;
 }
 
+// By `entryId`, each update Drop can answer on a row the target holds: a rename onto a
+// name the target holds.
+export function renamesOntoHeld(
+	entries: readonly DraftEntry[],
+	components: ReadonlyMap<string, readonly ComponentBody[]>,
+): Set<string> {
+	const saved = byName(components);
+	return new Set(
+		entries.flatMap((entry) =>
+			entry.op === "update" &&
+			currentName(entry) !== entry.name &&
+			saved.get(entry.type)?.has(entry.name) &&
+			saved.get(entry.type)?.has(currentName(entry))
+				? [entryId(entry)]
+				: [],
+		),
+	);
+}
+
 // The deletes that land on the target, which holds their component. A cascade takes
 // what it takes in the target's rows, and the referrers the draft stored that the
 // target does not hold.
 export function landingDeletes(
 	{ entries }: { entries: readonly DraftEntry[] },
 	rows: CascadeRows,
+	eitherWay: ReadonlySet<string> = new Set(),
 ): DeleteEntry[] {
 	const { components } = rows;
 	const held = new Map<string, ReadonlySet<string>>();
@@ -570,7 +601,7 @@ export function landingDeletes(
 	return entries.flatMap((entry): DeleteEntry[] => {
 		if (entry.op !== "delete" || !holds(entry)) return [];
 		if (!entry.cascade) return [entry];
-		candidates ??= candidatesOf(entries, rows);
+		candidates ??= candidatesOf(entries, rows, eitherWay);
 		const taken = cascadeOf(entry, candidates);
 		const ids = new Set(taken.map(entryId));
 		const gone = entry.referrers.filter(
