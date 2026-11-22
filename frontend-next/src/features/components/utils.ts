@@ -34,7 +34,7 @@ import {
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -1126,3 +1126,13 @@ export function withStatistics(
 	}
 	return values;
 }
+
+// What tells one failed read from another, for telling each once.
+export const signatureOf = (error: unknown) => {
+	const problem = problemOf(error);
+	return JSON.stringify([
+		problem?.type ?? null,
+		problem?.status ?? null,
+		problem?.detail ?? (error instanceof Error ? error.message : null),
+	]);
+};

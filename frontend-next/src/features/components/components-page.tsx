@@ -402,11 +402,13 @@ export function ComponentsPageCard({
 		atRows.data !== undefined && atRows.data.version_id === current?.version
 			? atRows.data
 			: undefined;
-	const {
-		fields: statisticFields,
-		measuresKnown,
-		measuresError,
-	} = useStatisticFields(framework, componentType, listedFrom?.derived_values);
+	const [resultsShown, showResults] = useResultsShown(solved);
+	const { fields: statisticFields, measuresKnown } = useStatisticFields(
+		framework,
+		componentType,
+		listedFrom?.derived_values,
+		resultsShown,
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
@@ -421,7 +423,6 @@ export function ComponentsPageCard({
 					],
 		[description.data, fields, current?.outputs, statisticFields],
 	);
-	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputSeries, ...series }),
@@ -495,7 +496,7 @@ export function ComponentsPageCard({
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		solved: solved && statisticSource !== undefined,
-		sourceErrors: [waitingOnNetwork ? networkFailure : null, measuresError],
+		sourceErrors: [waitingOnNetwork ? networkFailure : null],
 		versionId: current?.version,
 		network: networkRef,
 		componentType,

@@ -1723,3 +1723,106 @@ test("custom statistics are not read while the backfill runs, and show nothing m
 	);
 	expect(custom.reads).toBe(1);
 });
+
+test("a backfill read failing after it reported computing lets the custom statistics be read provisionally, and keeps watching", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let probes = 0;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () => {
+			probes += 1;
+			return probes === 1
+				? HttpResponse.json({
+						...RUN_MEASURES,
+						measures_computing: ["curtailment"],
+					})
+				: problem(503, "/problems/unavailable", "Measures are busy.");
+		}),
+	);
+	const custom = countCustomReads();
+	await open();
+	await waitFor(() => expect(probes).toBe(1));
+	await settle();
+	expect(custom.reads).toBe(0);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(probes).toBe(3);
+});
+
+test("a provisional custom read that failed is read again once the backfill ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let probes = 0;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () => {
+			probes += 1;
+			if (probes === 2)
+				return problem(503, "/problems/unavailable", "Measures are busy.");
+			return HttpResponse.json({
+				...RUN_MEASURES,
+				measures_computing: probes === 1 ? ["curtailment"] : [],
+			});
+		}),
+	);
+	let customReads = 0;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/results/derived-values",
+			() => {
+				customReads += 1;
+				return customReads === 1
+					? problem(503, "/problems/unavailable", "Not now.")
+					: HttpResponse.json(derived(0.25));
+			},
+		),
+	);
+	await open();
+	await waitFor(() => expect(probes).toBe(1));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(customReads).toBe(1));
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(customReads).toBe(2);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("a failed read of the framework's measures is told only once the statistics are in view", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		measures: MEASURES,
+	});
+	server.use(
+		http.get("*/frameworks/:framework/measures", () =>
+			problem(500, "/problems/internal", "The measures can't be listed."),
+		),
+	);
+	await open();
+	await settle();
+	expect(screen.queryByText("The measures can't be listed.")).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+
+	// Assert
+	expect(
+		await screen.findByText("The measures can't be listed."),
+	).toBeVisible();
+});

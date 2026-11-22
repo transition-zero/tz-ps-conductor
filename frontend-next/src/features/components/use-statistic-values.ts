@@ -19,6 +19,7 @@ import {
 	customColumn,
 	measureColumn,
 	type OutputValues,
+	signatureOf,
 	statisticKind,
 	statisticOf,
 } from "@/features/components/utils";
@@ -95,15 +96,6 @@ function put(
 		values[component] = { ...values[component], [column]: total };
 	}
 }
-
-const signatureOf = (error: unknown) => {
-	const problem = problemOf(error);
-	return JSON.stringify([
-		problem?.type ?? null,
-		problem?.status ?? null,
-		problem?.detail ?? (error instanceof Error ? error.message : null),
-	]);
-};
 
 export interface StatisticReads {
 	// The run that wrote the rows' version's results; undefined when it holds none.
@@ -209,12 +201,17 @@ export function useStatisticValues({
 		backfill !== undefined && backfill.run === runId
 			? backfill.doneAt
 			: undefined;
+	// While its latest attempt failed, the backfill is unknown: custom statistics are
+	// read provisionally and the watched read keeps polling.
+	const watchedFailed =
+		watched !== undefined && measured.errors[watched] !== null;
 	const runComputing =
 		watched !== undefined &&
+		!watchedFailed &&
 		computingIn(measured.data[watched], measured.errors[watched]) &&
 		!(doneAt !== undefined && watchedAt !== undefined && watchedAt <= doneAt);
 	useEffect(() => {
-		if (runId === undefined || watchedAt === undefined) return;
+		if (runId === undefined || watchedAt === undefined || watchedFailed) return;
 		setBackfill((was) => {
 			const mine =
 				was?.run === runId
@@ -226,7 +223,7 @@ export function useStatisticValues({
 				return { run: runId, doneAt: watchedAt, sawComputing: false };
 			return mine;
 		});
-	}, [runId, runComputing, watchedAt]);
+	}, [runId, runComputing, watchedAt, watchedFailed]);
 	const versionParams = { version: versionId };
 	const custom = useQuery({
 		queryKey: [
@@ -248,12 +245,13 @@ export function useStatisticValues({
 			return { startedAt, read };
 		},
 		enabled: customWanted && statusKnown && !runComputing,
+		retry: false,
 	});
 	const customStale =
 		customWanted &&
 		doneAt !== undefined &&
-		custom.data !== undefined &&
-		custom.data.startedAt < doneAt;
+		((custom.data !== undefined && custom.data.startedAt < doneAt) ||
+			(custom.error !== null && custom.errorUpdatedAt < doneAt));
 	const [rereadFor, setRereadFor] = useState<number>();
 	const { refetch, isFetching } = custom;
 	useEffect(() => {

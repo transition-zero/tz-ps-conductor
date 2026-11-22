@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
@@ -5,12 +6,15 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
 	customColumn,
 	measureColumn,
+	signatureOf,
 	statisticField,
 } from "@/features/components/utils";
+import { problemOf } from "@/lib/errors";
+import { toast } from "@/ui/toast";
 
 // A Store's capacity is its energy capacity, in MWh, so it has no row of these.
 function isOffered(measure: string, componentType: string) {
@@ -34,11 +38,13 @@ export function useStatisticFields(
 	framework: string,
 	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
+	// Whether the statistics are in view, so a failed read of the list is told.
+	inView: boolean,
 ): {
 	fields: FieldDescription[];
 	measuresKnown: boolean;
-	measuresError: unknown;
 } {
+	const { t } = useLingui();
 	// Until the server says it keeps run measures, none is offered.
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
@@ -83,10 +89,22 @@ export function useStatisticFields(
 					],
 		[keepsMeasures, published, componentType, custom],
 	);
+	const failure = inView ? measures.error : null;
+	const told = useRef(new Set<string>());
+	useEffect(() => {
+		if (failure === null) return;
+		const signature = JSON.stringify([framework, signatureOf(failure)]);
+		if (told.current.has(signature)) return;
+		told.current.add(signature);
+		toast.add({
+			title: t`Couldn't read the statistics.`,
+			description: problemOf(failure)?.detail ?? undefined,
+			type: "error",
+		});
+	}, [failure, framework, t]);
 	// A new empty list would rebuild every grid column for nothing.
 	return {
 		fields: listed.length === 0 ? NO_FIELDS : listed,
 		measuresKnown,
-		measuresError: measures.error,
 	};
 }
