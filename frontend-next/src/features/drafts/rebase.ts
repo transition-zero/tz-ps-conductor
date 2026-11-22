@@ -36,7 +36,8 @@ export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 export interface AtVersion {
 	target: string;
 	axis: AxisFingerprint;
-	// The touched types' components at the target, by url token.
+	// At the target, by url token: the touched types' components, and those of every
+	// type a cascade delete was looked for in.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
 	references: ReferenceFields;
 	// Whether the time axis is the series part's base's, and, by `seriesId`, whether the
@@ -176,51 +177,93 @@ function planUpdate(
 			};
 }
 
-// Every component the target holds that a required reference names `root` from, or
-// another such component, as the server's cascade finds them. Each pass looks up only
-// the names the previous pass took.
-function cascadeOf(
-	root: EntryKey,
+interface Candidate {
+	key: EntryKey;
+	// Its name once the draft's renames land.
+	name: string;
+	// The url token of the type its reference names.
+	named: string;
+}
+
+// By the name a required reference holds, each component that holds it, over the
+// target's rows with the draft's updates on them: Save sends every update before the
+// deletes, so the server's cascade sees those rows.
+function candidatesOf(
+	record: DraftRecord,
 	components: AtVersion["components"],
 	references: ReferenceFields,
-): EntryKey[] {
-	const holders = new Set(
-		[...references.values()].flatMap(({ incoming }) =>
-			incoming.map(({ type }) => type),
-		),
-	);
-	const taken = new Set([entryId(root)]);
-	const found: EntryKey[] = [];
-	const namesOneOf = (
-		row: ComponentBody,
-		type: string,
-		names: ReadonlyMap<string, EntryKey[]>,
-	) =>
-		Object.entries(row).some(
-			([attribute, value]) =>
-				typeof value === "string" &&
-				(names.get(value) ?? []).some((named) => {
-					const fields = references.get(named.type);
-					return fields?.incoming.some(
-						(field) =>
-							field.type === type &&
-							namesThrough(row, attribute, field, fields.componentType),
-					);
-				}),
-		);
-	let names = new Map([[root.name, [root]]]);
-	while (names.size > 0) {
-		const next = new Map<string, EntryKey[]>();
-		for (const type of holders) {
-			for (const row of components.get(type) ?? []) {
-				const key = { type, name: row.name };
-				if (taken.has(entryId(key)) || !namesOneOf(row, type, names)) continue;
-				taken.add(entryId(key));
-				found.push(key);
-				next.set(row.name, [...(next.get(row.name) ?? []), key]);
+): ReadonlyMap<string, readonly Candidate[]> {
+	const fieldsOf = new Map<
+		string,
+		{ named: string; field: IncomingField; componentType: string }[]
+	>();
+	for (const [named, { componentType, incoming }] of references) {
+		for (const field of incoming) {
+			const fields = fieldsOf.get(field.type) ?? [];
+			fields.push({ named, field, componentType });
+			fieldsOf.set(field.type, fields);
+		}
+	}
+	const updates = new Map<string, UpdateEntry>();
+	for (const entry of record.entries) {
+		if (entry.op === "update") updates.set(entryId(entry), entry);
+	}
+	const index = new Map<string, Candidate[]>();
+	for (const [type, fields] of fieldsOf) {
+		for (const saved of components.get(type) ?? []) {
+			const key = { type, name: saved.name };
+			const update = updates.get(entryId(key));
+			const row: ComponentBody =
+				update === undefined ? saved : { ...saved, ...update.patch };
+			const name = update === undefined ? saved.name : currentName(update);
+			for (const attribute in row) {
+				const value = row[attribute];
+				if (typeof value !== "string") continue;
+				for (const { named, field, componentType } of fields) {
+					if (!namesThrough(row, attribute, field, componentType)) continue;
+					const held = index.get(value) ?? [];
+					held.push({ key, name, named });
+					index.set(value, held);
+				}
 			}
 		}
-		names = next;
+	}
+	return index;
+}
+
+// Every component that a required reference names `root` from, or another such
+// component, as the server's cascade finds them. A taken component is looked up under
+// its name after the draft's renames and under its saved one, which the server's rename
+// rewrites in the rows the draft does not hold.
+function cascadeOf(
+	root: EntryKey,
+	candidates: ReadonlyMap<string, readonly Candidate[]>,
+): EntryKey[] {
+	const taken = new Set([entryId(root)]);
+	const found: EntryKey[] = [];
+	let frontier: { type: string; names: readonly string[] }[] = [
+		{ type: root.type, names: [root.name] },
+	];
+	while (frontier.length > 0) {
+		const next: typeof frontier = [];
+		for (const { type, names } of frontier) {
+			for (const name of names) {
+				for (const candidate of candidates.get(name) ?? []) {
+					const id = entryId(candidate.key);
+					if (candidate.named !== type || taken.has(id)) continue;
+					taken.add(id);
+					found.push(candidate.key);
+					next.push({
+						type: candidate.key.type,
+						names:
+							candidate.name === candidate.key.name
+								? [candidate.name]
+								: [candidate.name, candidate.key.name],
+					});
+				}
+			}
+		}
+		frontier = next;
 	}
 	return found;
 }
@@ -241,10 +284,12 @@ export function landingDeletes(
 		}
 		return names.has(name);
 	};
+	let candidates: ReadonlyMap<string, readonly Candidate[]> | undefined;
 	return record.entries.flatMap((entry): DeleteEntry[] => {
 		if (entry.op !== "delete" || !holds(entry)) return [];
 		if (!entry.cascade) return [entry];
-		const taken = cascadeOf(entry, components, references);
+		candidates ??= candidatesOf(record, components, references);
+		const taken = cascadeOf(entry, candidates);
 		const ids = new Set(taken.map(entryId));
 		const gone = entry.referrers.filter(
 			(referrer) => !holds(referrer) && !ids.has(entryId(referrer)),

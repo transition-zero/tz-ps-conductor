@@ -458,3 +458,96 @@ test("a cascade of twenty thousand referrers, half moved off its root, is planne
 		10000,
 	);
 });
+
+test("a component the draft moves off a cascade's root, which the target put on it, keeps its series edit: Save sends the move before the delete", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G",
+				patch: { bus: "C" },
+				before: { bus: "A" },
+			},
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: [{ type: "loads", name: "L" }],
+			},
+		],
+		series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+	};
+	const rebase = planRebase(record, cascadeAtV8({ bus: "B" }));
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+	const deleted = rebase.items.find((item) => item.entry.op === "delete");
+	expect(deleted?.entry.op === "delete" && deleted.entry.referrers).toEqual([
+		{ type: "loads", name: "L" },
+	]);
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual(record.series);
+});
+
+test("five hundred cascade deletes over twenty thousand referrers are planned at once", () => {
+	// Arrange
+	const buses = Array.from({ length: 500 }, (_, index) => `B${index}`);
+	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: buses.map((name) => ({
+			op: "delete" as const,
+			type: "buses",
+			name,
+			cascade: true,
+			referrers: [],
+		})),
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			[
+				"buses",
+				buses.map((name) => ({ component_type: "Bus", name }) as ComponentBody),
+			],
+			[
+				"generators",
+				names.map(
+					(name, index) =>
+						({
+							component_type: "Generator",
+							name,
+							bus: `B${index % 1000}`,
+							carrier: "gas",
+							p_nom: 10,
+							marginal_cost: 3,
+						}) as ComponentBody,
+				),
+			],
+		]),
+		references: REFERENCES,
+	};
+	const started = performance.now();
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(400);
+	const taken = rebase.items.reduce(
+		(sum, item) =>
+			sum + (item.entry.op === "delete" ? item.entry.referrers.length : 0),
+		0,
+	);
+	expect(taken).toBe(10000);
+});

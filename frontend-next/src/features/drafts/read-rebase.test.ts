@@ -1503,17 +1503,20 @@ function describedTypes(shapeStrength: ReferenceStrength) {
 	>;
 }
 
+type Described = Pick<
+	ComponentTypeDescription,
+	"component_type" | "fields" | "port_families" | "referenced_by"
+>;
+
 function serveCascade(
 	rows: Record<string, Record<string, unknown>[]>,
 	shapeStrength: ReferenceStrength = "advisory",
+	extra: Record<string, Described> = {},
 ) {
-	const described: Record<
-		string,
-		Pick<
-			ComponentTypeDescription,
-			"component_type" | "fields" | "port_families" | "referenced_by"
-		>
-	> = describedTypes(shapeStrength);
+	const described: Record<string, Described> = {
+		...describedTypes(shapeStrength),
+		...extra,
+	};
 	server.use(
 		getListComponentsMockHandler(({ params }) => {
 			const type = String(params.type);
@@ -1658,4 +1661,61 @@ test("an advisory typed reference, as a Shape's idx is, takes nothing into the c
 	// Assert
 	expect(carriedReferrers(rebase)).toEqual([{ type: "links", name: "K" }]);
 	expect(dropped(rebase)).toEqual([]);
+});
+
+test("a stored referrer of a type no cascade reaches at the target is read, so one the target leaves out of the cascade is not taken", async () => {
+	// Arrange
+	const types = describedTypes("advisory");
+	serveCascade(
+		{
+			buses: [{ name: "B" }],
+			links: [{ name: "K", bus0: "X", bus1: "Y", bus2: "B2" }],
+			stores: [{ name: "T", link: "K" }],
+		},
+		"advisory",
+		{
+			links: {
+				...types.links,
+				referenced_by: [
+					...types.links.referenced_by,
+					{ component_type: "Store", field: "link", pattern: null },
+				],
+			},
+			stores: {
+				component_type: "Store",
+				fields: [
+					{
+						...field("link", { value_type: "string" }),
+						references: reference(["Link"], "required"),
+					},
+				],
+				port_families: [],
+				referenced_by: [],
+			},
+		},
+	);
+	const record = cascadeOfB(
+		[
+			{ type: "links", name: "K" },
+			{ type: "stores", name: "T" },
+		],
+		{},
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(carriedReferrers(rebase)).toEqual([]);
+	const next = applyRebase(record, rebase, new Map());
+	if (next === undefined) throw new Error("expected a draft");
+	expect(
+		overlayRows(next, "stores", "Store", [
+			{ component_type: "Store", name: "T", link: "K" } as ComponentBody,
+		])[0]?.status,
+	).toBeUndefined();
 });

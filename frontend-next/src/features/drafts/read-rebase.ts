@@ -456,8 +456,9 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade takes one of its components. The descriptions come from the cache and are
-// not aborted.
+// the cascade takes one of its components. The first pass also reads the types of the
+// referrers the draft stored: one the rows do not hold counts as gone and stays taken.
+// The descriptions come from the cache and are not aborted.
 async function readCascades(
 	queryClient: QueryClient,
 	{ project, name, framework }: Place & { framework: string },
@@ -482,6 +483,9 @@ async function readCascades(
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
 	let pending = new Set(roots.map(({ type }) => type));
+	let stored = new Set(
+		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
+	);
 	while (pending.size > 0) {
 		const described = await Promise.all(
 			[...pending].map(async (type) => ({
@@ -531,7 +535,9 @@ async function readCascades(
 		);
 		signal?.throwIfAborted();
 		const pages = await readAll(
-			[...naming].filter((type) => !components.has(type)),
+			[...new Set([...naming, ...stored])].filter(
+				(type) => !components.has(type),
+			),
 			async (type, stop): Promise<[string, ComponentBody[]]> => {
 				const page = await readRows(
 					queryClient,
@@ -543,6 +549,7 @@ async function readCascades(
 			signal,
 		);
 		for (const [type, items] of pages) components.set(type, items);
+		stored = new Set();
 		landing = landingDeletes(record, { components, references });
 		const names = new Map<string, ReadonlySet<string>>();
 		const held = ({ type, name: component }: EntryKey) => {
