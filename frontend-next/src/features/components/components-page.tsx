@@ -52,6 +52,7 @@ import {
 } from "@/features/components/utils";
 import {
 	createComponent,
+	currentName,
 	type Draft,
 	type DraftRow,
 	editField,
@@ -529,12 +530,17 @@ export function ComponentsPageCard({
 			);
 			return sameValue(held, record) ? record : held;
 		};
+		// An entry for a component the version shown lacks, as a stale draft holds, keeps
+		// its name too.
 		const taken = (draft: Draft | undefined, key: string) =>
-			new Set(
-				overlayRows(draft, type, componentType, items)
+			new Set([
+				...overlayRows(draft, type, componentType, items)
 					.filter((each) => each.key !== key)
 					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
-			);
+				...(draft?.entries ?? [])
+					.filter((each) => each.type === type && each.name !== key)
+					.flatMap((each) => [each.name, currentName(each)]),
+			]);
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
 		// name it showed.

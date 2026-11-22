@@ -215,9 +215,10 @@ function SaveVersionDialogBody({
 	const typesReading = described.some(
 		(each) => each.data === undefined && !each.isError,
 	);
-	const undescribed = described.filter(
-		(each) => each.data === undefined && each.isError,
-	);
+	const undescribed = [
+		...(network.data === undefined && network.isError ? [network] : []),
+		...described.filter((each) => each.data === undefined && each.isError),
+	];
 	const empty: BatchRefusal[] = creates.flatMap((entry) => {
 		const fields = described.find((each) => each.data?.url_token === entry.type)
 			?.data?.fields;
