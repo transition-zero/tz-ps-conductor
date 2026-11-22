@@ -643,7 +643,15 @@ export function ComponentsPageCard({
 				useSaveVersion
 					.getState()
 					.clearRefusals(draftKey(project, name), type, reverts);
-				write((current) => revertFields(current, type, reverts));
+				const rows = new Map(cells.map(({ row }) => [row.key, row]));
+				write((current) => {
+					const held = [...rows.values()].reduce(
+						(draft, row) =>
+							holdTypedFields(draft, { type, name: row.key }, row.saved, typed),
+						revertFields(current, type, reverts),
+					);
+					return sameValue(held, current) ? current : held;
+				});
 			},
 			editCells: (writes) => {
 				useSaveVersion.getState().clearRefusals(

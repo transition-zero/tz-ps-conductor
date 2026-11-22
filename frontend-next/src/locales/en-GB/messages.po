@@ -101,6 +101,11 @@ msgstr "{0} changed"
 msgid "{0} GW"
 msgstr "{0} GW"
 
+#. placeholder {0}: field.name
+#: src/features/components/utils.ts
+msgid "{0} is a result"
+msgstr "{0} is a result"
+
 #. placeholder {0}: values.file.name
 #: src/features/networks/import-network-dialog.tsx
 msgid "{0} is not a .nc file."
@@ -2207,6 +2212,10 @@ msgstr "Move to project…"
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
+
+#: src/features/components/utils.ts
+msgid "name can't be written"
+msgstr "name can't be written"
 
 #: src/features/runs/utils.ts
 msgid "Name each option once."

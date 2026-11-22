@@ -123,7 +123,11 @@ interface DataGridProps<TRow> {
 	onCellRangeSpace?: (range: CellRange) => boolean;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
-	onPaste?: (cells: PastedCell[], dropped: number) => void;
+	// Returns the cells it wrote, which the grid then selects.
+	onPaste?: (
+		cells: PastedCell[],
+		dropped: number,
+	) => readonly { rowId: string; colId: string }[] | undefined;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
@@ -226,8 +230,8 @@ export function DataGrid<TRow>({
 				});
 				return;
 			}
-			onPaste(cells, dropped);
-			range.select(cells);
+			const written = onPaste(cells, dropped);
+			if (written !== undefined) range.select(written);
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),

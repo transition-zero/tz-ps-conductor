@@ -666,14 +666,15 @@ function heldApart(
 		: undefined;
 }
 
-// A name is never written, and is not listed. A deleted row is listed once. A cell
-// the text leaves as it is is neither written nor listed.
+// A deleted row is listed once. A cell the text leaves as it is is neither written nor
+// listed. A name or a result is never written, and is listed only with `listUnwritable`.
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
 	checkboxesOnly = false,
+	listUnwritable = false,
 ): { writes: CellWrite[]; skipped: SkippedCells[] } {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
@@ -683,10 +684,25 @@ export function planCells(
 	for (const cell of cells) {
 		const row = rowsByKey.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
-		if (row === undefined || field === undefined || field.is_output) continue;
-		const name = field.name;
+		if (row === undefined) continue;
 		const skip = (reason: string) =>
 			skipped.push({ key: row.key, reason, cells: 1 });
+		if (field === undefined || field.is_output) {
+			const unwritable =
+				field === undefined
+					? cell.colId === "name"
+						? t`name can't be written`
+						: undefined
+					: t`${field.name} is a result`;
+			if (
+				listUnwritable &&
+				unwritable !== undefined &&
+				row.status !== "deleted"
+			)
+				skip(unwritable);
+			continue;
+		}
+		const name = field.name;
 		const apart = heldApart(row, field, series);
 		if (row.status === "deleted") {
 			const listed = deleted.get(row.key);
@@ -805,7 +821,8 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes.
+// Each cell of the range the draft changes, but a name: only its own Revert and Undo
+// put a rename back, which takes the references to it back too.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
@@ -815,7 +832,7 @@ export function revertedCells(
 		const row = rowsByKey.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
-			.filter((field) => colIds.includes(field))
+			.filter((field) => field !== "name" && colIds.includes(field))
 			.map((field) => ({ row, field }));
 	});
 }

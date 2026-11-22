@@ -1377,3 +1377,52 @@ test("a paste on a column that takes no range does nothing", async () => {
 	// Assert
 	expect(onPaste).not.toHaveBeenCalled();
 });
+
+const inRange = (row: string, column: string) =>
+	screen
+		.getByTestId(gridTestId.cell(row, column))
+		.classList.contains("data-grid-range");
+
+function renderPasteTarget(onPaste: () => { rowId: string; colId: string }[]) {
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+}
+
+test("a paste selects the cells the page reports written, not the cells it was laid over", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() => [{ rowId: "p1", colId: "capacity" }]);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+
+	// Act
+	await user.paste("1\n2");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	expect(inRange("p2", "capacity")).toBe(false);
+});
+
+test("a paste the page reports wrote nothing selects nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() => []);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+
+	// Act
+	await user.paste("1\n2");
+
+	// Assert
+	expect(inRange("p2", "capacity")).toBe(false);
+});

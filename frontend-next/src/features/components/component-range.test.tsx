@@ -79,6 +79,17 @@ async function open() {
 	);
 }
 
+async function openAt(first: string) {
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell(first, "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
 function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
@@ -1137,6 +1148,122 @@ test("a paste selects the cells it pasted", async () => {
 	expect(inRange("Z1 gas", "bus")).toBe(false);
 });
 
+test("a paste selects only the cells it wrote, not one it refused", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await user.paste("12\nbad");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z1 gas", "p_nom")).toBe(true));
+	expect(inRange("Z2 wind", "p_nom")).toBe(false);
+});
+
+test("a ragged paste selects the rectangle round every cell it wrote", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.paste("11\t12\n13");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z1 gas", "p_nom")).toBe(true));
+	expect(inRange("Z2 wind", "carrier")).toBe(true);
+	expect(inRange("Z3 solar", "carrier")).toBe(false);
+});
+
+test("a paste scrolls its moving corner into view", async () => {
+	// Arrange
+	const many = Array.from({ length: 60 }, (_, index) => ({
+		component_type: "Generator",
+		name: `G${index}`,
+		bus: "Z1",
+		p_nom: index,
+	})) as ComponentBody[];
+	withRows(many);
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("G0", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("G0", "p_nom"));
+	const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
+
+	// Act
+	await user.paste(many.map((_, index) => String(index + 100)).join("\n"));
+
+	// Assert
+	await waitFor(() => expect(inRange("G59", "p_nom")).toBe(true));
+	expect(scrolled).toHaveBeenCalled();
+});
+
+test("a paste onto a name cell lists it, with why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "name"));
+
+	// Act
+	await user.paste("x");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "1 cell not written",
+	});
+	expect(within(shown).getByText("name can't be written")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a paste onto a result cell lists it, with why", async () => {
+	// Arrange
+	withOutputTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "committed"));
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "1 cell not written",
+	});
+	expect(within(shown).getByText("committed is a result")).toBeVisible();
+});
+
+test("a paste that leaves out more than eight cells lists eight and counts the rest", async () => {
+	// Arrange
+	const many = Array.from({ length: 12 }, (_, index) => ({
+		component_type: "Generator",
+		name: `G${index}`,
+		bus: "Z1",
+		p_nom: index,
+	})) as ComponentBody[];
+	withRows(many);
+	const user = userEvent.setup();
+	await openAt("G0");
+	await user.click(cell("G0", "p_nom"));
+
+	// Act
+	await user.paste(many.map(() => "bad").join("\n"));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "12 cells not written",
+	});
+	expect(within(shown).getByText("and 4 more")).toBeVisible();
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(9);
+});
+
 test("a paste of an empty clipboard says nothing", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1195,8 +1322,7 @@ test("the range's menu offers its actions in order", async () => {
 			"ClearDelete",
 			"Fill downCtrl+D",
 			"Set selected cells…",
-			"TickSpace",
-			"Untick",
+			"Tick",
 			"Revert 2 cells",
 		],
 	);
@@ -1337,6 +1463,9 @@ test("Tick waits for a true/false column in the range, and Untick is not offered
 	expect(menu.getByRole("menuitem", { name: /^Tick/ })).toHaveAttribute(
 		"aria-disabled",
 		"true",
+	);
+	expect(menu.getByRole("menuitem", { name: /^Tick/ })).toHaveTextContent(
+		/^Tick$/,
 	);
 	expect(menu.queryByRole("menuitem", { name: "Untick" })).toBeNull();
 	expect(menu.queryByRole("menuitem", { name: /^Revert/ })).toBeNull();

@@ -599,18 +599,32 @@ export function useCellRange<TRow>({
 						.every((colId, index) => ids[left + index] === colId)
 				);
 			},
-			// The rectangle from the first of these cells to the last, in the order shown.
+			// The smallest rectangle round these cells, with its bottom-right corner,
+			// the moving one, scrolled into view and focused.
 			select(cells: readonly { rowId: string; colId: string }[]) {
 				const grid = api();
-				const first = cells[0];
-				const last = cells.at(-1);
-				const top = first && grid?.getRowNode(first.rowId)?.rowIndex;
-				const bottom = last && grid?.getRowNode(last.rowId)?.rowIndex;
-				if (!grid || !first || !last || top == null || bottom == null) return;
+				if (!grid) return;
+				const ids = rangeColumnIds(grid);
+				const rows = cells.flatMap(({ rowId }) => {
+					const rowIndex = grid.getRowNode(rowId)?.rowIndex;
+					return rowIndex == null ? [] : [rowIndex];
+				});
+				const columns = cells
+					.map(({ colId }) => ids.indexOf(colId))
+					.filter((position) => position >= 0);
+				const left = ids[Math.min(...columns)];
+				const right = ids[Math.max(...columns)];
+				if (rows.length === 0 || left === undefined || right === undefined) {
+					return;
+				}
+				const top = Math.min(...rows);
+				const bottom = Math.max(...rows);
 				store.clear();
-				store.startAt({ rowIndex: top, colId: first.colId });
-				store.extendTo({ rowIndex: bottom, colId: last.colId });
-				grid.setFocusedCell(bottom, last.colId);
+				store.startAt({ rowIndex: top, colId: left });
+				store.extendTo({ rowIndex: bottom, colId: right });
+				grid.ensureIndexVisible(bottom);
+				grid.ensureColumnVisible(right);
+				grid.setFocusedCell(bottom, right);
 				repaint();
 			},
 			// The selected rectangle alone, never the focused cell in its place.

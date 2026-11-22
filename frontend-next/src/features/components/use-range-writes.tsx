@@ -60,6 +60,7 @@ function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 }
 
 interface Written {
+	written: { rowId: string; colId: string }[];
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
@@ -74,7 +75,10 @@ export interface RangeWrites {
 	clear: (range: CellRange) => void;
 	set: SetCells;
 	fillDown: (range: CellRange) => void;
-	paste: (cells: PastedCell[], dropped: number) => void;
+	paste: (
+		cells: PastedCell[],
+		dropped: number,
+	) => { rowId: string; colId: string }[] | undefined;
 	space: (range: CellRange) => boolean;
 	menuItems: (range: CellRange) => DataGridMenuItem[][];
 	// The Set selected cells dialog, mounted beside the grid.
@@ -138,6 +142,7 @@ export function useRangeWrites({
 		cells: readonly GridCell[],
 		fromSource: readonly SkippedCells[] = [],
 		checkboxesOnly = false,
+		listUnwritable = false,
 	): Written => {
 		const now = shown.current;
 		const { writes, skipped } = planCells(
@@ -146,8 +151,13 @@ export function useRangeWrites({
 			now.fields,
 			now.series,
 			checkboxesOnly,
+			listUnwritable,
 		);
 		return {
+			written: writes.map(({ row, field }) => ({
+				rowId: row.key,
+				colId: field,
+			})),
 			count: writes.length,
 			undo:
 				writes.length > 0
@@ -235,7 +245,7 @@ export function useRangeWrites({
 	};
 
 	const set: SetCells = (range, text) => {
-		warn(write(allCells(range, text)).skipped);
+		warn(write(allCells(range, text), [], false, true).skipped);
 	};
 
 	return {
@@ -256,8 +266,8 @@ export function useRangeWrites({
 			);
 		},
 		paste: (cells, dropped) => {
-			if (shown.current.editing?.key !== editing.key) return;
-			const written = write(cells);
+			if (shown.current.editing?.key !== editing.key) return undefined;
+			const written = write(cells, [], false, true);
 			const { count } = written;
 			announce(
 				plural(count, {
@@ -272,6 +282,7 @@ export function useRangeWrites({
 						})
 					: undefined,
 			);
+			return written.written;
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;
@@ -291,7 +302,7 @@ export function useRangeWrites({
 					},
 					{
 						label: t`Tick`,
-						...(spaced && { shortcut: space }),
+						...(ticks && spaced && { shortcut: space }),
 						disabled: !ticks,
 						onSelect: () => tick(range, true),
 					},
