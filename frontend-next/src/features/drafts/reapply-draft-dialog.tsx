@@ -36,10 +36,13 @@ import {
 	type Rebase,
 	type RebaseItem,
 	type SeriesLeftOut,
+	seriesId,
 	seriesLeftOutCounts,
 	unresolved,
+	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
-import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRecord, seriesPart } from "@/features/drafts/record";
+import { changedSeries } from "@/features/drafts/series-draft";
 import { draftKey, replaceDraft } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
@@ -199,6 +202,10 @@ function ReapplyDraftDialogBody({
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
+			...(item.dangling ?? []).map(
+				({ field, name: dangling }) =>
+					t`${field} names ${dangling}, which is not in ${on}`,
+			),
 		];
 		return lines.length === 0 ? undefined : lines;
 	};
@@ -250,6 +257,19 @@ function ReapplyDraftDialogBody({
 		};
 	});
 
+	const leftOutSeries = new Set(
+		(rebase?.series ?? []).flatMap((item) =>
+			whyLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+		),
+	);
+	const series =
+		read === undefined || rebase === undefined
+			? []
+			: changedSeries(seriesPart(read.planned)).filter(
+					({ type, attribute, component }) =>
+						!leftOutSeries.has(seriesId({ type, attribute, component })),
+				);
+
 	const clashes = (rebase?.items ?? [])
 		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
 		.flatMap((item) => {
@@ -263,6 +283,10 @@ function ReapplyDraftDialogBody({
 				...(item.retargeted ?? []).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
+				),
+				...(item.dangling ?? []).map(
+					({ field, name: dangling }) =>
+						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
 			];
 		});
@@ -330,6 +354,12 @@ function ReapplyDraftDialogBody({
 			},
 		);
 		if (landed === undefined) return;
+		// A fetch of the same key would join a read begun before the rows, which can
+		// answer with a version older than one saved since.
+		await queryClient.cancelQueries({
+			queryKey: getGetNetworkQueryKey(project, name),
+			exact: true,
+		});
 		const current = await queryClient
 			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
 			.then(
@@ -378,8 +408,10 @@ function ReapplyDraftDialogBody({
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
 		// Rows read without their results go under the key without them, so the grid
-		// never shows them as a version that holds none.
-		for (const { type, page, results } of landed)
+		// never shows them as a version that holds none. Rows read with them also
+		// replace a held list of names, so a reference picker offers none the target
+		// removed.
+		for (const { type, page, results } of landed) {
 			queryClient.setQueryData(
 				(results ? componentRowsQueryOptions : referenceRowsQueryOptions)(
 					project,
@@ -388,6 +420,13 @@ function ReapplyDraftDialogBody({
 				).queryKey,
 				page,
 			);
+			if (!results) continue;
+			const { outputs: _outputs, ...names } = page;
+			queryClient.setQueryData(
+				referenceRowsQueryOptions(project, name, type).queryKey,
+				(held) => held && names,
+			);
+		}
 		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		toast.add({
@@ -429,8 +468,12 @@ function ReapplyDraftDialogBody({
 					onRetry={() => void apply()}
 				/>
 			)}
-			{rows.length > 0 && (
-				<DraftChangeList label={t`Changes to re-apply`} rows={rows} />
+			{(rows.length > 0 || series.length > 0) && (
+				<DraftChangeList
+					label={t`Changes to re-apply`}
+					rows={rows}
+					series={{ label: t`Series to re-apply`, rows: series }}
+				/>
 			)}
 			{seriesLeftOut.length > 0 && (
 				<div
@@ -466,7 +509,8 @@ function ReapplyDraftDialogBody({
 	);
 }
 
-// The types whose current rows the cache holds at a version other than `target`.
+// The types whose current rows, or names alone, the cache holds at a version other
+// than `target`.
 function heldElsewhere(
 	queryClient: QueryClient,
 	project: string,
@@ -483,12 +527,14 @@ function heldElsewhere(
 				!path.slice(prefix.length).includes("/"),
 		})
 		.map(({ queryKey: [path] }) => String(path).slice(prefix.length))
-		.filter((type) => {
-			const held = queryClient.getQueryData(
-				componentRowsQueryOptions(project, name, type).queryKey,
-			);
-			return held !== undefined && held.version_id !== target;
-		});
+		.filter((type) =>
+			[componentRowsQueryOptions, referenceRowsQueryOptions].some((options) => {
+				const held = queryClient.getQueryData(
+					options(project, name, type).queryKey,
+				);
+				return held !== undefined && held.version_id !== target;
+			}),
+		);
 }
 
 function ReapplyDraftDialogAlert({
