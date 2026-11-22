@@ -386,12 +386,10 @@ test("a Revert of one name leaves a reference another rename kept for its own Re
 			name: "Revert Name of Z1",
 		}),
 	);
-	await storedBecomes({
-		entries: [
-			{ name: "Z1-Z3", patch: { bus0: "Z9" }, before: { bus0: "Z9" } },
-			renamed("Z3", "Z9"),
-		],
-	});
+	await entriesBecome([
+		{ name: "Z1-Z3", patch: { bus0: "Z9" }, before: { bus0: "Z9" } },
+		renamed("Z3", "Z9"),
+	]);
 
 	// Act
 	await userEvent.click(
@@ -401,9 +399,9 @@ test("a Revert of one name leaves a reference another rename kept for its own Re
 	);
 
 	// Assert
-	await storedBecomes({
-		entries: [{ name: "Z1-Z3", patch: { bus0: "Z3" }, before: { bus0: "Z9" } }],
-	});
+	await entriesBecome([
+		{ name: "Z1-Z3", patch: { bus0: "Z3" }, before: { bus0: "Z9" } },
+	]);
 });
 
 test("a Shape's idx a rename takes to its saved value, under another type, stays for a Revert", async () => {
@@ -1042,6 +1040,68 @@ test("a held idx stays through an edit of another of the Shape's fields", async 
 	]);
 });
 
+test("an idx a rename takes to its saved text stays for its Revert through an edit of another of the Shape's fields", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			shapes: [
+				...SHAPE_FIELDS,
+				field("carrier", { value_type: "string", rank: 3 }),
+			],
+		},
+		rows: {
+			buses: BUSES,
+			shapes: [
+				{
+					component_type: "Shape",
+					name: "S-bus",
+					component: "Bus",
+					idx: "Z9",
+					carrier: "AC",
+				},
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	storeEntries([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-bus",
+			patch: { idx: "Z3" },
+			before: { idx: "Z9" },
+		},
+	]);
+	const { router } = await open();
+	await rename("Z3", "Z9");
+	await goTo(router, "shapes", "S-bus");
+	await userEvent.dblClick(cell("S-bus", "carrier"));
+	const input = await screen.findByRole("textbox", {
+		name: "Carrier of S-bus",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "DC{Enter}");
+	await storedBecomes({ entries: [{ patch: { carrier: "DC" } }, {}] });
+	await goTo(router, "buses", "Z1");
+
+	// Act
+	await revertCell("Z3", "name");
+
+	// Assert
+	await entriesBecome([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-bus",
+			patch: { idx: "Z3", carrier: "DC" },
+			before: { idx: "Z9", carrier: "AC" },
+		},
+	]);
+});
+
 test("an idx the user sets on a retyped Shape follows a rename of the component it names", async () => {
 	// Arrange
 	arrangeTyped();
@@ -1320,6 +1380,32 @@ test("Enter on a renamed name opens its editor with the draft's name", async () 
 		"Z9",
 	);
 	await storedBecomes({ entries: [renamed("Z3", "Z9")] });
+});
+
+test("a name editor left open while the row's earlier rename lands writes nothing until it closes", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	await userEvent.dblClick(cell("Z3", "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z7");
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	await entriesBecome([
+		{ name: "S-bus", patch: { idx: "Z9" } },
+		renamed("Z3", "Z9"),
+	]);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Z7");
 });
 
 test("renaming a component the draft adds takes the creates that name it along", async () => {
@@ -1908,6 +1994,43 @@ test("a rename whose first write fails reads the referrer another tab adds befor
 	});
 });
 
+test("leaving the page asks first while a rename whose first write failed reads again for the referrer another tab adds", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	const stop = abortIndexedDbCommits();
+	await rename("Z3", "Z9");
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	anotherTab({
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "another-tab",
+	});
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
+	const answer = holdShapeRows();
+	await userEvent.dblClick(cell("Z1", "v_nom"));
+	const input = await screen.findByRole("textbox", { name: "V nom of Z1" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "132{Enter}");
+	await waitFor(() =>
+		expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toMatchObject({
+			entries: [SHAPE_NAMING_Z3, { name: "Z1", patch: { v_nom: 132 } }],
+		}),
+	);
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	await answer(queryClient);
+	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+});
+
 test("a rename that waits on a read still applies after Undo empties the draft", async () => {
 	// Arrange
 	const { queryClient, router } = await open("shapes", "S-line");
@@ -2068,6 +2191,11 @@ test.each([
 		// Assert
 		await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 		expect(screen.queryByText(DISCARDED)).toBeNull();
+		expect(
+			screen.queryByText(
+				"Another tab changed the draft, so Undo was not applied.",
+			),
+		).toBeNull();
 		expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
 	},
 );
@@ -2275,25 +2403,36 @@ test("an edit to a component the draft adds writes nothing once another tab rena
 
 test("a rename reads the saved rows it needs at the draft's base version", async () => {
 	// Arrange
+	const onLine = [
+		SHAPES[0],
+		{
+			component_type: "Shape",
+			name: "S-bus",
+			component: "Line",
+			idx: "L1",
+		},
+	] as ComponentBody[];
 	arrange({
 		fields: { buses: BUS_FIELDS, shapes: SHAPE_FIELDS },
-		rows: {
-			buses: BUSES,
-			shapes: [
-				SHAPES[0],
-				{
-					component_type: "Shape",
-					name: "S-bus",
-					component: "Line",
-					idx: "L1",
-				},
-			] as ComponentBody[],
-		},
-		versionRows: { buses: BUSES, shapes: SHAPES },
+		rows: { buses: BUSES, shapes: onLine },
 		referencedBy: {
 			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
 		},
 	});
+	// Only v7 holds S-bus on Bus, so a read at any other version, or at none, misses it.
+	server.use(
+		http.get(SHAPE_ROWS, ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			const items = version === "v7" ? SHAPES : onLine;
+			return HttpResponse.json({
+				version_id: version ?? "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			});
+		}),
+	);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [SHAPE_NAMING_Z3],

@@ -375,6 +375,7 @@ export function ComponentsPageCard({
 		const holding = (record: Draft, next: Draft, row: DraftRow) => {
 			const held = holdTypedFields(
 				next,
+				record,
 				{ type, name: row.key },
 				row.saved,
 				typed,
@@ -413,11 +414,17 @@ export function ComponentsPageCard({
 					? findCreate(began, key, undefined)?.id
 					: undefined;
 			const renamedBefore = createRenames.current.get(row.key) ?? 0;
-			// Leaving asks only until a write is refused; the store's warning says the rest.
+			// Leaving asks while a read or write is under way, but not once a write is
+			// refused; the store's warning says the rest.
 			let release = () => {};
-			const guard = new Promise<void>((resolve) => {
-				release = resolve;
-			});
+			const hold = () => {
+				release();
+				void holdUnload(
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+				);
+			};
 			const attempt = async (retried: boolean): Promise<void> => {
 				let loaded: LoadedRenameScope;
 				try {
@@ -440,65 +447,71 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write((current, currentLife) => {
-					refusal = undefined;
-					stale = false;
-					const refuse = (title: string, description?: string) => {
-						refusal = { title, description };
-						return current;
-					};
-					if (life !== undefined && currentLife !== life)
-						return refuse(
-							failed,
-							t`The draft was discarded or replaced while the components that name it were read.`,
-						);
-					const created =
-						row.status === "created"
-							? findCreate(current, key, createId)
-							: undefined;
-					if (row.status === "created" && created === undefined)
-						return createId !== undefined ||
-							(createRenames.current.get(row.key) ?? 0) === renamedBefore
-							? current
-							: refuse(
-									failed,
-									t`It was renamed again while the components that name it were read.`,
-								);
-					if (current.baseVersion !== startBase)
-						return refuse(
-							failed,
-							t`The draft moved to another version while the components that name it were read.`,
-						);
-					const now = created?.name ?? nameIn(current, key);
-					if (now === to) return current;
-					if (now !== shown)
-						return refuse(
-							failed,
-							t`It was renamed again while the components that name it were read.`,
-						);
-					if (!loaded.covers(current, key)) {
-						if (retried)
+				await write(
+					(current, currentLife) => {
+						refusal = undefined;
+						stale = false;
+						const refuse = (title: string, description?: string) => {
+							refusal = { title, description };
+							return current;
+						};
+						if (life !== undefined && currentLife !== life)
 							return refuse(
 								failed,
-								t`The draft kept changing while the components that name it were read.`,
+								t`The draft was discarded or replaced while the components that name it were read.`,
 							);
-						stale = true;
-						return current;
-					}
-					const changed = change(current, loaded.scope, refuse);
-					const next =
-						changed === current || refusal !== undefined
-							? changed
-							: holding(current, changed, row);
-					if (row.status === "created" && next !== current)
-						createRenames.current.set(row.key, renamedBefore + 1);
-					return next;
-				}, release);
-				if (stale) return attempt(true);
+						const created =
+							row.status === "created"
+								? findCreate(current, key, createId)
+								: undefined;
+						if (row.status === "created" && created === undefined)
+							return createId !== undefined ||
+								(createRenames.current.get(row.key) ?? 0) === renamedBefore
+								? current
+								: refuse(
+										failed,
+										t`It was renamed again while the components that name it were read.`,
+									);
+						if (current.baseVersion !== startBase)
+							return refuse(
+								failed,
+								t`The draft moved to another version while the components that name it were read.`,
+							);
+						const now = created?.name ?? nameIn(current, key);
+						if (now === to) return current;
+						if (now !== shown)
+							return refuse(
+								failed,
+								t`It was renamed again while the components that name it were read.`,
+							);
+						if (!loaded.covers(current, key)) {
+							if (retried)
+								return refuse(
+									failed,
+									t`The draft kept changing while the components that name it were read.`,
+								);
+							stale = true;
+							return current;
+						}
+						const changed = change(current, loaded.scope, refuse);
+						const next =
+							changed === current || refusal !== undefined
+								? changed
+								: holding(current, changed, row);
+						if (row.status === "created" && next !== current)
+							createRenames.current.set(row.key, renamedBefore + 1);
+						return next;
+					},
+					() => release(),
+				);
+				if (stale) {
+					hold();
+					return attempt(true);
+				}
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
 			};
-			void holdUnload(guard);
-			void attempt(false).finally(release);
+			hold();
+			void attempt(false).finally(() => release());
 		};
 		return {
 			project,
