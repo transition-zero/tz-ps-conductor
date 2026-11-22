@@ -215,6 +215,13 @@ export function ComponentsPageCard({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
 	});
+	// The rows are those of a version the network has moved past, such as one a save just
+	// wrote, and are read again.
+	const behind =
+		version === undefined &&
+		networkVersion !== undefined &&
+		rows.data !== undefined &&
+		rows.data.version_id !== networkVersion;
 	const router = useRouter();
 	// The history's search, not the router's location: that one is re-written from the
 	// parsed values, which turns a typed `1e3` into `1000`.
@@ -233,6 +240,7 @@ export function ComponentsPageCard({
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
+		(behind && rows.isError && rows.error) ||
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
@@ -421,6 +429,12 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	useEffect(() => {
+		if (!behind) return;
+		void queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions(project, name, type).queryKey,
+		});
+	}, [behind, queryClient, project, name, type]);
 	// How often this tab has renamed each created row with no id, so a second rename
 	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());
@@ -697,6 +711,9 @@ export function ComponentsPageCard({
 		queryClient,
 		t,
 	]);
+	useEffect(() => {
+		if (editing === undefined) grid.current?.cancelEdit();
+	}, [editing]);
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);

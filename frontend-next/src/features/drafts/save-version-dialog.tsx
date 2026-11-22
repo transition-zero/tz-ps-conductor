@@ -267,6 +267,13 @@ function SaveVersionDialogBody({
 		});
 	};
 
+	// Kept so a solve that fails next can be tried again on the base version.
+	const nothingToSave = (version: string): SavedVersion => {
+		saved.current = { version, saved: false };
+		setLanded({ title, count: 0 });
+		return saved.current;
+	};
+
 	// With `toSolve`, a draft with no component edits left resolves to its base version
 	// to solve instead of closing the dialog. `saved` is whether a batch landed.
 	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
@@ -281,7 +288,7 @@ function SaveVersionDialogBody({
 		if (settled === undefined) {
 			sending.current = false;
 			onBusyChange(false);
-			if (toSolve) return { version: record.baseVersion, saved: false };
+			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
 		}
@@ -289,7 +296,7 @@ function SaveVersionDialogBody({
 		if (sent === undefined) {
 			sending.current = false;
 			onBusyChange(false);
-			if (toSolve) return { version: settled.baseVersion, saved: false };
+			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
 		}

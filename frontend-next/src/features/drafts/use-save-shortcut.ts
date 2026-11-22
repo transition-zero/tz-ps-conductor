@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { editorPopupClass } from "@/components/data-grid/editor";
+import { editorPopupClass, endPopupEdit } from "@/components/data-grid/editor";
 import { ON_MAC } from "@/features/drafts/constants";
 
 // Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
@@ -29,6 +29,7 @@ export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 				return;
 			event.preventDefault();
 			if (event.repeat || document.querySelector(OPEN_DIALOG) !== null) return;
+			endPopupEdit();
 			onSave();
 		};
 		window.addEventListener("keydown", onKey);

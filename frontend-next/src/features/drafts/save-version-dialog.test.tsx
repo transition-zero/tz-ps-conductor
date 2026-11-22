@@ -2530,6 +2530,38 @@ test("⌘S opens Save a new version while a cell's editor is open", async () => 
 	).toBeVisible();
 });
 
+test("⌘S ends the edit in a cell's editor, so the batch carries what was typed", async () => {
+	// Arrange
+	saves();
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "solar");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeVisible();
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toContainEqual(
+		expect.objectContaining({
+			op: "update",
+			name: "Z2 wind",
+			body: { carrier: "solar" },
+		}),
+	);
+});
+
 // Clears the draft once the save has begun and is waiting on the store to settle.
 async function emptyDuringSettle(base: string, press: () => void) {
 	let release = () => {};
@@ -2564,6 +2596,57 @@ test("Save and solve of a draft that settles away entirely solves the base versi
 	// Assert
 	await waitFor(() => expect(solves).toHaveLength(1));
 	expect(solves[0]?.ifMatch).toBe('"v7"');
+	expect(batches).toHaveLength(0);
+});
+
+test("a solve that fails after the draft settled away can be tried again, on the base version", async () => {
+	// Arrange
+	let posted = 0;
+	server.use(
+		http.post(RUNS, ({ request }) => {
+			posted += 1;
+			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
+			if (posted === 1) {
+				return HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return HttpResponse.json(
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: current },
+				}),
+				{ status: 202 },
+			);
+		}),
+	);
+	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	const dialog = await openSaveAndSolve();
+	await emptyDuringSettle("v7", () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Save and solve" })),
+	);
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+
+	// Act
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Save and solve" }),
+		).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(2));
+	expect(solves[1]?.ifMatch).toBe('"v7"');
 	expect(batches).toHaveLength(0);
 });
 

@@ -1,5 +1,5 @@
 import type { CustomCellEditorProps } from "ag-grid-react";
-import type { ComponentType } from "react";
+import { type ComponentType, useEffect } from "react";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
@@ -23,6 +23,14 @@ export const editorPortalClass = "ag-custom-component-popup";
 // though it is the cell being edited, not a dialog.
 export const editorPopupClass = "ag-popup-editor";
 
+// Ends the open popup editor, which commits what it holds. A popup lives outside the
+// viewports whose focus loss commits an edit, so a shortcut from outside the grid calls
+// this first.
+const open = new Set<() => void>();
+export const endPopupEdit = () => {
+	for (const stop of [...open]) stop();
+};
+
 export function PopupEditor<TRow>({
 	api,
 	node,
@@ -33,6 +41,10 @@ export function PopupEditor<TRow>({
 	eGridCell,
 	eventKey,
 }: CustomCellEditorProps<TRow>) {
+	useEffect(() => {
+		open.add(stopEditing);
+		return () => void open.delete(stopEditing);
+	}, [stopEditing]);
 	const Editor = (
 		colDef.cellEditorParams as {
 			editor: ComponentType<DataGridEditorProps<TRow>>;
