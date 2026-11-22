@@ -739,8 +739,10 @@ export function planCells(
 				"text" in cell
 					? parseValue(field, cell.text)
 					: { value: cell.value ?? null };
-			if ("error" in parsed) skip(`${name}: ${parsed.error}`);
-			else {
+			if ("error" in parsed) {
+				const { error } = parsed;
+				skip(t`${name}: ${error}`);
+			} else {
 				accepted.push({ rowId: row.key, colId: name });
 				if (!sameValue(parsed.value, row.body[name] ?? null)) {
 					writes.push({ row, field: name, value: parsed.value });
@@ -770,14 +772,20 @@ export function filledCells(
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
-	const readOnlyCells = chosen
-		.filter((field) => field.is_output)
-		.map((field) => ({
-			key: source.key,
-			name: source.body.name,
-			reason: readOnly(field.name),
-			cells: below.length,
-		}));
+	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const readOnlyCells = below.flatMap((rowId) => {
+		const row = rowsById.get(rowId);
+		return row === undefined
+			? []
+			: chosen
+					.filter((field) => field.is_output)
+					.map((field) => ({
+						key: row.key,
+						name: row.body.name,
+						reason: readOnly(field.name),
+						cells: 1,
+					}));
+	});
 	if (source.status === "deleted") {
 		const cells = below.length * filled.length;
 		return {

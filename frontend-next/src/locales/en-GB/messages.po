@@ -470,6 +470,10 @@ msgstr "{name} is read-only"
 msgid "{name} is required"
 msgstr "{name} is required"
 
+#: src/features/components/utils.ts
+msgid "{name}: {error}"
+msgstr "{name}: {error}"
+
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
 msgid "{number}, {0}"

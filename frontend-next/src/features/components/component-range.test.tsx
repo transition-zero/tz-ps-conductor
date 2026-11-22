@@ -1164,6 +1164,7 @@ test("a paste selects only the cells it wrote, not one it refused", async () => 
 	// Assert
 	await waitFor(() => expect(inRange("Z1 gas", "p_nom")).toBe(true));
 	expect(inRange("Z2 wind", "p_nom")).toBe(false);
+	expect(await screen.findByText(/^p_nom: Enter /)).toBeVisible();
 });
 
 test("a ragged paste selects the rectangle round every cell it wrote", async () => {
@@ -2622,4 +2623,147 @@ test("the menu offers no Revert for a held typed reference at its saved text", a
 
 	// Assert
 	expect(menu.queryByRole("menuitem", { name: /^Revert/ })).toBeNull();
+});
+
+test("a Results cell's warning names the row below that the cell is in", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: WITH_RESULTS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+	});
+	const user = userEvent.setup();
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom_opt")).toHaveTextContent("1,700"),
+	);
+	await user.click(cell("Z1 gas", "p_nom_opt"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	const list = await screen.findByRole("list", { name: "Not written" });
+	expect(within(list).getByText("Z2 wind")).toBeVisible();
+	expect(within(list).getByText("Z3 solar")).toBeVisible();
+	expect(within(list).queryByText("Z1 gas")).toBeNull();
+});
+
+test("a second shortcut before the grid has settled does not write a row outside the range", async () => {
+	// Arrange
+	withRows(
+		[
+			["R", 40],
+			["O", 20],
+			["T", 20],
+		].map(([name, p_nom]) => ({
+			component_type: "Generator",
+			name,
+			bus: "Z1",
+			p_nom,
+		})) as ComponentBody[],
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("R", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(await within(header("p_nom")).findByText("p_nom"));
+	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
+	await user.click(cell("T", "p_nom"));
+	await shiftClick(user, cell("R", "p_nom"));
+	await waitFor(() => expect(inRange("R", "p_nom")).toBe(true));
+	const focused = document.activeElement as Element;
+
+	// Act
+	fireEvent.keyDown(focused, { key: "d", ctrlKey: true });
+	fireEvent.keyDown(focused, { key: "Delete" });
+
+	// Assert
+	const entries = ((await stored()) as { entries: { name: string }[] }).entries;
+	expect(entries.map((entry) => entry.name)).not.toContain("O");
+});
+
+test("Shift+Ctrl+C with no clipboard API writes once and says so once", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+	Object.defineProperty(navigator, "clipboard", {
+		value: undefined,
+		configurable: true,
+	});
+	const written: string[] = [];
+	Object.defineProperty(document, "execCommand", {
+		configurable: true,
+		value: vi.fn(() => {
+			const clipboardData = {
+				setData: (_type: string, text: string) => written.push(text),
+			};
+			fireEvent.copy(document.activeElement as Element, { clipboardData });
+			return true;
+		}),
+	});
+
+	try {
+		// Act
+		await user.keyboard("{Control>}{Shift>}c{/Shift}{/Control}");
+
+		// Assert
+		await screen.findByText("Copied 2 cells");
+		expect(written).toEqual(["carrier\tp_nom\nwind\t900"]);
+		expect(screen.getAllByText(/^Copied/)).toHaveLength(1);
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+		if (clipboard !== undefined) {
+			Object.defineProperty(navigator, "clipboard", clipboard);
+		}
+	}
+});
+
+test.each([
+	["a Cyrillic layout", { key: "в", code: "KeyD" }],
+	["a Dvorak layout", { key: "d", code: "KeyH" }],
+])("Fill down answers %s", async (_name, keys) => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	fireEvent.keyDown(document.activeElement as Element, {
+		...keys,
+		ctrlKey: true,
+	});
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1600 }, { p_nom: 900 })],
+	});
+});
+
+test("Select All answers a Cyrillic layout", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+
+	// Act
+	fireEvent.keyDown(document.activeElement as Element, {
+		key: "ф",
+		code: "KeyA",
+		ctrlKey: true,
+	});
+
+	// Assert
+	await waitFor(() => expect(inRange("Z3 solar", "p_nom")).toBe(true));
+	expect(inRange("Z1 gas", "name")).toBe(true);
 });
