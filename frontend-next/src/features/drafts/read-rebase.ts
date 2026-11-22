@@ -7,7 +7,10 @@ import {
 	componentTypeQueryOptions,
 	incomingFields,
 	loadRenameScope,
+	referenceRowsQueryOptions,
+	typedFields,
 } from "@/features/components/utils";
+import type { IncomingField } from "@/features/drafts/draft";
 import {
 	canKeepName,
 	planRebase,
@@ -39,26 +42,46 @@ export async function readRebase(
 		});
 		const target = network.version_id ?? record.baseVersion;
 		const types = [...new Set(record.entries.map((entry) => entry.type))];
+		const updated = [
+			...new Set(
+				record.entries
+					.filter((entry) => entry.op === "update")
+					.map((entry) => entry.type),
+			),
+		];
 		try {
-			const pages = await Promise.all(
-				types.map(async (type): Promise<[string, ComponentBody[]]> => {
-					const page = await queryClient.fetchQuery(
-						componentRowsQueryOptions(project, name, type, target),
-					);
-					return [type, page.items];
-				}),
-			);
+			const [pages, typed] = await Promise.all([
+				Promise.all(
+					types.map(async (type): Promise<[string, ComponentBody[]]> => {
+						const page = await rowsAt(queryClient, place, type, target);
+						return [type, page.items];
+					}),
+				),
+				Promise.all(
+					updated.map(
+						async (type): Promise<[string, IncomingField[]]> => [
+							type,
+							typedFields(
+								await queryClient.ensureQueryData(
+									componentTypeQueryOptions(network.framework, type),
+								),
+								type,
+							),
+						],
+					),
+				),
+			]);
 			const rebase = planRebase(record, {
 				target,
 				axis: axisFingerprint(network.timesteps ?? []),
 				components: new Map(pages),
+				typed: new Map(typed),
 			});
 			return {
 				...rebase,
 				items: await withRenameScopes(
 					queryClient,
 					{ ...place, framework: network.framework },
-					record,
 					target,
 					rebase.items,
 				),
@@ -69,12 +92,31 @@ export async function readRebase(
 	}
 }
 
-// Keeping a taken rename's old name rewrites the draft's references to it, as a
-// Revert of the name does, against the components the target holds.
+// The rows of `type` at `version`, without the results where they cannot be read.
+export async function rowsAt(
+	queryClient: QueryClient,
+	{ project, name }: Place,
+	type: string,
+	version: string,
+) {
+	try {
+		return await queryClient.fetchQuery(
+			componentRowsQueryOptions(project, name, type, version),
+		);
+	} catch (error) {
+		if (isApiNotFound(error)) throw error;
+		return queryClient.fetchQuery(
+			referenceRowsQueryOptions(project, name, type, version),
+		);
+	}
+}
+
+// Keeping or dropping a taken rename takes back the draft's references to its new
+// name, as a Revert of the name does, in the planned entries, against the components
+// the target holds.
 async function withRenameScopes(
 	queryClient: QueryClient,
 	place: Place & { framework: string },
-	record: DraftRecord,
 	target: string,
 	items: RebaseItem[],
 ): Promise<RebaseItem[]> {
@@ -97,7 +139,7 @@ async function withRenameScopes(
 				place,
 				description.component_type,
 				incomingFields(description.referenced_by, tokens),
-				{ baseVersion: target, entries: record.entries },
+				{ baseVersion: target, entries: items.map(({ entry }) => entry) },
 				item.entry,
 			);
 			return { ...item, scope };

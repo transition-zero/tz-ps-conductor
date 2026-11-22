@@ -259,7 +259,7 @@ export function nameIn(draft: Draft, key: EntryKey): string {
 const sameTypeName = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const sameType = (a: unknown, b: unknown) =>
+export const sameType = (a: unknown, b: unknown) =>
 	typeof a === "string" && typeof b === "string"
 		? sameTypeName(a, b)
 		: sameValue(a, b);
@@ -306,6 +306,24 @@ function rewrite(
 const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
+
+// Each patched typed reference of a row the patch retypes, with the field holding its
+// type.
+export function heldReferences(
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+): { attribute: string; typeField: string }[] {
+	return Object.keys(entry.patch).flatMap((attribute) =>
+		fields.flatMap((field) =>
+			field.type === entry.type &&
+			field.typeFromField !== null &&
+			namesTheType(attribute, field) &&
+			retyped(entry, field.typeFromField)
+				? [{ attribute, typeField: field.typeFromField }]
+				: [],
+		),
+	);
+}
 
 // Whether `attribute` is a typed reference of a row the patch retypes. The server's
 // cascade follows the saved type, so the draft holds it, even at its saved text.

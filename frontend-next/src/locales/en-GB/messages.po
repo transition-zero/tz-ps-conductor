@@ -200,6 +200,14 @@ msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
+msgstr "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
+msgstr "{count, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
+
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
@@ -458,14 +466,6 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
-
-#: src/features/shell/crumbs.tsx
-msgid "{staleCount, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
-msgstr "{staleCount, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
-
-#: src/features/shell/crumbs.tsx
-msgid "{staleCount, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
-msgstr "{staleCount, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
 
 #: src/features/components/component-grid.tsx
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"

@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -13,7 +18,7 @@ import {
 	DraftChangeList,
 	type DraftChangeListRow,
 } from "@/features/drafts/draft-change-list";
-import { readRebase } from "@/features/drafts/read-rebase";
+import { readRebase, rowsAt } from "@/features/drafts/read-rebase";
 import {
 	applyRebase,
 	type Choice,
@@ -232,11 +237,38 @@ function ReapplyDraftDialogBody({
 		if (rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
-		// Read so the grid can show the target's rows once written. The network is read
-		// after it: a version saved during an earlier await would go unseen.
-		await queryClient.prefetchQuery(
-			componentSeriesQueryOptions(project, name, rebase.target),
+		// Read so the grid can show the target's rows once written, of every type the
+		// draft touches or the page holds at another version: a row the target removed
+		// must not stay to be edited. The network is read after them: a version saved
+		// during an earlier await would go unseen.
+		const types = new Set([
+			...read.planned.entries.map((each) => each.type),
+			...heldElsewhere(queryClient, project, name, rebase.target),
+		]);
+		const landed = await Promise.all([
+			queryClient.prefetchQuery(
+				componentSeriesQueryOptions(project, name, rebase.target),
+			),
+			...[...types].map(async (type) => {
+				const page = await rowsAt(
+					queryClient,
+					{ project, name },
+					type,
+					rebase.target,
+				);
+				return { type, page };
+			}),
+		]).then(
+			([, ...pages]) => pages,
+			(error: unknown) => {
+				onApplyingChange(false);
+				setUnchecked(
+					problemOf(error)?.detail ?? t`Could not read the current version.`,
+				);
+				return undefined;
+			},
 		);
+		if (landed === undefined) return;
 		const current = await queryClient
 			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
 			.then(
@@ -279,18 +311,11 @@ function ReapplyDraftDialogBody({
 		if (outcome !== "stored") return;
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
-		// The grid shows the rows the plan read at once, so no row the target removed
-		// stays to be edited; the rest are read again.
-		for (const type of new Set(read.planned.entries.map((each) => each.type))) {
-			const landed = queryClient.getQueryData(
-				componentRowsQueryOptions(project, name, type, rebase.target).queryKey,
+		for (const { type, page } of landed)
+			queryClient.setQueryData(
+				componentRowsQueryOptions(project, name, type).queryKey,
+				page,
 			);
-			if (landed !== undefined)
-				queryClient.setQueryData(
-					componentRowsQueryOptions(project, name, type).queryKey,
-					landed,
-				);
-		}
 		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		toast.add({
@@ -354,6 +379,31 @@ function ReapplyDraftDialogBody({
 			</DialogFooter>
 		</>
 	);
+}
+
+// The types whose current rows the cache holds at a version other than `target`.
+function heldElsewhere(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+	target: string,
+): string[] {
+	const [prefix] = getListComponentsQueryKey(project, name, "");
+	return queryClient
+		.getQueryCache()
+		.findAll({
+			predicate: ({ queryKey: [path] }) =>
+				typeof path === "string" &&
+				path.startsWith(prefix) &&
+				!path.slice(prefix.length).includes("/"),
+		})
+		.map(({ queryKey: [path] }) => String(path).slice(prefix.length))
+		.filter((type) => {
+			const held = queryClient.getQueryData(
+				componentRowsQueryOptions(project, name, type).queryKey,
+			);
+			return held !== undefined && held.version_id !== target;
+		});
 }
 
 function ReapplyDraftDialogAlert({

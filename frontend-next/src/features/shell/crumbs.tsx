@@ -578,15 +578,14 @@ export function VersionBadge({
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
 	const draftedOn = stale ? staleOn : shown;
-	const staleCount = changeCount(draft);
 	const staleLine = !words.oneBase
 		? words.behind
 		: staleOn === undefined
-			? t`${plural(staleCount, {
+			? t`${plural(count, {
 					one: "# change drafted on an earlier version",
 					other: "# changes drafted on an earlier version",
 				})}`
-			: t`${plural(staleCount, {
+			: t`${plural(count, {
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
@@ -659,7 +658,7 @@ export function VersionBadge({
 						project={project}
 						name={name}
 						number={shown}
-						count={stale ? staleCount : count}
+						count={count}
 						staleLine={stale ? staleLine : undefined}
 					/>
 				)

@@ -49,8 +49,14 @@ export function referenceRowsQueryOptions(
 	project: string,
 	name: string,
 	type: string,
+	version?: string,
 ) {
-	return getListComponentsQueryOptions(project, name, type);
+	return getListComponentsQueryOptions(
+		project,
+		name,
+		type,
+		version === undefined ? undefined : { version },
+	);
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
