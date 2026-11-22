@@ -186,6 +186,7 @@ export function useDeleteComponents({
 	framework,
 	type,
 	base,
+	current,
 	componentType,
 	tokens,
 	incoming,
@@ -198,6 +199,9 @@ export function useDeleteComponents({
 	framework: string;
 	type: string;
 	base: string | undefined;
+	// The network's version. While it is not `base`, the rows shown are behind it, and a
+	// confirm writes nothing, as an edit does not.
+	current: string | null | undefined;
 	componentType: string;
 	// component_type -> url token; undefined until the type list is read, which says
 	// what can refer to a component.
@@ -219,6 +223,9 @@ export function useDeleteComponents({
 	// Where the delete started: a slow read disables the bar's Delete, which drops its
 	// focus before the dialog opens, so the dialog cannot know it.
 	const opener = useRef<HTMLElement>(undefined);
+	// Read when a confirm's reads finish, by then a later render's.
+	const versions = useRef({ base, current });
+	versions.current = { base, current };
 	useEffect(
 		() => () => {
 			ticket.current += 1;
@@ -360,9 +367,17 @@ export function useDeleteComponents({
 			label,
 			async (announce) => {
 				const version = readDraft(project, name)?.baseVersion ?? base;
+				// One root of each type: the reads only seed which types to read, and
+				// `extendGraph` reaches every type a cascade takes.
 				const readings = await Promise.all(
 					roots
-						.filter((root) => !root.created)
+						.filter(
+							(root, at, all) =>
+								!root.created &&
+								all.findIndex(
+									(other) => !other.created && other.key.type === root.key.type,
+								) === at,
+						)
 						.map(({ key }) =>
 							queryClient.fetchQuery(
 								getGetComponentReferrersQueryOptions(project, name, {
@@ -412,7 +427,12 @@ export function useDeleteComponents({
 	const confirm = (held: Pending) => {
 		if (tokens === undefined) return;
 		const moved = () => {
-			if ((readDraft(project, name)?.baseVersion ?? base) === held.version)
+			const shown = versions.current;
+			if (
+				(readDraft(project, name)?.baseVersion ?? shown.base) ===
+					held.version &&
+				(shown.current === undefined || shown.current === shown.base)
+			)
 				return false;
 			toast.add({
 				title: t`The draft moved to another version while the delete was read. Delete again.`,
