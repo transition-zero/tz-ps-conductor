@@ -68,6 +68,16 @@ msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
 msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+msgstr "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
+msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -2987,6 +2997,10 @@ msgstr "Recent runs"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "References to deleted components"
 msgstr "References to deleted components"
+
+#: src/features/components/delete-dialog.tsx
+msgid "refers to {name}"
+msgstr "refers to {name}"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Refused changes"

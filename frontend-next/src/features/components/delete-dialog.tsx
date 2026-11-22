@@ -91,8 +91,17 @@ function DeleteDialogBody({
 					other: `Delete # ${many}?`,
 				})
 			: t`Delete ${one} ${component}?`;
-	const refer =
-		only === undefined
+	const refer = referrers.some((row) => row.refersTo !== undefined)
+		? only === undefined
+			? plural(referrers.length, {
+					one: "# more component is deleted with them.",
+					other: "# more components are deleted with them.",
+				})
+			: plural(referrers.length, {
+					one: "# more component is deleted with it.",
+					other: "# more components are deleted with it.",
+				})
+		: only === undefined
 			? plural(referrers.length, {
 					one: "# component refers to them. It is deleted with them.",
 					other: "# components refer to them. They are deleted with them.",
@@ -101,6 +110,7 @@ function DeleteDialogBody({
 					one: `# component refers to ${component}. It is deleted with it.`,
 					other: `# components refer to ${component}. They are deleted with it.`,
 				});
+	const refersToText = (name: string) => t`refers to ${name}`;
 	const draftNote =
 		plan.rows.length === 1
 			? t`The delete goes to your draft. Undo or Discard brings it back.`
@@ -137,6 +147,9 @@ function DeleteDialogBody({
 									{[
 										typeWord(row.type),
 										...row.attributes,
+										...(row.refersTo === undefined
+											? []
+											: [refersToText(row.refersTo)]),
 										...(row.unsaved ? [t`Added in your draft`] : []),
 									].join(" · ")}
 								</span>

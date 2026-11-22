@@ -42,6 +42,8 @@ export interface DeleteRoot {
 // target; one the cascade reaches through another has none.
 export interface PlannedRow extends EntryKey {
 	shown: string;
+	// The component it refers to, when that is not a target: a held delete's.
+	refersTo?: string;
 	target: boolean;
 	attributes: string[];
 	unsaved: boolean;
@@ -57,6 +59,9 @@ export interface DeletePlan {
 	widened: { key: EntryKey; referrers: EntryKey[] }[];
 	// Saved roots a widened delete takes, whose own edits go as a delete's would.
 	folded: EntryKey[];
+	// Every saved root, its own delete, folded or taken by another's cascade: its own
+	// edits go, as the plan's cascades assumed.
+	dropped: EntryKey[];
 	rows: PlannedRow[];
 	advisory: ComponentReferrer[];
 }
@@ -394,6 +399,9 @@ export function planDeletes(
 		// One that took nothing turns its cascade on, which takes every row naming it.
 		const takes = entry?.op === "delete" && entry.cascade;
 		const reached = closureIn(final)(node).cascade;
+		const tied = reached.some(
+			(each) => !before.has(id(each.key)) || rootIds.has(id(each.key)),
+		);
 		const reachedIds = new Set(reached.map((each) => id(each.key)));
 		const fromRoots = savedRoots
 			.filter((root) => reachedIds.has(id(root.key)))
@@ -405,7 +413,7 @@ export function planDeletes(
 				(candidate) =>
 					!before.has(id(candidate.key)) ||
 					rootIds.has(id(candidate.key)) ||
-					!takes,
+					(!takes && tied),
 			),
 			...fromRoots,
 		]) {
@@ -424,6 +432,7 @@ export function planDeletes(
 							...added.map((each) => each.key),
 						],
 						added,
+						node,
 					},
 				];
 	});
@@ -462,8 +471,27 @@ export function planDeletes(
 			else if (!list.includes(attribute)) list.push(attribute);
 		}
 	}
+	// A row a held delete takes refers to that delete's component, not to a target.
+	const held = new Map<string, { attributes: string[]; refersTo: string }>();
+	for (const { node, added } of widened) {
+		const addedIds = new Set(added.map((each) => id(each.key)));
+		for (const { candidate, attribute, required } of referencesTo(
+			final,
+			node,
+		)) {
+			const at = id(candidate.key);
+			if (!required || !addedIds.has(at) || binding.has(at)) continue;
+			const known = held.get(at);
+			if (known === undefined)
+				held.set(at, { attributes: [attribute], refersTo: node.key.name });
+			else if (!known.attributes.includes(attribute))
+				known.attributes.push(attribute);
+		}
+	}
 	const attributesOf = (candidate: Candidate) =>
-		binding.get(id(candidate.key)) ?? [];
+		binding.get(id(candidate.key)) ??
+		held.get(id(candidate.key))?.attributes ??
+		[];
 	const taken = [
 		...rows.candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
@@ -483,6 +511,9 @@ export function planDeletes(
 			shown: shown(candidate.key),
 			target: false,
 			attributes: attributesOf(candidate),
+			...(held.has(id(candidate.key)) && {
+				refersTo: held.get(id(candidate.key))?.refersTo,
+			}),
 			unsaved: candidate.created,
 		});
 	}
@@ -529,6 +560,7 @@ export function planDeletes(
 		folded: savedRoots
 			.filter((node) => folded.has(id(node.key)))
 			.map(({ key }) => key),
+		dropped: savedRoots.map(({ key }) => key),
 		rows: planned,
 		advisory,
 	};
@@ -573,7 +605,7 @@ export function applyDeletePlan(
 	revertName: (draft: Draft, key: EntryKey) => Draft,
 ): Draft {
 	let next = applyChanges(draft, plan.reverts, plan.created);
-	const roots = [...plan.folded, ...plan.deletes.map(({ key }) => key)];
+	const roots = plan.dropped;
 	for (const key of roots) next = revertName(next, key);
 	const widened = new Map(
 		plan.widened.map(({ key, referrers }) => [id(key), referrers]),

@@ -255,10 +255,7 @@ export function useDeleteComponents({
 		graph: ReferenceGraph,
 		held: Scopes,
 	): Promise<Scopes> => {
-		const renamed = [
-			...planned.deletes.map(({ key }) => key),
-			...planned.folded,
-		].flatMap((key) => {
+		const renamed = planned.dropped.flatMap((key) => {
 			const entry = findEntry(current, key);
 			return entry?.op === "update" && "name" in entry.patch
 				? [{ key, to: currentName(entry) }]

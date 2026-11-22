@@ -2763,7 +2763,10 @@ test("folding into a delete that took nothing lists every row its cascade will n
 	);
 
 	// Assert
-	expect(listed(dialog)).toEqual(["L2Line"]);
+	expect(listed(dialog)).toEqual(["L2Line · bus0 · refers to Z1_1"]);
+	expect(
+		dialog.getByText("1 more component is deleted with it."),
+	).toBeVisible();
 
 	// Act
 	await confirm();
@@ -2846,4 +2849,120 @@ test("a delete of creates that turns out to need saved rows says it is reading",
 	await waitFor(async () =>
 		expect((await stored())?.entries).toEqual([TAKES_LINE]),
 	);
+});
+
+test("a line moved to a create, deleted with its saved bus, is sent back on that bus", async () => {
+	// Arrange
+	setUp({ lines: [line("L", "Z1_1", "Z2_1")] });
+	storeDraft([
+		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
+		{
+			op: "update",
+			type: "lines",
+			name: "L",
+			patch: { bus0: "B9" },
+			before: { bus0: "Z1_1" },
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+
+	// Act
+	await deleteTicked("Z1_1", "B9");
+	await confirm();
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1_1",
+				cascade: true,
+				referrers: [{ type: "lines", name: "L" }],
+			},
+		]),
+	);
+});
+
+test("an unrelated delete leaves a held delete that takes nothing as it is", async () => {
+	// Arrange
+	const HELD = {
+		op: "delete",
+		type: "buses",
+		name: "Z1_3",
+		cascade: false,
+		referrers: [],
+	};
+	const POINTED = {
+		op: "update",
+		type: "generators",
+		name: "G1",
+		patch: { bus: "Z1_3" },
+		before: { bus: "Z2_1" },
+	};
+	storeDraft([POINTED, HELD]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("G2", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	await deleteTicked("G2");
+	const dialog = within(await screen.findByRole("dialog", { name: /^Delete/ }));
+
+	// Assert
+	expect(dialog.queryByRole("list")).toBeNull();
+
+	// Act
+	await confirm(/^Delete 1 component$/);
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		POINTED,
+		HELD,
+		{
+			op: "delete",
+			type: "generators",
+			name: "G2",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+});
+
+test("a delete of creates beside a held delete that takes nothing asks nothing", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "G1",
+			patch: { bus: "Z1_3" },
+			before: { bus: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+
+	// Act
+	await deleteTicked("B9");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("B9", "name"))).toBeNull(),
+	);
+	expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
 });

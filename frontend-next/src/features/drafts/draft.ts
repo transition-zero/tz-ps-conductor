@@ -822,7 +822,7 @@ export function overlayRows(
 		}
 		return unchanged(body);
 	});
-	// A create a cascade takes is sent, and taken by the server, as a saved row is.
+	// A create a cascade takes is struck, as a saved row is; the batch leaves it out.
 	const struck = created.map(
 		(row): DraftRow =>
 			deleted.has(row.key) ? { ...row, status: "deleted" } : row,
