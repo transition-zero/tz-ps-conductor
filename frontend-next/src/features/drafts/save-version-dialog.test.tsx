@@ -1,4 +1,5 @@
 import {
+	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
@@ -82,8 +83,6 @@ vi.mock("@/features/drafts/store", async (original) => {
 });
 
 const KEY = draftKey("gb", "zonal");
-const BATCH = "*/projects/:project/networks/:name/components\\:batch";
-const RUNS = "*/projects/:project/networks/:name/runs";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -2378,7 +2377,7 @@ test("a draft holding series saves them with its components, and its series part
 	const sent: { batch: unknown; series: unknown; ifMatch: string | null }[] =
 		[];
 	server.use(
-		http.post(BATCH, async ({ request }) => {
+		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
 			const parts = await multipart(request);
 			sent.push({
 				batch: JSON.parse(parts.batch ?? ""),
@@ -2386,12 +2385,12 @@ test("a draft holding series saves them with its components, and its series part
 				ifMatch: request.headers.get("If-Match"),
 			});
 			current = "v8";
-			return HttpResponse.json({
+			return {
 				version_id: "v8",
 				components: [],
 				warnings: [],
 				removed: [],
-			});
+			};
 		}),
 	);
 	await renderWithRouter({
@@ -2611,6 +2610,61 @@ test("series edits that leave every series as held keep the draft when a solve p
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 });
 
+test("series edits that leave every series as held keep the draft when the latest version cannot be checked", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
+	});
+	let unreachable = false;
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			unreachable = true;
+			return {
+				version_id: "v7",
+				timesteps: STEPS,
+				series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+			};
+		}),
+		getGetNetworkMockHandler(() => {
+			if (unreachable) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: STEPS,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Could not check the latest version. Your draft is kept.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
 test("a series write the server finds unchanged says Nothing changed.", async () => {
 	// Arrange
 	const patches = seriesWrites();
@@ -2658,10 +2712,10 @@ test("a solve that fails after a series write the server found unchanged is trie
 	storeDraft([]);
 	const sent: (string | null)[] = [];
 	server.use(
-		http.post(RUNS, ({ request }) => {
+		getCreateRunMockHandler(({ request }) => {
 			sent.push(request.headers.get("If-Match"));
 			if (sent.length === 1) {
-				return HttpResponse.json(
+				throw HttpResponse.json(
 					{
 						type: "/problems/unavailable",
 						title: "Unavailable",
@@ -2671,14 +2725,11 @@ test("a solve that fails after a series write the server found unchanged is trie
 					{ status: 503 },
 				);
 			}
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v7" },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: "v7" },
+			}) as Run;
 		}),
 	);
 	await renderWithRouter({
@@ -2803,8 +2854,8 @@ test("a series that cannot be read says so, and is not taken for a refusal", asy
 	// Arrange
 	storeDraft([]);
 	server.use(
-		http.get("*/projects/:project/networks/:name/series", () =>
-			HttpResponse.json(
+		getGetNetworkSeriesMockHandler(() => {
+			throw HttpResponse.json(
 				{
 					type: "/problems/validation-failed",
 					title: "Validation failed",
@@ -2818,8 +2869,8 @@ test("a series that cannot be read says so, and is not taken for a refusal", asy
 					],
 				},
 				{ status: 422 },
-			),
-		),
+			);
+		}),
 	);
 	const dialog = await openSeriesSave();
 
@@ -2873,27 +2924,19 @@ test("a refused series of a series-only save lists it with Go to cell, which foc
 	).toBeInTheDocument();
 });
 
-// Each multipart batch as sent, answered by `answer`.
-function multipartBatches(
-	answer: () => Response = () => {
-		current = "v8";
-		return HttpResponse.json({
-			version_id: "v8",
-			components: [],
-			warnings: [],
-			removed: [],
-		});
-	},
-) {
+// Each multipart batch as sent, refused with `refuse` when given.
+function multipartBatches(refuse?: () => Response) {
 	const sent: { batch: ComponentBatch; series: unknown }[] = [];
 	server.use(
-		http.post(BATCH, async ({ request }) => {
+		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
 			const parts = await multipart(request);
 			sent.push({
 				batch: JSON.parse(parts.batch ?? "") as ComponentBatch,
 				series: JSON.parse(parts.series ?? ""),
 			});
-			return answer();
+			if (refuse !== undefined) throw refuse();
+			current = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
 		}),
 	);
 	return sent;

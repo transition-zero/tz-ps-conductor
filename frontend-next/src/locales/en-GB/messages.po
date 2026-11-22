@@ -1005,6 +1005,10 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not check on the import. It may still be running."
 msgstr "Could not check on the import. It may still be running."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not check the latest version. Your draft is kept."
+msgstr "Could not check the latest version. Your draft is kept."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
 msgstr "Could not create the network. Try again."

@@ -123,3 +123,38 @@ test("names that the request escapes longer than encodeURIComponent keep each re
 	expect(queries.length).toBeGreaterThan(1);
 	for (const length of queries) expect(length).toBeLessThanOrEqual(6100);
 });
+
+test("a read of several names asks for no more steps than the axis it was sized from, even when the latest axis is longer", async () => {
+	// Arrange
+	const LATEST = 50;
+	const windows: { offset: string | null; limit: string | null }[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			windows.push({ offset: asked.get("offset"), limit: asked.get("limit") });
+			const length = Math.min(Number(asked.get("limit") ?? LATEST), LATEST);
+			return {
+				version_id: "v8",
+				timesteps: Array.from({ length }, (_, at) => `${at}`),
+				series: { generators: { p_max_pu: { A: [], B: [] } } },
+			};
+		}),
+	);
+
+	// Act
+	const read = await readAttributeSeries(
+		{
+			project: "gb",
+			network: "zonal",
+			type: "generators",
+			attribute: "p_max_pu",
+			components: ["A", "B"],
+		},
+		5,
+	);
+
+	// Assert
+	expect(windows).toEqual([{ offset: "0", limit: "5" }]);
+	expect(read.timesteps).toHaveLength(5);
+	expect(read.version_id).toBe("v8");
+});

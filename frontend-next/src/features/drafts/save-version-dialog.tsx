@@ -391,15 +391,17 @@ function SaveVersionDialogBody({
 		};
 		const stale = () =>
 			fail([t`The network version changed. Your draft is kept.`]);
-		const movedOn = async () => {
+		const movedOn = async (): Promise<boolean | undefined> => {
 			const latest = await queryClient
 				.fetchQuery({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
 				})
 				.catch(() => undefined);
-			return latest !== undefined && latest.version_id !== settled.baseVersion;
+			return latest && latest.version_id !== settled.baseVersion;
 		};
+		const unchecked = () =>
+			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return stale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -449,7 +451,9 @@ function SaveVersionDialogBody({
 					: { route: "series", batch, series: patch };
 		try {
 			if (write === undefined) {
-				if (await movedOn()) return stale();
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return stale();
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
