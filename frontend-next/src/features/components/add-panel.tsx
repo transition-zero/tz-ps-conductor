@@ -669,10 +669,7 @@ export function AddPanelRow({
 				</FieldError>
 			)}
 			{warning !== undefined && (
-				<FieldNote
-					id={`${id}-warning`}
-					className="text-warning-foreground text-xs"
-				>
+				<FieldNote id={`${id}-warning`} className="text-warning-text text-xs">
 					{warning}
 				</FieldNote>
 			)}
