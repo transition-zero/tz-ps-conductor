@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { AddMenu } from "@/features/components/add-menu";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -37,6 +38,7 @@ import {
 	inDeclaredOrder,
 	type LoadedRenameScope,
 	loadRenameScope,
+	nextFreeName,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
@@ -47,6 +49,7 @@ import {
 	withOutputs,
 } from "@/features/components/utils";
 import {
+	createComponent,
 	type Draft,
 	type DraftRow,
 	editField,
@@ -446,13 +449,21 @@ export function ComponentsPageCard({
 		if (targetColumn !== "name" && !visible.has(targetColumn))
 			reveal(targetColumn);
 	}, [target, targetColumn, visible, reveal]);
+	const [addedFocus, setAddedFocus] = useState<{
+		rowId: string;
+		colId: string;
+	}>();
 	const focusCell = useMemo(
 		() =>
 			target === undefined || targetColumn === undefined
-				? undefined
+				? addedFocus
 				: { rowId: target.key, colId: targetColumn },
-		[target, targetColumn],
+		[target, targetColumn, addedFocus],
 	);
+	const onFocusCellUsed = useCallback(() => {
+		if (target === undefined) setAddedFocus(undefined);
+		else useSaveVersion.getState().consumeFocus();
+	}, [target]);
 	const base = current?.version;
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
@@ -763,6 +774,14 @@ export function ComponentsPageCard({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			addRow: async (base) => {
+				let added: string | undefined;
+				const outcome = await write((record) => {
+					added = nextFreeName(base, taken(record, ""));
+					return createComponent(record, type, { name: added });
+				});
+				return outcome === "stored" ? added : undefined;
+			},
 			retry: () => void write((record) => record),
 		};
 	}, [
@@ -809,6 +828,20 @@ export function ComponentsPageCard({
 				other: "Exported # selected rows as CSV",
 			}),
 			type: "success",
+		});
+	};
+	// Clears what would hide the new row, as Go to cell does.
+	const addRow = () => {
+		if (editing === undefined) return;
+		setQuickFilter("");
+		if (only.size > 0)
+			void navigate({
+				to: ".",
+				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
+			});
+		const base = noun.one;
+		void editing.addRow(t`New ${base}`).then((added) => {
+			if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 		});
 	};
 	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
@@ -935,6 +968,13 @@ export function ComponentsPageCard({
 						disabled={!showsGrid}
 						onExport={exportCsv}
 					/>
+					{version === undefined && (
+						<AddMenu
+							noun={noun}
+							disabled={!showsGrid || editing === undefined}
+							onAddRow={addRow}
+						/>
+					)}
 				</div>
 			</div>
 			{version === undefined && loaded && (
@@ -975,7 +1015,7 @@ export function ComponentsPageCard({
 					onShownTickedChange={setShownTicked}
 					noun={noun}
 					focusCell={focusCell}
-					onFocusCellUsed={useSaveVersion.getState().consumeFocus}
+					onFocusCellUsed={onFocusCellUsed}
 					outputs={outputValues}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}

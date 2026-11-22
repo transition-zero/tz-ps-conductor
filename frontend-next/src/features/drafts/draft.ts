@@ -242,6 +242,14 @@ export function editField(
 	);
 }
 
+export function createComponent(
+	draft: Draft,
+	type: string,
+	{ name, ...body }: Attributes & { name: string },
+): Draft {
+	return replaceEntry(draft, { type, name }, createEntry({ type, name }, body));
+}
+
 export interface FieldEdit {
 	name: string;
 	field: string;

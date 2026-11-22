@@ -38,6 +38,8 @@ import {
 	isSet,
 	isTrueFalse,
 	type OutputValues,
+	requiredEmpty,
+	requiredMessage,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -116,6 +118,23 @@ function Refused({
 			/>
 			{children}
 			<span className="sr-only">{t`Refused: ${refusal.message}`}</span>
+		</span>
+	);
+}
+
+// A row the draft adds that leaves a required field empty, which Save waits on.
+function Missing({ message }: { message: string }) {
+	return (
+		<span
+			title={message}
+			className="flex w-full min-w-0 items-center text-destructive"
+		>
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+			/>
+			<span className="text-foreground-faint">—</span>
+			<span className="sr-only">{message}</span>
 		</span>
 	);
 }
@@ -414,6 +433,8 @@ export function ComponentGrid({
 				},
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
+					if (data.status === "created" && requiredEmpty(field, data.body))
+						return <Missing message={requiredMessage(field)} />;
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const plain =

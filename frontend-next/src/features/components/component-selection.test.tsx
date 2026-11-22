@@ -789,6 +789,7 @@ const EDITING: EditScope = {
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	addRow: async () => undefined,
 };
 
 function Held({

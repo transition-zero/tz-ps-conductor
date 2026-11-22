@@ -22,6 +22,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { CellRange } from "@/components/data-grid";
 import {
+	type Attributes,
 	type Draft,
 	type DraftRow,
 	type EntryKey,
@@ -313,6 +314,36 @@ export function gridFields(
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
+// A field only a series can fill is left to the server, which a draft cannot satisfy
+// until series are edited.
+export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
+	field.required === true &&
+	!field.is_output &&
+	field.series_support !== "required" &&
+	field.name !== "name" &&
+	(body[field.name] === undefined ||
+		body[field.name] === null ||
+		body[field.name] === "");
+
+export const requiredMessage = (field: FieldDescription) => {
+	const label = field.display_name;
+	return t`${label} is required.`;
+};
+
+// One past the highest `<base> N` taken, never a gap below it.
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	let highest = 0;
+	for (const name of names) {
+		if (name === base) {
+			highest = Math.max(highest, 1);
+		} else if (name.startsWith(`${base} `)) {
+			const rest = name.slice(base.length + 1);
+			if (/^\d+$/.test(rest)) highest = Math.max(highest, Number(rest));
+		}
+	}
+	return `${base} ${highest + 1}`;
+}
+
 // Ranked and required fields, a field a row sets, and one a series holds.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
@@ -572,9 +603,8 @@ export function parseValue(
 ): { value: unknown } | { error: string } {
 	const trimmed = text.trim();
 	if (trimmed === "") {
-		const label = field.display_name;
 		return field.required === true
-			? { error: t`${label} is required.` }
+			? { error: requiredMessage(field) }
 			: { value: null };
 	}
 	switch (field.value_type) {

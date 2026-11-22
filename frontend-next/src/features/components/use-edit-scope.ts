@@ -41,6 +41,9 @@ export interface EditScope {
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
+	// Appends an empty component named `<base> N`, N free, as one draft change; answers
+	// its name once stored.
+	addRow: (base: string) => Promise<string | undefined>;
 	// Writes again every edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }

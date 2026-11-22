@@ -683,6 +683,10 @@ msgstr "Actions for {0}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
+#: src/features/components/add-menu.tsx
+msgid "Add {one}"
+msgstr "Add {one}"
+
 #: src/features/drafts/utils.ts
 msgid "add {parts}"
 msgstr "add {parts}"
@@ -691,10 +695,18 @@ msgstr "add {parts}"
 msgid "Add a description"
 msgstr "Add a description"
 
+#: src/features/components/add-menu.tsx
+msgid "Add a row"
+msgstr "Add a row"
+
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Add description"
 msgstr "Add description"
+
+#: src/features/components/add-menu.tsx
+msgid "Add in a panel…"
+msgstr "Add in a panel…"
 
 #: src/features/networks/network-card.tsx
 msgid "Add one in Components."
@@ -1740,6 +1752,10 @@ msgstr "Field"
 msgid "Fill down"
 msgstr "Fill down"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Fill in the required fields to save."
+msgstr "Fill in the required fields to save."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
 msgstr "Filter input"
@@ -1955,6 +1971,10 @@ msgstr "Import a network…"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Import cancelled"
 msgstr "Import cancelled"
+
+#: src/features/components/add-menu.tsx
+msgid "Import CSV…"
+msgstr "Import CSV…"
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Import network"
@@ -2251,6 +2271,10 @@ msgstr "More"
 msgid "More pages"
 msgstr "More pages"
 
+#: src/features/components/add-menu.tsx
+msgid "More ways to add {other}"
+msgstr "More ways to add {other}"
+
 #: src/features/home/new-network-button.tsx
 msgid "More ways to make a network"
 msgstr "More ways to make a network"
@@ -2323,6 +2347,10 @@ msgstr "Networks"
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
 msgstr "Networks in this project"
+
+#: src/features/components/components-page.tsx
+msgid "New {base}"
+msgstr "New {base}"
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
@@ -2867,6 +2895,10 @@ msgstr "Report a bug"
 #: src/features/components/column-chooser.tsx
 msgid "Required"
 msgstr "Required"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Required fields left empty"
+msgstr "Required fields left empty"
 
 #: src/features/components/column-chooser.tsx
 msgid "Reset column widths"
