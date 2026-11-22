@@ -1,10 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { getGetComponentReferrersQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
+import {
+	getGetComponentReferrersQueryOptions,
+	getListComponentsQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	applyDeletePlan,
+	type DeletePlan,
 	type DeleteRoot,
 	isQuiet,
 	planDeletes,
@@ -13,14 +17,15 @@ import {
 	takenTypes,
 } from "@/features/components/delete-plan";
 import {
-	componentRowsQueryOptions,
 	componentTypeQueryOptions,
 	incomingFields,
 	loadRenameScope,
 } from "@/features/components/utils";
 import {
+	currentName,
 	type Draft,
 	type DraftRow,
+	type EntryKey,
 	emptyDraft,
 	findEntry,
 	type IncomingField,
@@ -34,11 +39,21 @@ import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
+interface Graph extends ReferenceGraph {
+	incoming: Map<string, readonly ReferenceField[]>;
+	rows: Map<string, readonly ComponentBody[]>;
+}
+
+// By `keyId`, for each saved root the draft renames: the name it was renamed to when
+// the scope was read, and what taking the rename back must rewrite.
+type Scopes = ReadonlyMap<string, { to: string; scope: RenameScope }>;
+
 interface Pending {
 	roots: DeleteRoot[];
-	graph: ReferenceGraph;
-	// By saved name, for each saved root the draft renames.
-	scopes: ReadonlyMap<string, RenameScope>;
+	graph: Graph;
+	scopes: Scopes;
+	version: string;
+	label: string;
 }
 
 interface Place {
@@ -48,23 +63,28 @@ interface Place {
 	version: string;
 }
 
+const keyId = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
+
+function newGraph(tokens: ReadonlyMap<string, string>): Graph {
+	const byToken = new Map([...tokens].map(([kind, token]) => [token, kind]));
+	return {
+		componentTypeOf: (token) => byToken.get(token) ?? token,
+		incoming: new Map(),
+		rows: new Map(),
+	};
+}
+
 // Reads the types the delete reaches, a type's referrers only once the cascade takes
-// one of its components, until the plan takes nothing new.
-async function readGraph(
+// one of its components, until the plan takes nothing new. The rows are read without
+// their results, which a delete does not need.
+async function extendGraph(
 	queryClient: QueryClient,
 	{ project, name, framework, version }: Place,
 	tokens: ReadonlyMap<string, string>,
 	roots: readonly DeleteRoot[],
 	start: Iterable<string>,
-): Promise<ReferenceGraph> {
-	const byToken = new Map([...tokens].map(([kind, token]) => [token, kind]));
-	const incoming = new Map<string, readonly ReferenceField[]>();
-	const rows = new Map<string, readonly ComponentBody[]>();
-	const graph: ReferenceGraph = {
-		componentTypeOf: (token) => byToken.get(token) ?? token,
-		incoming,
-		rows,
-	};
+	graph: Graph,
+): Promise<void> {
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
 	const expand = async (type: string) => {
@@ -81,11 +101,13 @@ async function readGraph(
 								?.references
 						: holder.port_families.find((each) => each.name === field.field)
 								?.references;
-				if (!rows.has(field.type)) {
+				if (!graph.rows.has(field.type)) {
 					const page = await queryClient.ensureQueryData(
-						componentRowsQueryOptions(project, name, field.type, version),
+						getListComponentsQueryOptions(project, name, field.type, {
+							version,
+						}),
 					);
-					rows.set(field.type, page.items);
+					graph.rows.set(field.type, page.items);
 				}
 				return references?.kind === "component"
 					? [
@@ -98,25 +120,24 @@ async function readGraph(
 					: [];
 			}),
 		);
-		incoming.set(type, resolved.flat());
+		graph.incoming.set(type, resolved.flat());
 	};
-	let pending = new Set(start);
+	let pending = new Set([...start].filter((type) => !graph.incoming.has(type)));
 	while (pending.size > 0) {
 		await Promise.all([...pending].map(expand));
 		const draft = readDraft(project, name) ?? emptyDraft(version);
 		pending = new Set(
 			[...takenTypes(draft, roots, graph)].filter(
-				(type) => !incoming.has(type),
+				(type) => !graph.incoming.has(type),
 			),
 		);
 	}
-	return graph;
 }
 
 // A delete that removes only creates and leaves nothing naming nothing applies at once;
 // any other reads what refers to the components and waits, as `plan`, for `confirm` or
 // `cancel`. Both are one draft change, which one Undo takes back. Each confirm plans
-// again over the draft as it then stands.
+// again over the draft as it then stands, reading first what that plan needs.
 export function useDeleteComponents({
 	project,
 	name,
@@ -141,7 +162,8 @@ export function useDeleteComponents({
 	incoming: readonly IncomingField[];
 	// False on an earlier version, which never opens the draft database.
 	enabled: boolean;
-	onDeleted: () => void;
+	// Given the saved components whose delete the plan wrote.
+	onDeleted: (deleted: readonly EntryKey[]) => void;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -175,21 +197,84 @@ export function useDeleteComponents({
 			.undoable(project, name, () => updateDraft(project, name, base, change));
 	};
 
-	const apply = ({ roots, graph, scopes }: Pending) => {
-		write((current) =>
-			applyDeletePlan(
-				current,
-				planDeletes(current, roots, graph),
-				(draft, key) => {
-					const scope = scopes.get(key.name);
-					return scope === undefined ? draft : revertName(draft, key, scope);
-				},
+	// Each delete of the plan whose root the draft renames, with a scope read for the
+	// name it now has; one read for an earlier name is read again.
+	const readScopes = async (
+		current: Draft,
+		planned: DeletePlan,
+		graph: ReferenceGraph,
+		held: Scopes,
+	): Promise<Scopes> => {
+		const renamed = planned.deletes.flatMap(({ key }) => {
+			const entry = findEntry(current, key);
+			return entry?.op === "update" && "name" in entry.patch
+				? [{ key, to: currentName(entry) }]
+				: [];
+		});
+		return new Map(
+			await Promise.all(
+				renamed.map(async ({ key, to }) => {
+					const known = held.get(keyId(key));
+					if (known?.to === to) return [keyId(key), known] as const;
+					const loaded = await loadRenameScope(
+						queryClient,
+						{ project, name, framework },
+						key.type === type ? componentType : graph.componentTypeOf(key.type),
+						key.type === type ? incoming : (graph.incoming.get(key.type) ?? []),
+						current,
+						key,
+					);
+					return [keyId(key), { to, scope: loaded.scope }] as const;
+				}),
 			),
 		);
-		onDeleted();
 	};
 
-	const start = async (chosen: readonly DraftRow[]) => {
+	// Runs `work`'s reads with Delete off and a progress toast, then what it returns,
+	// unless a read failed, which it says, or a later run took over.
+	const run = async (
+		label: string,
+		work: () => Promise<() => void>,
+	): Promise<void> => {
+		const mine = ++ticket.current;
+		setReading(true);
+		const progress = toast.add({
+			title: t`Reading what refers to ${label}…`,
+			type: "loading",
+			timeout: 0,
+		});
+		let finish: () => void;
+		try {
+			finish = await work();
+		} catch (error) {
+			if (mine !== ticket.current) return;
+			toast.add({
+				title: t`Couldn't read what refers to ${label}.`,
+				description: problemOf(error)?.detail,
+				type: "error",
+			});
+			return;
+		} finally {
+			toast.close(progress);
+			if (mine === ticket.current) setReading(false);
+		}
+		if (mine === ticket.current) finish();
+	};
+
+	const apply = (planned: Pending, scopes: Scopes) => {
+		let deleted: readonly EntryKey[] = [];
+		write((current) => {
+			const made = planDeletes(current, planned.roots, planned.graph);
+			deleted = made.deletes.map(({ key }) => key);
+			return applyDeletePlan(current, made, (draft, key) => {
+				const held = scopes.get(keyId(key));
+				return held === undefined ? draft : revertName(draft, key, held.scope);
+			});
+		});
+		onDeleted(deleted);
+	};
+
+	const start = (chosen: readonly DraftRow[]) => {
 		const rows = chosen.filter((row) => row.status !== "deleted");
 		const [first] = rows;
 		if (
@@ -206,25 +291,25 @@ export function useDeleteComponents({
 				...(row.id === undefined ? {} : { id: row.id }),
 			}),
 		);
-		const mine = ++ticket.current;
-		setReading(true);
-		let next: Pending;
-		try {
-			const current = readDraft(project, name);
-			const version = current?.baseVersion ?? base;
-			const saved = roots.filter((root) => !root.created);
+		const component = first.body.name;
+		const label = rows.length === 1 ? component : t`these components`;
+		void run(label, async () => {
+			const version = readDraft(project, name)?.baseVersion ?? base;
 			const readings = await Promise.all(
-				saved.map(({ key }) =>
-					queryClient.fetchQuery(
-						getGetComponentReferrersQueryOptions(project, name, {
-							type: key.type,
-							name: key.name,
-							version,
-						}),
+				roots
+					.filter((root) => !root.created)
+					.map(({ key }) =>
+						queryClient.fetchQuery(
+							getGetComponentReferrersQueryOptions(project, name, {
+								type: key.type,
+								name: key.name,
+								version,
+							}),
+						),
 					),
-				),
 			);
-			const graph = await readGraph(
+			const graph = newGraph(tokens);
+			await extendGraph(
 				queryClient,
 				{ project, name, framework, version },
 				tokens,
@@ -237,61 +322,50 @@ export function useDeleteComponents({
 						...read.advisory.map((each) => each.type),
 					]),
 				],
+				graph,
 			);
-			const renamed = saved.filter(({ key }) => {
-				const entry = current && findEntry(current, key);
-				return entry?.op === "update" && "name" in entry.patch;
-			});
-			const scopes = new Map(
-				await Promise.all(
-					renamed.map(
-						async ({ key }) =>
-							[
-								key.name,
-								(
-									await loadRenameScope(
-										queryClient,
-										{ project, name, framework },
-										componentType,
-										incoming,
-										readDraft(project, name),
-										key,
-									)
-								).scope,
-							] as const,
-					),
-				),
+			const now = readDraft(project, name) ?? emptyDraft(version);
+			const planned = planDeletes(now, roots, graph);
+			const scopes = await readScopes(now, planned, graph, new Map());
+			const next: Pending = { roots, graph, scopes, version, label };
+			return () => {
+				const latest = readDraft(project, name) ?? emptyDraft(version);
+				if (isQuiet(planDeletes(latest, roots, graph))) apply(next, scopes);
+				else setPending(next);
+			};
+		});
+	};
+
+	const confirm = (held: Pending) => {
+		if (tokens === undefined) return;
+		void run(held.label, async () => {
+			await extendGraph(
+				queryClient,
+				{ project, name, framework, version: held.version },
+				tokens,
+				held.roots,
+				[],
+				held.graph,
 			);
-			next = { roots, graph, scopes };
-		} catch (error) {
-			if (mine !== ticket.current) return;
-			setReading(false);
-			const component = first.body.name;
-			toast.add({
-				title:
-					rows.length === 1
-						? t`Couldn't read what refers to ${component}.`
-						: t`Couldn't read what refers to these components.`,
-				description: problemOf(error)?.detail,
-				type: "error",
-			});
-			return;
-		}
-		if (mine !== ticket.current) return;
-		setReading(false);
-		const now = readDraft(project, name) ?? emptyDraft(base);
-		if (isQuiet(planDeletes(now, next.roots, next.graph))) apply(next);
-		else setPending(next);
+			const now = readDraft(project, name) ?? emptyDraft(held.version);
+			const scopes = await readScopes(
+				now,
+				planDeletes(now, held.roots, held.graph),
+				held.graph,
+				held.scopes,
+			);
+			return () => apply(held, scopes);
+		});
 	};
 
 	return {
 		// Whether a delete can start: the type list is read and no read is under way.
 		available: tokens !== undefined && base !== undefined && !reading,
 		reading,
-		start: (rows: readonly DraftRow[]) => void start(rows),
+		start,
 		plan,
 		confirm: () => {
-			if (pending !== undefined) apply(pending);
+			if (pending !== undefined) confirm(pending);
 			setPending(undefined);
 		},
 		cancel: () => setPending(undefined),

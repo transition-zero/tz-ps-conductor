@@ -707,6 +707,23 @@ export function deleteComponent(
 	};
 }
 
+// Whether `name` names a component of `type` the draft deletes, under its saved name or
+// the one the draft gives it.
+export function deletedNamed(
+	draft: Draft,
+	type: string,
+	name: string,
+): boolean {
+	if (deletedBy(draft, { type, name }) !== undefined) return true;
+	return draft.entries.some(
+		(entry) =>
+			entry.type === type &&
+			entry.op === "update" &&
+			currentName(entry) === name &&
+			deletedBy(draft, entry) !== undefined,
+	);
+}
+
 // Takes back every delete that takes the component, its own and each cascade that
 // holds it, so what shows again is what Save keeps.
 export function restoreComponent(draft: Draft, key: EntryKey): Draft {
@@ -771,16 +788,20 @@ export function overlayRows(
 		}
 	}
 	const overlaid = saved.map((body): DraftRow => {
+		const entry = updates.get(body.name);
+		// A referrer a cascade takes keeps its edits, a rename among them, and shows them.
 		if (deleted.has(body.name)) {
 			return {
 				key: body.name,
 				status: "deleted",
-				changed: [],
-				body,
+				changed: entry === undefined ? [] : Object.keys(entry.patch),
+				body:
+					entry === undefined
+						? body
+						: ({ ...body, ...entry.patch } as ComponentBody),
 				saved: body,
 			};
 		}
-		const entry = updates.get(body.name);
 		if (entry !== undefined) {
 			return {
 				key: body.name,

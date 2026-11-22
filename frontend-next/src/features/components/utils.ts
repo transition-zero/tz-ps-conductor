@@ -25,6 +25,7 @@ import {
 	type Attributes,
 	type Draft,
 	type DraftRow,
+	deletedNamed,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
@@ -324,6 +325,44 @@ export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
 	(body[field.name] === undefined ||
 		body[field.name] === null ||
 		body[field.name] === "");
+
+// The name a required reference of `values` holds when the draft deletes what it names.
+// `tokens` maps a component_type to its url token.
+export function deletedReference(
+	field: FieldDescription,
+	values: Attributes,
+	tokens: ReadonlyMap<string, string>,
+	draft: Draft,
+): string | undefined {
+	const reference = field.references;
+	const value = values[field.name];
+	if (
+		reference?.kind !== "component" ||
+		reference.strength !== "required" ||
+		typeof value !== "string"
+	) {
+		return undefined;
+	}
+	const named =
+		reference.type_from_field === null
+			? reference.component_types
+			: [values[reference.type_from_field]];
+	const byKey = new Map(
+		[...tokens].map(([kind, token]) => [kind.trim().toLowerCase(), token]),
+	);
+	return named.some((kind) => {
+		const token =
+			typeof kind === "string"
+				? byKey.get(kind.trim().toLowerCase())
+				: undefined;
+		return token !== undefined && deletedNamed(draft, token, value);
+	})
+		? value
+		: undefined;
+}
+
+export const deletedMessage = (name: string) =>
+	t`${name} is deleted in your draft.`;
 
 export const requiredMessage = (field: FieldDescription) => {
 	const label = field.display_name;

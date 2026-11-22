@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Ref } from "react";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -23,6 +24,7 @@ export interface AddMenuProps {
 	onRepeat: () => void;
 	onAddRow: () => void;
 	onAddInPanel: () => void;
+	ref?: Ref<HTMLButtonElement>;
 }
 
 const OUTLINE =
@@ -34,12 +36,14 @@ export function AddMenu({
 	onRepeat,
 	onAddRow,
 	onAddInPanel,
+	ref,
 }: AddMenuProps) {
 	const { t } = useLingui();
 	const { one, other } = noun;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
+				ref={ref}
 				variant="outline"
 				disabled={disabled}
 				onClick={onRepeat}

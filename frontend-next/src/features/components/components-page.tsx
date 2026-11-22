@@ -2,7 +2,10 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBody,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
@@ -37,6 +40,7 @@ import {
 	componentTypeQueryOptions,
 	defaultColumns,
 	defaultOutputs,
+	deletedReference,
 	gridFields,
 	incomingFields,
 	inDeclaredOrder,
@@ -202,6 +206,9 @@ export function ComponentsPageCard({
 	const title = useId();
 	const navigate = useNavigate();
 	const grid = useRef<DataGridHandle>(null);
+	const addButton = useRef<HTMLButtonElement>(null);
+	// A confirmed delete hands focus on once it is written; the dialog then moves none.
+	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
@@ -507,7 +514,14 @@ export function ComponentsPageCard({
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
 		enabled: version === undefined,
-		onDeleted: () => setTicked(NO_TICKS),
+		onDeleted: (deleted) => {
+			setTicked(NO_TICKS);
+			const kept = deleted.find((key) => key.type === type);
+			if (kept !== undefined)
+				setAddedFocus({ rowId: kept.name, colId: "name" });
+			else if (grid.current !== null) grid.current.focus();
+			else addButton.current?.focus();
+		},
 	});
 	// Held here so a rename finds them in the cache and writes at once. An earlier
 	// version renames nothing.
@@ -882,6 +896,14 @@ export function ComponentsPageCard({
 			type: "success",
 		});
 	};
+	const deletedReferenceOf = useMemo(
+		() =>
+			draft === undefined || version !== undefined
+				? undefined
+				: (field: FieldDescription, row: DraftRow) =>
+						deletedReference(field, row.body, tokens, draft),
+		[draft, version, tokens],
+	);
 	const glyphOf = (token: string) =>
 		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
 		"generic";
@@ -1052,6 +1074,7 @@ export function ComponentsPageCard({
 						/>
 						{version === undefined && (
 							<AddMenu
+								ref={addButton}
 								noun={noun}
 								disabled={!showsGrid || editing === undefined}
 								onRepeat={way === "panel" ? () => setPanel({}) : addRow}
@@ -1105,6 +1128,7 @@ export function ComponentsPageCard({
 						onDuplicateRow={openRow("duplicate")}
 						onDeleteRows={deleting.available ? deleting.start : undefined}
 						onRestoreRow={deleting.restore}
+						deletedReference={deletedReferenceOf}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={outputValues}
@@ -1181,8 +1205,16 @@ export function ComponentsPageCard({
 				plan={deleting.plan}
 				noun={noun}
 				glyphOf={glyphOf}
-				onConfirm={deleting.confirm}
+				onConfirm={() => {
+					confirmed.current = true;
+					deleting.confirm();
+				}}
 				onCancel={deleting.cancel}
+				finalFocus={() => {
+					const handedOn = confirmed.current;
+					confirmed.current = false;
+					return !handedOn;
+				}}
 			/>
 			{panel !== undefined && editing !== undefined && description.data && (
 				<AddPanel

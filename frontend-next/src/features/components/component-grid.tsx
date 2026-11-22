@@ -36,6 +36,7 @@ import {
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
+	deletedMessage,
 	isSet,
 	isTrueFalse,
 	type OutputValues,
@@ -81,6 +82,11 @@ export interface ComponentGridProps {
 	// The range menu's and the row menu's Delete, and a deleted row's Restore.
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
+	// The name a live row's required reference holds when the draft deletes it.
+	deletedReference?: (
+		field: FieldDescription,
+		row: DraftRow,
+	) => string | undefined;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -128,6 +134,24 @@ function Refused({
 			/>
 			{children}
 			<span className="sr-only">{t`Refused: ${refusal.message}`}</span>
+		</span>
+	);
+}
+
+// A live row whose required reference names a component the draft deletes, which Save
+// waits on.
+function Gone({ message, children }: { message: string; children: ReactNode }) {
+	return (
+		<span
+			title={message}
+			className="flex w-full min-w-0 items-center text-destructive"
+		>
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+			/>
+			{children}
+			<span className="sr-only">{message}</span>
 		</span>
 	);
 }
@@ -311,6 +335,12 @@ function NameCell({
 }) {
 	const { t } = useLingui();
 	const savedName = data.saved?.name ?? data.key;
+	if (data.status === "deleted")
+		return (
+			<span title={data.body.name} className="block truncate line-through">
+				{data.body.name}
+			</span>
+		);
 	return data.changed.includes("name") ? (
 		<DraftedCell
 			row={data}
@@ -332,10 +362,7 @@ function NameCell({
 						? data.body.name
 						: undefined
 				}
-				className={cn(
-					"block truncate",
-					data.status === "deleted" && "line-through",
-				)}
+				className="block truncate"
 			>
 				{data.status === "created" && (
 					<DraftMark label={t`Added in your draft`} />
@@ -382,6 +409,7 @@ export function ComponentGrid({
 	onDuplicateRow,
 	onDeleteRows,
 	onRestoreRow,
+	deletedReference,
 	focusCell,
 	onFocusCellUsed,
 	ref,
@@ -515,7 +543,8 @@ export function ComponentGrid({
 							</Refused>
 						);
 					const cell = shown(field, data);
-					const changed = data.changed.includes(field.name);
+					const changed =
+						data.status !== "deleted" && data.changed.includes(field.name);
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
@@ -530,9 +559,17 @@ export function ComponentGrid({
 								{cell.text}
 							</span>
 						);
+					const gone =
+						data.status === "deleted"
+							? undefined
+							: deletedReference?.(field, data);
 					const value = (
 						<Refused refusals={refusals} row={data.key} field={field.name}>
-							{plain}
+							{gone === undefined ? (
+								plain
+							) : (
+								<Gone message={deletedMessage(gone)}>{plain}</Gone>
+							)}
 						</Refused>
 					);
 					return changed ? (
@@ -650,7 +687,17 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
+	}, [
+		shownFields,
+		visible,
+		series,
+		labels,
+		t,
+		i18n,
+		editable,
+		refusals,
+		deletedReference,
+	]);
 
 	return (
 		<EditScopeContext value={editing}>

@@ -501,6 +501,10 @@ msgstr "{name} is already in use."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#: src/features/components/utils.ts
+msgid "{name} is deleted in your draft."
+msgstr "{name} is deleted in your draft."
+
 #: src/features/components/add-panel.tsx
 msgid "{name} is listed twice."
 msgstr "{name} is listed twice."
@@ -1373,12 +1377,8 @@ msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 
 #: src/features/components/use-delete-components.ts
-msgid "Couldn't read what refers to {component}."
-msgstr "Couldn't read what refers to {component}."
-
-#: src/features/components/use-delete-components.ts
-msgid "Couldn't read what refers to these components."
-msgstr "Couldn't read what refers to these components."
+msgid "Couldn't read what refers to {label}."
+msgstr "Couldn't read what refers to {label}."
 
 #: src/features/components/components-page.tsx
 msgid "Couldn't rename {from}."
@@ -2834,6 +2834,10 @@ msgstr "Pick two"
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Point these at a component your draft keeps to save."
+msgstr "Point these at a component your draft keeps to save."
+
 #: src/features/history/compare-table.tsx
 msgid "Present"
 msgstr "Present"
@@ -2968,6 +2972,10 @@ msgstr "Reading the file"
 msgid "Reading the file."
 msgstr "Reading the file."
 
+#: src/features/components/use-delete-components.ts
+msgid "Reading what refers to {label}…"
+msgstr "Reading what refers to {label}…"
+
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
 msgstr "Recent"
@@ -2975,6 +2983,10 @@ msgstr "Recent"
 #: src/features/home/recent-runs.tsx
 msgid "Recent runs"
 msgstr "Recent runs"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "References to deleted components"
+msgstr "References to deleted components"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Refused changes"
@@ -3673,6 +3685,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/components/use-delete-components.ts
+msgid "these components"
+msgstr "these components"
 
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."

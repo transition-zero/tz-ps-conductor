@@ -22,11 +22,14 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	componentTypeQueryOptions,
+	deletedMessage,
+	deletedReference,
 	requiredEmpty,
 	requiredMessage,
 } from "@/features/components/utils";
 import {
 	type Draft,
+	deletedBy,
 	type EntryKey,
 	emptyDraft,
 	toBatch,
@@ -206,17 +209,36 @@ function SaveVersionDialogBody({
 		() => (draft?.entries ?? []).filter((entry) => entry.op === "create"),
 		[draft],
 	);
+	const written = useMemo(
+		() => (draft?.entries ?? []).filter((entry) => entry.op !== "delete"),
+		[draft],
+	);
+	const writtenTypes = [...new Set(written.map((entry) => entry.type))];
 	const described = useQueries({
-		queries: [...new Set(creates.map((entry) => entry.type))].map((type) => ({
+		queries: writtenTypes.map((type) => ({
 			...componentTypeQueryOptions(framework, type),
 			enabled: framework !== "",
 		})),
 	});
+	// An update's type is waited on only while the draft deletes something it could
+	// name; a create's always, for its required fields.
+	const waited = new Set(
+		(draft?.entries.some((entry) => entry.op === "delete")
+			? written
+			: creates
+		).map((entry) => entry.type),
+	);
 	const typesReading = described.some(
-		(each) => each.data === undefined && !each.isError,
+		(each, at) =>
+			waited.has(writtenTypes[at] ?? "") &&
+			each.data === undefined &&
+			!each.isError,
 	);
 	const undescribed = described.filter(
-		(each) => each.data === undefined && each.isError,
+		(each, at) =>
+			waited.has(writtenTypes[at] ?? "") &&
+			each.data === undefined &&
+			each.isError,
 	);
 	const empty: BatchRefusal[] = creates.flatMap((entry) => {
 		const fields = described.find((each) => each.data?.url_token === entry.type)
@@ -230,6 +252,40 @@ function SaveVersionDialogBody({
 				part: undefined,
 			}));
 	});
+	const tokens = useMemo(
+		() =>
+			new Map(
+				(types.data?.items ?? []).map((each) => [
+					each.component_type,
+					each.url_token,
+				]),
+			),
+		[types.data],
+	);
+	const gone: BatchRefusal[] =
+		draft === undefined
+			? []
+			: written.flatMap((entry) => {
+					if (deletedBy(draft, entry) !== undefined) return [];
+					const values = entry.op === "create" ? entry.body : entry.patch;
+					const fields = described.find(
+						(each) => each.data?.url_token === entry.type,
+					)?.data?.fields;
+					return (fields ?? []).flatMap((field) => {
+						if (!(field.name in values)) return [];
+						const named = deletedReference(field, values, tokens, draft);
+						return named === undefined
+							? []
+							: [
+									{
+										entry: { type: entry.type, name: entry.name },
+										field: field.name,
+										message: deletedMessage(named),
+										part: undefined,
+									},
+								];
+					});
+				});
 	const [typed, setTitle] = useState<string>();
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
@@ -554,7 +610,8 @@ function SaveVersionDialogBody({
 				record === undefined ||
 				typesReading ||
 				undescribed.length > 0 ||
-				empty.length > 0));
+				empty.length > 0 ||
+				gone.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -631,6 +688,19 @@ function SaveVersionDialogBody({
 					<CellList
 						label={t`Required fields left empty`}
 						cells={empty}
+						withField={false}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
+			{landed === undefined && gone.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Point these at a component your draft keeps to save.`}
+					</p>
+					<CellList
+						label={t`References to deleted components`}
+						cells={gone}
 						withField={false}
 						onGoTo={goTo}
 					/>

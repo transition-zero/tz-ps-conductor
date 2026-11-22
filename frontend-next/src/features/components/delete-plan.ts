@@ -12,6 +12,7 @@ import {
 	findCreate,
 	findEntry,
 	type IncomingField,
+	revertFields,
 	sameKey,
 } from "@/features/drafts/draft";
 
@@ -49,6 +50,8 @@ export interface DeletePlan {
 	deletes: { key: EntryKey; cascade: boolean; referrers: EntryKey[] }[];
 	// Creates that only leave the draft: chosen ones, and those requiring one.
 	created: EntryKey[];
+	// Fields of rows the plan does not delete that go back to their saved value.
+	reverts: { key: EntryKey; attributes: string[] }[];
 	rows: PlannedRow[];
 	advisory: ComponentReferrer[];
 }
@@ -216,35 +219,71 @@ export function planDeletes(
 		return node === undefined ? [] : [{ node, created: root.created }];
 	});
 	const removed = new Map<string, EntryKey>();
-	const promoted: Node[] = [];
+	const promoted: Candidate[] = [];
 	for (const { node, created } of chosen) {
 		if (!created) continue;
 		removed.set(id(node.key), node.key);
 		for (const each of cascadeOf(node, candidates, graph)) {
 			if (each.created) removed.set(id(each.key), each.key);
-			else promoted.push({ key: each.key, names: each.names });
+			else if (!promoted.some((other) => sameKey(other.key, each.key)))
+				promoted.push(each);
 		}
 	}
-	const savedRoots = [
-		...chosen.filter((each) => !each.created).map((each) => each.node),
-		...promoted,
-	].filter(
-		(node, index, all) =>
-			all.findIndex((other) => sameKey(other.key, node.key)) === index,
-	);
-	const closures = savedRoots.map((node) => ({
+	const closureOf = (node: Node) => ({
 		node,
 		cascade: cascadeOf(node, candidates, graph).filter(
 			(each) => !removed.has(id(each.key)),
 		),
-	}));
-	const kept = closures.filter(
-		(closure) =>
-			!closures.some(
-				(other) =>
-					other !== closure &&
+	});
+	const keep = (closures: ReturnType<typeof closureOf>[]) => {
+		let kept: ReturnType<typeof closureOf>[] = [];
+		for (const closure of closures) {
+			if (
+				kept.some((other) =>
 					other.cascade.some((each) => sameKey(each.key, closure.node.key)),
-			),
+				)
+			) {
+				continue;
+			}
+			kept = kept.filter(
+				(other) =>
+					!closure.cascade.some((each) => sameKey(each.key, other.node.key)),
+			);
+			kept.push(closure);
+		}
+		return kept;
+	};
+	const chosenSaved = chosen
+		.filter((each) => !each.created)
+		.map((each) => each.node);
+	const first = keep(chosenSaved.map(closureOf));
+	const covered = (key: EntryKey) =>
+		deletedBy(draft, key) !== undefined ||
+		first.some((closure) =>
+			closure.cascade.some((each) => sameKey(each.key, key)),
+		);
+	// A row another delete already takes keeps that delete alone; its end that names a
+	// create the plan removes goes back to the saved value, so a Restore finds it whole.
+	const reverts = promoted.flatMap((candidate) =>
+		covered(candidate.key)
+			? [
+					{
+						key: candidate.key,
+						attributes: [...removed.values()].flatMap((create) =>
+							naming(candidate, create.type, [create.name], graph)
+								.filter((each) => each.required)
+								.map((each) => each.attribute),
+						),
+					},
+				]
+			: [],
+	);
+	const uncovered = promoted.filter((candidate) => !covered(candidate.key));
+	const kept = keep(
+		[
+			...chosenSaved,
+			...uncovered.map((each) => ({ key: each.key, names: each.names })),
+		].map(closureOf),
 	);
 
 	const targets = chosen.map(({ node }) => node);
@@ -268,9 +307,7 @@ export function planDeletes(
 		);
 	const taken = [
 		...candidates.filter((each) => removed.has(id(each.key))),
-		...promoted.flatMap(
-			(node) => candidates.find((each) => sameKey(each.key, node.key)) ?? [],
-		),
+		...uncovered,
 		...kept.flatMap((closure) => closure.cascade),
 	];
 	for (const candidate of taken) {
@@ -333,6 +370,7 @@ export function planDeletes(
 			referrers: cascade.map(({ key }) => key),
 		})),
 		created: [...removed.values()],
+		reverts,
 		rows,
 		advisory,
 	};
@@ -353,6 +391,13 @@ export function applyDeletePlan(
 	revertName: (draft: Draft, key: EntryKey) => Draft,
 ): Draft {
 	let next = draft;
+	for (const { key, attributes } of plan.reverts) {
+		next = revertFields(
+			next,
+			key.type,
+			attributes.map((field) => ({ name: key.name, field })),
+		);
+	}
 	for (const key of plan.created) {
 		next = deleteComponent(next, key, { cascade: false, referrers: [] });
 	}
