@@ -477,6 +477,7 @@ export function ComponentsPageCard({
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
+		solved: solved && statisticSource !== undefined,
 		versionId: current?.version,
 		network: networkRef,
 		componentType,

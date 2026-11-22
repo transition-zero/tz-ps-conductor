@@ -71,7 +71,10 @@ const measure = (
 
 const MEASURES: FrameworkMeasures = {
 	measures: [
-		measure("curtailment", "MWh", ["Generator"]),
+		{
+			...measure("curtailment", "MWh", ["Generator"]),
+			description: "Energy available but not used.",
+		},
 		measure("capacity_factor", "", null),
 		measure("energy_balance", "MWh", ["Bus"]),
 		measure("optimal_capacity", "MW", null),
@@ -284,9 +287,12 @@ test("Columns lists the framework's measures under Statistics and the network's 
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
 	);
 	expect(cell("Z1 gas", "statistic:wind_share")).toHaveTextContent("—");
-	expect(
-		screen.getByRole("columnheader", { name: /^Curtailment/ }),
-	).toBeVisible();
+	const header = screen.getByRole("columnheader", { name: /^Curtailment/ });
+	expect(header).toBeVisible();
+	expect(header.querySelector("[title]")).toHaveAttribute(
+		"title",
+		"Energy available but not used.",
+	);
 });
 
 test("statistic columns show only with Results on", async () => {
@@ -475,12 +481,18 @@ test("the version's custom statistics are read again once the run's backfill end
 				measures_computing: computing,
 			};
 		}),
-		getGetNetworkDerivedValueResultsMockHandler(() =>
-			computing.length > 0
-				? { ...derived(0.25), derived_values: [] }
-				: derived(0.25),
-		),
+		getGetNetworkDerivedValueResultsMockHandler(async () => {
+			if (computing.length > 0) return { ...derived(0.25), derived_values: [] };
+			rereads += 1;
+			await reread;
+			return derived(0.25);
+		}),
 	);
+	let rereads = 0;
+	let release = () => {};
+	const reread = new Promise<void>((done) => {
+		release = done;
+	});
 	await open();
 	await waitFor(() => expect(probes.length).toBeGreaterThan(0));
 	expect(probes[0]).toEqual(bodyFor("curtailment"));
@@ -491,6 +503,9 @@ test("the version's custom statistics are read again once the run's backfill end
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
+	await waitFor(() => expect(rereads).toBe(1));
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+	release();
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
@@ -616,6 +631,8 @@ test("an earlier version shows its own measures when the run's backfill can't be
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	await settle();
+	expect(screen.queryByText("Couldn't read the statistics.")).toBeNull();
 });
 
 test("the current version's custom statistics are worked out at its own version, not from the run", async () => {
@@ -884,5 +901,96 @@ test("while the rows move on ahead of the network, a custom statistic keeps its 
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—"),
 	);
 	expect(leafColumns()).toContain("statistic:wind_share");
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+test("a solved version whose run is not named still shows its custom statistics", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		resultsRunId: null,
+	});
+	choose(["statistic:wind_share"]);
+	const reads = recordReads();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	expect(reads.measures).toEqual([]);
+});
+
+test("another measure still being computed neither holds Export nor reads a shown one again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment"]);
+	const reads = recordReads(() => ({
+		...RUN_MEASURES,
+		measures_computing: ["supply"],
+	}));
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	expect(reads.measures).toHaveLength(1);
+});
+
+test("each different failed read is told", async () => {
+	// Arrange
+	choose(["measure:curtailment", "measure:capacity_factor"]);
+	server.use(
+		http.post("*/runs/:id/measures\\:query", async ({ request }) => {
+			const { measures } = (await request.json()) as MeasureQuery;
+			return problem(409, "/problems/refused", `No ${measures?.[0]}.`);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await screen.findByText("No curtailment.")).toBeVisible();
+	expect(await screen.findByText("No capacity_factor.")).toBeVisible();
+});
+
+test("a server error on one poll keeps Export waiting for a measure still computed", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment"]);
+	let failing = false;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () =>
+			failing
+				? problem(503, "/problems/unavailable", "Try again.")
+				: HttpResponse.json({
+						...RUN_MEASURES,
+						measures_computing: ["curtailment"],
+					}),
+		),
+	);
+	await open();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+
+	// Act
+	failing = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await screen.findByText("Try again.")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });

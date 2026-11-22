@@ -11,7 +11,7 @@ import {
 	getQueryRunMeasuresMutationKey,
 	queryRunMeasures,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	customColumn,
 	measureColumn,
@@ -25,20 +25,29 @@ import { toast } from "@/ui/toast";
 
 type ByComponent = Record<string, Record<string, number>>;
 
-const isComputing = (data: { measures_computing: string[] } | undefined) =>
-	(data?.measures_computing.length ?? 0) > 0;
+type MeasureRead = Awaited<ReturnType<typeof queryRunMeasures>>;
 
-// A run's results may still wait on the measures backfill, which answers no rows until
-// it ends.
-const whileComputing = ({
-	state,
-}: {
-	state: { data: { measures_computing: string[] } | undefined; error: unknown };
-}) =>
-	isComputing(state.data) && !isClientError(state.error) ? RUN_POLL_MS : false;
+// A run's results may still wait on the measures backfill, which answers no rows of a
+// measure until it is worked out. `measures_computing` names each one still waiting;
+// `only` narrows it to one measure, and without it any waiting measure counts.
+const computingIn = (
+	data: MeasureRead | undefined,
+	error: unknown,
+	only?: string,
+) =>
+	data !== undefined &&
+	!isClientError(error) &&
+	(only === undefined
+		? data.measures_computing.length > 0
+		: data.measures_computing.includes(only));
 
 // One measure a query, so ticking another reads it alone.
-function measureQueryOptions(id: string, componentType: string, name: string) {
+function measureQueryOptions(
+	id: string,
+	componentType: string,
+	name: string,
+	wholeRun: boolean,
+) {
 	return queryOptions({
 		queryKey: [...getQueryRunMeasuresMutationKey(), id, componentType, name],
 		queryFn: ({ signal }) =>
@@ -51,23 +60,19 @@ function measureQueryOptions(id: string, componentType: string, name: string) {
 				},
 				{ signal },
 			),
-		refetchInterval: whileComputing,
+		refetchInterval: ({ state }) =>
+			computingIn(state.data, state.error, wholeRun ? undefined : name)
+				? RUN_POLL_MS
+				: false,
 	});
 }
 
-type MeasureResult = UseQueryResult<
-	Awaited<ReturnType<typeof queryRunMeasures>>
->;
-
 // Module-level, so the combined result keeps its identity while no read changes.
-function combine(results: MeasureResult[]) {
+function combine(results: UseQueryResult<MeasureRead>[]) {
 	return {
 		data: results.map((each) => each.data),
 		errors: results.map((each) => each.error),
 		loading: results.some((each) => each.isLoading),
-		computing: results.some(
-			(each) => each.error === null && isComputing(each.data),
-		),
 		answered: results.some(
 			(each) => each.data !== undefined || each.error !== null,
 		),
@@ -97,6 +102,8 @@ const signatureOf = (error: unknown) => {
 export interface StatisticReads {
 	// The run that wrote the rows' version's results; undefined when it holds none.
 	runId: string | undefined;
+	// Whether the rows' version holds a solve, which its custom statistics need.
+	solved: boolean;
 	// The version the grid's rows are of.
 	versionId: string | undefined;
 	network: { project: string; name: string };
@@ -114,6 +121,7 @@ export interface StatisticValues {
 // Only the statistics a column shows are read.
 export function useStatisticValues({
 	runId,
+	solved,
 	versionId,
 	network,
 	componentType,
@@ -140,20 +148,33 @@ export function useStatisticValues({
 		};
 	}, [fields, shown]);
 	const customWanted =
-		runId !== undefined && versionId !== undefined && shownCustom.size > 0;
+		solved && versionId !== undefined && shownCustom.size > 0;
 	// A version's custom statistics say nothing of the backfill, which the run's
-	// measures do.
+	// measures do, though not which measures an expression reads.
 	const probe =
-		customWanted && shownMeasures.length === 0 ? offered[0] : undefined;
+		customWanted && runId !== undefined && shownMeasures.length === 0
+			? offered[0]
+			: undefined;
 	const queried = probe === undefined ? shownMeasures : [probe];
 	const measured = useQueries({
 		queries: queried.map((name) => ({
-			...measureQueryOptions(runId ?? "", componentType, name),
+			...measureQueryOptions(
+				runId ?? "",
+				componentType,
+				name,
+				probe !== undefined,
+			),
 			enabled: runId !== undefined,
 		})),
 		combine,
 	});
-	const computing = measured.computing;
+	const computing = queried.some((name, at) =>
+		computingIn(
+			measured.data[at],
+			measured.errors[at],
+			probe === undefined ? name : undefined,
+		),
+	);
 	const statusKnown = queried.length === 0 || measured.answered;
 	const custom = useQuery({
 		...getGetNetworkDerivedValueResultsQueryOptions(
@@ -164,21 +185,24 @@ export function useStatisticValues({
 		enabled: customWanted && statusKnown,
 	});
 	const wasComputing = useRef(computing);
+	const [rereading, setRereading] = useState(false);
 	const { refetch } = custom;
 	useEffect(() => {
-		if (wasComputing.current && !computing && customWanted) void refetch();
+		if (wasComputing.current && !computing && customWanted) {
+			setRereading(true);
+			void refetch().finally(() => setRereading(false));
+		}
 		wasComputing.current = computing;
 	}, [computing, customWanted, refetch]);
 	const loading =
 		measured.loading ||
 		computing ||
-		(customWanted && (!statusKnown || custom.isLoading));
+		(customWanted && (!statusKnown || custom.isLoading || rereading));
+	// The probe is no column's read, so its failure is not the person's to hear of.
 	const failures = [
-		...measured.errors,
+		...(probe === undefined ? measured.errors : []),
 		customWanted ? custom.error : null,
 	].filter((each) => each !== null);
-	const failure = failures[0];
-	const signature = failure === undefined ? undefined : signatureOf(failure);
 	const toasted = useRef<{ run: string | undefined; seen: Set<string> }>({
 		run: runId,
 		seen: new Set(),
@@ -186,14 +210,17 @@ export function useStatisticValues({
 	useEffect(() => {
 		if (toasted.current.run !== runId)
 			toasted.current = { run: runId, seen: new Set() };
-		if (signature === undefined || toasted.current.seen.has(signature)) return;
-		toasted.current.seen.add(signature);
-		toast.add({
-			title: t`Couldn't read the statistics.`,
-			description: problemOf(failure)?.detail,
-			type: "error",
-		});
-	}, [signature, failure, runId, t]);
+		for (const failure of failures) {
+			const signature = signatureOf(failure);
+			if (toasted.current.seen.has(signature)) continue;
+			toasted.current.seen.add(signature);
+			toast.add({
+				title: t`Couldn't read the statistics.`,
+				description: problemOf(failure)?.detail,
+				type: "error",
+			});
+		}
+	});
 	const measureData = probe === undefined ? measured.data : undefined;
 	const customData = customWanted ? custom.data : undefined;
 	const values = useMemo(() => {

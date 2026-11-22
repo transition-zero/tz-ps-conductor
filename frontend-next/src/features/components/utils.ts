@@ -1076,10 +1076,12 @@ export function statisticField(
 	name: string,
 	displayName: string,
 	unit: string,
+	description: string,
 ): FieldDescription {
 	return {
 		name,
 		display_name: displayName,
+		...(description !== "" && { description }),
 		value_type: "float",
 		unit: unit === "" ? null : unit,
 		default: null,

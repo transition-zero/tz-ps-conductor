@@ -495,7 +495,9 @@ export function ComponentGrid({
 			return {
 				colId: field.name,
 				headerName: headerOf(field),
-				...(!isStatisticName(field.name) && { headerHint: field.display_name }),
+				...(isStatisticName(field.name)
+					? field.description !== undefined && { headerHint: field.description }
+					: { headerHint: field.display_name }),
 				exportHeader: field.name,
 				...(field.unit === null ? {} : { headerUnit: field.unit }),
 				// Sort and the column filter take the number a numeric cell shows, and the

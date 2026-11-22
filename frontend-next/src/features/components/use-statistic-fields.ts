@@ -61,6 +61,7 @@ export function useStatisticFields(
 									measureColumn(measure.name),
 									readable(measure.name),
 									measure.unit,
+									measure.description,
 								),
 							),
 						...(custom ?? []).map((statistic) =>
@@ -68,6 +69,7 @@ export function useStatisticFields(
 								customColumn(statistic.name),
 								statistic.name,
 								statistic.unit ?? "",
+								statistic.description ?? "",
 							),
 						),
 					],
