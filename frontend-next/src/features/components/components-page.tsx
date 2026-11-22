@@ -99,6 +99,7 @@ import {
 	DownloadIcon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
+	PlusIcon,
 	SearchIcon,
 	Trash2Icon,
 	XIcon,
@@ -777,13 +778,17 @@ export function ComponentsPageCard({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
-			addRow: async (base) => {
+			// The store applies an edit to the draft it shows before writing it, so the
+			// name is known, and the row drawn, at once.
+			addRow: (base) => {
 				let added: string | undefined;
-				const outcome = await write((record) => {
-					added = nextFreeName(base, taken(record, ""));
-					return createComponent(record, type, { name: added });
+				void write((record) => {
+					const name = nextFreeName(base, taken(record, ""));
+					const next = createComponent(record, type, { name });
+					added = next === record ? undefined : name;
+					return next;
 				});
-				return outcome === "stored" ? added : undefined;
+				return added;
 			},
 			addComponents: async (bodies) =>
 				(await write((record) =>
@@ -840,7 +845,7 @@ export function ComponentsPageCard({
 			type: "success",
 		});
 	};
-	// Clears what would hide the new row, as Go to cell does.
+	// Clears what would hide the new row.
 	const addRow = () => {
 		if (editing === undefined) return;
 		setQuickFilter("");
@@ -850,9 +855,8 @@ export function ComponentsPageCard({
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
 			});
 		const base = noun.one;
-		void editing.addRow(t`New ${base}`).then((added) => {
-			if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
-		});
+		const added = editing.addRow(t`New ${base}`);
+		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed; an empty object for a blank panel.
 	const [panel, setPanel] = useState<{ source?: AddPanelSource }>();
@@ -1074,6 +1078,19 @@ export function ComponentsPageCard({
 									<p className="mt-1.5 text-muted-foreground">
 										{summary.description}
 									</p>
+								)}
+								{editing !== undefined && (
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={addRow}
+										// The grid's no-rows overlay takes no pointer events.
+										style={{ pointerEvents: "auto" }}
+										className="absolute start-2 top-1 text-foreground-secondary"
+									>
+										<PlusIcon />
+										{t`Add a row`}
+									</Button>
 								)}
 							</div>
 						}

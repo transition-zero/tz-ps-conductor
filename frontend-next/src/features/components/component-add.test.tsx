@@ -2,11 +2,17 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { beforeEach, expect, test } from "vitest";
+import { delay, HttpResponse, http } from "msw";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -15,6 +21,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -29,13 +36,40 @@ const GENERATORS = [
 	{ component_type: "Generator", name: "New generator 1", bus: "Z2" },
 ] as ComponentBody[];
 
+function setUp(generators = GENERATORS) {
+	arrange({
+		fields: { generators: FIELDS, stores: FIELDS },
+		rows: { generators, stores: [] },
+		versionRows: { generators },
+	});
+}
+
 beforeEach(() => {
 	localStorage.clear();
-	arrange({
-		fields: { generators: FIELDS },
-		rows: { generators: GENERATORS },
-	});
+	setUp();
 });
+
+const COMPONENT_TYPE = "*/frameworks/:framework/component-types/:type";
+
+async function openSave() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+}
+
+function storeCreate(body: object) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [{ op: "create", type: "generators", name: "G9", id: "g9", body }],
+		series: {},
+	});
+}
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
@@ -114,9 +148,9 @@ test("the Add menu offers Add a row, Add in a panel… and Import CSV…, and Ad
 		screen.getByRole("button", { name: "More ways to add generators" }),
 	);
 	const menu = await screen.findByRole("menu");
+	const items = within(menu).getAllByRole("menuitem");
 
 	// Act
-	const items = within(menu).getAllByRole("menuitem");
 	await userEvent.click(
 		within(menu).getByRole("menuitem", { name: "Add a row" }),
 	);
@@ -174,7 +208,7 @@ test("a required field an added row leaves empty shows on its cell and blocks Sa
 		name: "Required fields left empty",
 	});
 	expect(within(empty).getByText("New generator 2")).toBeVisible();
-	expect(within(empty).getByText("bus: Bus is required.")).toBeVisible();
+	expect(within(empty).getByText("Bus is required.")).toBeVisible();
 	expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeDisabled();
 });
 
@@ -211,12 +245,6 @@ test("filling the required field lets Save through", async () => {
 });
 
 test("an earlier version offers no Add", async () => {
-	// Arrange
-	arrange({
-		fields: { generators: FIELDS },
-		rows: { generators: GENERATORS },
-	});
-
 	// Act
 	await open(`${NETWORK}/versions/v3/components/generators`);
 
@@ -225,4 +253,181 @@ test("an earlier version offers no Add", async () => {
 	expect(
 		screen.queryByRole("button", { name: "More ways to add generators" }),
 	).toBeNull();
+});
+
+test("N is one past the highest taken", async () => {
+	// Arrange
+	setUp([
+		...GENERATORS,
+		{ component_type: "Generator", name: "New generator 3", bus: "Z1" },
+	] as ComponentBody[]);
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [{ ...ADDED, name: "New generator 4" }],
+	});
+});
+
+test("a number past 2^53 still names a free row, and an edited row keeps its edit", async () => {
+	// Arrange
+	const big = "New generator 9007199254740992";
+	setUp([
+		...GENERATORS,
+		{ component_type: "Generator", name: big, bus: "Z1" },
+	] as ComponentBody[]);
+	const edit = {
+		op: "update",
+		type: "generators",
+		name: big,
+		patch: { p_nom: 5 },
+		before: { p_nom: null },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [edit],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [edit, { ...ADDED, name: "New generator 9007199254740993" }],
+	});
+});
+
+test("Add a row clears ?only and focuses the new row", async () => {
+	// Arrange
+	const { router } = await open(
+		`${NETWORK}/components/generators?only=Z1%20gas`,
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("only"),
+	);
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+});
+
+test("the new row takes focus at once, while its write is slow", async () => {
+	// Arrange
+	await open();
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+	release();
+	await act(() => draftsSettled());
+	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
+});
+
+test("an empty type offers Add a row under its header", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
+	const add = await screen.findByRole(
+		"button",
+		{ name: "Add a row" },
+		{ timeout: 5000 },
+	);
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [{ op: "create", type: "stores", name: "New store 1", body: {} }],
+	});
+});
+
+test("a refusal on a cell an added row leaves empty still shows", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "New generator 2" },
+				field: "bus",
+				message: "No bus named Z9.",
+				part: undefined,
+			},
+		]),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(cell("New generator 2", "bus")).getByText(
+				"Refused: No bus named Z9.",
+			),
+		).toBeInTheDocument(),
+	);
+	expect(
+		within(cell("New generator 2", "bus")).getByText("Bus is required."),
+	).toBeInTheDocument();
+});
+
+test("Save waits for the fields of each type the draft adds to", async () => {
+	// Arrange
+	storeCreate({ bus: "Z1" });
+	server.use(
+		http.get(COMPONENT_TYPE, async () => {
+			await delay("infinite");
+			return HttpResponse.json({});
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const dialog = await openSave();
+
+	// Assert
+	expect(dialog.getByRole("button", { name: /^Save/ })).toBeDisabled();
+});
+
+test("a failed read of a type's fields blocks Save with the error and Try again", async () => {
+	// Arrange
+	storeCreate({ bus: "Z1" });
+	server.use(
+		http.get(COMPONENT_TYPE, () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const dialog = await openSave();
+	expect(
+		await dialog.findByText(
+			"The fields of the components the draft adds could not be read.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save/ })).toBeDisabled();
+	setUp();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: /^Save/ })).toBeEnabled(),
+	);
 });

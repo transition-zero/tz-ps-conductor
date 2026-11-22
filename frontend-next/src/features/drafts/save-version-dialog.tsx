@@ -212,7 +212,12 @@ function SaveVersionDialogBody({
 			enabled: framework !== "",
 		})),
 	});
-	// A type still being read blocks nothing; the server refuses what it finds.
+	const typesReading = described.some(
+		(each) => each.data === undefined && !each.isError,
+	);
+	const undescribed = described.filter(
+		(each) => each.data === undefined && each.isError,
+	);
 	const empty: BatchRefusal[] = creates.flatMap((entry) => {
 		const fields = described.find((each) => each.data?.url_token === entry.type)
 			?.data?.fields;
@@ -547,6 +552,8 @@ function SaveVersionDialogBody({
 				blank ||
 				unchangedSinceRefusal ||
 				record === undefined ||
+				typesReading ||
+				undescribed.length > 0 ||
 				empty.length > 0));
 	const next = current.data?.version_number;
 
@@ -599,6 +606,23 @@ function SaveVersionDialogBody({
 					{plural(count, { one: "# change", other: "# changes" })}
 				</span>
 			</div>
+			{landed === undefined && undescribed.length > 0 && (
+				<div className="flex items-center gap-3">
+					<p role="alert" className="flex-1 text-destructive text-sm">
+						{t`The fields of the components the draft adds could not be read.`}
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => {
+							for (const each of undescribed) void each.refetch();
+						}}
+					>
+						{t`Try again`}
+					</Button>
+				</div>
+			)}
 			{landed === undefined && empty.length > 0 && (
 				<div className="flex flex-col gap-2">
 					<p className="text-destructive text-sm">
@@ -607,6 +631,7 @@ function SaveVersionDialogBody({
 					<CellList
 						label={t`Required fields left empty`}
 						cells={empty}
+						withField={false}
 						onGoTo={goTo}
 					/>
 				</div>
@@ -721,10 +746,12 @@ function SaveVersionDialogBody({
 function CellList({
 	label,
 	cells,
+	withField = true,
 	onGoTo,
 }: {
 	label: string;
 	cells: readonly BatchRefusal[];
+	withField?: boolean;
 	onGoTo: (refusal: BatchRefusal) => void;
 }) {
 	const { t } = useLingui();
@@ -745,7 +772,7 @@ function CellList({
 								{refusal.entry.name}
 							</span>
 							<span className="block text-destructive text-xs">
-								{refusal.field === undefined
+								{refusal.field === undefined || !withField
 									? refusal.message
 									: `${refusal.field}: ${refusal.message}`}
 							</span>

@@ -1,6 +1,7 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
 import {
+	createComponent,
 	type Draft,
 	type DraftEntry,
 	editField,
@@ -149,4 +150,18 @@ test("a value with other keys over saved keys left unset is an edit", () => {
 			before: { extra: { a: undefined } },
 		},
 	]);
+});
+
+test("a create never replaces an entry already under its name", () => {
+	// Arrange
+	const edited = editField(emptyDraft("v7"), G1, "p_nom", 5, {
+		component_type: "Generator",
+		name: "g1",
+	});
+
+	// Act
+	const created = createComponent(edited, "generators", { name: "g1" });
+
+	// Assert
+	expect(created).toBe(edited);
 });

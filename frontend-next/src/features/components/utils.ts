@@ -365,16 +365,18 @@ export function senseWarning(
 
 // One past the highest `<base> N` taken, never a gap below it.
 export function nextFreeName(base: string, names: Iterable<string>): string {
-	let highest = 0;
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	let highest = 0n;
 	for (const name of names) {
-		if (name === base) {
-			highest = Math.max(highest, 1);
-		} else if (name.startsWith(`${base} `)) {
-			const rest = name.slice(base.length + 1);
-			if (/^\d+$/.test(rest)) highest = Math.max(highest, Number(rest));
-		}
+		const rest = name === base ? "1" : name.slice(base.length + 1);
+		if (
+			(name === base || name.startsWith(`${base} `)) &&
+			/^\d+$/.test(rest) &&
+			BigInt(rest) > highest
+		)
+			highest = BigInt(rest);
 	}
-	return `${base} ${highest + 1}`;
+	return `${base} ${highest + 1n}`;
 }
 
 // Ranked and required fields, a field a row sets, and one a series holds.
