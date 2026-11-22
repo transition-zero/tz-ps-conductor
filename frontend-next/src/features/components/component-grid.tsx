@@ -458,11 +458,13 @@ export function ComponentGrid({
 	const actions = useRef<RowMenuActions | undefined>(undefined);
 	useLayoutEffect(() => {
 		actions.current =
-			onEditRow && onDuplicateRow && onDeleteRows && onRestoreRow
+			onEditRow && onDuplicateRow && onRestoreRow
 				? {
 						onEdit: onEditRow,
 						onDuplicate: onDuplicateRow,
-						onDelete: (row) => onDeleteRows([row]),
+						...(onDeleteRows && {
+							onDelete: (row: DraftRow) => onDeleteRows([row]),
+						}),
 						onRestore: onRestoreRow,
 					}
 				: undefined;

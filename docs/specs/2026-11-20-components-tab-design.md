@@ -95,13 +95,28 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 
 Decision 16, as #2405 builds it:
 
-- **What starts a delete.** The selection bar's Delete takes the ticked rows shown; the range menu's "Delete N <type>" takes the ticked rows shown, or else the rows the range covers; a row's ⋯ menu on its name cell takes that row. A row the draft already deletes is left out.
-- **What it reads.** `components:referrers` for each saved row, at the draft's base, and the description of each type the draft writes. `frontend/`'s plan is ported: a referrer the draft already deletes or has pointed elsewhere is left out, and a target inside another's cascade joins only through it.
-- **A create.** It leaves the draft and draws no struck row; its series go with it. A create that requires it goes too, as the server's cascade would take it. Any other reference in a draft entry to a deleted component, a typed reference a retyped row holds among them, is listed as "will name nothing" and kept. A delete of creates alone that leaves nothing naming nothing asks nothing.
-- **A renamed row** is deleted under its saved name; the rename is taken back first, with its references, so a Restore finds them naming it.
-- **A deleted row** stays at half opacity with its name struck through, and is neither counted nor exported. Its ⋯ menu holds Restore row, which takes back the delete that took it, and so everything that delete took with it.
+- **What starts a delete.** The selection bar's Delete takes the ticked rows shown; the range menu's "Delete N <type>" takes the ticked rows shown, or else the rows the range covers; a row's ⋯ menu on its name cell takes that row. A row the draft already deletes is left out. Delete waits for the type list, which says what can refer to a component, and is off while a delete's reads are under way.
+- **The cascade is the server's, over the draft.** Save sends every update and create before the deletes, and the server's cascade follows required references only (`list_dependents`). So the plan reads `components:referrers` for each saved row, at the draft's base, then the rows of each type whose required reference can name a component it takes, with the draft's updates, renames and creates on them, and follows required references through those. A saved row the draft points at the target is taken; one it points elsewhere is not.
+- **A referrer keeps its draft entry.** Its update or create is sent before the delete and taken by the server's cascade, so a Restore brings it back as it was, a rename included. A create a cascade takes is struck as a saved row is.
+- **A component already deleted** is still among a new cascade's referrers, so a Restore of the other delete leaves it deleted; the dialog does not list it again.
+- **Deleting a create.** It leaves the draft and draws no struck row; its series go with it. A create that requires it leaves too; a saved row that requires it is deleted as a root of its own. A delete of creates alone that leaves nothing naming nothing asks nothing.
+- **A reference that does not require a deleted component,** in the saved rows or the draft, is listed as "will name nothing" and kept. A typed reference is read through the row's type as the draft leaves it.
+- **A renamed root** is deleted under its saved name; the rename is taken back first, with its references, so a Restore finds them naming it. Its other edits go.
+- **Each confirm plans again** over the draft as it then stands, so a row a draft change took away while the reads ran is left out.
+- **A deleted row** stays at half opacity with its name struck through, and is neither counted, in the heading or the selection bar, nor exported. Its ⋯ menu holds Restore row, which takes back every delete that takes it. A delete clears the ticks.
 - One delete, or one Restore, is one draft change for Undo.
 
+**Needs decision** (taken by #2405, reversible):
+
+1. The ⋯ button is out of the tab order: focus coming back to the name cell would otherwise land on it, and Enter open it in place of the name's editor. So Restore is not reachable from the keyboard; Undo is. A "Restore N <type>" item in the range menu, which opens from the keyboard, would give it one.
+2. A create is removed at once, with no struck row, as in `frontend/`.
+3. Restore of a cascaded referrer takes back every delete that takes it, and so their roots and everything else they take.
+4. A reference that does not require a deleted component is listed and kept.
+5. Export selected skips deleted rows, and the selection bar does not count them.
+6. Delete waits for the type list.
+7. Undesigned text: "Couldn't read what refers to X." (or "these components"), "X Y's attr will name nothing.", and "Added in your draft" in the dialog's list.
+
+## Screenshots
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).
 
@@ -189,4 +204,3 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 - **Any write that changes a row's type field passes through `holdTypedFields`,** as an edit and a Revert do: paste, fill, Set and import, in the rungs that add them. Otherwise a retyped row's typed reference is left to the cascade.
 - **A save keeps a typed reference that names no component (#2401).** A Shape's `idx` is an advisory reference, and the backend refuses only a required one (`Network.validate_values`). The batch saves the Shape as it stands, and its response carries an `unresolved-advisory-reference` warning for it (`_list_reference_warnings` in `tz_ps_http/routes.py`), which #2401 can show.
 - **The row menu has no Revert row.** The design's ⋯ menu offers it on a drafted row (decision 2's Reset); #2405 builds the menu with Edit…, Duplicate…, Delete and Restore row only.
-- **A required reference an update draws to a deleted create is not followed.** As in `frontend/`, the plan removes only creates that require a deleted component; a saved component the draft points at one is left for the save to refuse.

@@ -19,7 +19,8 @@ import {
 export interface RowMenuActions {
 	onEdit: (row: DraftRow) => void;
 	onDuplicate: (row: DraftRow) => void;
-	onDelete: (row: DraftRow) => void;
+	// Absent while a delete cannot start.
+	onDelete?: (row: DraftRow) => void;
 	onRestore: (row: DraftRow) => void;
 }
 
@@ -68,7 +69,8 @@ export function RowMenu({
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							variant="destructive"
-							onClick={() => actions.current?.onDelete(row)}
+							disabled={actions.current?.onDelete === undefined}
+							onClick={() => actions.current?.onDelete?.(row)}
 						>
 							<Trash2Icon />
 							{t`Delete`}

@@ -4,9 +4,12 @@ import type {
 	ComponentReferrers,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { HttpResponse, http } from "msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { componentTypeQueryOptions } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -38,7 +41,7 @@ const bus = (name: string) =>
 
 const BUSES = [bus("Z1_1"), bus("Z1_3"), bus("Z2_1")];
 
-const generatorReference = {
+const busReference = {
 	kind: "component",
 	component_types: ["Bus"] as string[],
 	type_from_field: null,
@@ -50,12 +53,48 @@ const generatorReference = {
 const GENERATOR_FIELDS: FieldDescription[] = [
 	{
 		...field("bus", { value_type: "string", required: true, rank: 1 }),
-		references: generatorReference,
+		references: busReference,
 	},
 	{
 		...field("bus_hint", { value_type: "string", rank: 2 }),
-		references: { ...generatorReference, strength: "advisory" },
+		references: { ...busReference, strength: "advisory" },
 	},
+];
+
+const LINE_FIELDS: FieldDescription[] = ["bus0", "bus1"].map((name) => ({
+	...field(name, { value_type: "string", required: true }),
+	references: busReference,
+}));
+
+const SHAPE_FIELDS: FieldDescription[] = [
+	field("component", { value_type: "string" }),
+	{
+		...field("idx", { value_type: "string" }),
+		references: {
+			...busReference,
+			component_types: [],
+			type_from_field: "component",
+			strength: "advisory",
+		},
+	},
+];
+
+const generator = (name: string, at: string) =>
+	({ component_type: "Generator", name, bus: at }) as ComponentBody;
+
+const line = (name: string, bus0: string, bus1: string) =>
+	({ component_type: "Line", name, bus0, bus1 }) as ComponentBody;
+
+const GENERATORS = [
+	generator("Z1_3 CCGT", "Z1_3"),
+	generator("Z1_3 solar", "Z1_3"),
+	generator("G1", "Z2_1"),
+	generator("G2", "Z2_1"),
+];
+
+const LINES = [
+	line("Z1_2-Z1_3", "Z1_2", "Z1_3"),
+	line("Z1_3-Z1_2", "Z1_3", "Z1_2"),
 ];
 
 const Z1_3_REFERRERS: ComponentReferrers = {
@@ -96,13 +135,38 @@ function referrers(byName: Record<string, ComponentReferrers>) {
 	);
 }
 
+function setUp({
+	lines = LINES,
+	shapes = [] as ComponentBody[],
+	shapesNameGenerators = false,
+} = {}) {
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			generators: GENERATOR_FIELDS,
+			lines: LINE_FIELDS,
+			shapes: SHAPE_FIELDS,
+		},
+		referencedBy: {
+			buses: [
+				{ component_type: "Generator", field: "bus", pattern: null },
+				{ component_type: "Generator", field: "bus_hint", pattern: null },
+				{ component_type: "Line", field: "bus0", pattern: null },
+				{ component_type: "Line", field: "bus1", pattern: null },
+				{ component_type: "Shape", field: "idx", pattern: null },
+			],
+			...(shapesNameGenerators && {
+				generators: [{ component_type: "Shape", field: "idx", pattern: null }],
+			}),
+		},
+		rows: { buses: BUSES, generators: GENERATORS, lines, shapes },
+	});
+}
+
 beforeEach(() => {
 	localStorage.clear();
 	asked = [];
-	arrange({
-		fields: { buses: BUS_FIELDS, generators: GENERATOR_FIELDS },
-		rows: { buses: BUSES },
-	});
+	setUp();
 	referrers({ Z1_3: Z1_3_REFERRERS });
 });
 
@@ -133,7 +197,9 @@ async function deleteTicked(...rows: string[]) {
 
 async function stored() {
 	await act(() => draftsSettled());
-	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
+	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
+		| { entries: unknown[] }
+		| undefined;
 }
 
 const isDeleted = (row: string) =>
@@ -555,15 +621,6 @@ test("a deleted row is not counted or exported", async () => {
 
 test("a renamed bus is deleted under its saved name, and what the draft points at it follows the name back", async () => {
 	// Arrange
-	arrange({
-		fields: { buses: BUS_FIELDS, generators: GENERATOR_FIELDS },
-		referencedBy: {
-			buses: [
-				{ component_type: "Generator", field: "bus_hint", pattern: null },
-			],
-		},
-		rows: { buses: BUSES },
-	});
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [
@@ -616,4 +673,438 @@ test("a renamed bus is deleted under its saved name, and what the draft points a
 			],
 		}),
 	);
+});
+
+function storeDraft(entries: object[]) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries,
+		series: {},
+	});
+}
+
+const listed = (dialog: ReturnType<typeof within>) =>
+	[
+		...dialog
+			.getByRole("list", { name: /^Deleted with/ })
+			.querySelectorAll("li"),
+	].map((each) => each.textContent);
+
+async function confirm(name: RegExp = /^Delete \d+ components?$/) {
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: /^Delete/ })).getByRole(
+			"button",
+			{ name },
+		),
+	);
+	await act(() => draftsSettled());
+}
+
+test("a saved row the draft points at the bus is deleted with it, and its edit stays in the draft", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "G2",
+			patch: { bus: "Z1_1" },
+			before: { bus: "Z2_1" },
+		},
+	]);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_1");
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_1?" }),
+	);
+	expect(listed(dialog)).toEqual(["G2Generator · bus"]);
+
+	// Act
+	await confirm(/^Delete 2 components$/);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "update", type: "generators", name: "G2", patch: { bus: "Z1_1" } },
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1_1",
+				cascade: true,
+				referrers: [{ type: "generators", name: "G2" }],
+			},
+		],
+	});
+});
+
+test("a create that requires the bus is struck with it, and Restore brings it back", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z1_1" },
+		},
+	]);
+	const { router } = await open();
+
+	// Act
+	await deleteTicked("Z1_1");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_1?" }),
+	);
+
+	// Assert
+	expect(listed(dialog)).toEqual(["G9Generator · bus · Added in your draft"]);
+
+	// Act
+	await confirm();
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "create", type: "generators", name: "G9" },
+			{
+				op: "delete",
+				name: "Z1_1",
+				cascade: true,
+				referrers: [{ type: "generators", name: "G9" }],
+			},
+		],
+	});
+
+	// Act
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/components/generators` }),
+	);
+	await screen.findByTestId(gridTestId.cell("G9", "name"));
+
+	// Assert
+	await waitFor(() => expect(isDeleted("G9")).toBe(true));
+
+	// Act
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z1_1", "name"));
+	await userEvent.click(
+		(await rowMenu("Z1_1")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			expect.objectContaining({ op: "create", name: "G9" }),
+		]),
+	);
+});
+
+test("a line between two deleted buses stays deleted while either delete holds it", async () => {
+	// Arrange
+	setUp({ lines: [line("Z1_1-Z1_3", "Z1_1", "Z1_3")] });
+	await open();
+	await deleteTicked("Z1_1");
+	await confirm();
+	await waitFor(() => expect(isDeleted("Z1_1")).toBe(true));
+
+	// Act
+	await deleteTicked("Z1_3");
+	await confirm();
+
+	// Assert
+	const LINE = { type: "lines", name: "Z1_1-Z1_3" };
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "delete", name: "Z1_1", referrers: [LINE] },
+			{
+				op: "delete",
+				name: "Z1_3",
+				cascade: true,
+				referrers: expect.arrayContaining([LINE]),
+			},
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("Z1_1")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			expect.objectContaining({
+				name: "Z1_3",
+				referrers: expect.arrayContaining([LINE]),
+			}),
+		]),
+	);
+});
+
+test("Restore of a line two deletes take brings back both buses", async () => {
+	// Arrange
+	setUp({ lines: [line("Z1_1-Z1_3", "Z1_1", "Z1_3")] });
+	storeDraft(
+		["Z1_1", "Z1_3"].map((name) => ({
+			op: "delete",
+			type: "buses",
+			name,
+			cascade: true,
+			referrers: [{ type: "lines", name: "Z1_1-Z1_3" }],
+		})),
+	);
+	const { router } = await open();
+	await act(() => router.navigate({ href: `${NETWORK}/components/lines` }));
+	await screen.findByTestId(gridTestId.cell("Z1_1-Z1_3", "name"));
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("Z1_1-Z1_3")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("a cascaded referrer's rename stays in the draft, so Restore leaves it as it was", async () => {
+	// Arrange
+	const RENAME = {
+		op: "update",
+		type: "generators",
+		name: "Z1_3 CCGT",
+		patch: { name: "CCGT 2" },
+		before: { name: "Z1_3 CCGT" },
+	};
+	storeDraft([RENAME]);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_3");
+	const dialog = within(await screen.findByRole("dialog"));
+
+	// Assert
+	expect(listed(dialog)[0]).toBe("CCGT 2Generator · bus");
+
+	// Act
+	await confirm();
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [RENAME, { op: "delete", name: "Z1_3" }],
+	});
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([RENAME]),
+	);
+});
+
+test("a typed reference is read through the row's type, also for a component the cascade takes", async () => {
+	// Arrange
+	setUp({
+		shapesNameGenerators: true,
+		shapes: [
+			{
+				component_type: "Shape",
+				name: "S-moved",
+				component: "Bus",
+				idx: "Z2_1",
+			},
+			{
+				component_type: "Shape",
+				name: "S-retyped",
+				component: "Bus",
+				idx: "Z1_3",
+			},
+			{
+				component_type: "Shape",
+				name: "S-gen",
+				component: "Generator",
+				idx: "Z1_3 CCGT",
+			},
+		] as ComponentBody[],
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-moved",
+			patch: { idx: "Z1_3" },
+			before: { idx: "Z2_1" },
+		},
+		{
+			op: "update",
+			type: "shapes",
+			name: "S-retyped",
+			patch: { component: "Line" },
+			before: { component: "Bus" },
+		},
+	]);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_3");
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(
+		dialog.getByText("Shape S-moved's idx will name nothing."),
+	).toBeVisible();
+	expect(
+		dialog.getByText("Shape S-gen's idx will name nothing."),
+	).toBeVisible();
+	expect(dialog.queryByText(/S-retyped/)).toBeNull();
+});
+
+test("a create Undo takes away while the referrers are read is left out of the delete", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetComponentReferrersMockHandler(async () => {
+			await held;
+			return NONE;
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add bus" }));
+	await screen.findByTestId(gridTestId.cell("New bus 1", "name"));
+	await tick("New bus 1");
+	await tick("Z1_1");
+	await userEvent.click(bar().getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(bar().getByRole("button", { name: "Delete" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("New bus 1", "name")),
+		).toBeNull(),
+	);
+	release();
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_1?" }),
+	).toBeVisible();
+
+	// Act
+	await confirm(/^Delete 1 component$/);
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+});
+
+test("a rename that cannot be read for the delete says so before any dialog, and changes nothing", async () => {
+	// Arrange
+	const DRAFT = [
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1_1",
+			patch: { name: "Z7" },
+			before: { name: "Z1_1" },
+		},
+		{
+			op: "update",
+			type: "generators",
+			name: "G1",
+			patch: { bus_hint: "Z7" },
+			before: { bus_hint: null },
+		},
+	];
+	storeDraft(DRAFT);
+	const { queryClient } = await open();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	queryClient.removeQueries({
+		queryKey: componentTypeQueryOptions("pypsa", "generators").queryKey,
+	});
+
+	// Act
+	await deleteTicked("Z1_1");
+
+	// Assert
+	expect(
+		await screen.findByText("Couldn't read what refers to Z7."),
+	).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
+	expect((await stored())?.entries).toEqual(DRAFT);
+});
+
+test("Delete waits for the type list, which says what can refer to a bus", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await delay("infinite");
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await act(async () => {
+		void queryClient.resetQueries({
+			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+		});
+	});
+
+	// Act
+	await tick("Z1_3");
+
+	// Assert
+	expect(bar().getByRole("button", { name: "Delete" })).toBeDisabled();
+});
+
+test("a delete clears the ticks, and a ticked deleted row is neither counted nor exported", async () => {
+	// Arrange
+	await open();
+	await deleteTicked("Z1_1");
+	await confirm();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1_1")),
+		).not.toBeChecked(),
+	);
+	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+		/[^0-9]2$/,
+	);
+
+	// Act
+	await tick("Z1_1");
+
+	// Assert
+	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
+
+	// Act
+	await tick("Z1_3");
+
+	// Assert
+	expect(bar().getByText("1 selected")).toBeVisible();
 });

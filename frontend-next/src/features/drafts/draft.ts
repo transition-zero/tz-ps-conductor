@@ -681,9 +681,10 @@ export function deletedBy(
 	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
-// A create leaves the draft. Otherwise the component's edits go, and with `cascade` so
-// does every entry for a referrer it takes, which the server would answer with 404; a
-// rename must be taken back first, with `revertName`, so its references follow.
+// A create leaves the draft. Otherwise the component's own edits go, and a rename must
+// be taken back first, with `revertName`, so its references follow. A referrer the
+// cascade takes keeps its entry: Save sends every update and create before the deletes,
+// and a Restore brings it back as it was.
 export function deleteComponent(
 	draft: Draft,
 	key: EntryKey,
@@ -692,17 +693,10 @@ export function deleteComponent(
 	const entry = findEntry(draft, key);
 	if (entry?.op === "create") return replaceEntry(draft, key, undefined);
 	if (entry?.op === "delete") return draft;
-	const covered = cascade ? referrers : [];
-	const kept = draft.entries.filter(
-		(each) =>
-			!sameKey(each, key) &&
-			(each.op === "create" ||
-				!covered.some((referrer) => sameKey(referrer, each))),
-	);
 	return {
 		...draft,
 		entries: [
-			...kept,
+			...draft.entries.filter((each) => !sameKey(each, key)),
 			{
 				op: "delete",
 				...key,
@@ -713,11 +707,21 @@ export function deleteComponent(
 	};
 }
 
-// Takes back the delete that took the component, which brings back everything that
-// delete took with it.
+// Takes back every delete that takes the component, its own and each cascade that
+// holds it, so what shows again is what Save keeps.
 export function restoreComponent(draft: Draft, key: EntryKey): Draft {
-	const entry = deletedBy(draft, key);
-	return entry === undefined ? draft : replaceEntry(draft, entry, undefined);
+	const entries = draft.entries.filter(
+		(entry) =>
+			entry.op !== "delete" ||
+			!(
+				sameKey(entry, key) ||
+				(entry.cascade &&
+					entry.referrers.some((referrer) => sameKey(referrer, key)))
+			),
+	);
+	return entries.length === draft.entries.length
+		? draft
+		: { ...draft, entries };
 }
 
 const unchanged = (body: ComponentBody): DraftRow => ({
@@ -788,7 +792,12 @@ export function overlayRows(
 		}
 		return unchanged(body);
 	});
-	return [...created, ...overlaid];
+	// A create a cascade takes is sent, and taken by the server, as a saved row is.
+	const struck = created.map(
+		(row): DraftRow =>
+			deleted.has(row.key) ? { ...row, status: "deleted" } : row,
+	);
+	return [...struck, ...overlaid];
 }
 
 export function typeCounts(draft: Draft | undefined): Map<string, number> {

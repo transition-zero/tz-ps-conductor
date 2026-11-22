@@ -1,8 +1,6 @@
 import type {
+	ComponentBody,
 	ComponentReferrer,
-	ComponentReferrers,
-	ComponentTypeDescription,
-	FieldReference,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Attributes,
@@ -11,290 +9,330 @@ import {
 	deleteComponent,
 	deletedBy,
 	type EntryKey,
+	findCreate,
 	findEntry,
+	type IncomingField,
 	sameKey,
 } from "@/features/drafts/draft";
 
-export interface DeleteReading {
+// A field of another type that can name a component of the type it is listed under.
+export interface ReferenceField extends IncomingField {
+	required: boolean;
+}
+
+export interface ReferenceGraph {
+	componentTypeOf: (type: string) => string;
+	// By the url token of the type named: every field that can name one of its
+	// components.
+	incoming: ReadonlyMap<string, readonly ReferenceField[]>;
+	// By url token: the rows at the draft's base of each type holding such a field.
+	rows: ReadonlyMap<string, readonly ComponentBody[]>;
+}
+
+// `id` tells a create from another given its name since.
+export interface DeleteRoot {
 	key: EntryKey;
-	referrers: ComponentReferrers;
+	created: boolean;
+	id?: string;
 }
 
 // `shown` is the name the draft gives it. `attributes` bind a direct referrer to a
-// target; one the cascade reaches through another has none. `edited` marks a component
-// whose draft edits the delete drops; `unsaved` one the draft creates.
+// target; one the cascade reaches through another has none.
 export interface PlannedRow extends EntryKey {
 	shown: string;
 	target: boolean;
 	attributes: string[];
-	edited: boolean;
 	unsaved: boolean;
 }
 
 export interface DeletePlan {
 	deletes: { key: EntryKey; cascade: boolean; referrers: EntryKey[] }[];
-	// Creates the plan removes, targets or referrers, which only leave the draft.
+	// Creates that only leave the draft: chosen ones, and those requiring one.
 	created: EntryKey[];
 	rows: PlannedRow[];
 	advisory: ComponentReferrer[];
 }
 
-// The descriptions of the types the draft writes, by url token, and each token's
-// component type. A draft entry of a type `descriptions` lacks is not looked at.
-export interface DraftReferences {
-	descriptions: ReadonlyMap<string, ComponentTypeDescription>;
-	componentTypeOf: (type: string) => string;
-}
-
-function movedOff(
-	draft: Draft,
-	referrer: ComponentReferrer,
-	target: EntryKey,
-): boolean {
-	const entry = findEntry(draft, referrer);
-	if (entry?.op !== "update" || !(referrer.attribute in entry.patch)) {
-		return false;
-	}
-	const renamed = findEntry(draft, target);
-	const names = [target.name, renamed && currentName(renamed)];
-	return !names.includes(entry.patch[referrer.attribute] as string);
-}
-
-interface Closure {
+interface Candidate {
 	key: EntryKey;
-	required: ComponentReferrer[];
-	cascade: EntryKey[];
-	advisory: ComponentReferrer[];
+	// The row as Save leaves it before the deletes run: the server applies every update
+	// and create first, and its cascade follows those rows.
+	values: Attributes;
+	names: string[];
+	created: boolean;
 }
 
-// The read is of the saved version, so a referrer the draft already deletes or has
-// pointed elsewhere is left out. A component the cascade reaches only through others
-// is kept while any direct referrer is.
-function closureOf(draft: Draft, { key, referrers }: DeleteReading): Closure {
-	const kept = (referrer: ComponentReferrer) =>
-		deletedBy(draft, referrer) === undefined && !movedOff(draft, referrer, key);
-	const required = referrers.required.filter(kept);
-	const direct = (component: EntryKey) =>
-		referrers.required.some((referrer) => sameKey(referrer, component));
-	const cascade =
-		required.length === 0
-			? []
-			: referrers.cascade
-					.filter(
-						(component) =>
-							deletedBy(draft, component) === undefined &&
-							(!direct(component) ||
-								required.some((referrer) => sameKey(referrer, component))),
-					)
-					.map(({ type, name }) => ({ type, name }));
-	return {
-		key,
-		required,
-		cascade,
-		advisory: referrers.advisory.filter(kept),
-	};
+const id = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
+
+const sameTypeName = (a: unknown, b: string) =>
+	typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const namesTheType = (attribute: string, field: IncomingField) =>
+	field.pattern === null
+		? attribute === field.field
+		: new RegExp(field.pattern).test(attribute);
+
+function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
+	const found: Candidate[] = [];
+	for (const [type, rows] of graph.rows) {
+		for (const saved of rows) {
+			const key = { type, name: saved.name };
+			const entry = findEntry(draft, key);
+			if (entry?.op === "create") continue;
+			const values =
+				entry?.op === "update" ? { ...saved, ...entry.patch } : saved;
+			const name = entry === undefined ? saved.name : currentName(entry);
+			found.push({
+				key,
+				values,
+				names: name === saved.name ? [name] : [saved.name, name],
+				created: false,
+			});
+		}
+	}
+	for (const entry of draft.entries) {
+		if (entry.op !== "create" || !graph.rows.has(entry.type)) continue;
+		found.push({
+			key: { type: entry.type, name: entry.name },
+			values: { name: entry.name, ...entry.body },
+			names: [entry.name],
+			created: true,
+		});
+	}
+	return found;
 }
 
-function referenceOf(
-	description: ComponentTypeDescription,
-	attribute: string,
-): FieldReference | null {
-	const field = description.fields.find((each) => each.name === attribute);
-	if (field !== undefined) return field.references;
-	return (
-		description.port_families.find((family) =>
-			new RegExp(family.pattern).test(attribute),
-		)?.references ?? null
-	);
-}
-
-const typeKey = (name: unknown) =>
-	typeof name === "string" ? name.trim().toLowerCase() : undefined;
-
-// The attributes of `values` that name one of `names` as a component of `typeName`, and
-// whether each requires it. A typed reference whose type field `values` lacks is left
-// to the server's read.
+// Each attribute of `candidate` that names one of `names`, a component of `type`, and
+// whether it requires it. A typed reference is read through the row's own type field.
 function naming(
-	description: ComponentTypeDescription,
-	values: Attributes,
-	typeName: string,
+	candidate: Candidate,
+	type: string,
 	names: readonly string[],
+	graph: ReferenceGraph,
 ): { attribute: string; required: boolean }[] {
-	return Object.entries(values).flatMap(([attribute, value]) => {
+	const fields = (graph.incoming.get(type) ?? []).filter(
+		(field) => field.type === candidate.key.type,
+	);
+	if (fields.length === 0) return [];
+	const componentType = graph.componentTypeOf(type);
+	return Object.entries(candidate.values).flatMap(([attribute, value]) => {
 		if (typeof value !== "string" || !names.includes(value)) return [];
-		const reference = referenceOf(description, attribute);
-		if (reference?.kind !== "component") return [];
-		const namesType =
-			reference.type_from_field === null
-				? reference.component_types.some(
-						(type) => typeKey(type) === typeKey(typeName),
-					)
-				: typeKey(values[reference.type_from_field]) === typeKey(typeName);
-		return namesType
-			? [{ attribute, required: reference.strength === "required" }]
-			: [];
+		const field = fields.find(
+			(each) =>
+				namesTheType(attribute, each) &&
+				(each.typeFromField === null ||
+					sameTypeName(candidate.values[each.typeFromField], componentType)),
+		);
+		return field === undefined ? [] : [{ attribute, required: field.required }];
 	});
 }
 
-// The server's cascade would take a create that requires a target, but the referrers
-// read cannot see it, so the plan finds it and removes the create instead. Any other
-// reference in a draft entry to a target is left naming nothing.
-function draftReferrers(
-	draft: Draft,
-	targets: readonly EntryKey[],
-	reached: readonly EntryKey[],
-	{ descriptions, componentTypeOf }: DraftReferences,
-): {
-	required: { key: EntryKey; attributes: string[] }[];
-	advisory: ComponentReferrer[];
-} {
-	const names = (key: EntryKey) => {
-		const entry = findEntry(draft, key);
-		return entry === undefined ? [key.name] : [key.name, currentName(entry)];
-	};
-	const valuesOf = (entry: Draft["entries"][number]) =>
-		entry.op === "create"
-			? entry.body
-			: entry.op === "update"
-				? entry.patch
-				: undefined;
-	const referencesTo = (entry: Draft["entries"][number], key: EntryKey) => {
-		const description = descriptions.get(entry.type);
-		const values = valuesOf(entry);
-		return description === undefined || values === undefined
-			? []
-			: naming(description, values, componentTypeOf(key.type), names(key));
-	};
-	const closure = [...reached];
-	const required: { key: EntryKey; attributes: string[] }[] = [];
-	for (let grew = true; grew; ) {
-		grew = false;
-		for (const entry of draft.entries) {
-			if (
-				entry.op !== "create" ||
-				closure.some((key) => sameKey(key, entry)) ||
-				!closure.some((key) =>
-					referencesTo(entry, key).some((each) => each.required),
-				)
-			) {
-				continue;
-			}
-			const key = { type: entry.type, name: entry.name };
-			closure.push(key);
-			required.push({
-				key,
-				attributes: targets.flatMap((target) =>
-					referencesTo(entry, target)
-						.filter((each) => each.required)
-						.map((each) => each.attribute),
-				),
-			});
-			grew = true;
-		}
-	}
-	const advisory = draft.entries.flatMap((entry) =>
-		closure.some((key) => sameKey(key, entry)) ||
-		deletedBy(draft, entry) !== undefined
-			? []
-			: targets.flatMap((target) =>
-					referencesTo(entry, target)
-						.filter((each) => !each.required)
-						.map(({ attribute }) => ({
-							type: entry.type,
-							name: entry.name,
-							attribute,
-						})),
-				),
-	);
-	return { required, advisory };
+interface Node {
+	key: EntryKey;
+	names: string[];
 }
 
-// A target inside another target's closure joins the draft only through that one's
-// cascade, so the batch never names a component an earlier cascade took.
+// Every candidate a required reference ties to `root`, directly or through another, as
+// the server's cascade finds them.
+function cascadeOf(
+	root: Node,
+	candidates: readonly Candidate[],
+	graph: ReferenceGraph,
+): Candidate[] {
+	const taken = new Set([id(root.key)]);
+	const found: Candidate[] = [];
+	let frontier = [root];
+	while (frontier.length > 0) {
+		const next: Node[] = [];
+		for (const node of frontier) {
+			for (const candidate of candidates) {
+				if (
+					taken.has(id(candidate.key)) ||
+					!naming(candidate, node.key.type, node.names, graph).some(
+						(each) => each.required,
+					)
+				) {
+					continue;
+				}
+				taken.add(id(candidate.key));
+				found.push(candidate);
+				next.push({ key: candidate.key, names: candidate.names });
+			}
+		}
+		frontier = next;
+	}
+	return found;
+}
+
+function rootNode(draft: Draft, root: DeleteRoot): Node | undefined {
+	if (root.created) {
+		const entry = findCreate(draft, root.key, root.id);
+		return entry === undefined
+			? undefined
+			: { key: { type: entry.type, name: entry.name }, names: [entry.name] };
+	}
+	const entry = findEntry(draft, root.key);
+	if (entry?.op === "create" || deletedBy(draft, root.key) !== undefined)
+		return undefined;
+	const name = entry === undefined ? root.key.name : currentName(entry);
+	return {
+		key: root.key,
+		names: name === root.key.name ? [name] : [root.key.name, name],
+	};
+}
+
+// The types whose rows a plan of `roots` needs to know what refers to each component it
+// takes.
+export function takenTypes(
+	draft: Draft,
+	roots: readonly DeleteRoot[],
+	graph: ReferenceGraph,
+): Set<string> {
+	const candidates = candidatesOf(draft, graph);
+	const types = new Set<string>();
+	for (const root of roots) {
+		const node = rootNode(draft, root);
+		if (node === undefined) continue;
+		types.add(node.key.type);
+		for (const each of cascadeOf(node, candidates, graph))
+			types.add(each.key.type);
+	}
+	return types;
+}
+
+// A chosen root a draft change has since taken away is left out. A create leaves the
+// draft with every create that requires it; a saved row that requires it becomes a
+// root of its own. A saved root inside another's cascade joins only through it. A
+// component already deleted stays among a new cascade's referrers, so a Restore of the
+// other delete leaves it deleted, but is not listed again.
 export function planDeletes(
 	draft: Draft,
-	readings: readonly DeleteReading[],
-	created: readonly EntryKey[],
-	references: DraftReferences,
+	roots: readonly DeleteRoot[],
+	graph: ReferenceGraph,
 ): DeletePlan {
-	const kept: Closure[] = [];
-	for (const closure of readings.map((reading) => closureOf(draft, reading))) {
+	const candidates = candidatesOf(draft, graph);
+	const chosen = roots.flatMap((root) => {
+		const node = rootNode(draft, root);
+		return node === undefined ? [] : [{ node, created: root.created }];
+	});
+	const removed = new Map<string, EntryKey>();
+	const promoted: Node[] = [];
+	for (const { node, created } of chosen) {
+		if (!created) continue;
+		removed.set(id(node.key), node.key);
+		for (const each of cascadeOf(node, candidates, graph)) {
+			if (each.created) removed.set(id(each.key), each.key);
+			else promoted.push({ key: each.key, names: each.names });
+		}
+	}
+	const savedRoots = [
+		...chosen.filter((each) => !each.created).map((each) => each.node),
+		...promoted,
+	].filter(
+		(node, index, all) =>
+			all.findIndex((other) => sameKey(other.key, node.key)) === index,
+	);
+	const closures = savedRoots.map((node) => ({
+		node,
+		cascade: cascadeOf(node, candidates, graph).filter(
+			(each) => !removed.has(id(each.key)),
+		),
+	}));
+	const kept = closures.filter(
+		(closure) =>
+			!closures.some(
+				(other) =>
+					other !== closure &&
+					other.cascade.some((each) => sameKey(each.key, closure.node.key)),
+			),
+	);
+
+	const targets = chosen.map(({ node }) => node);
+	const shown = (key: EntryKey) => {
+		const entry = findEntry(draft, key);
+		return entry === undefined ? key.name : currentName(entry);
+	};
+	const rows: PlannedRow[] = targets.map(({ key }) => ({
+		...key,
+		shown: shown(key),
+		target: true,
+		attributes: [],
+		unsaved: findEntry(draft, key)?.op === "create",
+	}));
+	const listed = new Set(rows.map((row) => id(row)));
+	const attributesOf = (candidate: Candidate) =>
+		targets.flatMap((target) =>
+			naming(candidate, target.key.type, target.names, graph)
+				.filter((each) => each.required)
+				.map((each) => each.attribute),
+		);
+	const taken = [
+		...candidates.filter((each) => removed.has(id(each.key))),
+		...promoted.flatMap(
+			(node) => candidates.find((each) => sameKey(each.key, node.key)) ?? [],
+		),
+		...kept.flatMap((closure) => closure.cascade),
+	];
+	for (const candidate of taken) {
 		if (
-			kept.some((other) =>
-				other.cascade.some((component) => sameKey(component, closure.key)),
-			)
+			listed.has(id(candidate.key)) ||
+			deletedBy(draft, candidate.key) !== undefined
 		) {
 			continue;
 		}
-		const absorbed = (other: Closure) =>
-			closure.cascade.some((component) => sameKey(component, other.key));
-		kept.splice(0, kept.length, ...kept.filter((other) => !absorbed(other)));
-		kept.push(closure);
-	}
-
-	const rows: PlannedRow[] = [];
-	const add = (key: EntryKey, target: boolean, attributes: string[]) => {
-		const row = rows.find((existing) => sameKey(existing, key));
-		if (row !== undefined) {
-			row.attributes.push(
-				...attributes.filter((value) => !row.attributes.includes(value)),
-			);
-			return;
-		}
-		const entry = findEntry(draft, key);
-		const op = entry?.op;
+		listed.add(id(candidate.key));
 		rows.push({
-			type: key.type,
-			name: key.name,
-			shown: entry === undefined ? key.name : currentName(entry),
-			target,
-			attributes,
-			edited: op === "update",
-			unsaved: op === "create",
+			...candidate.key,
+			shown: shown(candidate.key),
+			target: false,
+			attributes: attributesOf(candidate),
+			unsaved: candidate.created,
 		});
-	};
-	for (const key of created) add(key, true, []);
-	for (const closure of kept) {
-		add(closure.key, true, []);
-		for (const component of closure.cascade) {
-			add(
-				component,
-				false,
-				closure.required
-					.filter((referrer) => sameKey(referrer, component))
-					.map((referrer) => referrer.attribute),
-			);
+	}
+
+	const gone = [
+		...targets,
+		...taken.map((each) => ({ key: each.key, names: each.names })),
+	];
+	const goneIds = new Set(gone.map((each) => id(each.key)));
+	const advisory: ComponentReferrer[] = [];
+	for (const candidate of candidates) {
+		if (
+			goneIds.has(id(candidate.key)) ||
+			deletedBy(draft, candidate.key) !== undefined
+		) {
+			continue;
+		}
+		for (const node of gone) {
+			for (const { attribute, required } of naming(
+				candidate,
+				node.key.type,
+				node.names,
+				graph,
+			)) {
+				const name = shown(candidate.key);
+				if (
+					!required &&
+					!advisory.some(
+						(each) =>
+							each.type === candidate.key.type &&
+							each.name === name &&
+							each.attribute === attribute,
+					)
+				) {
+					advisory.push({ type: candidate.key.type, name, attribute });
+				}
+			}
 		}
 	}
-	const targets = [...created, ...kept.map((closure) => closure.key)];
-	const unsaved = draftReferrers(
-		draft,
-		targets,
-		[...targets, ...kept.flatMap((closure) => closure.cascade)],
-		references,
-	);
-	for (const { key, attributes } of unsaved.required)
-		add(key, false, attributes);
-
-	const advisory = [
-		...kept.flatMap((closure) => closure.advisory),
-		...unsaved.advisory,
-	].filter(
-		(referrer, index, all) =>
-			!rows.some((row) => sameKey(row, referrer)) &&
-			all.findIndex(
-				(other) =>
-					sameKey(other, referrer) && other.attribute === referrer.attribute,
-			) === index,
-	);
 
 	return {
-		deletes: kept.map((closure) => ({
-			key: closure.key,
-			cascade: closure.cascade.length > 0,
-			referrers: closure.cascade,
+		deletes: kept.map(({ node, cascade }) => ({
+			key: node.key,
+			cascade: cascade.length > 0,
+			referrers: cascade.map(({ key }) => key),
 		})),
-		created: [...created, ...unsaved.required.map(({ key }) => key)],
+		created: [...removed.values()],
 		rows,
 		advisory,
 	};
@@ -307,8 +345,8 @@ export const isQuiet = (plan: DeletePlan) =>
 	plan.rows.every((row) => row.target) &&
 	plan.advisory.length === 0;
 
-// `revertName` takes back a rename of a saved target, with its references, before the
-// delete replaces its entry.
+// `revertName` takes back a rename of a saved root, with its references, before the
+// delete replaces its entry; the delete is sent under the saved name.
 export function applyDeletePlan(
 	draft: Draft,
 	plan: DeletePlan,

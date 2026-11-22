@@ -99,6 +99,7 @@ import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
+	Loader2Icon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
 	PlusIcon,
@@ -503,9 +504,10 @@ export function ComponentsPageCard({
 		type,
 		base,
 		componentType,
-		tokens,
+		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
 		enabled: version === undefined,
+		onDeleted: () => setTicked(NO_TICKS),
 	});
 	// Held here so a rename finds them in the cache and writes at once. An earlier
 	// version renames nothing.
@@ -856,6 +858,14 @@ export function ComponentsPageCard({
 		() => draftRows.filter((row) => row.status !== "deleted").length,
 		[draftRows],
 	);
+	// The heading counts what the draft leaves; the list beside it, the saved version.
+	const shownCounts = useMemo(
+		() =>
+			current === undefined || version !== undefined
+				? counts
+				: { ...counts, [type]: liveRows },
+		[counts, current, version, type, liveRows],
+	);
 	const exportTicked = () => {
 		const handle = grid.current;
 		if (handle === null) return;
@@ -912,7 +922,7 @@ export function ComponentsPageCard({
 					(row) => tickId(row) === shownTicked[0] && row.status !== "deleted",
 				)
 			: undefined;
-	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
+	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
@@ -972,7 +982,7 @@ export function ComponentsPageCard({
 								version={version ?? null}
 								type={type}
 								declared={types.data?.items ?? []}
-								counts={counts}
+								counts={shownCounts}
 							/>
 						</h1>
 						<InputGroup
@@ -1093,7 +1103,7 @@ export function ComponentsPageCard({
 						noun={noun}
 						onEditRow={openRow("edit")}
 						onDuplicateRow={openRow("duplicate")}
-						onDeleteRows={deleting.start}
+						onDeleteRows={deleting.available ? deleting.start : undefined}
 						onRestoreRow={deleting.restore}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
@@ -1131,7 +1141,7 @@ export function ComponentsPageCard({
 				)}
 				{showsGrid && editing !== undefined && (
 					<SelectionBar
-						count={shownTicked.length}
+						count={liveTicked.length}
 						onClear={() => {
 							setTicked(NO_TICKS);
 							grid.current?.focus();
@@ -1153,10 +1163,15 @@ export function ComponentsPageCard({
 						</SelectionBarAction>
 						<SelectionBarAction
 							variant="destructive"
-							disabled={liveTicked.length === 0}
+							disabled={liveTicked.length === 0 || !deleting.available}
+							aria-busy={deleting.reading}
 							onClick={() => deleting.start(liveTicked)}
 						>
-							<Trash2Icon />
+							{deleting.reading ? (
+								<Loader2Icon className="animate-spin" />
+							) : (
+								<Trash2Icon />
+							)}
 							{t`Delete`}
 						</SelectionBarAction>
 					</SelectionBar>

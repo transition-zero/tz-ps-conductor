@@ -2151,10 +2151,6 @@ msgstr "It was renamed again while the components that name it were read."
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 
-#: src/features/components/delete-dialog.tsx
-msgid "Its draft edits are dropped"
-msgstr "Its draft edits are dropped"
-
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "just now"

@@ -123,7 +123,6 @@ function DeleteDialogBody({
 										typeWord(row.type),
 										...row.attributes,
 										...(row.unsaved ? [t`Added in your draft`] : []),
-										...(row.edited ? [t`Its draft edits are dropped`] : []),
 									].join(" · ")}
 								</span>
 							</li>
