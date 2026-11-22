@@ -794,6 +794,34 @@ test("ticked rows are reported, and the header box ticks every row on the page",
 	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p2", "p3"]);
 });
 
+test("a ticked row's leading value cell is tinted though it is not pinned", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			look="sheet"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={vi.fn()}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	await tick("p1");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveClass(
+			"data-grid-ticked",
+		),
+	);
+	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
+		"data-grid-ticked",
+	);
+});
+
 test("new rows clear the ticks, and so does deselectAll", async () => {
 	// Arrange
 	const onSelectionChange = vi.fn();

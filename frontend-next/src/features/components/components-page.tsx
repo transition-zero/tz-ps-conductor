@@ -306,28 +306,37 @@ export function ComponentsPageCard({
 	);
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
 	// range. A row a filter hides is loaded. A saved draft's created row comes back keyed
-	// by name, so its tick follows from the draft id to that name.
+	// by name, so its tick follows from the draft id to that name. The draft can clear
+	// before the refetch lands, so the name is held until it appears or the rows refresh.
 	const createdKeys = useRef(new Map<string, string>());
+	const awaited = useRef(
+		new Map<string, { name: string; rows: typeof items }>(),
+	);
 	const tickedNow = useRef(ticked);
 	tickedNow.current = ticked;
 	const loadedRows = current === undefined ? undefined : draftRows;
 	useEffect(() => {
 		if (loadedRows === undefined) return;
 		const ids = new Set(loadedRows.map(tickId));
-		const prune = (current: string[]) => {
-			const kept = current.filter((id) => ids.has(id));
-			return kept.length === current.length ? current : kept;
+		const prune = (each: string[]) => {
+			const kept = each.filter((id) => ids.has(id));
+			return kept.length === each.length ? each : kept;
 		};
 		// The grid drops a tick when its row's id changes, before this runs, so the ticks
 		// are read from the last render.
-		const followed = tickedNow.current.flatMap((id) => {
-			const saved = createdKeys.current.get(id);
-			return !ids.has(id) && saved !== undefined && ids.has(saved)
-				? [saved]
-				: [];
-		});
-		setTicked((current) => {
-			const kept = prune(current);
+		const followed: string[] = [];
+		for (const id of tickedNow.current) {
+			const name = createdKeys.current.get(id);
+			if (ids.has(id) || name === undefined) continue;
+			if (ids.has(name)) followed.push(name);
+			else awaited.current.set(id, { name, rows: items });
+		}
+		for (const [id, { name, rows }] of awaited.current) {
+			if (ids.has(name)) followed.push(name);
+			if (ids.has(name) || rows !== items) awaited.current.delete(id);
+		}
+		setTicked((each) => {
+			const kept = prune(each);
 			const added = followed.filter((id) => !kept.includes(id));
 			return added.length === 0 ? kept : [...kept, ...added];
 		});
@@ -337,7 +346,7 @@ export function ComponentsPageCard({
 				row.id === undefined ? [] : [[row.id, row.key] as const],
 			),
 		);
-	}, [loadedRows]);
+	}, [loadedRows, items]);
 	const indexed = current?.held;
 	const series =
 		indexed !== undefined && Object.hasOwn(indexed, type)

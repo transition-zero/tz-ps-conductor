@@ -462,12 +462,18 @@ export function useCellRange<TRow>({
 				onFillDown: fillDown,
 				onSpace: space,
 			} = latest.current;
-			// A single cell's Space is the cell's own, as a true/false cell flips with it.
+			// A single cell's Space is the cell's own, as a true/false cell flips with it,
+			// and the tick column's is the row's tick.
+			const colId = cellCoordFromEvent(event)?.colId;
+			const column = colId === undefined ? undefined : grid.getColumn(colId);
 			const spaced =
 				space !== undefined &&
 				!command &&
 				event.key === " " &&
-				onCellItself(event.target)
+				onCellItself(event.target) &&
+				column !== undefined &&
+				column !== null &&
+				takesRange(column)
 					? rangeOf(grid, shown())
 					: undefined;
 			if (command && key === "a") {

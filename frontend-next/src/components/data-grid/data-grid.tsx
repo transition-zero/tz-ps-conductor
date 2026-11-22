@@ -264,6 +264,7 @@ export function DataGrid<TRow>({
 		[range.selected],
 	);
 	const ticking = onSelectionChange !== undefined;
+	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
 		() =>
 			range.cellClassRules === undefined && !ticking
@@ -272,15 +273,13 @@ export function DataGrid<TRow>({
 						...DEFAULT_COLUMN,
 						cellClassRules: {
 							...range.cellClassRules,
-							...(ticking && {
-								[TICKED_CELL_CLASS]: ({ node, column }: CellClassParams) =>
-									node.isSelected() === true &&
-									column.getPinned() === "left" &&
-									takesRange(column),
+							...(tickOnlyInCell && {
+								[TICKED_CELL_CLASS]: ({ node, column, api }: CellClassParams) =>
+									node.isSelected() === true && column === leadingColumn(api),
 							}),
 						},
 					},
-		[range.cellClassRules, ticking],
+		[range.cellClassRules, ticking, tickOnlyInCell],
 	);
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -371,7 +370,7 @@ export function DataGrid<TRow>({
 	const columnDefs = useMemo(
 		() =>
 			toColDefs(identified, edition, (own) => {
-				const def = ticking ? withoutRowTick(own) : own;
+				const def = tickOnlyInCell ? withoutRowTick(own) : own;
 				return controlled
 					? {
 							...def,
@@ -387,7 +386,7 @@ export function DataGrid<TRow>({
 		[
 			identified,
 			edition,
-			ticking,
+			tickOnlyInCell,
 			controlled,
 			sortOnClient,
 			sortColId,
@@ -542,12 +541,9 @@ export function DataGrid<TRow>({
 						onSelectionChange(api.getSelectedRows());
 						reportShownTicks?.(api);
 						api.refreshCells({
-							columns: api
-								.getAllDisplayedColumns()
-								.filter(
-									(column) =>
-										column.getPinned() === "left" && takesRange(column),
-								),
+							columns: [leadingColumn(api)].filter(
+								(column) => column !== undefined,
+							),
 							force: true,
 						});
 					})
@@ -634,18 +630,29 @@ export function DataGrid<TRow>({
 	);
 }
 
+// The leftmost value column, whether or not it is pinned; the ticked row's tint.
+const leadingColumn = (api: GridApi) =>
+	api.getAllDisplayedColumns().find(takesRange);
+
 // AG Grid ticks the focused row on any Space a cell leaves unhandled; only the tick
 // column's cell does here.
 function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
 	const own = def.suppressKeyboardEvent;
 	return {
 		...def,
-		suppressKeyboardEvent: (params) =>
-			own?.(params) === true ||
-			(!params.editing &&
-				params.event.type === "keydown" &&
-				params.event.key === " " &&
-				onCellItself(params.event.target)),
+		suppressKeyboardEvent: (params) => {
+			if (own?.(params) === true) return true;
+			if (
+				params.editing ||
+				params.event.type !== "keydown" ||
+				params.event.key !== " " ||
+				!onCellItself(params.event.target)
+			) {
+				return false;
+			}
+			params.event.preventDefault();
+			return true;
+		},
 	};
 }
 
