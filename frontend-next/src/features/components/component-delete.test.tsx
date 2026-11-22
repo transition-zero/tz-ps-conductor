@@ -10,7 +10,12 @@ import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { componentTypeQueryOptions } from "@/features/components/utils";
-import { editField, renameComponent } from "@/features/drafts/draft";
+import {
+	type DraftEntry,
+	editField,
+	renameComponent,
+	toBatch,
+} from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -344,7 +349,7 @@ test("the range menu's Delete deletes the rows the range covers, in one dialog",
 	expect(
 		dialog.getByText("4 components refer to them. They are deleted with them."),
 	).toBeVisible();
-	expect(asked.sort()).toEqual(["Z1_1", "Z1_3"]);
+	expect(asked).toEqual(["Z1_1"]);
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Delete 6 components" }));
@@ -2965,4 +2970,223 @@ test("a delete of creates beside a held delete that takes nothing asks nothing",
 		expect(screen.queryByTestId(gridTestId.cell("B9", "name"))).toBeNull(),
 	);
 	expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
+});
+
+function arrangeCalliope(rows: Record<string, ComponentBody[]>) {
+	const required = (types: string[]) => ({
+		...busReference,
+		component_types: types,
+	});
+	arrange({
+		framework: "calliope",
+		types: CALLIOPE,
+		fields: {
+			nodes: BUS_FIELDS,
+			techs: [
+				{
+					...field("link_from", { value_type: "string", required: true }),
+					references: required(["Node"]),
+				},
+			],
+			tech_nodes: [
+				{
+					...field("tech", { value_type: "string", required: true }),
+					references: required(["Tech"]),
+				},
+				{
+					...field("node", { value_type: "string", required: true }),
+					references: required(["Node"]),
+				},
+			],
+		},
+		referencedBy: {
+			nodes: [
+				{ component_type: "Tech", field: "link_from", pattern: null },
+				{ component_type: "TechNode", field: "node", pattern: null },
+			],
+			techs: [{ component_type: "TechNode", field: "tech", pattern: null }],
+		},
+		rows,
+	});
+}
+
+const node = (name: string) =>
+	({ component_type: "Node", name }) as ComponentBody;
+
+const tech = (name: string, linkFrom: string) =>
+	({ component_type: "Tech", name, link_from: linkFrom }) as ComponentBody;
+
+const techNode = (name: string, of: string, at: string) =>
+	({ component_type: "TechNode", name, tech: of, node: at }) as ComponentBody;
+
+async function openType(type: string, row: string) {
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/${type}` });
+	await screen.findByTestId(
+		gridTestId.cell(row, "name"),
+		{},
+		{ timeout: 5000 },
+	);
+}
+
+test("a saved row a cascade reaches only through a create it strikes is deleted on its own, so Save names no create it leaves out", async () => {
+	// Arrange
+	arrangeCalliope({
+		nodes: [node("N"), node("M")],
+		techs: [tech("T0", "M")],
+		tech_nodes: [techNode("TN", "T0", "M")],
+	});
+	storeDraft([
+		{
+			op: "create",
+			type: "techs",
+			name: "T",
+			id: "t",
+			body: { link_from: "N" },
+		},
+		{
+			op: "update",
+			type: "tech_nodes",
+			name: "TN",
+			patch: { tech: "T" },
+			before: { tech: "T0" },
+		},
+	]);
+	await openType("nodes", "N");
+
+	// Act
+	await deleteTicked("N");
+	const dialog = within(await screen.findByRole("dialog", { name: /^Delete/ }));
+
+	// Assert
+	expect(listed(dialog).map((row) => row?.split("Tech")[0])).toEqual([
+		"T",
+		"TN",
+	]);
+
+	// Act
+	await confirm();
+
+	// Assert
+	const record = await stored();
+	expect(
+		toBatch(
+			{ baseVersion: "v7", entries: (record?.entries ?? []) as DraftEntry[] },
+			"Title",
+			"",
+		).batch.operations,
+	).toEqual([
+		{ op: "delete", type: "nodes", name: "N", cascade: true },
+		{ op: "delete", type: "tech_nodes", name: "TN" },
+	]);
+});
+
+test("a held delete whose root a widened delete now takes joins it, so the batch deletes that row once", async () => {
+	// Arrange
+	arrangeCalliope({
+		nodes: [node("A"), node("B"), node("C")],
+		techs: [tech("X", "A"), tech("T", "C")],
+		tech_nodes: [techNode("TB", "T", "B")],
+	});
+	const MOVED_T = {
+		op: "update",
+		type: "techs",
+		name: "T",
+		patch: { link_from: "A" },
+		before: { link_from: "C" },
+	};
+	storeDraft([
+		{
+			op: "update",
+			type: "techs",
+			name: "X",
+			patch: { link_from: "C" },
+			before: { link_from: "A" },
+		},
+		{ op: "delete", type: "nodes", name: "A", cascade: false, referrers: [] },
+		{
+			op: "delete",
+			type: "tech_nodes",
+			name: "TB",
+			cascade: false,
+			referrers: [],
+		},
+		MOVED_T,
+	]);
+	await openType("techs", "X");
+
+	// Act
+	await deleteTicked("X");
+	await confirm();
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			{
+				op: "delete",
+				type: "nodes",
+				name: "A",
+				cascade: true,
+				referrers: [
+					{ type: "techs", name: "X" },
+					{ type: "techs", name: "T" },
+					{ type: "tech_nodes", name: "TB" },
+				],
+			},
+			MOVED_T,
+		]),
+	);
+});
+
+test("Restore of a row an earlier delete also takes brings back that delete too", async () => {
+	// Arrange
+	setUp({ lines: [line("L", "Z1_1", "Z2_1")] });
+	const MOVED_L = {
+		op: "update",
+		type: "lines",
+		name: "L",
+		patch: { bus0: "Z1_3" },
+		before: { bus0: "Z1_1" },
+	};
+	storeDraft([
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: true,
+			referrers: Z1_3_TAKES,
+		},
+		MOVED_L,
+	]);
+	const { router } = await open();
+	await deleteTicked("Z2_1");
+	await confirm();
+	await act(() => router.navigate({ href: `${NETWORK}/components/lines` }));
+	await screen.findByTestId(gridTestId.cell("L", "name"));
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("L")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([MOVED_L]),
+	);
+});
+
+test("a bulk delete reads what refers to its type once, not once for each row", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await deleteTicked("Z1_1", "Z1_3", "Z2_1");
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete 3 buses?" }),
+	);
+	expect(
+		dialog.getByRole("button", { name: "Delete 9 components" }),
+	).toBeVisible();
+	expect(asked).toHaveLength(1);
 });

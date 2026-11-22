@@ -360,9 +360,17 @@ export function useDeleteComponents({
 			label,
 			async (announce) => {
 				const version = readDraft(project, name)?.baseVersion ?? base;
+				// One root of each type: the reads only seed which types to read, and
+				// `extendGraph` reaches every type a cascade takes.
 				const readings = await Promise.all(
 					roots
-						.filter((root) => !root.created)
+						.filter(
+							(root, at, all) =>
+								!root.created &&
+								all.findIndex(
+									(other) => !other.created && other.key.type === root.key.type,
+								) === at,
+						)
 						.map(({ key }) =>
 							queryClient.fetchQuery(
 								getGetComponentReferrersQueryOptions(project, name, {
