@@ -75,6 +75,9 @@ export interface DataGridHandle {
 	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
+	// Whether the row is shown, past every filter.
+	isShown: (rowId: string) => boolean;
+	hasShownRows: () => boolean;
 }
 
 const ROW_SELECTION = {
@@ -311,6 +314,9 @@ export function DataGrid<TRow>({
 				});
 			}
 		},
+		isShown: (rowId) =>
+			grid.current?.api?.getRowNode(rowId)?.displayed === true,
+		hasShownRows: () => (grid.current?.api?.getDisplayedRowCount() ?? 0) > 0,
 		resetColumnWidths: () => {
 			if (fitContent) {
 				grid.current?.api?.autoSizeAllColumns();

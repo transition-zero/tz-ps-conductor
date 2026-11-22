@@ -992,6 +992,9 @@ export async function loadRenameScope(
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
+	// False reads the saved rows without their results, so a results read that fails
+	// cannot stop the caller.
+	withResults = true,
 ): Promise<LoadedRenameScope> {
 	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
@@ -1016,7 +1019,14 @@ export async function loadRenameScope(
 	await Promise.all(
 		[...read].map(async (type) => {
 			const page = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, name, type, readAt),
+				withResults
+					? componentRowsQueryOptions(project, name, type, readAt)
+					: getListComponentsQueryOptions(
+							project,
+							name,
+							type,
+							readAt === undefined ? {} : { version: readAt },
+						),
 			);
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);

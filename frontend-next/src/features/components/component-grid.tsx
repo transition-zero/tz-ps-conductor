@@ -6,6 +6,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	createContext,
 	type ReactNode,
 	type Ref,
 	use,
@@ -83,10 +84,7 @@ export interface ComponentGridProps {
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
 	// The name a live row's required reference holds when the draft deletes it.
-	deletedReference?: (
-		field: FieldDescription,
-		row: DraftRow,
-	) => string | undefined;
+	deletedReference?: DeletedReference;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -138,9 +136,32 @@ function Refused({
 	);
 }
 
+type DeletedReference = (
+	field: FieldDescription,
+	row: DraftRow,
+) => string | undefined;
+
+// Read by each cell rather than by the columns, which the grid would otherwise build
+// again on every draft change.
+const DeletedReferenceContext = createContext<DeletedReference | undefined>(
+	undefined,
+);
+
 // A live row whose required reference names a component the draft deletes, which Save
 // waits on.
-function Gone({ message, children }: { message: string; children: ReactNode }) {
+function Gone({
+	field,
+	row,
+	children,
+}: {
+	field: FieldDescription;
+	row: DraftRow;
+	children: ReactNode;
+}) {
+	const lookup = use(DeletedReferenceContext);
+	const named = row.status === "deleted" ? undefined : lookup?.(field, row);
+	if (named === undefined) return children;
+	const message = deletedMessage(named);
 	return (
 		<span
 			title={message}
@@ -559,17 +580,11 @@ export function ComponentGrid({
 								{cell.text}
 							</span>
 						);
-					const gone =
-						data.status === "deleted"
-							? undefined
-							: deletedReference?.(field, data);
 					const value = (
 						<Refused refusals={refusals} row={data.key} field={field.name}>
-							{gone === undefined ? (
-								plain
-							) : (
-								<Gone message={deletedMessage(gone)}>{plain}</Gone>
-							)}
+							<Gone field={field} row={data}>
+								{plain}
+							</Gone>
 						</Refused>
 					);
 					return changed ? (
@@ -687,50 +702,42 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [
-		shownFields,
-		visible,
-		series,
-		labels,
-		t,
-		i18n,
-		editable,
-		refusals,
-		deletedReference,
-	]);
+	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
 
 	return (
-		<EditScopeContext value={editing}>
-			<SetCellsContext value={writes?.set}>
-				<DataGrid<DraftRow>
-					ref={ref}
-					aria-label={label}
-					look="sheet"
-					fitContent
-					framed={false}
-					columns={columns}
-					rows={shownRows}
-					rowId={rowId}
-					rowClasses={ROW_CLASSES}
-					uncounted={isDeleted}
-					quickFilter={quickFilter}
-					rowFilter={rowFilter}
-					onShownChange={onShownChange}
-					noRows={noRows}
-					focusCell={focusCell}
-					onSelectionChange={onSelectionChange}
-					onShownSelectionChange={onShownSelectionChange}
-					selected={onSelectionChange && tickedKeys}
-					cellRange
-					onCellRangeClear={writes?.clear}
-					onCellRangeFillDown={writes?.fillDown}
-					onCellRangeSpace={writes?.space}
-					onPaste={writes?.paste}
-					menuItems={writes?.menuItems}
-					onFocusCellUsed={onFocusCellUsed}
-				/>
-			</SetCellsContext>
-			{writes?.dialog}
-		</EditScopeContext>
+		<DeletedReferenceContext value={deletedReference}>
+			<EditScopeContext value={editing}>
+				<SetCellsContext value={writes?.set}>
+					<DataGrid<DraftRow>
+						ref={ref}
+						aria-label={label}
+						look="sheet"
+						fitContent
+						framed={false}
+						columns={columns}
+						rows={shownRows}
+						rowId={rowId}
+						rowClasses={ROW_CLASSES}
+						uncounted={isDeleted}
+						quickFilter={quickFilter}
+						rowFilter={rowFilter}
+						onShownChange={onShownChange}
+						noRows={noRows}
+						focusCell={focusCell}
+						onSelectionChange={onSelectionChange}
+						onShownSelectionChange={onShownSelectionChange}
+						selected={onSelectionChange && tickedKeys}
+						cellRange
+						onCellRangeClear={writes?.clear}
+						onCellRangeFillDown={writes?.fillDown}
+						onCellRangeSpace={writes?.space}
+						onPaste={writes?.paste}
+						menuItems={writes?.menuItems}
+						onFocusCellUsed={onFocusCellUsed}
+					/>
+				</SetCellsContext>
+				{writes?.dialog}
+			</EditScopeContext>
+		</DeletedReferenceContext>
 	);
 }

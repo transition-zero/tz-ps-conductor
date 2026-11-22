@@ -52,6 +52,8 @@ export interface DeletePlan {
 	created: EntryKey[];
 	// Fields of rows the plan does not delete that go back to their saved value.
 	reverts: { key: EntryKey; attributes: string[] }[];
+	// Deletes the draft already holds whose cascade the reverts reach further.
+	widened: { key: EntryKey; referrers: EntryKey[] }[];
 	rows: PlannedRow[];
 	advisory: ComponentReferrer[];
 }
@@ -184,6 +186,13 @@ function rootNode(draft: Draft, root: DeleteRoot): Node | undefined {
 	};
 }
 
+const existingDeletes = (draft: Draft): Node[] =>
+	draft.entries.flatMap((entry) =>
+		entry.op === "delete"
+			? [{ key: { type: entry.type, name: entry.name }, names: [entry.name] }]
+			: [],
+	);
+
 // The types whose rows a plan of `roots` needs to know what refers to each component it
 // takes.
 export function takenTypes(
@@ -193,9 +202,11 @@ export function takenTypes(
 ): Set<string> {
 	const candidates = candidatesOf(draft, graph);
 	const types = new Set<string>();
-	for (const root of roots) {
-		const node = rootNode(draft, root);
-		if (node === undefined) continue;
+	const nodes = [
+		...roots.flatMap((root) => rootNode(draft, root) ?? []),
+		...existingDeletes(draft),
+	];
+	for (const node of nodes) {
 		types.add(node.key.type);
 		for (const each of cascadeOf(node, candidates, graph))
 			types.add(each.key.type);
@@ -279,12 +290,38 @@ export function planDeletes(
 			: [],
 	);
 	const uncovered = promoted.filter((candidate) => !covered(candidate.key));
+	// Every cascade is found over the rows as the reverts and removed creates leave them.
+	const after = applyChanges(draft, reverts, [...removed.values()]);
+	const reverted = candidatesOf(after, graph);
+	const closureAfter = (node: Node) => ({
+		node,
+		cascade: cascadeOf(node, reverted, graph).filter(
+			(each) => !removed.has(id(each.key)),
+		),
+	});
 	const kept = keep(
 		[
 			...chosenSaved,
 			...uncovered.map((each) => ({ key: each.key, names: each.names })),
-		].map(closureOf),
+		].map(closureAfter),
 	);
+	const widened = existingDeletes(draft).flatMap((node) => {
+		if (!graph.incoming.has(node.key.type)) return [];
+		const entry = deletedBy(draft, node.key);
+		const held = entry?.op === "delete" ? entry.referrers : [];
+		const added = closureAfter(node).cascade.filter(
+			(each) => !held.some((key) => sameKey(key, each.key)),
+		);
+		return added.length === 0
+			? []
+			: [
+					{
+						key: node.key,
+						referrers: [...held, ...added.map((each) => each.key)],
+						added,
+					},
+				];
+	});
 
 	const targets = chosen.map(({ node }) => node);
 	const shown = (key: EntryKey) => {
@@ -309,6 +346,7 @@ export function planDeletes(
 		...candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
 		...kept.flatMap((closure) => closure.cascade),
+		...widened.flatMap((each) => each.added),
 	];
 	for (const candidate of taken) {
 		if (
@@ -333,7 +371,7 @@ export function planDeletes(
 	];
 	const goneIds = new Set(gone.map((each) => id(each.key)));
 	const advisory: ComponentReferrer[] = [];
-	for (const candidate of candidates) {
+	for (const candidate of reverted) {
 		if (
 			goneIds.has(id(candidate.key)) ||
 			deletedBy(draft, candidate.key) !== undefined
@@ -371,15 +409,36 @@ export function planDeletes(
 		})),
 		created: [...removed.values()],
 		reverts,
+		widened: widened.map(({ key, referrers }) => ({ key, referrers })),
 		rows,
 		advisory,
 	};
+}
+
+function applyChanges(
+	draft: Draft,
+	reverts: DeletePlan["reverts"],
+	created: readonly EntryKey[],
+): Draft {
+	let next = draft;
+	for (const { key, attributes } of reverts) {
+		next = revertFields(
+			next,
+			key.type,
+			attributes.map((field) => ({ name: key.name, field })),
+		);
+	}
+	for (const key of created) {
+		next = deleteComponent(next, key, { cascade: false, referrers: [] });
+	}
+	return next;
 }
 
 // Asks nothing: it removes only the creates it was given, and leaves nothing naming
 // nothing.
 export const isQuiet = (plan: DeletePlan) =>
 	plan.deletes.length === 0 &&
+	plan.widened.length === 0 &&
 	plan.rows.every((row) => row.target) &&
 	plan.advisory.length === 0;
 
@@ -390,16 +449,16 @@ export function applyDeletePlan(
 	plan: DeletePlan,
 	revertName: (draft: Draft, key: EntryKey) => Draft,
 ): Draft {
-	let next = draft;
-	for (const { key, attributes } of plan.reverts) {
-		next = revertFields(
-			next,
-			key.type,
-			attributes.map((field) => ({ name: key.name, field })),
-		);
-	}
-	for (const key of plan.created) {
-		next = deleteComponent(next, key, { cascade: false, referrers: [] });
+	let next = applyChanges(draft, plan.reverts, plan.created);
+	for (const { key, referrers } of plan.widened) {
+		next = {
+			...next,
+			entries: next.entries.map((entry) =>
+				entry.op === "delete" && sameKey(entry, key)
+					? { ...entry, cascade: true, referrers }
+					: entry,
+			),
+		};
 	}
 	for (const { key, cascade, referrers } of plan.deletes) {
 		next = deleteComponent(revertName(next, key), key, { cascade, referrers });

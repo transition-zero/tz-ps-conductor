@@ -122,15 +122,14 @@ async function extendGraph(
 		);
 		graph.incoming.set(type, resolved.flat());
 	};
-	let pending = new Set([...start].filter((type) => !graph.incoming.has(type)));
+	const unread = (types: Iterable<string>) =>
+		new Set([...types].filter((type) => !graph.incoming.has(type)));
+	const taken = () =>
+		takenTypes(readDraft(project, name) ?? emptyDraft(version), roots, graph);
+	let pending = unread([...start, ...taken()]);
 	while (pending.size > 0) {
 		await Promise.all([...pending].map(expand));
-		const draft = readDraft(project, name) ?? emptyDraft(version);
-		pending = new Set(
-			[...takenTypes(draft, roots, graph)].filter(
-				(type) => !graph.incoming.has(type),
-			),
-		);
+		pending = unread(taken());
 	}
 }
 
@@ -149,6 +148,7 @@ export function useDeleteComponents({
 	incoming,
 	enabled,
 	onDeleted,
+	onConfirmFailed,
 }: {
 	project: string;
 	name: string;
@@ -164,6 +164,8 @@ export function useDeleteComponents({
 	enabled: boolean;
 	// Given the saved components whose delete the plan wrote.
 	onDeleted: (deleted: readonly EntryKey[]) => void;
+	// After a confirm whose reads failed, once the dialog has closed.
+	onConfirmFailed: () => void;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
@@ -189,6 +191,9 @@ export function useDeleteComponents({
 			),
 		[draft, pending, base],
 	);
+
+	if (plan !== undefined && plan.rows.every((row) => !row.target))
+		setPending(undefined);
 
 	const write = (change: (current: Draft) => Draft) => {
 		if (base === undefined) return;
@@ -223,6 +228,7 @@ export function useDeleteComponents({
 						key.type === type ? incoming : (graph.incoming.get(key.type) ?? []),
 						current,
 						key,
+						false,
 					);
 					return [keyId(key), { to, scope: loaded.scope }] as const;
 				}),
@@ -235,6 +241,7 @@ export function useDeleteComponents({
 	const run = async (
 		label: string,
 		work: () => Promise<() => void>,
+		failed?: () => void,
 	): Promise<void> => {
 		const mine = ++ticket.current;
 		setReading(true);
@@ -253,6 +260,7 @@ export function useDeleteComponents({
 				description: problemOf(error)?.detail,
 				type: "error",
 			});
+			failed?.();
 			return;
 		} finally {
 			toast.close(progress);
@@ -338,24 +346,41 @@ export function useDeleteComponents({
 
 	const confirm = (held: Pending) => {
 		if (tokens === undefined) return;
-		void run(held.label, async () => {
-			await extendGraph(
-				queryClient,
-				{ project, name, framework, version: held.version },
-				tokens,
-				held.roots,
-				[],
-				held.graph,
-			);
-			const now = readDraft(project, name) ?? emptyDraft(held.version);
-			const scopes = await readScopes(
-				now,
-				planDeletes(now, held.roots, held.graph),
-				held.graph,
-				held.scopes,
-			);
-			return () => apply(held, scopes);
-		});
+		const moved = () => {
+			if ((readDraft(project, name)?.baseVersion ?? base) === held.version)
+				return false;
+			toast.add({
+				title: t`The draft moved to another version while the delete was read. Delete again.`,
+				type: "error",
+			});
+			onConfirmFailed();
+			return true;
+		};
+		if (moved()) return;
+		void run(
+			held.label,
+			async () => {
+				await extendGraph(
+					queryClient,
+					{ project, name, framework, version: held.version },
+					tokens,
+					held.roots,
+					[],
+					held.graph,
+				);
+				const now = readDraft(project, name) ?? emptyDraft(held.version);
+				const scopes = await readScopes(
+					now,
+					planDeletes(now, held.roots, held.graph),
+					held.graph,
+					held.scopes,
+				);
+				return () => {
+					if (!moved()) apply(held, scopes);
+				};
+			},
+			onConfirmFailed,
+		);
 	};
 
 	return {

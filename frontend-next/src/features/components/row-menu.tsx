@@ -67,17 +67,31 @@ export function RowMenu({
 							{t`Duplicate…`}
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							variant="destructive"
-							disabled={actions.current?.onDelete === undefined}
-							onClick={() => actions.current?.onDelete?.(row)}
-						>
-							<Trash2Icon />
-							{t`Delete`}
-						</DropdownMenuItem>
+						<RowMenuDelete row={row} actions={actions} />
 					</>
 				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+}
+
+// Drawn only while the menu is open, so it reads the handlers as they are then.
+function RowMenuDelete({
+	row,
+	actions,
+}: {
+	row: DraftRow;
+	actions: RefObject<RowMenuActions | undefined>;
+}) {
+	const { t } = useLingui();
+	return (
+		<DropdownMenuItem
+			variant="destructive"
+			disabled={actions.current?.onDelete === undefined}
+			onClick={() => actions.current?.onDelete?.(row)}
+		>
+			<Trash2Icon />
+			{t`Delete`}
+		</DropdownMenuItem>
 	);
 }

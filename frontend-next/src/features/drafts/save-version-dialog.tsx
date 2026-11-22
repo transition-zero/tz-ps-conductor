@@ -8,6 +8,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
+	ComponentBody,
 	SeriesPatch,
 	WriteWarning,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -24,6 +25,7 @@ import {
 	componentTypeQueryOptions,
 	deletedMessage,
 	deletedReference,
+	gridFields,
 	requiredEmpty,
 	requiredMessage,
 } from "@/features/components/utils";
@@ -268,10 +270,15 @@ function SaveVersionDialogBody({
 			: written.flatMap((entry) => {
 					if (deletedBy(draft, entry) !== undefined) return [];
 					const values = entry.op === "create" ? entry.body : entry.patch;
-					const fields = described.find(
+					const description = described.find(
 						(each) => each.data?.url_token === entry.type,
-					)?.data?.fields;
-					return (fields ?? []).flatMap((field) => {
+					)?.data;
+					// With the port members the entry writes, as the grid lists them.
+					const fields =
+						description === undefined
+							? []
+							: gridFields(description, [values as ComponentBody], {});
+					return fields.flatMap((field) => {
 						if (!(field.name in values)) return [];
 						const named = deletedReference(field, values, tokens, draft);
 						return named === undefined

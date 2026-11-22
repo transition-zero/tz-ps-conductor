@@ -10,12 +10,13 @@ import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { componentTypeQueryOptions } from "@/features/components/utils";
-import { renameComponent } from "@/features/drafts/draft";
+import { editField, renameComponent } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
 	draftKey,
 	draftsSettled,
 	updateDraft,
+	writeDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -1477,5 +1478,427 @@ test("a rename the draft takes while the dialog is open is taken back with its r
 				referrers: [],
 			},
 		]),
+	);
+});
+
+test("a line whose end goes back to a deleted bus joins that bus's delete, so Restore of the other leaves it deleted", async () => {
+	// Arrange
+	setUp({ lines: [LINE_ACROSS] });
+	storeDraft([
+		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
+		{
+			op: "update",
+			type: "lines",
+			name: "Z1_1-Z1_3",
+			patch: { bus0: "B9" },
+			before: { bus0: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+
+	// Act
+	await deleteTicked("Z1_3", "B9");
+	await confirm();
+
+	// Assert
+	const LINE = { type: "lines", name: "Z1_1-Z1_3" };
+	expect((await stored())?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [LINE],
+		},
+		expect.objectContaining({
+			op: "delete",
+			name: "Z1_3",
+			referrers: expect.arrayContaining([LINE]),
+		}),
+	]);
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1_1",
+				cascade: true,
+				referrers: [LINE],
+			},
+		]),
+	);
+});
+
+test("a port of a live link that points at a deleted bus is marked, and Save waits for it", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS, links: LINE_FIELDS },
+		families: {
+			links: [
+				{
+					name: "bus",
+					members: "bus2, bus3, …",
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					base: "bus1",
+					input: true,
+					references: busReference,
+				},
+			],
+		},
+		rows: {
+			buses: BUSES,
+			links: [
+				{
+					component_type: "Link",
+					name: "K1",
+					bus0: "Z2_1",
+					bus1: "Z2_1",
+					bus2: "Z2_1",
+				},
+			] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "links",
+			name: "K1",
+			patch: { bus2: "Z1_3" },
+			before: { bus2: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(
+		gridTestId.cell("K1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(
+		within(cell("K1", "bus2")).getByText("Z1_3 is deleted in your draft."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save a new version",
+	});
+	expect(
+		within(
+			within(dialog).getByRole("list", {
+				name: "References to deleted components",
+			}),
+		).getByText("K1"),
+	).toBeVisible();
+	expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeDisabled();
+});
+
+test("a Revert that points a live row back at a deleted bus is marked on its cell", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "G1",
+			patch: { bus: "Z1_1" },
+			before: { bus: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z2_1",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G2" }],
+		},
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("G1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	await userEvent.click(
+		within(cell("G1", "bus")).getByRole("button", {
+			name: /^Revert .* of G1$/,
+		}),
+	);
+
+	// Assert
+	expect(
+		await within(cell("G1", "bus")).findByText(
+			"Z2_1 is deleted in your draft.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a type the plan first reaches at confirm is read before the delete is written", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			generators: GENERATOR_FIELDS,
+			stores: [
+				{
+					...field("generator", { value_type: "string", required: true }),
+					references: { ...busReference, component_types: ["Generator"] },
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+			generators: [
+				{ component_type: "Store", field: "generator", pattern: null },
+			],
+		},
+		rows: {
+			buses: BUSES,
+			generators: GENERATORS,
+			stores: [
+				{ component_type: "Store", name: "S1", generator: "G2" },
+			] as ComponentBody[],
+		},
+	});
+	await open();
+	await deleteTicked("Z1_1");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_1?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(
+				current,
+				{ type: "generators", name: "G2" },
+				"bus",
+				"Z1_1",
+				generator("G2", "Z2_1"),
+			),
+		);
+	});
+
+	// Act
+	await confirm();
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toContainEqual({
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [
+				{ type: "generators", name: "G2" },
+				{ type: "stores", name: "S1" },
+			],
+		}),
+	);
+});
+
+test("a delete whose draft moved to another version while the dialog was open writes nothing", async () => {
+	// Arrange
+	await open();
+	await deleteTicked("Z1_3");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_3?" });
+	const MOVED = {
+		op: "update",
+		type: "buses",
+		name: "Z2_1",
+		patch: { carrier: "DC" },
+		before: { carrier: "AC" },
+	} as const;
+	act(() => {
+		writeDraft("gb", "zonal", { baseVersion: "v8", entries: [MOVED] });
+	});
+
+	// Act
+	await confirm();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft moved to another version while the delete was read. Delete again.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v8", entries: [MOVED] });
+});
+
+test("a renamed bus whose rename reads rows whose results cannot be read still asks", async () => {
+	// Arrange
+	setUp({
+		shapes: [
+			{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1_1" },
+		] as ComponentBody[],
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request, params }) =>
+				params.type === "shapes" &&
+				new URL(request.url).searchParams.get("outputs") === "true"
+					? HttpResponse.json(
+							{ type: "about:blank", title: "Boom", status: 500 },
+							{ status: 500 },
+						)
+					: undefined,
+		),
+	);
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1_1",
+			patch: { name: "Z7" },
+			before: { name: "Z1_1" },
+		},
+		{
+			op: "update",
+			type: "shapes",
+			name: "S1",
+			patch: { idx: "Z7" },
+			before: { idx: "Z1_1" },
+		},
+	]);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_1");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete bus Z7?" }),
+	).toBeVisible();
+});
+
+test("a delete keeps the grid's sort", async () => {
+	// Arrange
+	await open();
+	const header = screen.getByRole("columnheader", { name: /^name/ });
+	await userEvent.click(within(header).getByText("name"));
+	await userEvent.click(within(header).getByText("name"));
+	await waitFor(() =>
+		expect(header.getAttribute("aria-sort")).toBe("descending"),
+	);
+
+	// Act
+	await deleteTicked("Z1_1");
+	await confirm();
+	await waitFor(() => expect(isDeleted("Z1_1")).toBe(true));
+
+	// Assert
+	expect(header.getAttribute("aria-sort")).toBe("descending");
+});
+
+test("deleting the only row hands focus to Add", async () => {
+	// Arrange
+	arrange({
+		fields: { buses: BUS_FIELDS },
+		rows: { buses: [] },
+	});
+	storeDraft([{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} }]);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByTestId(
+		gridTestId.cell("Z9", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	await deleteTicked("Z9");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add bus" })).toHaveFocus(),
+	);
+});
+
+test("a deleted row the filter then hides hands focus to Add", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1_1",
+			patch: { name: "Z7" },
+			before: { name: "Z1_1" },
+		},
+	]);
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"Z7",
+	);
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1_3", "name"))).toBeNull(),
+	);
+
+	// Act
+	await deleteTicked("Z1_1");
+	await confirm();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add bus" })).toHaveFocus(),
+	);
+});
+
+test("the dialog closes once a draft change takes away every row it would delete", async () => {
+	// Arrange
+	storeDraft([
+		{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} },
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z9" },
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await deleteTicked("Z9");
+	await screen.findByRole("dialog", { name: "Delete bus Z9?" });
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) => ({
+			...current,
+			entries: current.entries.filter((entry) => entry.name !== "Z9"),
+		}));
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull(),
 	);
 });

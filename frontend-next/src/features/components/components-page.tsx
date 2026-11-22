@@ -467,6 +467,18 @@ export function ComponentsPageCard({
 		rowId: string;
 		colId: string;
 	}>();
+	// Focus after a delete, placed once the grid holds the rows the delete left: on the
+	// deleted row while it shows, else on the grid, else on Add.
+	const [handOff, setHandOff] = useState<{ rowId: string | undefined }>();
+	useEffect(() => {
+		if (handOff === undefined) return;
+		setHandOff(undefined);
+		const shown = grid.current;
+		if (handOff.rowId !== undefined && shown?.isShown(handOff.rowId))
+			setAddedFocus({ rowId: handOff.rowId, colId: "name" });
+		else if (shown?.hasShownRows()) shown.focus();
+		else addButton.current?.focus();
+	}, [handOff]);
 	const focusCell = useMemo(
 		() =>
 			target === undefined || targetColumn === undefined
@@ -516,12 +528,9 @@ export function ComponentsPageCard({
 		enabled: version === undefined,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
-			const kept = deleted.find((key) => key.type === type);
-			if (kept !== undefined)
-				setAddedFocus({ rowId: kept.name, colId: "name" });
-			else if (grid.current !== null) grid.current.focus();
-			else addButton.current?.focus();
+			setHandOff({ rowId: deleted.find((key) => key.type === type)?.name });
 		},
+		onConfirmFailed: () => setHandOff({ rowId: undefined }),
 	});
 	// Held here so a rename finds them in the cache and writes at once. An earlier
 	// version renames nothing.
