@@ -1151,3 +1151,163 @@ test("a failure told on one version is told again on the next, though neither na
 		expect(screen.getAllByText("Not worked out.")).toHaveLength(2),
 	);
 });
+
+function movingNetwork(runId: string | null) {
+	const state = { at: "v7", failing: false };
+	server.use(
+		getGetNetworkMockHandler(() => {
+			if (state.failing)
+				throw problem(
+					503,
+					"/problems/unavailable",
+					"The network can't be read.",
+				);
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: state.at,
+				status: "not_run",
+				timesteps: [],
+				component_counts: { generators: 2 },
+				derived_values: [{ name: "wind_share", expression: "x" }],
+				results_run_id: runId,
+			});
+		}),
+		getListComponentsMockHandler(() => ({
+			version_id: state.at,
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+	);
+	return state;
+}
+
+const rowsKey = ({ queryKey }: { queryKey: readonly unknown[] }) =>
+	String(queryKey[0]).endsWith("/components/generators");
+
+test("a save that keeps the solve does not tell a failure again", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	const network = movingNetwork("run-1");
+	server.use(
+		getQueryRunMeasuresMockHandler({
+			...RUN_MEASURES,
+			measures: [],
+			measures_unavailable: [
+				{ name: "curtailment", reason: "backfill-failed", detail: "boom" },
+			],
+		}),
+	);
+	const { queryClient } = await open();
+	expect(await screen.findByText("Curtailment: boom")).toBeVisible();
+
+	// Act
+	network.at = "v8";
+	await act(() => queryClient.invalidateQueries({ predicate: rowsKey }));
+	await settle();
+	await act(() => queryClient.invalidateQueries());
+	await settle();
+
+	// Assert
+	expect(screen.getAllByText("Curtailment: boom")).toHaveLength(1);
+});
+
+test("a custom statistic shown again after the backfill ended while it was hidden is read again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	let computing = ["curtailment"];
+	server.use(
+		getQueryRunMeasuresMockHandler(() => ({
+			...RUN_MEASURES,
+			measures_computing: computing,
+		})),
+		getGetNetworkDerivedValueResultsMockHandler(() =>
+			computing.length > 0
+				? { ...derived(0.25), derived_values: [] }
+				: derived(0.25),
+		),
+	);
+	await open();
+	await settle();
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+	const columns = await openColumns();
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show wind_share" }),
+	);
+	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show wind_share" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("an open Export menu offers nothing once the statistics have to wait", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	const network = movingNetwork("run-1");
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	const item = await screen.findByRole("menuitem", {
+		name: /^CSV \(shown columns\)/,
+	});
+
+	// Act
+	network.at = "v8";
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never");
+		}),
+	);
+	act(() => {
+		void queryClient.invalidateQueries();
+	});
+	await waitFor(() => expect(item).toHaveAttribute("aria-disabled", "true"));
+	item.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await settle();
+	expect(downloads).toHaveLength(0);
+});
+
+test("a network that can't be read again ends the wait and says so", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	const network = movingNetwork("run-1");
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+
+	// Act
+	network.at = "v8";
+	network.failing = true;
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(await screen.findByText("The network can't be read.")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+});

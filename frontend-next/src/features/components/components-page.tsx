@@ -475,9 +475,15 @@ export function ComponentsPageCard({
 		resultsShown,
 	);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
+	const waitingOnNetwork =
+		solved &&
+		resultsShown &&
+		statisticSource === undefined &&
+		statisticFields.some((each) => visible.has(each.name));
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		solved: solved && statisticSource !== undefined,
+		sourceError: waitingOnNetwork ? network.error : undefined,
 		versionId: current?.version,
 		network: networkRef,
 		componentType,
@@ -485,11 +491,7 @@ export function ComponentsPageCard({
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =
-		statistics.loading ||
-		(solved &&
-			resultsShown &&
-			statisticSource === undefined &&
-			statisticFields.some((each) => visible.has(each.name)));
+		statistics.loading || (waitingOnNetwork && network.error === null);
 	const shownOutputs = useMemo(
 		() => withStatistics(outputValues, drafted, statistics.values),
 		[outputValues, drafted, statistics.values],

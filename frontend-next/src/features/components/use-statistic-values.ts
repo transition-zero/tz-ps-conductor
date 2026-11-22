@@ -107,6 +107,8 @@ export interface StatisticReads {
 	runId: string | undefined;
 	// Whether the rows' version holds a solve, which its custom statistics need.
 	solved: boolean;
+	// A failed read of what the statistics are read against, told as theirs.
+	sourceError?: unknown;
 	// The version the grid's rows are of.
 	versionId: string | undefined;
 	network: { project: string; name: string };
@@ -125,6 +127,7 @@ export interface StatisticValues {
 export function useStatisticValues({
 	runId,
 	solved,
+	sourceError,
 	versionId,
 	network,
 	componentType,
@@ -192,21 +195,37 @@ export function useStatisticValues({
 		),
 		enabled: customWanted && statusKnown,
 	});
-	const wasComputing = useRef(runComputing);
-	const [rereading, setRereading] = useState(false);
-	const { refetch } = custom;
+	// Any measure read sees the backfill end, whether or not a custom statistic shows
+	// then; custom statistics read before it are read again when next shown.
+	const anyComputing = queried.some((_, at) =>
+		computingIn(measured.data[at], measured.errors[at]),
+	);
+	const wasComputing = useRef(anyComputing);
+	const [backfillEnded, setBackfillEnded] = useState<{
+		run: string | undefined;
+		at: number;
+	}>();
 	useEffect(() => {
-		if (wasComputing.current && !runComputing && customWanted) {
-			setRereading(true);
-			void refetch().finally(() => setRereading(false));
-		}
-		wasComputing.current = runComputing;
-	}, [runComputing, customWanted, refetch]);
+		if (wasComputing.current && !anyComputing)
+			setBackfillEnded({ run: runId, at: Date.now() });
+		wasComputing.current = anyComputing;
+	}, [anyComputing, runId]);
+	const customStale =
+		customWanted &&
+		statusKnown &&
+		backfillEnded !== undefined &&
+		backfillEnded.run === runId &&
+		custom.data !== undefined &&
+		custom.dataUpdatedAt < backfillEnded.at;
+	const { refetch, isFetching } = custom;
+	useEffect(() => {
+		if (customStale && !isFetching) void refetch();
+	}, [customStale, isFetching, refetch]);
 	const loading =
 		measured.loading ||
 		shownComputing ||
 		(customWanted &&
-			(!statusKnown || custom.isLoading || rereading || runComputing));
+			(!statusKnown || custom.isLoading || customStale || runComputing));
 	const failures: { signature: string; detail: string | undefined }[] = [];
 	// The probe is no column's read, so its failure is not the person's to hear of.
 	if (probe === undefined) {
@@ -246,17 +265,24 @@ export function useStatisticValues({
 			detail: t`${statistic.name}: ${statistic.problem.message}`,
 		});
 	}
-	const told = runId ?? versionId;
-	const toasted = useRef<{ key: string | undefined; seen: Set<string> }>({
-		key: told,
-		seen: new Set(),
-	});
+	if (sourceError !== undefined && sourceError !== null)
+		failures.push({
+			signature: signatureOf(sourceError),
+			detail: problemOf(sourceError)?.detail ?? undefined,
+		});
+	// Each run, or each version with no run, keeps what it told, so a save that keeps
+	// the solve does not tell it again.
+	const told = runId ?? versionId ?? "";
+	const toasted = useRef(new Map<string, Set<string>>());
 	useEffect(() => {
-		if (toasted.current.key !== told)
-			toasted.current = { key: told, seen: new Set() };
+		let seen = toasted.current.get(told);
+		if (seen === undefined) {
+			seen = new Set();
+			toasted.current.set(told, seen);
+		}
 		for (const { signature, detail } of failures) {
-			if (toasted.current.seen.has(signature)) continue;
-			toasted.current.seen.add(signature);
+			if (seen.has(signature)) continue;
+			seen.add(signature);
 			toast.add({
 				title: t`Couldn't read the statistics.`,
 				description: detail,
