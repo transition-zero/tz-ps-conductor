@@ -392,6 +392,10 @@ msgstr "{length, plural, one {# value} other {# values}}"
 msgid "{lines, plural, one {# line} other {# lines}}"
 msgstr "{lines, plural, one {# line} other {# lines}}"
 
+#: src/features/components/use-reference-names.ts
+msgid "{list} or {next}"
+msgstr "{list} or {next}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"

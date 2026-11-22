@@ -11,12 +11,14 @@ import {
 	draftKey,
 	draftsSettled,
 	forgetLoadedDrafts,
+	updateDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
+	storeInIndexedDb,
 } from "@/test/indexed-db";
 import {
 	act,
@@ -1369,4 +1371,220 @@ test("Duplicate says a curve is not copied", async () => {
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
 	expect(panel.getByText("Curves are not copied: P set.")).toBeVisible();
+});
+
+test("Apply writes its field changes when a grid rename lands while Apply waits", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	arrange({
+		fields: {
+			generators: FIELDS,
+			buses: [field("v_nom", { default: 1, rank: 1 })],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+		rows: { generators: GENERATORS, buses: BUSES },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				id: "g9",
+				body: { bus: "Z1" },
+			},
+		],
+		series: {},
+	});
+	server.use(
+		http.get(COMPONENT_TYPE, async ({ params }) => {
+			if (params.type !== "generators") return undefined;
+			await held;
+			return undefined;
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByTestId(
+		gridTestId.cell("Z1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await userEvent.click(
+		(await rangeMenu("Z1", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const panel = within(await screen.findByRole("form", { name: "Edit Z1" }));
+	await setText(panel, "Name", "Z7");
+	await setText(panel, "V nom", "2");
+	await userEvent.dblClick(cell("Z1", "name"));
+	const editor = await waitFor(() => {
+		const outside = screen
+			.getAllByRole("textbox", { name: "Name" })
+			.find((each) => each.closest("form") === null);
+		if (outside === undefined) throw new Error("No name editor");
+		return outside;
+	});
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Z7{Enter}");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: expect.arrayContaining([
+				expect.objectContaining({
+					op: "update",
+					type: "buses",
+					name: "Z1",
+					patch: { name: "Z7", v_nom: 2 },
+				}),
+			]),
+		}),
+	);
+});
+
+test("Edit accepts an untouched reference to a component the draft renamed", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name: "Z1",
+				patch: { name: "Z9" },
+				before: { name: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "P nom", "2000");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: expect.arrayContaining([
+				expect.objectContaining({
+					type: "generators",
+					name: "Z1 gas",
+					patch: { p_nom: 2000 },
+				}),
+			]),
+		}),
+	);
+});
+
+test("Cancel with a filter hiding every row returns focus to the Add button", async () => {
+	// Arrange
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"zzz",
+	);
+	const panel = await openPanel();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add generator" })).toHaveFocus(),
+	);
+});
+
+test("an Edit keeps its change to a port member that leaves the grid mid-edit", async () => {
+	// Arrange
+	arrangeLinks();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L9",
+				id: "l9",
+				body: { bus0: "Z1", bus1: "Z2", bus3: "Z4" },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(
+		gridTestId.cell("L9", "bus3"),
+		{},
+		{ timeout: 5000 },
+	);
+	await userEvent.click(
+		(await rangeMenu("L1", "bus0")).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const panel = within(await screen.findByRole("form", { name: "Edit L1" }));
+	await setText(panel, "bus3", "Z5");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.filter((each) => each.name !== "L9"),
+		}));
+	});
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("L9", "name"))).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [{ op: "update", name: "L1", patch: { bus3: "Z5" } }],
+		}),
+	);
+});
+
+test("a reference's check clears once its names are read again", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		http.get(COMPONENTS, ({ params }) =>
+			params.type === "buses" && fail
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: undefined,
+		),
+	);
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await panel.findByText("The bus names could not be read.");
+	fail = false;
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
+	);
 });

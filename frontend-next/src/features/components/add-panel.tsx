@@ -148,24 +148,27 @@ export function AddPanel({
 	const heading = useId();
 	const row = source?.row;
 	const editRow = source?.mode === "edit" ? row : undefined;
+	// The fields as the panel opened, so a port member that comes or goes meanwhile
+	// neither appears nor takes a typed change with it.
+	const [opened] = useState(fields);
 	const { heldSeries, curves, inputs } = useMemo(() => {
 		const held = (field: FieldDescription) =>
 			row !== undefined && stepsOf(series, field.name, row.key) !== undefined;
 		const curves =
 			row === undefined
 				? []
-				: fields.filter((field) => isCurve(row.body[field.name]));
+				: opened.filter((field) => isCurve(row.body[field.name]));
 		return {
-			heldSeries: fields.filter(held),
+			heldSeries: opened.filter(held),
 			curves,
-			inputs: fields.filter(
+			inputs: opened.filter(
 				(field) =>
 					offered(field) &&
 					!(editRow !== undefined && held(field)) &&
 					!(editRow !== undefined && curves.includes(field)),
 			),
 		};
-	}, [fields, series, row, editRow]);
+	}, [opened, series, row, editRow]);
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
@@ -238,10 +241,15 @@ export function AddPanel({
 		const parsed = parseValue(field, text);
 		if ("error" in parsed) return parsed.error;
 		const listed = references.get(field.name);
+		// An untouched reference in an Edit may name a saved component the draft
+		// renames, which the save's cascade moves.
+		const untouched =
+			editRow !== undefined && text === defaults.values[keyOf(field.name)];
 		if (
 			listed === undefined ||
 			field.references?.strength !== "required" ||
-			text.trim() === ""
+			text.trim() === "" ||
+			untouched
 		)
 			return undefined;
 		const { kinds } = listed;
@@ -347,6 +355,14 @@ export function AddPanel({
 		(state) => state.submissionAttempts > 0,
 	);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	// A reference's check waits on its names, so it runs again once they are read.
+	useEffect(() => {
+		for (const [field] of references) {
+			const key = keyOf(field);
+			if ((form.getFieldValue(`values.${key}`) ?? "") !== "")
+				void form.validateField(`values.${key}`, "change");
+		}
+	}, [references, form]);
 	const unsaved =
 		values.names !== defaults.names ||
 		inputs.some(

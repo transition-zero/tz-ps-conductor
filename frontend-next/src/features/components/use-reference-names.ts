@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useQueries } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -128,7 +129,7 @@ export function useReferenceNames(
 								.map(
 									(target) => typeNounOne(target.token) ?? target.componentType,
 								)
-								.join(" or "),
+								.reduce((list, next) => t`${list} or ${next}`),
 							names: all.some((each) => each.names === undefined)
 								? undefined
 								: new Set(known),

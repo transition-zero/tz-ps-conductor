@@ -585,6 +585,9 @@ export function ComponentsPageCard({
 			// Answers a refused write at once rather than waiting for its replay, which
 			// would read the referrers again if they moved meanwhile.
 			answerRefused = false,
+			// What still applies once the component already holds `to`, as when another
+			// rename of it landed first.
+			renamedAlready: (current: Draft) => Draft = (current) => current,
 		) => {
 			const key = { type, name: row.key };
 			const shown = row.body.name;
@@ -658,7 +661,7 @@ export function ComponentsPageCard({
 								t`The draft moved to another version while the components that name it were read.`,
 							);
 						const now = created?.name ?? nameIn(current, key);
-						if (now === to) return current;
+						if (now === to) return renamedAlready(current);
 						if (now !== shown)
 							return refuse(
 								failed,
@@ -893,6 +896,12 @@ export function ComponentsPageCard({
 						return fields(renamed, row.status === "created" ? to : row.key);
 					},
 					true,
+					(current) =>
+						holding(
+							current,
+							fields(current, row.status === "created" ? to : row.key),
+							row,
+						),
 				);
 			},
 			retry: () => void write((record) => record),
@@ -1006,7 +1015,7 @@ export function ComponentsPageCard({
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
 			// An empty grid has no cell to take focus.
-			if (draftRows.length === 0) addTrigger.current?.focus();
+			if (shownRows === 0) addTrigger.current?.focus();
 			else grid.current?.focus();
 			setPanel(undefined);
 			return;
