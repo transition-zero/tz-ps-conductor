@@ -23,6 +23,7 @@ export interface AddMenuProps {
 	onRepeat: () => void;
 	onAddRow: () => void;
 	onAddInPanel: () => void;
+	onImport: () => void;
 }
 
 const OUTLINE =
@@ -34,6 +35,7 @@ export function AddMenu({
 	onRepeat,
 	onAddRow,
 	onAddInPanel,
+	onImport,
 }: AddMenuProps) {
 	const { t } = useLingui();
 	const { one, other } = noun;
@@ -71,7 +73,7 @@ export function AddMenu({
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled>
+					<DropdownMenuItem onClick={onImport}>
 						<UploadIcon />
 						{t`Import CSV…`}
 					</DropdownMenuItem>

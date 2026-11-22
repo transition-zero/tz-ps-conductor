@@ -21,6 +21,7 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
+import { ImportDialog } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
@@ -720,7 +721,7 @@ export function ComponentsPageCard({
 					.clearRefusals(draftKey(project, name), type, reverts);
 				write((current) => revertFields(current, type, reverts));
 			},
-			editCells: (writes) => {
+			editCells: (writes, creates = []) => {
 				useSaveVersion.getState().clearRefusals(
 					draftKey(project, name),
 					type,
@@ -733,28 +734,34 @@ export function ComponentsPageCard({
 								row.status !== "created" ||
 								rowCreate(record, type, row) !== undefined,
 						);
-						if (kept.length === 0) return record;
 						const rows = new Map(kept.map(({ row }) => [row.key, row]));
-						const held = [...rows.values()].reduce(
-							(draft, row) =>
-								holdTypedFields(
-									draft,
-									{ type, name: row.key },
-									row.saved,
-									typed,
-								),
-							editFields(
-								record,
-								type,
-								kept.map(({ row, field, value }) => ({
-									name: row.key,
-									field,
-									value,
-									saved: row.saved,
-								})),
-							),
+						const edited =
+							kept.length === 0
+								? record
+								: [...rows.values()].reduce(
+										(draft, row) =>
+											holdTypedFields(
+												draft,
+												{ type, name: row.key },
+												row.saved,
+												typed,
+											),
+										editFields(
+											record,
+											type,
+											kept.map(({ row, field, value }) => ({
+												name: row.key,
+												field,
+												value,
+												saved: row.saved,
+											})),
+										),
+									);
+						const next = creates.reduce(
+							(draft, body) => createComponent(draft, type, body),
+							edited,
 						);
-						return sameValue(held, record) ? record : held;
+						return sameValue(next, record) ? record : next;
 					}),
 				);
 				return step === undefined
@@ -896,6 +903,9 @@ export function ComponentsPageCard({
 		if (askedToAdd) setPanel({});
 	}
 	const way = useAddWay((state) => state.way);
+	const [importing, setImporting] = useState(false);
+	const canImport =
+		showsGrid && editing !== undefined && description.data !== undefined;
 	const closePanel = () => {
 		setPanel(undefined);
 		if (askedToAdd)
@@ -1050,6 +1060,7 @@ export function ComponentsPageCard({
 									addRow();
 								}}
 								onAddInPanel={() => setPanel({})}
+								onImport={() => setImporting(true)}
 							/>
 						)}
 					</div>
@@ -1169,6 +1180,17 @@ export function ComponentsPageCard({
 				onConfirm={deleting.confirm}
 				onCancel={deleting.cancel}
 			/>
+			{canImport && (
+				<ImportDialog
+					open={importing}
+					onOpenChange={setImporting}
+					editing={editing}
+					description={description.data}
+					rows={draftRows}
+					series={series}
+					noun={noun}
+				/>
+			)}
 			{panel !== undefined && editing !== undefined && description.data && (
 				<AddPanel
 					key={
