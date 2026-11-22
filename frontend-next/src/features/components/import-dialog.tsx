@@ -869,87 +869,98 @@ function useNotTaken(plan: ImportPlan, existing: Existing): string[] {
 	];
 }
 
-function useReasonText(tokens: ReadonlyMap<string, string>) {
-	const { t } = useLingui();
-	const either = (nouns: readonly string[]) =>
-		nouns.reduce((list, next) => t`${list} or ${next}`);
-	return (reason: Reason, count: number): ReactNode => {
-		switch (reason.kind) {
-			case "twice":
-				return plural(count, {
-					one: "# row shares its name with another row",
-					other: "# rows share a name with another row",
-				});
-			case "no-name":
-				return plural(count, {
-					one: "# row has no name",
-					other: "# rows have no name",
-				});
-			case "bad-name":
-				return plural(count, {
-					one: "# row has a name a component can't take",
-					other: "# rows have a name a component can't take",
-				});
-			case "other-type":
-				return plural(count, {
-					one: "# row names another component type",
-					other: "# rows name another component type",
-				});
-			case "deleted":
-				return plural(count, {
-					one: "# row is deleted in your draft",
-					other: "# rows are deleted in your draft",
-				});
-			case "renamed":
-				return plural(count, {
-					one: "# row names a component your draft renames",
-					other: "# rows name components your draft renames",
-				});
-			case "required": {
-				const field = reason.field;
-				return plural(count, {
-					one: `# row has no ${field}`,
-					other: `# rows have no ${field}`,
-				});
-			}
-			case "reference": {
-				const header = reason.header;
-				const label = either(
-					reason.types.map(
-						(type) => typeNounOne(tokens.get(type) ?? "") ?? singular(type),
-					),
-				);
-				return plural(count, {
-					one: `${header}: # row names a ${label} this network doesn't have`,
-					other: `${header}: # rows name a ${label} this network doesn't have`,
-				});
-			}
-			case "held":
-				return plural(count, {
-					one: "# row names a component your draft already holds",
-					other: "# rows name components your draft already holds",
-				});
-			case "trimmed":
-				return plural(count, {
-					one: "# row has spaces around its name",
-					other: "# rows have spaces around their names",
-				});
-			case "cell": {
-				const header = reason.header;
-				const what = {
-					number: t`isn't a number`,
-					whole: t`isn't a whole number`,
-					bool: t`isn't true or false`,
-					series: t`holds a series, which an import can't take`,
-					curve: t`holds a curve, which an import can't take`,
-				}[reason.error];
-				return plural(count, {
-					one: `# row has a ${header} that ${what}`,
-					other: `# rows have a ${header} that ${what}`,
-				});
+function reasonText(
+	reason: Reason,
+	count: number,
+	typeLabel: (types: readonly string[]) => string,
+): ReactNode {
+	switch (reason.kind) {
+		case "twice":
+			return plural(count, {
+				one: "# row shares its name with another row",
+				other: "# rows share a name with another row",
+			});
+		case "no-name":
+			return plural(count, {
+				one: "# row has no name",
+				other: "# rows have no name",
+			});
+		case "bad-name":
+			return plural(count, {
+				one: "# row has a name a component can't take",
+				other: "# rows have a name a component can't take",
+			});
+		case "other-type":
+			return plural(count, {
+				one: "# row names another component type",
+				other: "# rows name another component type",
+			});
+		case "deleted":
+			return plural(count, {
+				one: "# row is deleted in your draft",
+				other: "# rows are deleted in your draft",
+			});
+		case "renamed":
+			return plural(count, {
+				one: "# row names a component your draft renames",
+				other: "# rows name components your draft renames",
+			});
+		case "required": {
+			const field = reason.field;
+			return plural(count, {
+				one: `# row has no ${field}`,
+				other: `# rows have no ${field}`,
+			});
+		}
+		case "reference": {
+			const header = reason.header;
+			const label = typeLabel(reason.types);
+			return plural(count, {
+				one: `${header}: # row names a ${label} this network doesn't have`,
+				other: `${header}: # rows name a ${label} this network doesn't have`,
+			});
+		}
+		case "held":
+			return plural(count, {
+				one: "# row names a component your draft already holds",
+				other: "# rows name components your draft already holds",
+			});
+		case "trimmed":
+			return plural(count, {
+				one: "# row has spaces around its name",
+				other: "# rows have spaces around their names",
+			});
+		case "cell": {
+			const header = reason.header;
+			switch (reason.error) {
+				case "number":
+					return plural(count, {
+						one: `# row has a ${header} that isn't a number`,
+						other: `# rows have a ${header} that isn't a number`,
+					});
+				case "whole":
+					return plural(count, {
+						one: `# row has a ${header} that isn't a whole number`,
+						other: `# rows have a ${header} that isn't a whole number`,
+					});
+				case "bool":
+					return plural(count, {
+						one: `# row has a ${header} that isn't true or false`,
+						other: `# rows have a ${header} that isn't true or false`,
+					});
+				case "series":
+					return plural(count, {
+						one: `# row has a ${header} that holds a series, which an import can't take`,
+						other: `# rows have a ${header} that holds a series, which an import can't take`,
+					});
+				case "curve":
+					return plural(count, {
+						one: `# row has a ${header} that holds a curve, which an import can't take`,
+						other: `# rows have a ${header} that holds a curve, which an import can't take`,
+					});
 			}
 		}
-	};
+	}
 }
 
 function grouped(
@@ -978,7 +989,10 @@ function ImportReasons({
 	tokens: ReadonlyMap<string, string>;
 }) {
 	const { t } = useLingui();
-	const text = useReasonText(tokens);
+	const typeLabel = (types: readonly string[]) =>
+		types
+			.map((type) => typeNounOne(tokens.get(type) ?? "") ?? singular(type))
+			.reduce((list, next) => t`${list} or ${next}`);
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
@@ -1001,7 +1015,7 @@ function ImportReasons({
 				<ImportReasonsLine
 					key={`${tone}/${reasonId(reason)}`}
 					reason={reason}
-					text={text(reason, rows.length)}
+					text={reasonText(reason, rows.length, typeLabel)}
 					rows={rows}
 					tone={tone}
 					note={note}

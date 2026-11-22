@@ -221,7 +221,7 @@ export const reasonId = (reason: Reason) => JSON.stringify(reason);
 export type RowState = "added" | "changed" | "unchanged" | "left";
 
 export interface PlannedRow {
-	// The file's row, counted from 1 with the header.
+	// The file's record number, counted from 1.
 	row: number;
 	name: string;
 	state: RowState;
@@ -271,7 +271,9 @@ const TRUE = new Set(["true", "1", "yes"]);
 const FALSE = new Set(["false", "0", "no"]);
 
 // What a grid export writes for a series or a curve, which reads back as no change.
-const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/i;
+const SERIES_LABEL = /^series · \S+$/i;
+
+const CURVE_LABEL = /^curve · \d+ points?$/i;
 
 type Cell = "skip" | { value: unknown } | { error: CellError };
 
@@ -282,11 +284,8 @@ function readCell(
 ): Cell {
 	const text = unguardFormula(raw.trim());
 	if (text === "") return "skip";
-	if (
-		(field.series_support !== "none" || field.curve !== null) &&
-		EXPORT_LABEL.test(text)
-	)
-		return "skip";
+	if (field.series_support !== "none" && SERIES_LABEL.test(text)) return "skip";
+	if (field.curve !== null && CURVE_LABEL.test(text)) return "skip";
 	if (field.curve !== null && text.startsWith("{")) return { error: "curve" };
 	if (field.series_support !== "none" && text.startsWith("[")) {
 		return { error: "series" };

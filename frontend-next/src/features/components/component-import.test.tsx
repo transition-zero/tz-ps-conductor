@@ -1201,3 +1201,19 @@ test("a .csv dropped where the table could not be read is not opened, and no toa
 		screen.queryByText("Wait for the table to load, then drop the file again."),
 	).toBeNull();
 });
+
+test("a curve's export label is read as text in a field that holds only series", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_max_pu\nNew A,Z1,curve · 3 points\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(reasons(dialog)).toEqual([
+		"1 row has a p_max_pu that isn't a numberLeft out",
+	]);
+});

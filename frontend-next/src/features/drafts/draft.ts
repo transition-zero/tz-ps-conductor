@@ -436,17 +436,14 @@ export function isHeldAsSaved(
 	);
 }
 
-// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
-// that `saved` sets is held while the row is retyped, and one at its saved text is let
-// go once it is not.
-export function holdTypedFields(
-	draft: Draft,
-	key: EntryKey,
-	saved: ComponentBody | undefined,
+// `entry` after an edit or a field's Revert: each typed reference of `fields` that
+// `saved` sets is held while the row is retyped, and one at its saved text is let go
+// once it is not. Undefined once it patches nothing.
+function heldEntry(
+	entry: UpdateEntry,
+	saved: ComponentBody,
 	fields: readonly IncomingField[],
-): Draft {
-	const entry = findEntry(draft, key);
-	if (entry?.op !== "update" || saved === undefined) return draft;
+): UpdateEntry | undefined {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
 	const attributes = new Set([...Object.keys(saved), ...Object.keys(patch)]);
@@ -471,11 +468,49 @@ export function holdTypedFields(
 			delete before[attribute];
 		}
 	}
-	return replaceEntry(
-		draft,
-		key,
-		Object.keys(patch).length === 0 ? undefined : { ...entry, patch, before },
-	);
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...entry, patch, before };
+}
+
+// `key`'s entry after an edit or a field's Revert, as `heldEntry` gives it.
+export function holdTypedFields(
+	draft: Draft,
+	key: EntryKey,
+	saved: ComponentBody | undefined,
+	fields: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || saved === undefined) return draft;
+	return replaceEntry(draft, key, heldEntry(entry, saved, fields));
+}
+
+// As `holdTypedFields` for each of `type`'s rows in `saved`, by key, in one pass over
+// the entries.
+export function holdTypedFieldsOf(
+	draft: Draft,
+	type: string,
+	saved: ReadonlyMap<string, ComponentBody | undefined>,
+	fields: readonly IncomingField[],
+): Draft {
+	if (!fields.some((field) => field.type === type)) return draft;
+	let changed = false;
+	const entries: DraftEntry[] = [];
+	for (const entry of draft.entries) {
+		const body = entry.type === type ? saved.get(entry.name) : undefined;
+		if (entry.op !== "update" || body === undefined) {
+			entries.push(entry);
+			continue;
+		}
+		const held = heldEntry(entry, body, fields);
+		if (held !== undefined && sameValue(held, entry)) {
+			entries.push(entry);
+			continue;
+		}
+		changed = true;
+		if (held !== undefined) entries.push(held);
+	}
+	return changed ? { ...draft, entries } : draft;
 }
 
 function withoutNoOps(
