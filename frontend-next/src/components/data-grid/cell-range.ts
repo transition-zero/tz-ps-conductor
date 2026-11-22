@@ -14,6 +14,8 @@ interface Corner {
 interface Range {
 	anchor: Corner;
 	focus: Corner;
+	// The rows between the corners when the range was made.
+	rowIds: ReadonlySet<string>;
 }
 
 // Rows by position among those shown, `top` to `bottom` inclusive; `end` is the
@@ -73,6 +75,18 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 		return rowIndex === undefined ? undefined : { rowIndex, colId: at.colId };
 	}
 
+	function between(a: Corner, b: Corner): Set<string> | undefined {
+		const from = rows.indexOf(a.rowId);
+		const to = rows.indexOf(b.rowId);
+		if (from === undefined || to === undefined) return undefined;
+		const ids = new Set<string>();
+		for (let index = Math.min(from, to); index <= Math.max(from, to); index++) {
+			const id = rows.idAt(index);
+			if (id !== undefined) ids.add(id);
+		}
+		return ids;
+	}
+
 	function current(): { anchor: CellCoord; focus: CellCoord } | undefined {
 		const anchor = range === undefined ? undefined : coord(range.anchor);
 		const focus = range === undefined ? undefined : coord(range.focus);
@@ -116,7 +130,7 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			) {
 				return false;
 			}
-			range = { anchor: start, focus: start };
+			range = { anchor: start, focus: start, rowIds: new Set([start.rowId]) };
 			return true;
 		},
 		extendTo(at: CellCoord): boolean {
@@ -124,11 +138,27 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 			if (range === undefined || end === undefined || same(range.focus, end)) {
 				return false;
 			}
-			range = { anchor: range.anchor, focus: end };
+			range = {
+				anchor: range.anchor,
+				focus: end,
+				rowIds: between(range.anchor, end) ?? new Set(),
+			};
 			return true;
 		},
-		// Whether a range is held whose corners' rows or columns are no longer shown.
-		lost: () => range !== undefined && rectangle() === undefined,
+		// Whether a range is held whose corners' rows or columns are no longer shown, or
+		// whose rows are no longer the ones between its corners, as after a re-sort, which
+		// would otherwise pull rows never selected into it.
+		lost(): boolean {
+			const held = range;
+			if (held === undefined) return false;
+			if (rectangle() === undefined) return true;
+			const ids = between(held.anchor, held.focus);
+			return (
+				ids === undefined ||
+				ids.size !== held.rowIds.size ||
+				[...ids].some((id) => !held.rowIds.has(id))
+			);
+		},
 		clear(): boolean {
 			const had = range !== undefined;
 			range = undefined;
@@ -139,3 +169,10 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 }
 
 export type CellRangeStore = ReturnType<typeof cellRangeStore>;
+
+export function onMac(): boolean {
+	return (
+		typeof navigator !== "undefined" &&
+		/Mac|iP(hone|ad)/.test(navigator.platform)
+	);
+}
