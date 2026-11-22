@@ -11,6 +11,7 @@ import {
 	cellCoordFromEvent,
 	cellRangeStore,
 	onCellItself,
+	onMac,
 	type Rectangle,
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
@@ -63,11 +64,23 @@ export function typingIn(target: EventTarget | null): boolean {
 	);
 }
 
+export function inCell(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest(".ag-cell") !== null;
+}
+
 function awayFromCells(target: EventTarget | null): boolean {
 	return (
 		target instanceof Element &&
 		(target.closest(".ag-cell") === null || typingIn(target))
 	);
+}
+
+// The key's letter when it is a Latin one, so Dvorak and Colemak follow what is
+// printed on the key; otherwise the physical key, for a layout with no Latin letters.
+function shortcutLetter(event: KeyboardEvent): string {
+	const key = event.key.toLowerCase();
+	if (/^[a-z]$/.test(key)) return key;
+	return event.code.startsWith("Key") ? event.code.slice(3).toLowerCase() : key;
 }
 
 function focusedCoord(api: GridApi): CellCoord | undefined {
@@ -234,6 +247,14 @@ export function useCellRange<TRow>({
 			return cached;
 		}
 
+		// The model-updated callback is queued, so a shortcut can arrive between a re-sort
+		// and it; a range read for a write or copy is checked here against the rows now.
+		function live(): Shown | undefined {
+			cached = null;
+			if (store.lost()) changed(store.clear());
+			return shown();
+		}
+
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
@@ -255,6 +276,7 @@ export function useCellRange<TRow>({
 		}
 
 		function changed(moved: boolean) {
+			pending = undefined;
 			if (moved) repaint();
 		}
 
@@ -274,14 +296,15 @@ export function useCellRange<TRow>({
 			grid.setFocusedCell(rowIndex, colId);
 		}
 
-		function selectAll(grid: GridApi<TRow>) {
+		function selectAll(grid: GridApi<TRow>): boolean {
 			const ids = rangeColumnIds(grid);
 			const last = grid.getDisplayedRowCount() - 1;
 			const first = ids[0];
 			const end = ids.at(-1);
-			if (last < 0 || first === undefined || end === undefined) return;
+			if (last < 0 || first === undefined || end === undefined) return false;
 			const moved = store.startAt({ rowIndex: 0, colId: first });
 			changed(store.extendTo({ rowIndex: last, colId: end }) || moved);
+			return true;
 		}
 
 		function shownAt({ node, column }: CellClassParams) {
@@ -298,6 +321,50 @@ export function useCellRange<TRow>({
 				return undefined;
 			}
 			return { at, rowIndex: node.rowIndex, colId };
+		}
+
+		let pending: readonly { rowId: string; colId: string }[] | undefined;
+
+		function selectCells(
+			grid: GridApi<TRow>,
+			cells: readonly { rowId: string; colId: string }[],
+		) {
+			const ids = rangeColumnIds(grid);
+			let top = Number.POSITIVE_INFINITY;
+			let bottom = -1;
+			let left = Number.POSITIVE_INFINITY;
+			let right = -1;
+			for (const { rowId, colId } of cells) {
+				const rowIndex = grid.getRowNode(rowId)?.rowIndex;
+				const position = ids.indexOf(colId);
+				if (rowIndex == null || position < 0) continue;
+				top = Math.min(top, rowIndex);
+				bottom = Math.max(bottom, rowIndex);
+				left = Math.min(left, position);
+				right = Math.max(right, position);
+			}
+			const first = ids[left];
+			const last = ids[right];
+			if (bottom < 0 || first === undefined || last === undefined) return;
+			const held = new Set(
+				cells.flatMap(({ rowId, colId }) => {
+					const rowIndex = grid.getRowNode(rowId)?.rowIndex;
+					return rowIndex == null || !ids.includes(colId)
+						? []
+						: [`${rowIndex}:${colId}`];
+				}),
+			);
+			if (held.size !== (bottom - top + 1) * (right - left + 1)) {
+				changed(store.clear());
+				return;
+			}
+			store.clear();
+			store.startAt({ rowIndex: top, colId: first });
+			store.extendTo({ rowIndex: bottom, colId: last });
+			grid.ensureIndexVisible(bottom);
+			grid.ensureColumnVisible(last);
+			grid.setFocusedCell(bottom, last);
+			repaint();
 		}
 
 		const cellClassRules: CellClassRules = {
@@ -341,13 +408,53 @@ export function useCellRange<TRow>({
 			},
 		};
 
+		function copied(grid: GridApi<TRow>, headers: boolean) {
+			const range = reported(grid, live());
+			return range === undefined
+				? undefined
+				: {
+						cells: range.rowIds.length * range.colIds.length,
+						text: rangeText(grid, range, latest.current.columns, headers),
+					};
+		}
+
+		// Edit > Copy from the desktop app's menu raises this with no key press, which
+		// is why the copy is made here and not on Ctrl/⌘C.
+		function onCopy(event: ClipboardEvent, element: HTMLElement) {
+			const grid = api();
+			const active = document.activeElement;
+			if (
+				writing ||
+				grid === undefined ||
+				event.clipboardData === null ||
+				active === null ||
+				!element.contains(active) ||
+				awayFromCells(active) ||
+				grid.getEditingCells().length > 0
+			) {
+				return;
+			}
+			const at = copied(grid, false);
+			if (at === undefined) return;
+			event.clipboardData.setData("text/plain", at.text);
+			event.preventDefault();
+			latest.current.onCopied(at.cells, true);
+		}
+
+		// The copy-command fallback raises a copy event of its own, which onCopy must not
+		// answer with a second write and toast.
+		let writing = false;
+
 		function copyRange(grid: GridApi<TRow>, headers: boolean) {
-			const range = reported(grid, shown());
-			if (range === undefined) return;
-			const cells = range.rowIds.length * range.colIds.length;
-			void writeClipboard(
-				rangeText(grid, range, latest.current.columns, headers),
-			).then((copied) => latest.current.onCopied(cells, copied));
+			const at = copied(grid, headers);
+			if (at === undefined) return false;
+			writing = true;
+			void writeClipboard(at.text)
+				.then((done) => latest.current.onCopied(at.cells, done))
+				.finally(() => {
+					writing = false;
+				});
+			return true;
 		}
 
 		function rangeCell(event: Event): CellCoord | undefined {
@@ -376,7 +483,14 @@ export function useCellRange<TRow>({
 			const from = pressedFrom;
 			pressedFrom = undefined;
 			shiftPressed = false;
-			if (event.button !== 0 || coord === undefined || grid === undefined) {
+			// On a Mac Ctrl+click is the secondary click, whose menu acts on the range.
+			const secondary = onMac() && event.ctrlKey && !event.metaKey;
+			if (
+				event.button !== 0 ||
+				secondary ||
+				coord === undefined ||
+				grid === undefined
+			) {
 				return;
 			}
 			dragging.current = true;
@@ -399,6 +513,10 @@ export function useCellRange<TRow>({
 		}
 
 		function onMouseOver(event: MouseEvent) {
+			if (dragging.current && (event.buttons & 1) === 0) {
+				onMouseUp();
+				return;
+			}
 			const coord = dragging.current ? rangeCell(event) : undefined;
 			if (coord !== undefined && store.extendTo(coord)) {
 				dragged.current = true;
@@ -455,7 +573,7 @@ export function useCellRange<TRow>({
 				return;
 			}
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
-			const key = event.key.toLowerCase();
+			const key = shortcutLetter(event);
 			const step = ARROWS[event.key];
 			const {
 				onClear: clear,
@@ -474,30 +592,35 @@ export function useCellRange<TRow>({
 				column !== undefined &&
 				column !== null &&
 				takesRange(column)
-					? rangeOf(grid, shown())
+					? rangeOf(grid, live())
 					: undefined;
+			let handled: boolean;
 			if (command && key === "a") {
-				selectAll(grid);
+				handled = selectAll(grid);
 			} else if (command && key === "c") {
-				copyRange(grid, event.shiftKey);
-			} else if (fillDown !== undefined && command && key === "d") {
-				const range = rangeOf(grid, shown());
-				if (range !== undefined && range.rowIds.length > 1) fillDown(range);
+				handled = event.shiftKey && copyRange(grid, true);
+			} else if (command && key === "d") {
+				const range = rangeOf(grid, live());
+				handled =
+					fillDown !== undefined &&
+					range !== undefined &&
+					range.rowIds.length > 1;
+				if (handled && range !== undefined) fillDown?.(range);
 			} else if (
-				clear !== undefined &&
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
-				const range = reported(grid, shown());
-				if (range !== undefined) clear(range);
+				const range = reported(grid, live());
+				handled = clear !== undefined && range !== undefined;
+				if (handled && range !== undefined) clear?.(range);
 			} else if (
 				spaced !== undefined &&
-				spaced.rowIds.length * spaced.colIds.length > 1 &&
-				space?.(spaced) === true
+				spaced.rowIds.length * spaced.colIds.length > 1
 			) {
-				// Taken by `space`.
+				handled = space?.(spaced) === true;
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
+				handled = true;
 			} else {
 				if (
 					event.key === "Escape" ||
@@ -508,8 +631,10 @@ export function useCellRange<TRow>({
 				}
 				return;
 			}
-			event.preventDefault();
-			event.stopPropagation();
+			if (handled) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
 		}
 
 		return {
@@ -517,12 +642,19 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
-			// A corner's row or column that is no longer shown ends the range, which
-			// would otherwise come back when it is shown again; rows or columns added or
-			// removed around it move its highlight.
+			editing(): boolean {
+				return (api()?.getEditingCells().length ?? 0) > 0;
+			},
+			// A corner's row or column that is no longer shown, or rows that a re-sort has
+			// moved into or out of the range, end it; rows or columns added or removed
+			// around it move its highlight.
 			shownChanged() {
 				cached = null;
-				if (store.lost()) changed(store.clear());
+				const cells = pending;
+				pending = undefined;
+				const grid = api();
+				if (cells !== undefined && grid !== undefined) selectCells(grid, cells);
+				else if (store.lost()) changed(store.clear());
 				else if (store.current() !== undefined) repaint();
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
@@ -554,7 +686,7 @@ export function useCellRange<TRow>({
 			pasteTarget(): PasteTarget | undefined {
 				const grid = api();
 				if (grid === undefined) return undefined;
-				const at = shown();
+				const at = live();
 				const range = rangeOf(grid, at);
 				const start =
 					range === undefined || at === undefined
@@ -605,27 +737,32 @@ export function useCellRange<TRow>({
 						.every((colId, index) => ids[left + index] === colId)
 				);
 			},
-			// The rectangle from the first of these cells to the last, in the order shown.
-			select(cells: readonly { rowId: string; colId: string }[]) {
+			// The smallest rectangle round these cells, with its bottom-right corner,
+			// the moving one, scrolled into view and focused; no cells ends the range.
+			// Cells of a write may sit at positions the grid has yet to apply, so the next
+			// model update selects again, unless the range changes first. A `wrote` of
+			// false has no update coming, so nothing is left pending.
+			select(
+				cells: readonly { rowId: string; colId: string }[],
+				wrote: boolean,
+			) {
 				const grid = api();
-				const first = cells[0];
-				const last = cells.at(-1);
-				const top = first && grid?.getRowNode(first.rowId)?.rowIndex;
-				const bottom = last && grid?.getRowNode(last.rowId)?.rowIndex;
-				if (!grid || !first || !last || top == null || bottom == null) return;
-				store.clear();
-				store.startAt({ rowIndex: top, colId: first.colId });
-				store.extendTo({ rowIndex: bottom, colId: last.colId });
-				grid.setFocusedCell(bottom, last.colId);
-				repaint();
+				if (!grid) return;
+				if (cells.length === 0) {
+					changed(store.clear());
+					return;
+				}
+				selectCells(grid, cells);
+				if (wrote) pending = cells;
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {
 				const grid = api();
 				return grid === undefined ? undefined : rangeOf(grid, shown());
 			},
-			// Native listeners on the element around the grid. The key listener captures,
-			// so a key the range takes never reaches the grid's own navigation.
+			// Native listeners on the element around the grid, and a copy listener on the
+			// document, where the event bubbles to. The key listener captures, so a key the
+			// range takes never reaches the grid's own navigation.
 			attach(element: HTMLElement | null) {
 				if (!enabled || element === null) return;
 				element.addEventListener("pointerdown", onPointerDown, true);
@@ -635,7 +772,10 @@ export function useCellRange<TRow>({
 				element.addEventListener("contextmenu", onContextMenu);
 				element.addEventListener("click", onClick, true);
 				window.addEventListener("mouseup", onMouseUp);
+				const copy = (event: ClipboardEvent) => onCopy(event, element);
+				document.addEventListener("copy", copy);
 				return () => {
+					document.removeEventListener("copy", copy);
 					element.removeEventListener("pointerdown", onPointerDown, true);
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);

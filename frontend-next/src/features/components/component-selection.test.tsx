@@ -99,13 +99,13 @@ async function refreshTo(
 ) {
 	server.use(
 		getListComponentsMockHandler({
-			version_id: "v8",
+			version_id: "v7",
 			items,
 			total: items.length,
 			limit: null,
 			offset: 0,
 		}),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v8", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v7", series: {} }),
 	);
 	await act(async () => {
 		void queryClient.invalidateQueries();

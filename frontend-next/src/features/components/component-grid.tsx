@@ -12,6 +12,7 @@ import {
 	useLayoutEffect,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
 import {
 	DataGrid,
@@ -95,11 +96,13 @@ function Refused({
 	refusals,
 	row,
 	field,
+	numeric = false,
 	children,
 }: {
 	refusals: readonly BatchRefusal[];
 	row: string;
 	field: string;
+	numeric?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -108,7 +111,10 @@ function Refused({
 	return (
 		<span
 			title={refusal.message}
-			className="flex w-full min-w-0 items-center gap-1 text-destructive"
+			className={cn(
+				"flex w-full min-w-0 items-center gap-1 text-destructive",
+				numeric && "justify-end",
+			)}
 		>
 			<span
 				aria-hidden
@@ -368,13 +374,32 @@ export function ComponentGrid({
 		[editing, onShownTickedChange],
 	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
-	// scope from context, and Space, Delete and Backspace from `scope`. They are still
+	// scope from context, and Space from `scope`. They are still
 	// rebuilt whenever `fields` is a new array, as it is after every edit.
-	const editable = editing !== undefined;
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
 		scope.current = editing;
 	}, [editing]);
+	// An editor open when the grid stops editing keeps the last scope, which writes
+	// nothing, until the page closes it.
+	const [lastScope, setLastScope] = useState(editing);
+	if (editing !== undefined && editing !== lastScope) setLastScope(editing);
+	const inertScope = useMemo(
+		() =>
+			lastScope && {
+				...lastScope,
+				edit: () => {},
+				revert: () => {},
+				revertible: () => false,
+				rename: undefined,
+				retry: () => {},
+			},
+		[lastScope],
+	);
+	const editorScope = editing ?? inertScope;
+	// Stays true once the grid has edited, so an editor open when it stops keeps its
+	// definition; a cell is editable only while `scope` holds a scope.
+	const editable = editorScope !== undefined;
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
@@ -431,7 +456,12 @@ export function ComponentGrid({
 							</span>
 						);
 					const value = (
-						<Refused refusals={refusals} row={data.key} field={field.name}>
+						<Refused
+							refusals={refusals}
+							row={data.key}
+							field={field.name}
+							numeric={isNumeric(field)}
+						>
 							{plain}
 						</Refused>
 					);
@@ -460,16 +490,9 @@ export function ComponentGrid({
 				minWidth: headerWidth(field),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
-					editable: canEdit,
+					editable: (row: DraftRow) =>
+						scope.current !== undefined && canEdit(row),
 					editor: isBool ? BoolEditor : FieldEditor,
-					// Always handled: the grid's own clear writes through no `field` and warns.
-					onClear: (row: DraftRow) => {
-						const edit = scope.current?.edit;
-						if (edit !== undefined && canEdit(row) && field.required !== true) {
-							edit(row, field.name, null);
-						}
-						return true;
-					},
 				}),
 				...(editable &&
 					isBool && {
@@ -561,9 +584,6 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							// Always handled: a name has no default to clear to, and only the
-							// hover Revert and Undo put back a rename.
-							onClear: () => true,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],
@@ -573,7 +593,7 @@ export function ComponentGrid({
 	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
 
 	return (
-		<EditScopeContext value={editing}>
+		<EditScopeContext value={editorScope}>
 			<SetCellsContext value={writes?.set}>
 				<DataGrid<DraftRow>
 					ref={ref}

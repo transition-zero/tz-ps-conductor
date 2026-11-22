@@ -52,7 +52,9 @@ import {
 	editField,
 	editFields,
 	findCreate,
+	findEntry,
 	holdTypedFields,
+	holdTypedFieldsOf,
 	isHeldAsSaved,
 	nameIn,
 	overlayRows,
@@ -112,11 +114,20 @@ const NO_TICKS: string[] = [];
 // stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry, field, part }: BatchRefusal,
+	{ entry, field, part, sentValue }: BatchRefusal,
 ): boolean {
 	if (part === undefined) return true;
 	if (record === undefined) return false;
-	if (part === "components") return sentCell(record, entry, field);
+	if (part === "components") {
+		if (!sentCell(record, entry, field)) return false;
+		const held = findEntry(record, entry);
+		if (held?.op !== "update" || sentValue === undefined) return true;
+		return (
+			field !== undefined &&
+			Object.hasOwn(held.patch, field) &&
+			sameValue(held.patch[field], sentValue)
+		);
+	}
 	if (field === undefined) return false;
 	const at = { type: entry.type, attribute: field, component: entry.name };
 	return (
@@ -208,6 +219,7 @@ export function ComponentsPageCard({
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
+	const networkVersion = network.data?.version_id;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
@@ -223,6 +235,16 @@ export function ComponentsPageCard({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
 	});
+	// The rows are those of a version the network has moved past, such as one a save just
+	// wrote, and are read again.
+	const behind =
+		version === undefined &&
+		networkVersion !== undefined &&
+		rows.data !== undefined &&
+		rows.data.version_id !== networkVersion;
+	// The network read gave out on an older version than the rows answered at, so
+	// nothing will move the page onto a version both agree on until it is read again.
+	const networkStuck = behind && network.isError;
 	const router = useRouter();
 	// The history's search, not the router's location: that one is re-written from the
 	// parsed values, which turns a typed `1e3` into `1000`.
@@ -241,6 +263,8 @@ export function ComponentsPageCard({
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
+		(behind && rows.isError && rows.error) ||
+		(networkStuck && network.error) ||
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
@@ -267,7 +291,6 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
-	// The whole record, since a draft of series alone has no component part.
 	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
@@ -431,19 +454,26 @@ export function ComponentsPageCard({
 				: "name",
 		[fields],
 	);
-	const refusals = useMemo(() => {
+	const marked = useMemo(() => {
 		if (version !== undefined || record === undefined) return NO_REFUSALS;
-		const marked = held.filter(
+		const found = held.filter(
 			(each) => each.entry.type === type && holdsRefused(record, each),
 		);
-		return marked.length === 0
+		return found.length === 0
 			? NO_REFUSALS
-			: marked.map((each) => ({ ...each, field: columnOf(each.field) }));
+			: found.map((each) => ({ ...each, field: columnOf(each.field) }));
 	}, [held, version, record, type, columnOf]);
+	// `record` changes on every draft write, but the grid rebuilds its columns for a new
+	// array, so the previous one is kept while the marked refusals read the same.
+	const signature = JSON.stringify(marked);
+	const kept = useRef({ signature, refusals: marked });
+	if (kept.current.signature !== signature) {
+		kept.current = { signature, refusals: marked };
+	}
+	const refusals = kept.current.refusals;
 	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
-	// Go to cell clears the filter and shows the column that would hide its cell.
 	const seenTarget = useRef<typeof target>(undefined);
 	useEffect(() => {
 		if (
@@ -468,6 +498,12 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	useEffect(() => {
+		if (!behind) return;
+		void queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions(project, name, type).queryKey,
+		});
+	}, [behind, queryClient, project, name, type]);
 	// How often this tab has renamed each created row with no id, so a second rename
 	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());
@@ -493,6 +529,10 @@ export function ComponentsPageCard({
 	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
+		// The rows are those of a version the network has moved past, such as one a save
+		// just wrote, until they are read again.
+		if (networkVersion !== undefined && networkVersion !== base)
+			return undefined;
 		const tokens = new Map(
 			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
@@ -584,7 +624,7 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write((current, currentLife) => {
+				const outcome = await write((current, currentLife) => {
 					refusal = undefined;
 					stale = false;
 					const refuse = (title: string, description?: string) => {
@@ -640,6 +680,7 @@ export function ComponentsPageCard({
 				}, release);
 				if (stale) return attempt(true);
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+				else if (outcome === "stored") clear(row, "name");
 			};
 			void holdUnload(guard);
 			void attempt(false).finally(release);
@@ -654,9 +695,8 @@ export function ComponentsPageCard({
 			fields: shownFields,
 			// Checked against the draft the change applies to, which the store can replay it
 			// over: a row the draft added takes no edit once another tab drops the create.
-			edit: (row, field, value) => {
-				clear(row, field);
-				return write((record) => {
+			edit: (row, field, value) =>
+				write((record) => {
 					const key = { type, name: row.key };
 					if (
 						row.status === "created" &&
@@ -669,15 +709,18 @@ export function ComponentsPageCard({
 						editField(record, key, field, value, row.saved),
 						row,
 					);
-				});
-			},
+				}).then((outcome) => {
+					if (outcome === "stored") clear(row, field);
+					return outcome;
+				}),
 			revert: (row, field) => {
-				clear(row, field);
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) =>
+					void write((record) =>
 						holding(record, revertField(record, key, field), row),
-					);
+					).then((outcome) => {
+						if (outcome === "stored") clear(row, field);
+					});
 					return;
 				}
 				if (typeItems === undefined) return;
@@ -697,7 +740,15 @@ export function ComponentsPageCard({
 				useSaveVersion
 					.getState()
 					.clearRefusals(draftKey(project, name), type, reverts);
-				write((current) => revertFields(current, type, reverts));
+				const rows = new Map(cells.map(({ row }) => [row.key, row]));
+				write((current) => {
+					const held = [...rows.values()].reduce(
+						(draft, row) =>
+							holdTypedFields(draft, { type, name: row.key }, row.saved, typed),
+						revertFields(current, type, reverts),
+					);
+					return sameValue(held, current) ? current : held;
+				});
 			},
 			editCells: (writes) => {
 				useSaveVersion.getState().clearRefusals(
@@ -713,26 +764,29 @@ export function ComponentsPageCard({
 								rowCreate(record, type, row) !== undefined,
 						);
 						if (kept.length === 0) return record;
-						const rows = new Map(kept.map(({ row }) => [row.key, row]));
-						const held = [...rows.values()].reduce(
-							(draft, row) =>
-								holdTypedFields(
-									draft,
-									{ type, name: row.key },
-									row.saved,
-									typed,
-								),
-							editFields(
-								record,
-								type,
-								kept.map(({ row, field, value }) => ({
-									name: row.key,
-									field,
-									value,
-									saved: row.saved,
-								})),
-							),
+						const edited = editFields(
+							record,
+							type,
+							kept.map(({ row, field, value }) => ({
+								name: row.key,
+								field,
+								value,
+								saved: row.saved,
+							})),
 						);
+						const held =
+							typed.length === 0
+								? edited
+								: holdTypedFieldsOf(
+										edited,
+										type,
+										[
+											...new Map(
+												kept.map(({ row }) => [row.key, row]),
+											).values(),
+										].map((row) => ({ name: row.key, saved: row.saved })),
+										typed,
+									);
 						return sameValue(held, record) ? record : held;
 					}),
 				);
@@ -745,7 +799,6 @@ export function ComponentsPageCard({
 			},
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
-					clear(row, "name");
 					const from = row.body.name;
 					renaming(
 						row,
@@ -779,6 +832,7 @@ export function ComponentsPageCard({
 	}, [
 		version,
 		base,
+		networkVersion,
 		project,
 		name,
 		framework,
@@ -823,6 +877,9 @@ export function ComponentsPageCard({
 		});
 	};
 	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
+	useEffect(() => {
+		if (editing === undefined) grid.current?.cancelEdit();
+	}, [editing]);
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
@@ -920,6 +977,11 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
 					{withResults.length > fields.length && (
 						<ResultsSwitch
 							shown={resultsShown}
@@ -962,7 +1024,8 @@ export function ComponentsPageCard({
 					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
-						if (rows.isError) void rows.refetch();
+						if (network.isError) void network.refetch();
+						if (rows.isError || networkStuck) void rows.refetch();
 						if (description.isError) void description.refetch();
 						if (seriesIndex.isError) void seriesIndex.refetch();
 					}}

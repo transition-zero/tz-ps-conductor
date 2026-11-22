@@ -328,7 +328,7 @@ export function nameIn(draft: Draft, key: EntryKey): string {
 const sameTypeName = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const sameType = (a: unknown, b: unknown) =>
+export const sameType = (a: unknown, b: unknown) =>
 	typeof a === "string" && typeof b === "string"
 		? sameTypeName(a, b)
 		: sameValue(a, b);
@@ -339,42 +339,107 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 		: new RegExp(incoming.pattern).test(attribute);
 }
 
+// Whether `field`, a reference of `row`'s type, names a component of `componentType`
+// through `attribute`: a typed one only while its sibling holds that type.
+export function namesThrough(
+	row: Attributes,
+	attribute: string,
+	field: IncomingField,
+	componentType: string,
+): boolean {
+	if (!namesTheType(attribute, field)) return false;
+	if (field.typeFromField === null) return true;
+	const chosen = row[field.typeFromField];
+	return typeof chosen === "string" && sameTypeName(chosen, componentType);
+}
+
+function attributesNaming(
+	attributes: Attributes,
+	type: string,
+	name: string,
+	scope: RenameScope,
+	// The component's attributes as the draft leaves them, which hold each field's type.
+	held: Attributes,
+): string[] {
+	const fields = scope.incoming.filter((field) => field.type === type);
+	return Object.entries(attributes).flatMap(([attribute, value]) =>
+		value === name &&
+		fields.some((field) =>
+			namesThrough(held, attribute, field, scope.componentType),
+		)
+			? [attribute]
+			: [],
+	);
+}
+
 function rewrite(
 	attributes: Attributes,
 	type: string,
 	from: string,
 	to: string,
 	scope: RenameScope,
-	// The component's attributes as the draft leaves them, which hold each field's type.
 	held: Attributes,
 ): Attributes {
-	const fields = scope.incoming.filter((field) => field.type === type);
-	const namesTheRenamed = (field: IncomingField) => {
-		if (field.typeFromField === null) return true;
-		const chosen = held[field.typeFromField];
-		return (
-			typeof chosen === "string" && sameTypeName(chosen, scope.componentType)
-		);
-	};
-	let rewritten: Attributes | undefined;
-	for (const [attribute, value] of Object.entries(attributes)) {
-		if (
-			value === from &&
-			fields.some(
-				(field) => namesTheType(attribute, field) && namesTheRenamed(field),
-			)
-		) {
-			rewritten ??= { ...attributes };
-			rewritten[attribute] = to;
-		}
-	}
-	return rewritten ?? attributes;
+	const naming = attributesNaming(attributes, type, from, scope, held);
+	if (naming.length === 0) return attributes;
+	const rewritten = { ...attributes };
+	for (const attribute of naming) rewritten[attribute] = to;
+	return rewritten;
+}
+
+// Each field of another entry that names the component `key` by the name the draft
+// gives it: what a rename of it would rewrite.
+export function referencesTo(
+	draft: Draft,
+	key: EntryKey,
+	scope: RenameScope,
+): { key: EntryKey; attribute: string }[] {
+	const name = nameIn(draft, key);
+	return draft.entries.flatMap((entry) => {
+		if (entry.op === "delete" || sameKey(entry, key)) return [];
+		const naming =
+			entry.op === "create"
+				? attributesNaming(entry.body, entry.type, name, scope, entry.body)
+				: attributesNaming(entry.patch, entry.type, name, scope, {
+						...scope.savedOf(entry.type, entry.name),
+						...entry.patch,
+					});
+		return naming.map((attribute) => ({
+			key: { type: entry.type, name: entry.name },
+			attribute,
+		}));
+	});
 }
 
 // A change only of case or spaces is not a retype.
 const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
+
+// Each patched typed reference, with the field holding its type.
+export function typedReferences(
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+): { attribute: string; typeField: string }[] {
+	return Object.keys(entry.patch).flatMap((attribute) =>
+		fields.flatMap((field) =>
+			field.type === entry.type &&
+			field.typeFromField !== null &&
+			namesTheType(attribute, field)
+				? [{ attribute, typeField: field.typeFromField }]
+				: [],
+		),
+	);
+}
+
+// Each patched typed reference of a row the patch retypes.
+export const heldReferences = (
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+) =>
+	typedReferences(entry, fields).filter(({ typeField }) =>
+		retyped(entry, typeField),
+	);
 
 // Whether `attribute` is a typed reference of a row the patch retypes. The server's
 // cascade follows the saved type, so the draft holds it, even at its saved text.
@@ -408,17 +473,11 @@ export function isHeldAsSaved(
 	);
 }
 
-// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
-// that `saved` sets is held while the row is retyped, and one at its saved text is let
-// go once it is not.
-export function holdTypedFields(
-	draft: Draft,
-	key: EntryKey,
-	saved: ComponentBody | undefined,
+function heldUpdate(
+	entry: UpdateEntry,
+	saved: ComponentBody,
 	fields: readonly IncomingField[],
-): Draft {
-	const entry = findEntry(draft, key);
-	if (entry?.op !== "update" || saved === undefined) return draft;
+): UpdateEntry | undefined {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
 	const attributes = new Set([...Object.keys(saved), ...Object.keys(patch)]);
@@ -443,11 +502,49 @@ export function holdTypedFields(
 			delete before[attribute];
 		}
 	}
-	return replaceEntry(
-		draft,
-		key,
-		Object.keys(patch).length === 0 ? undefined : { ...entry, patch, before },
-	);
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...entry, patch, before };
+}
+
+// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
+// that `saved` sets is held while the row is retyped, and one at its saved text is let
+// go once it is not.
+export function holdTypedFields(
+	draft: Draft,
+	key: EntryKey,
+	saved: ComponentBody | undefined,
+	fields: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || saved === undefined) return draft;
+	return replaceEntry(draft, key, heldUpdate(entry, saved, fields));
+}
+
+// `holdTypedFields` for many rows in one pass over the entries, where it would scan
+// them once for each row.
+export function holdTypedFieldsOf(
+	draft: Draft,
+	type: string,
+	rows: readonly { name: string; saved: ComponentBody | undefined }[],
+	fields: readonly IncomingField[],
+): Draft {
+	const next = new Map<DraftEntry, UpdateEntry | undefined>();
+	for (const { name, saved } of rows) {
+		const entry = findEntry(draft, { type, name });
+		if (entry?.op !== "update" || saved === undefined) continue;
+		const held = heldUpdate(entry, saved, fields);
+		if (!sameValue(entry, held)) next.set(entry, held);
+	}
+	if (next.size === 0) return draft;
+	return {
+		...draft,
+		entries: draft.entries.flatMap((entry) => {
+			if (!next.has(entry)) return [entry];
+			const held = next.get(entry);
+			return held === undefined ? [] : [held];
+		}),
+	};
 }
 
 function withoutNoOps(

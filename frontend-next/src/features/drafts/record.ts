@@ -404,8 +404,9 @@ function sameArray(
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
 // kept while the whole series under it is, since without it Re-apply would send the
-// array's value there instead. What is kept of a component the save renamed moves to
-// its new name, since the old one is gone.
+// array's value there instead. Kept entries stay under the names they were saved
+// under, on the old base; the series kept for a component the save renamed move to
+// its new name.
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
@@ -420,10 +421,10 @@ export function withoutSaved(
 		(entry) => !sentEntries.has(JSON.stringify(entry)),
 	);
 	const kept = new Set(entries);
-	const sentUpdates: Draft = {
+	const sentEdits: Draft = {
 		baseVersion: current.baseVersion,
 		entries: current.entries.filter(
-			(entry) => entry.op === "update" && !kept.has(entry),
+			(entry) => entry.op !== "create" && !kept.has(entry),
 		),
 	};
 	const series = seriesPart(current);
@@ -458,7 +459,7 @@ export function withoutSaved(
 						? {}
 						: { baseNames: series.baseNames }),
 				},
-				sentUpdates,
+				sentEdits,
 			),
 	);
 }

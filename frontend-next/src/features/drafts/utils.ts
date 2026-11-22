@@ -9,6 +9,7 @@ import type {
 import {
 	componentRowsQueryOptions,
 	componentTypeQueryOptions,
+	gridFields,
 } from "@/features/components/utils";
 import {
 	currentName,
@@ -118,6 +119,8 @@ export interface BatchRefusal {
 	// The draft part that sent the cell; undefined for one the save did not send, which
 	// the server can refuse too, such as a reference to a missing component.
 	part: "components" | "series" | undefined;
+	// The value the batch sent for an updated field, which the refusal was for.
+	sentValue?: unknown;
 }
 
 export function sentCell(
@@ -138,11 +141,13 @@ export function sentCell(
 export interface MappedBatchProblem {
 	refusals: BatchRefusal[];
 	title?: string;
-	form?: string;
+	form?: string[];
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
-const BODY_OPERATION = /^body\.operations\.(\d+)/;
+// The JSON batch and the multipart batch, whose batch part nests the operations.
+const BODY_OPERATION =
+	/^body\.(?:batch\.)?operations\.(\d+)(?:\.body\.([^.]+))?/;
 // As the JSON batch, the multipart batch and the series route each name the title.
 const TITLE = new Set(["body.title", "body.batch.title", "query.title"]);
 
@@ -194,7 +199,8 @@ export function mapBatchProblem(
 				? byTypeAndName(location, draft, tokens)
 				: entry && { entry, field: match[2] };
 		if (found === undefined) {
-			mapped.form ??= message;
+			if (message !== "")
+				mapped.form = [...new Set([...(mapped.form ?? []), message])];
 			continue;
 		}
 		// A series is located only by type and name, never by operation.
@@ -206,6 +212,7 @@ export function mapBatchProblem(
 				attribute: found.field,
 				component: found.entry.name,
 			}) !== undefined;
+		const sentEntry = findEntry(draft, found.entry);
 		mapped.refusals.push({
 			...found,
 			message,
@@ -214,6 +221,12 @@ export function mapBatchProblem(
 				: sentCell(draft, found.entry, found.field)
 					? "components"
 					: undefined,
+			...(!bySeries &&
+			sentEntry?.op === "update" &&
+			found.field !== undefined &&
+			Object.hasOwn(sentEntry.patch, found.field)
+				? { sentValue: sentEntry.patch[found.field] }
+				: {}),
 		});
 	}
 	return mapped;
@@ -275,8 +288,20 @@ export async function draftPatch(
 		const kept = (component: string) =>
 			components === undefined ||
 			deletedBy(components, { type, name: component }) === undefined;
+		const fields = gridFields(
+			description,
+			[
+				...rows.items,
+				...[...created].map(([component, body]) => ({
+					...body,
+					component_type: type,
+					name: component,
+				})),
+			],
+			Object.fromEntries([...attributes.keys()].map((each) => [each, {}])),
+		);
 		for (const [attribute, edited] of attributes) {
-			const field = description.fields.find((item) => item.name === attribute);
+			const field = fields.find((item) => item.name === attribute);
 			const saved = edited
 				.map((each) => each.component)
 				.filter((component) => !created.has(component) && kept(component));
@@ -304,13 +329,15 @@ export async function draftPatch(
 					field && fallbackOf(field, body[attribute]),
 					cells,
 				);
-				const missing = values.filter((value) => value === undefined).length;
-				if (missing > 0) {
-					const at = plural(missing, {
-						one: "# timestep",
-						other: "# timesteps",
-					});
-					problems.push(t`${component} ${attribute} has no value at ${at}.`);
+				const first = values.indexOf(undefined);
+				if (first !== -1) {
+					const at = (held?.timesteps ?? timesteps)[first] ?? String(first + 1);
+					const typed = cells[String(first)]?.trim();
+					problems.push(
+						typed
+							? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
+							: t`${component} ${attribute} has no value at ${at}.`,
+					);
 				} else if (
 					!(
 						before !== undefined &&
