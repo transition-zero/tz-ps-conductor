@@ -244,6 +244,19 @@ const bodyFor = (measure: string): MeasureQuery => ({
 	filters: { component_type: ["Generator"] },
 });
 
+const networkAt = (version: string, run: string | null) =>
+	getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: version,
+		status: "not_run",
+		timesteps: [],
+		component_counts: { generators: 2 },
+		derived_values: [{ name: "wind_share", expression: "x" }],
+		results_run_id: run,
+	});
+
 const problem = (status: number, type: string, detail: string) =>
 	HttpResponse.json(
 		{ type, title: "Refused", status, detail },
@@ -443,31 +456,37 @@ test("statistics are read only once a column of them shows, and then only the me
 	expect(reads.custom).toEqual([]);
 });
 
-test("statistics wait while the network has moved past the rows the grid shows", async () => {
+test("statistics are read at the rows' own version though the network has moved past it", async () => {
 	// Arrange
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: ROWS },
 		outputs: { generators: SOLVED },
 		measures: MEASURES,
-		derivedValues: [{ name: "wind_share", expression: "y", unit: "MW" }],
-		resultsRunId: "run-8",
 		currentVersion: "v8",
 	});
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return networkAt(asked ?? "v8", asked === "v7" ? "run-1" : "run-8");
+		}),
+	);
 	choose(["measure:curtailment", "statistic:wind_share"]);
 	const reads = recordReads();
 
 	// Act
 	await open();
-	await screen.findByRole("columnheader", { name: /^Curtailment/ });
-	await settle();
 
 	// Assert
-	expect(reads.measures).toEqual([]);
-	expect(reads.custom).toEqual([]);
-	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
-	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
-	expect(leafColumns()).not.toContain("statistic:wind_share");
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	expect(reads.measures.map(({ run }) => run)).toEqual(["run-1"]);
+	expect(reads.custom).toEqual(["v7"]);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
 test("the version's custom statistics are read again once the run's backfill ends", async () => {
@@ -611,7 +630,7 @@ test("a generator named __proto__ shows its statistic", async () => {
 	);
 });
 
-test("an earlier version shows its own measures when the run's backfill can't be read", async () => {
+test("an earlier version shows its own measures, and says the run's backfill can't be read", async () => {
 	// Arrange
 	choose(["statistic:wind_share"]);
 	server.use(
@@ -635,8 +654,9 @@ test("an earlier version shows its own measures when the run's backfill can't be
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
-	await settle();
-	expect(screen.queryByText("Couldn't read the statistics.")).toBeNull();
+	expect(
+		await screen.findByText("Couldn't read the statistics."),
+	).toBeVisible();
 });
 
 test("the current version's custom statistics are worked out at its own version, not from the run", async () => {
@@ -1312,6 +1332,23 @@ test("a network that can't be read again ends the wait and says so", async () =>
 	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
 });
 
+// The run's measures read fails once, then reports `run.computing`.
+function busyThenComputing(run: { computing: string[] }) {
+	let calls = 0;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () => {
+			calls += 1;
+			return calls === 1
+				? problem(503, "/problems/unavailable", "Measures are busy.")
+				: HttpResponse.json({
+						...RUN_MEASURES,
+						measures_computing: run.computing,
+					});
+		}),
+	);
+	return () => calls;
+}
+
 test.each([
 	[409, "/problems/results-expired"],
 	[503, "/problems/unavailable"],
@@ -1322,24 +1359,23 @@ test.each([
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		choose(["statistic:wind_share"]);
 		const run = { computing: ["curtailment"] };
+		busyThenComputing(run);
 		let customReads = 0;
 		server.use(
-			getQueryRunMeasuresMockHandler(() => ({
-				...RUN_MEASURES,
-				measures_computing: run.computing,
-			})),
 			http.get(
 				"*/projects/:project/networks/:name/results/derived-values",
 				() => {
 					customReads += 1;
-					return run.computing.length > 0
+					return customReads === 1
 						? HttpResponse.json({ ...derived(0.25), derived_values: [] })
 						: problem(status, type, "Can't work it out now.");
 				},
 			),
 		);
 		await open();
+		expect(await screen.findByText("Measures are busy.")).toBeVisible();
 		await waitFor(() => expect(customReads).toBe(1));
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
 
 		// Act
 		run.computing = [];
@@ -1398,17 +1434,14 @@ test("a custom read started before the backfill ended is read again, however lat
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	choose(["statistic:wind_share"]);
-	let computing = ["curtailment"];
+	const run = { computing: ["curtailment"] };
+	busyThenComputing(run);
 	let release = () => {};
 	const late = new Promise<void>((done) => {
 		release = done;
 	});
 	let customReads = 0;
 	server.use(
-		getQueryRunMeasuresMockHandler(() => ({
-			...RUN_MEASURES,
-			measures_computing: computing,
-		})),
 		getGetNetworkDerivedValueResultsMockHandler(async () => {
 			customReads += 1;
 			if (customReads === 1) {
@@ -1420,7 +1453,8 @@ test("a custom read started before the backfill ended is read again, however lat
 	);
 	await open();
 	await waitFor(() => expect(customReads).toBe(1));
-	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	run.computing = [];
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
 	// Act
@@ -1502,4 +1536,190 @@ test("an earlier failed network read neither ends a later wait nor is told", asy
 	await settle();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 	expect(screen.queryByText("The network can't be read.")).toBeNull();
+});
+
+function computingThen(run: { computing: string[] }) {
+	const reads: string[] = [];
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const { measures } = (await request.json()) as MeasureQuery;
+			reads.push(measures?.[0] ?? "");
+			return { ...RUN_MEASURES, measures_computing: run.computing };
+		}),
+	);
+	return reads;
+}
+
+function countCustomReads() {
+	const count = { reads: 0 };
+	server.use(
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			count.reads += 1;
+			return derived(0.25);
+		}),
+	);
+	return count;
+}
+
+test("unticking the watched measure does not take an older answer of another for a backfill still running", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose([
+		"measure:curtailment",
+		"measure:capacity_factor",
+		"statistic:wind_share",
+	]);
+	const run = { computing: ["supply"] };
+	computingThen(run);
+	const custom = countCustomReads();
+	await open();
+	await settle();
+	run.computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Curtailment" }),
+	);
+	await settle();
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(custom.reads).toBe(1);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("ticking a measure whose cached answer predates the backfill's end does not reopen it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:capacity_factor"]);
+	const run = { computing: ["supply"] };
+	computingThen(run);
+	const custom = countCustomReads();
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:capacity_factor")).toBeInTheDocument(),
+	);
+	await settle();
+	const columns = await openColumns();
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Capacity factor" }),
+	);
+	run.computing = [];
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show wind_share" }),
+	);
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Capacity factor" }),
+	);
+	await settle();
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(custom.reads).toBe(1);
+});
+
+test("a refused backfill read is told and not polled", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let probes = 0;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () => {
+			probes += 1;
+			return problem(409, "/problems/results-expired", "Results are gone.");
+		}),
+	);
+
+	// Act
+	await open();
+	expect(await screen.findByText("Results are gone.")).toBeVisible();
+	for (let poll = 0; poll < 3; poll += 1)
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(probes).toBe(1);
+});
+
+test("a failed read of the framework's measures is told", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/measures", () =>
+			problem(500, "/problems/internal", "The measures can't be listed."),
+		),
+	);
+
+	// Act
+	await open();
+	const columns = await openColumns();
+
+	// Assert
+	expect(
+		await screen.findByText("The measures can't be listed."),
+	).toBeVisible();
+	expect(columns.queryByRole("group", { name: "Statistics" })).toBeNull();
+});
+
+test("rows read a version newer than the network's last read still get their statistics", async () => {
+	// Arrange
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return networkAt(asked ?? "v7", "run-1");
+		}),
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120");
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("custom statistics are not read while the backfill runs, and show nothing meanwhile", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	const run = { computing: ["curtailment"] };
+	const probes = computingThen(run);
+	const custom = countCustomReads();
+	await open();
+	await waitFor(() => expect(probes.length).toBeGreaterThan(0));
+	await settle();
+	expect(custom.reads).toBe(0);
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+
+	// Act
+	run.computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(custom.reads).toBe(1);
 });

@@ -63,8 +63,10 @@ function measureQueryOptions(
 				},
 				{ signal },
 			),
+		// The whole run's read keeps watching through a server error, never a refusal.
 		refetchInterval: ({ state }) =>
-			computingIn(state.data, state.error, wholeRun ? undefined : name)
+			computingIn(state.data, state.error, wholeRun ? undefined : name) ||
+			(wholeRun && state.error !== null && !isClientError(state.error))
 				? RUN_POLL_MS
 				: false,
 	});
@@ -108,8 +110,8 @@ export interface StatisticReads {
 	runId: string | undefined;
 	// Whether the rows' version holds a solve, which its custom statistics need.
 	solved: boolean;
-	// A failed read of what the statistics are read against, told as theirs.
-	sourceError?: unknown;
+	// Failed reads of what the statistics are read against, told as theirs.
+	sourceErrors: readonly unknown[];
 	// The version the grid's rows are of.
 	versionId: string | undefined;
 	network: { project: string; name: string };
@@ -130,7 +132,7 @@ export interface StatisticValues {
 export function useStatisticValues({
 	runId,
 	solved,
-	sourceError,
+	sourceErrors,
 	versionId,
 	network,
 	componentType,
@@ -184,12 +186,10 @@ export function useStatisticValues({
 		);
 	// The backfill state comes from the watched read alone, which polls the whole run.
 	// `doneAt` is its first answer of "none computing" for the run, moved on only by a
-	// later one after it saw computing again. A custom read started before `doneAt` may
-	// hold blanks, so it is read again once for that `doneAt`, and never retried.
+	// later one after it saw computing again; an answer from before `doneAt` is history.
+	// Custom statistics are not read, nor shown, while it computes, and one read before
+	// `doneAt` is read again once for that `doneAt`, and never retried.
 	const watched = watching && queried.length > 0 ? 0 : undefined;
-	const runComputing =
-		watched !== undefined &&
-		computingIn(measured.data[watched], measured.errors[watched]);
 	const statusKnown =
 		!watching ||
 		(measuresKnown &&
@@ -205,6 +205,14 @@ export function useStatisticValues({
 		doneAt: number | undefined;
 		sawComputing: boolean;
 	}>();
+	const doneAt =
+		backfill !== undefined && backfill.run === runId
+			? backfill.doneAt
+			: undefined;
+	const runComputing =
+		watched !== undefined &&
+		computingIn(measured.data[watched], measured.errors[watched]) &&
+		!(doneAt !== undefined && watchedAt !== undefined && watchedAt <= doneAt);
 	useEffect(() => {
 		if (runId === undefined || watchedAt === undefined) return;
 		setBackfill((was) => {
@@ -219,10 +227,6 @@ export function useStatisticValues({
 			return mine;
 		});
 	}, [runId, runComputing, watchedAt]);
-	const doneAt =
-		backfill !== undefined && backfill.run === runId
-			? backfill.doneAt
-			: undefined;
 	const versionParams = { version: versionId };
 	const custom = useQuery({
 		queryKey: [
@@ -243,7 +247,7 @@ export function useStatisticValues({
 			);
 			return { startedAt, read };
 		},
-		enabled: customWanted && statusKnown,
+		enabled: customWanted && statusKnown && !runComputing,
 	});
 	const customStale =
 		customWanted &&
@@ -265,15 +269,14 @@ export function useStatisticValues({
 		(customWanted &&
 			(!statusKnown || custom.isLoading || rereading || runComputing));
 	const failures: { signature: string; detail: string | undefined }[] = [];
-	// The probe is no column's read, so its failure is not the person's to hear of.
-	if (probe === undefined) {
-		queried.forEach((name, at) => {
-			const error = measured.errors[at];
-			if (error !== null && error !== undefined)
-				failures.push({
-					signature: signatureOf(error),
-					detail: problemOf(error)?.detail ?? undefined,
-				});
+	queried.forEach((name, at) => {
+		const error = measured.errors[at];
+		if (error !== null && error !== undefined)
+			failures.push({
+				signature: signatureOf(error),
+				detail: problemOf(error)?.detail ?? undefined,
+			});
+		if (probe === undefined)
 			for (const missing of measured.data[at]?.measures_unavailable ?? []) {
 				if (missing.name !== name) continue;
 				const label = labelOf(fields, measureColumn(name));
@@ -282,15 +285,16 @@ export function useStatisticValues({
 					detail: t`${label}: ${missing.detail}`,
 				});
 			}
-		});
-	}
+	});
 	if (customWanted && custom.error !== null)
 		failures.push({
 			signature: signatureOf(custom.error),
 			detail: problemOf(custom.error)?.detail ?? undefined,
 		});
 	const customData =
-		customWanted && !customStale ? custom.data?.read : undefined;
+		customWanted && !customStale && !runComputing
+			? custom.data?.read
+			: undefined;
 	for (const statistic of customData?.derived_values ?? []) {
 		if (statistic.problem === null || !shownCustom.has(statistic.name))
 			continue;
@@ -303,11 +307,12 @@ export function useStatisticValues({
 			detail: t`${statistic.name}: ${statistic.problem.message}`,
 		});
 	}
-	if (sourceError !== undefined && sourceError !== null)
-		failures.push({
-			signature: signatureOf(sourceError),
-			detail: problemOf(sourceError)?.detail ?? undefined,
-		});
+	for (const error of sourceErrors)
+		if (error !== null && error !== undefined)
+			failures.push({
+				signature: signatureOf(error),
+				detail: problemOf(error)?.detail ?? undefined,
+			});
 	// Each run, or each version with no run, keeps what it told, so a save that keeps
 	// the solve does not tell it again.
 	const told = runId ?? versionId ?? "";

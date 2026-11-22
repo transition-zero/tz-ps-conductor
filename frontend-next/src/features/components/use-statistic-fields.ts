@@ -34,7 +34,11 @@ export function useStatisticFields(
 	framework: string,
 	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
-): { fields: FieldDescription[]; measuresKnown: boolean } {
+): {
+	fields: FieldDescription[];
+	measuresKnown: boolean;
+	measuresError: unknown;
+} {
 	// Until the server says it keeps run measures, none is offered.
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
@@ -83,5 +87,6 @@ export function useStatisticFields(
 	return {
 		fields: listed.length === 0 ? NO_FIELDS : listed,
 		measuresKnown,
+		measuresError: measures.error,
 	};
 }

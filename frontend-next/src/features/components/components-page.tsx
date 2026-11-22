@@ -379,24 +379,34 @@ export function ComponentsPageCard({
 		() => outputSeriesOf(current?.outputs),
 		[current?.outputs],
 	);
-	// The network as of the rows' version: the last read of it that agreed, kept while it
-	// is read again, so a solve or a formula edit since never shows beside older rows.
-	// Its custom statistics stay listed while the next agreeing read is awaited.
-	const atRows =
-		network.data !== undefined && network.data.version_id === current?.version
-			? network.data
-			: undefined;
-	const [agreed, setAgreed] = useState(atRows);
-	if (atRows !== undefined && atRows !== agreed) setAgreed(atRows);
-	const statisticSource =
-		agreed !== undefined && agreed.version_id === current?.version
-			? agreed
-			: undefined;
-	const { fields: statisticFields, measuresKnown } = useStatisticFields(
-		framework,
-		componentType,
-		agreed?.derived_values,
+	// The network read at the rows' version, so its run and its custom statistics are
+	// theirs; the last one stays listed while the next version's is read.
+	const atRowsOptions = networkOverviewQueryOptions(
+		project,
+		name,
+		current?.version,
 	);
+	const atRows = useQuery({
+		...atRowsOptions,
+		// Its own cache entry beside the current version, whose save reads it fresh.
+		queryKey:
+			version === undefined
+				? [...atRowsOptions.queryKey, "statistics"]
+				: atRowsOptions.queryKey,
+		enabled: current !== undefined,
+	});
+	const [listedFrom, setListedFrom] = useState(atRows.data);
+	if (atRows.data !== undefined && atRows.data !== listedFrom)
+		setListedFrom(atRows.data);
+	const statisticSource =
+		atRows.data !== undefined && atRows.data.version_id === current?.version
+			? atRows.data
+			: undefined;
+	const {
+		fields: statisticFields,
+		measuresKnown,
+		measuresError,
+	} = useStatisticFields(framework, componentType, listedFrom?.derived_values);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
@@ -481,11 +491,11 @@ export function ComponentsPageCard({
 		statisticSource === undefined &&
 		statisticFields.some((each) => visible.has(each.name));
 	// A failure from before the read now in flight says nothing of it.
-	const networkFailure = network.isFetching ? null : network.error;
+	const networkFailure = atRows.isFetching ? null : atRows.error;
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		solved: solved && statisticSource !== undefined,
-		sourceError: waitingOnNetwork ? networkFailure : undefined,
+		sourceErrors: [waitingOnNetwork ? networkFailure : null, measuresError],
 		versionId: current?.version,
 		network: networkRef,
 		componentType,
