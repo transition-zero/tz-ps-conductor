@@ -21,7 +21,10 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
-import { ImportDialog } from "@/features/components/import-dialog";
+import {
+	type DroppedFiles,
+	ImportDialog,
+} from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
@@ -32,6 +35,7 @@ import { useDeleteComponents } from "@/features/components/use-delete-components
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
+import { useWindowFileDrop } from "@/features/components/use-window-file-drop";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
@@ -904,8 +908,27 @@ export function ComponentsPageCard({
 	}
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
+	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport =
 		showsGrid && editing !== undefined && description.data !== undefined;
+	useWindowFileDrop(canImport, (files) => {
+		const [file] = files;
+		if (
+			files.length === 1 &&
+			file !== undefined &&
+			!file.name.toLowerCase().endsWith(".csv")
+		) {
+			const refused = file.name;
+			toast.add({
+				title: t`Couldn't import ${refused}.`,
+				description: t`It isn't a .csv file.`,
+				type: "error",
+			});
+			return;
+		}
+		setDropped({ files, at: Date.now() });
+		setImporting(true);
+	});
 	const closePanel = () => {
 		setPanel(undefined);
 		if (askedToAdd)
@@ -1060,7 +1083,10 @@ export function ComponentsPageCard({
 									addRow();
 								}}
 								onAddInPanel={() => setPanel({})}
-								onImport={() => setImporting(true)}
+								onImport={() => {
+									setDropped(undefined);
+									setImporting(true);
+								}}
 							/>
 						)}
 					</div>
@@ -1183,6 +1209,7 @@ export function ComponentsPageCard({
 			{canImport && (
 				<ImportDialog
 					open={importing}
+					dropped={dropped}
 					onOpenChange={setImporting}
 					editing={editing}
 					description={description.data}

@@ -7,6 +7,7 @@ import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -68,6 +69,8 @@ const CSV = [
 	"New C,Z2,wind,200,,",
 ].join("\n");
 
+const downloads = captureDownloads();
+
 beforeEach(() => {
 	localStorage.clear();
 	arrange({
@@ -113,6 +116,15 @@ async function upload(text: string, name?: string) {
 	if (input === null) throw new Error("No file input");
 	await userEvent.upload(input, csv(text, name));
 	return dialog;
+}
+
+function dropOnWindow(files: File[]) {
+	const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+	const over = createEvent.dragOver(document.body, { dataTransfer });
+	fireEvent(document.body, over);
+	const drop = createEvent.drop(document.body, { dataTransfer });
+	fireEvent(document.body, drop);
+	return { over, drop };
 }
 
 async function stored() {
@@ -231,6 +243,36 @@ test("Undo import takes the whole import back", async () => {
 	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
+test("Skip leaves the generators already in the table as they are", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Skip" }));
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("2 added");
+	expect(
+		dialog.getByText(
+			"1 generator already in the table skipped · 1 generator already matches · 1 generator in the table isn't in the file and stays as it is",
+		),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 generators" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(draft?.entries.map((each) => [each.op, each.name])).toEqual([
+		["create", "New A"],
+		["create", "New C"],
+	]);
+});
+
 test("a row naming a generator the draft deletes, or a cell that is not a number, is left out", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -286,6 +328,111 @@ test("a file with no name column is refused, and Change takes another", async ()
 	expect(reasons(dialog)).toEqual(["1 row has no busLeft out"]);
 });
 
+test("Download template writes the name column and a column for each input field", async () => {
+	// Arrange
+	await open();
+	const dialog = await openImport();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Download template" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("generators-template.csv");
+	expect((await downloads[0]?.text)?.trim()).toBe(
+		"name,bus,carrier,p_nom,p_max_pu",
+	);
+});
+
+test("dropping a .csv on the window opens the import with it, and the window does not follow the file", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const { over, drop } = dropOnWindow([csv(CSV)]);
+
+	// Assert
+	expect(over.defaultPrevented).toBe(true);
+	expect(drop.defaultPrevented).toBe(true);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import generators" }),
+	);
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed · 2 added",
+	);
+});
+
+test("a file of another kind dropped on the window is refused with a toast", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const { drop } = dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(await screen.findByText("Couldn't import network.nc.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("Enter imports when the focus is not on a control", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+	screen.getByRole("dialog", { name: "Import generators" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("New A", "name")),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("a row naming a bus the network doesn't have is left out, and a carrier it doesn't have only warns", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,carrier,p_nom", "New B,Z9,gas,300", "New C,Z2,hydro,200"].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"1 row names a bus this network doesn't haveLeft out",
+		"1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				name: "New C",
+				body: { bus: "Z2", carrier: "hydro", p_nom: 200 },
+			},
+		],
+	});
+});
+
 test("a file dropped on the dialog is read as one chosen, and two at once are refused", async () => {
 	// Arrange
 	await open();
@@ -310,5 +457,31 @@ test("a file dropped on the dialog is read as one chosen, and two at once are re
 	expect(drop.defaultPrevented).toBe(true);
 	expect(await dialog.findByRole("status")).toHaveTextContent(
 		"1 generator changed · 2 added",
+	);
+});
+
+test("a .csv dropped on the window while the last import's toast shows opens the import again", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 3 generators" }),
+	);
+	await screen.findByText("3 generators in your draft");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Import generators" }),
+		).toBeNull(),
+	);
+
+	// Act
+	dropOnWindow([csv("name,p_nom\nZ3 solar,350\n")]);
+
+	// Assert
+	const again = within(
+		await screen.findByRole("dialog", { name: "Import generators" }),
+	);
+	expect(await again.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
 	);
 });

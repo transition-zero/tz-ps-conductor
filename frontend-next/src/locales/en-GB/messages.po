@@ -322,6 +322,10 @@ msgid "{count, plural, one {# row is deleted in your draft} other {# rows are de
 msgstr "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
 
 #: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row names a {label} this network doesn't have} other {# rows name a {label} this network doesn't have}}"
+msgstr "{count, plural, one {# row names a {label} this network doesn't have} other {# rows name a {label} this network doesn't have}}"
+
+#: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
 msgstr "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
 
@@ -677,6 +681,10 @@ msgstr "{shownCount} of {total} shown"
 #: src/features/components/components-page.tsx
 msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
+msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
@@ -1504,12 +1512,20 @@ msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
 #: src/features/components/components-page.tsx
+msgid "Couldn't import {refused}."
+msgstr "Couldn't import {refused}."
+
+#: src/features/components/components-page.tsx
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+
+#: src/features/components/import-dialog.tsx
+msgid "Couldn't read the components this type refers to. Close and try again."
+msgstr "Couldn't read the components this type refers to. Close and try again."
 
 #: src/features/components/import-dialog.tsx
 msgid "Couldn't read the file. Choose it again."
@@ -1757,6 +1773,10 @@ msgstr "Does not equal"
 msgid "Done"
 msgstr "Done"
 
+#: src/features/components/import-dialog.tsx
+msgid "Download template"
+msgstr "Download template"
+
 #: src/features/components/component-grid.tsx
 msgid "Draft · saved value {savedName}"
 msgstr "Draft · saved value {savedName}"
@@ -1968,6 +1988,10 @@ msgstr "every minute"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every unit"
 msgstr "Every unit"
+
+#: src/features/components/import-dialog.tsx
+msgid "Existing"
+msgstr "Existing"
 
 #: src/features/components/export-menu.tsx
 msgid "Export"
@@ -2315,6 +2339,10 @@ msgstr "isn't true or false"
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 
+#: src/features/components/components-page.tsx
+msgid "It isn't a .csv file."
+msgstr "It isn't a .csv file."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
@@ -2397,6 +2425,10 @@ msgstr "Last solve"
 #: src/features/projects/project-details.tsx
 msgid "Last updated"
 msgstr "Last updated"
+
+#: src/features/components/import-dialog.tsx
+msgid "Leave {other} already in the table as they are"
+msgstr "Leave {other} already in the table as they are"
 
 #: src/features/components/import-dialog.tsx
 msgid "Left out"
@@ -3387,6 +3419,10 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
+#: src/features/components/import-dialog.tsx
+msgid "Saving will warn"
+msgstr "Saving will warn"
+
 #: src/features/components/column-chooser.tsx
 msgid "Search columns"
 msgstr "Search columns"
@@ -3544,6 +3580,10 @@ msgstr "Shunt impedances"
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
+
+#: src/features/components/import-dialog.tsx
+msgid "Skip"
+msgstr "Skip"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to a range"
@@ -4117,6 +4157,10 @@ msgstr "until a date"
 msgid "Up to {0} rows"
 msgstr "Up to {0} rows"
 
+#: src/features/components/import-dialog.tsx
+msgid "Update"
+msgstr "Update"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/projects-table.tsx
 msgid "Updated"
@@ -4322,6 +4366,10 @@ msgstr "Workflow run"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/components/import-dialog.tsx
+msgid "Write the file's values over {other} already in the table"
+msgstr "Write the file's values over {other} already in the table"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
