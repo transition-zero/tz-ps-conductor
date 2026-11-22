@@ -116,8 +116,9 @@ export async function rowsAt(
 }
 
 // What can name each component a rename or create of the draft gives a name the target
-// holds. Saved components are the target's of every type the draft touches: the
-// planned entries, less what the target already holds, may need any of them.
+// holds, or a rename from a component the target removed. Saved components are the
+// target's of every type the draft touches: the planned entries, less what the target
+// already holds, may need any of them.
 async function renameScopes(
 	queryClient: QueryClient,
 	place: Place & { framework: string },
@@ -134,14 +135,15 @@ async function renameScopes(
 		saved.get(type)?.get(component);
 	const holds = (type: string, component: string) =>
 		savedOf(type, component) !== undefined;
-	const taken = draft.entries.filter((entry) =>
+	const scoped = draft.entries.filter((entry) =>
 		entry.op === "create"
 			? holds(entry.type, entry.name)
 			: entry.op === "update" &&
 				currentName(entry) !== entry.name &&
-				holds(entry.type, currentName(entry)),
+				(holds(entry.type, currentName(entry)) ||
+					!holds(entry.type, entry.name)),
 	);
-	if (taken.length === 0) return new Map();
+	if (scoped.length === 0) return new Map();
 	const { framework } = place;
 	const types = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
@@ -151,7 +153,7 @@ async function renameScopes(
 	);
 	return new Map(
 		await Promise.all(
-			taken.map(async (entry): Promise<[string, RenameScope]> => {
+			scoped.map(async (entry): Promise<[string, RenameScope]> => {
 				const description = await queryClient.ensureQueryData(
 					componentTypeQueryOptions(framework, entry.type),
 				);

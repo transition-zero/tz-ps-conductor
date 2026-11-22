@@ -1928,6 +1928,39 @@ test("a dropped rename from a component the new version removed, onto a name it 
 	]);
 });
 
+test("a dropped rename from a component the new version removed, onto a name it does not hold, says each reference to that name names nothing in the new version", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(
+		changes.getByText("bus names south, which is not in v4"),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Z1 gas.bus names south, which is not in v4."),
+	).toBeVisible();
+});
+
 test("a dropped create whose name the new version holds says each reference to that name now names the new version's component", async () => {
 	// Arrange
 	current = "v8";

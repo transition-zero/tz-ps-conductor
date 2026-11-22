@@ -286,12 +286,20 @@ msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{entryName}.{field} names {dangling}, which is not in {on}."
+msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} now names {on}'s {retargeted}."
 msgstr "{entryName}.{field} now names {on}'s {retargeted}."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field} names {dangling}, which is not in {on}"
+msgstr "{field} names {dangling}, which is not in {on}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} now names {on}'s {retargeted}"

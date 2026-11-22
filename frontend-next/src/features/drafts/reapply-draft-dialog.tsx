@@ -198,6 +198,10 @@ function ReapplyDraftDialogBody({
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
+			...(item.dangling ?? []).map(
+				({ field, name: dangling }) =>
+					t`${field} names ${dangling}, which is not in ${on}`,
+			),
 		];
 		return lines.length === 0 ? undefined : lines;
 	};
@@ -262,6 +266,10 @@ function ReapplyDraftDialogBody({
 				...(item.retargeted ?? []).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
+				),
+				...(item.dangling ?? []).map(
+					({ field, name: dangling }) =>
+						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
 			];
 		});

@@ -41,8 +41,8 @@ export interface AtVersion {
 	typed: ReadonlyMap<string, readonly IncomingField[]>;
 	// The `component_type` of each type the draft updates, by url token.
 	componentTypes: ReadonlyMap<string, string>;
-	// By `entryId`, for each rename or create onto a name the target holds: what can
-	// name it.
+	// By `entryId`, for each rename or create onto a name the target holds, and each
+	// rename from a component the target removed: what can name it.
 	scopes: ReadonlyMap<string, RenameScope>;
 }
 
@@ -72,8 +72,12 @@ export interface RebaseItem {
 	pending?: ReadonlyMap<string, readonly string[]>;
 	// Each field naming a name the draft can no longer take, which the target gives to
 	// another component, with the `entryId` of the entry only Drop can answer.
-	retargeted?: { field: string; name: string; by: string }[];
+	retargeted?: Retarget[];
+	// As `retargeted`, for a name the target does not hold: after Drop it names nothing.
+	dangling?: Retarget[];
 }
+
+type Retarget = { field: string; name: string; by: string };
 
 export interface Rebase {
 	target: string;
@@ -298,8 +302,8 @@ function pendingReferences(
 	return pending;
 }
 
-// A name only Drop can answer: a create's, or a rename's from a component the target
-// removed, onto a name the target holds.
+// A name only Drop can answer: a create's onto a name the target holds, or a rename's
+// from a component the target removed.
 function dropOnlyName(
 	entry: DraftEntry,
 	saved: ReadonlyMap<string, ComponentBody>,
@@ -308,32 +312,28 @@ function dropOnlyName(
 		return saved.has(entry.name) ? entry.name : undefined;
 	if (entry.op !== "update") return undefined;
 	const name = currentName(entry);
-	return name !== entry.name && !saved.has(entry.name) && saved.has(name)
-		? name
-		: undefined;
+	return name !== entry.name && !saved.has(entry.name) ? name : undefined;
 }
 
 // By `entryId`, each draft reference to a name only Drop can answer, which then names
-// the target's component of that name. Read before any field is found already so,
-// which would hide it.
+// the target's component of that name, or nothing where the target holds none. Read
+// before any field is found already so, which would hide it.
 function retargetsOf(
 	draft: Draft,
 	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
 	scopes: ReadonlyMap<string, RenameScope>,
-): Map<string, { field: string; name: string; by: string }[]> {
-	const notes = new Map<
-		string,
-		{ field: string; name: string; by: string }[]
-	>();
+): Map<string, (Retarget & { held: boolean })[]> {
+	const notes = new Map<string, (Retarget & { held: boolean })[]>();
 	for (const entry of draft.entries) {
-		const name = dropOnlyName(entry, savedOf(entry.type));
+		const saved = savedOf(entry.type);
+		const name = dropOnlyName(entry, saved);
 		const scope = scopes.get(entryId(entry));
 		if (name === undefined || scope === undefined) continue;
 		for (const { key, attribute } of referencesTo(draft, entry, scope)) {
 			const id = entryId(key);
 			notes.set(id, [
 				...(notes.get(id) ?? []),
-				{ field: attribute, name, by: entryId(entry) },
+				{ field: attribute, name, by: entryId(entry), held: saved.has(name) },
 			]);
 		}
 	}
@@ -357,10 +357,22 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);
-		const retargeted = retargets.get(entryId(entry));
+		const notes = retargets.get(entryId(entry));
+		const retargeted = notes?.flatMap(({ held, ...note }) =>
+			held ? [note] : [],
+		);
+		const dangling = notes?.flatMap(({ held, ...note }) =>
+			held ? [] : [note],
+		);
 		// A row the target removed goes with Drop, naming nothing.
 		const noted = (item: RebaseItem): RebaseItem =>
-			retargeted === undefined || item.gone ? item : { ...item, retargeted };
+			notes === undefined || item.gone
+				? item
+				: {
+						...item,
+						...(retargeted?.length ? { retargeted } : {}),
+						...(dangling?.length ? { dangling } : {}),
+					};
 		if (entry.op === "delete") {
 			return noted(planDelete(entry, saved));
 		}
@@ -381,7 +393,7 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 			saved,
 			atVersion.typed.get(entry.type) ?? [],
 			pending.get(entryId(entry)) ?? new Map(),
-			retargeted ?? [],
+			notes ?? [],
 			renamedFrom,
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
@@ -505,8 +517,8 @@ function landed(
 				...[...(item.pending ?? [])].flatMap(([field, renames]) =>
 					renames.some(unchosen) ? [field] : [],
 				),
-				...(item.retargeted ?? []).flatMap(({ field, by }) =>
-					unchosen(by) ? [field] : [],
+				...[...(item.retargeted ?? []), ...(item.dangling ?? [])].flatMap(
+					({ field, by }) => (unchosen(by) ? [field] : []),
 				),
 			]);
 			return [
