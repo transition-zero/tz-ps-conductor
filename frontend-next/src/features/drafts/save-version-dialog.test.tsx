@@ -2337,6 +2337,9 @@ async function expectReapply() {
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
 }
 
 function seriesWrites() {

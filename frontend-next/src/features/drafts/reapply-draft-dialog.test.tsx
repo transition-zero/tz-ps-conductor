@@ -1505,6 +1505,64 @@ test("a version saved while Apply reads the series index is planned afresh rathe
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 });
 
+test("a version saved while Apply reads is seen though a read of the network begun before it is still in flight", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let applying = false;
+	let slowNext = false;
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			const version = current;
+			if (slowNext) {
+				slowNext = false;
+				await delay(300);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version,
+				status: "not_run",
+				timesteps: [],
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	const { queryClient } = await open();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			if (applying && version === "v8") {
+				applying = false;
+				slowNext = true;
+				void queryClient.refetchQueries({
+					queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				});
+				await delay(50);
+				current = "v9";
+			}
+			return { version_id: version, series: {} };
+		}),
+	);
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	applying = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A newer version was saved, so check your changes again.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
 test("a stale draft whose version numbers cannot be read still shows the band, its actions and the chip, without the numbers", async () => {
 	// Arrange
 	current = "v8";

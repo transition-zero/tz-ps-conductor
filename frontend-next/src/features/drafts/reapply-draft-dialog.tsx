@@ -308,6 +308,12 @@ function ReapplyDraftDialogBody({
 			},
 		);
 		if (landed === undefined) return;
+		// A fetch of the same key would join a read begun before the rows, which can
+		// answer with a version older than one saved since.
+		await queryClient.cancelQueries({
+			queryKey: getGetNetworkQueryKey(project, name),
+			exact: true,
+		});
 		const current = await queryClient
 			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
 			.then(
