@@ -722,9 +722,14 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, name, type, readAt),
-			);
+			const page = await queryClient
+				.ensureQueryData(componentRowsQueryOptions(project, name, type, readAt))
+				.catch((error: unknown) => {
+					if (isApiNotFound(error)) throw error;
+					return queryClient.ensureQueryData(
+						referenceRowsQueryOptions(project, name, type, readAt),
+					);
+				});
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),

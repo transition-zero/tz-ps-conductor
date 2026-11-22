@@ -22,20 +22,22 @@ import {
 	incomingFields,
 	loadRenameScope,
 	referenceRowsQueryOptions,
+	typedFields,
 } from "@/features/components/utils";
-import type {
-	DeleteEntry,
-	EntryKey,
-	IncomingField,
+import {
+	currentName,
+	type DeleteEntry,
+	type Draft,
+	type EntryKey,
+	type IncomingField,
+	type RenameScope,
 } from "@/features/drafts/draft";
 import {
 	type AtVersion,
-	canKeepName,
 	entryId,
 	landingDeletes,
 	planRebase,
 	type Rebase,
-	type RebaseItem,
 	type ReferenceFields,
 	seriesDeleted,
 	seriesId,
@@ -355,6 +357,13 @@ export async function readRebase(
 		]),
 	];
 	const entryTypes = new Set(record.entries.map((entry) => entry.type));
+	const updated = [
+		...new Set(
+			record.entries
+				.filter((entry) => entry.op === "update")
+				.map((entry) => entry.type),
+		),
+	];
 	for (let read = 1; ; read += 1) {
 		const network = await readFresh<Network>(
 			queryClient,
@@ -364,21 +373,35 @@ export async function readRebase(
 		const target = network.version_id ?? record.baseVersion;
 		const timesteps = network.timesteps ?? [];
 		try {
-			const pages = await readAll(
-				types,
-				async (type, stop): Promise<[string, ComponentBody[]]> => {
-					// An edited type's rows land in the grid with their results; a type
-					// whose series alone are edited needs only its names.
-					const page = await readRows(
-						queryClient,
-						entryTypes.has(type)
-							? componentRowsQueryOptions(project, name, type, target)
-							: referenceRowsQueryOptions(project, name, type, target),
-						stop,
-					);
-					return [type, page.items];
-				},
-				signal,
+			const [pages, typed] = await both(
+				readAll(
+					types,
+					async (type, stop): Promise<[string, ComponentBody[]]> => {
+						// An edited type's rows land in the grid with their results; a type
+						// whose series alone are edited needs only its names.
+						const page = entryTypes.has(type)
+							? (await rowsAt(queryClient, place, type, target, stop)).page
+							: await readRows(
+									queryClient,
+									referenceRowsQueryOptions(project, name, type, target),
+									stop,
+								);
+						return [type, page.items];
+					},
+					signal,
+				),
+				Promise.all(
+					updated.map(async (type) => {
+						const description = await queryClient.ensureQueryData(
+							componentTypeQueryOptions(network.framework, type),
+						);
+						return {
+							type,
+							fields: typedFields(description, type),
+							componentType: description.component_type,
+						};
+					}),
+				),
 			);
 			const components = new Map(pages);
 			const { references, landing } = await readCascades(
@@ -407,22 +430,25 @@ export async function readRebase(
 					components,
 					references,
 					...(series === undefined ? {} : { series }),
+					typed: new Map(typed.map(({ type, fields }) => [type, fields])),
+					componentTypes: new Map(
+						typed.map(({ type, componentType }) => [type, componentType]),
+					),
+					scopes: await renameScopes(
+						queryClient,
+						{ ...place, framework: network.framework },
+						{ baseVersion: target, entries: record.entries },
+						components,
+					),
 				},
 				landing,
-			);
-			const items = await withRenameScopes(
-				queryClient,
-				{ ...place, framework: network.framework },
-				record,
-				target,
-				rebase.items,
 			);
 			signal?.throwIfAborted();
 			queryClient.setQueryData(
 				getGetNetworkQueryOptions(project, name).queryKey,
 				network,
 			);
-			return { ...rebase, items };
+			return rebase;
 		} catch (error) {
 			if (read >= READS || !isApiNotFound(error) || signal?.aborted) {
 				throw error;
@@ -570,16 +596,59 @@ async function readCascades(
 	return { references, landing };
 }
 
-// Keeping a taken rename's old name rewrites the draft's references to it, as a
-// Revert of the name does, against the components the target holds.
-async function withRenameScopes(
+// The rows of `type` at `version`, without the results where they cannot be read.
+export async function rowsAt(
+	queryClient: QueryClient,
+	{ project, name }: Place,
+	type: string,
+	version: string,
+	signal?: AbortSignal,
+): Promise<{ page: ComponentPage; results: boolean }> {
+	try {
+		const page = await readRows(
+			queryClient,
+			componentRowsQueryOptions(project, name, type, version),
+			signal,
+		);
+		return { page, results: true };
+	} catch (error) {
+		if (isApiNotFound(error) || signal?.aborted) throw error;
+		const page = await readRows(
+			queryClient,
+			referenceRowsQueryOptions(project, name, type, version),
+			signal,
+		);
+		return { page, results: false };
+	}
+}
+
+// What can name each component a rename or create of the draft gives a name the target
+// holds. Saved components are the target's of every type the draft touches: the
+// planned entries, less what the target already holds, may need any of them.
+async function renameScopes(
 	queryClient: QueryClient,
 	place: Place & { framework: string },
-	record: DraftRecord,
-	target: string,
-	items: RebaseItem[],
-): Promise<RebaseItem[]> {
-	if (!items.some(canKeepName)) return items;
+	draft: Draft,
+	components: ReadonlyMap<string, readonly ComponentBody[]>,
+): Promise<Map<string, RenameScope>> {
+	const saved = new Map(
+		[...components].map(([type, bodies]) => [
+			type,
+			new Map(bodies.map((body) => [body.name, body])),
+		]),
+	);
+	const savedOf = (type: string, component: string) =>
+		saved.get(type)?.get(component);
+	const holds = (type: string, component: string) =>
+		savedOf(type, component) !== undefined;
+	const taken = draft.entries.filter((entry) =>
+		entry.op === "create"
+			? holds(entry.type, entry.name)
+			: entry.op === "update" &&
+				currentName(entry) !== entry.name &&
+				holds(entry.type, currentName(entry)),
+	);
+	if (taken.length === 0) return new Map();
 	const { framework } = place;
 	const types = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
@@ -587,21 +656,22 @@ async function withRenameScopes(
 	const tokens = new Map(
 		types.items.map((each) => [each.component_type, each.url_token]),
 	);
-	return Promise.all(
-		items.map(async (item) => {
-			if (!canKeepName(item)) return item;
-			const description = await queryClient.ensureQueryData(
-				componentTypeQueryOptions(framework, item.entry.type),
-			);
-			const { scope } = await loadRenameScope(
-				queryClient,
-				place,
-				description.component_type,
-				incomingFields(description.referenced_by, tokens),
-				{ baseVersion: target, entries: record.entries },
-				item.entry,
-			);
-			return { ...item, scope };
-		}),
+	return new Map(
+		await Promise.all(
+			taken.map(async (entry): Promise<[string, RenameScope]> => {
+				const description = await queryClient.ensureQueryData(
+					componentTypeQueryOptions(framework, entry.type),
+				);
+				const { scope } = await loadRenameScope(
+					queryClient,
+					place,
+					description.component_type,
+					incomingFields(description.referenced_by, tokens),
+					draft,
+					entry,
+				);
+				return [entryId(entry), { ...scope, savedOf }];
+			}),
+		),
 	);
 }

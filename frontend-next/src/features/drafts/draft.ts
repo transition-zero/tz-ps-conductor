@@ -259,7 +259,7 @@ export function nameIn(draft: Draft, key: EntryKey): string {
 const sameTypeName = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const sameType = (a: unknown, b: unknown) =>
+export const sameType = (a: unknown, b: unknown) =>
 	typeof a === "string" && typeof b === "string"
 		? sameTypeName(a, b)
 		: sameValue(a, b);
@@ -284,35 +284,93 @@ export function namesThrough(
 	return typeof chosen === "string" && sameTypeName(chosen, componentType);
 }
 
+function attributesNaming(
+	attributes: Attributes,
+	type: string,
+	name: string,
+	scope: RenameScope,
+	// The component's attributes as the draft leaves them, which hold each field's type.
+	held: Attributes,
+): string[] {
+	const fields = scope.incoming.filter((field) => field.type === type);
+	return Object.entries(attributes).flatMap(([attribute, value]) =>
+		value === name &&
+		fields.some((field) =>
+			namesThrough(held, attribute, field, scope.componentType),
+		)
+			? [attribute]
+			: [],
+	);
+}
+
 function rewrite(
 	attributes: Attributes,
 	type: string,
 	from: string,
 	to: string,
 	scope: RenameScope,
-	// The component's attributes as the draft leaves them, which hold each field's type.
 	held: Attributes,
 ): Attributes {
-	const fields = scope.incoming.filter((field) => field.type === type);
-	let rewritten: Attributes | undefined;
-	for (const [attribute, value] of Object.entries(attributes)) {
-		if (
-			value === from &&
-			fields.some((field) =>
-				namesThrough(held, attribute, field, scope.componentType),
-			)
-		) {
-			rewritten ??= { ...attributes };
-			rewritten[attribute] = to;
-		}
-	}
-	return rewritten ?? attributes;
+	const naming = attributesNaming(attributes, type, from, scope, held);
+	if (naming.length === 0) return attributes;
+	const rewritten = { ...attributes };
+	for (const attribute of naming) rewritten[attribute] = to;
+	return rewritten;
+}
+
+// Each field of another entry that names the component `key` by the name the draft
+// gives it: what a rename of it would rewrite.
+export function referencesTo(
+	draft: Draft,
+	key: EntryKey,
+	scope: RenameScope,
+): { key: EntryKey; attribute: string }[] {
+	const name = nameIn(draft, key);
+	return draft.entries.flatMap((entry) => {
+		if (entry.op === "delete" || sameKey(entry, key)) return [];
+		const naming =
+			entry.op === "create"
+				? attributesNaming(entry.body, entry.type, name, scope, entry.body)
+				: attributesNaming(entry.patch, entry.type, name, scope, {
+						...scope.savedOf(entry.type, entry.name),
+						...entry.patch,
+					});
+		return naming.map((attribute) => ({
+			key: { type: entry.type, name: entry.name },
+			attribute,
+		}));
+	});
 }
 
 // A change only of case or spaces is not a retype.
 const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
+
+// Each patched typed reference, with the field holding its type.
+export function typedReferences(
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+): { attribute: string; typeField: string }[] {
+	return Object.keys(entry.patch).flatMap((attribute) =>
+		fields.flatMap((field) =>
+			field.type === entry.type &&
+			field.typeFromField !== null &&
+			namesTheType(attribute, field)
+				? [{ attribute, typeField: field.typeFromField }]
+				: [],
+		),
+	);
+}
+
+// Each patched typed reference of a row the patch retypes.
+export const heldReferences = (
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+) =>
+	typedReferences(entry, fields).filter(({ typeField }) =>
+		retyped(entry, typeField),
+	);
 
 // Whether `attribute` is a typed reference of a row the patch retypes. The server's
 // cascade follows the saved type, so the draft holds it, even at its saved text.

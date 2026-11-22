@@ -43,9 +43,12 @@ export function seriesParts<T>(
 	let characters = 0;
 	let values = 0;
 	for (const item of items) {
-		const cost =
-			Math.max(...names(item).map((name) => encodeURIComponent(name).length)) +
-			"&component=".length;
+		const cost = Math.max(
+			...names(item).map(
+				(name) =>
+					new URLSearchParams({ component: name }).toString().length + 1,
+			),
+		);
 		const part = parts.at(-1);
 		if (
 			part === undefined ||

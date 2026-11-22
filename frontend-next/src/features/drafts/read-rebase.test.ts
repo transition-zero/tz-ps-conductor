@@ -24,7 +24,7 @@ import { applyRebase } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { createQueryClient } from "@/lib/query-client";
-import { field, GRID, type } from "@/test/components";
+import { field, GENERIC, GRID, type } from "@/test/components";
 import { server } from "@/test/server";
 
 // Each component's p_max_pu at the draft's base and at the target. Z2's changed at v8;
@@ -47,6 +47,14 @@ const RECORD: DraftRecord = {
 
 beforeEach(() => {
 	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			display: GENERIC,
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		})),
 		getGetNetworkMockHandler(({ request }) =>
 			getGetNetworkResponseMock({
 				project: "gb",
