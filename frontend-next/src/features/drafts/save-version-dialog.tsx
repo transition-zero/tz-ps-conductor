@@ -30,7 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	componentTypeQueryOptions,
 	deletedMessage,
-	deletedReference,
+	deletedReferenceIn,
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
@@ -348,11 +348,28 @@ function SaveVersionDialogBody({
 			),
 		[updatedTypes, savedRows.data],
 	);
+	// The check of references to deleted components finds each referenced type through
+	// the type list: without it, nothing would be found deleted.
+	const typeListNeeded =
+		deletes &&
+		[...descriptionOf.values()].some((description) =>
+			[
+				...(description?.fields ?? []),
+				...(description?.port_families ?? []),
+			].some(
+				({ references }) =>
+					references?.kind === "component" &&
+					references.strength === "required",
+			),
+		);
+	const typeListUnread =
+		typeListNeeded && types.data === undefined && types.isError;
 	const typesReading =
 		writtenTypes.some(
 			(type, at) => waited.has(type) && described.reading[at] === true,
 		) ||
-		(deletes && savedRows.reading.some((each) => each));
+		(deletes && savedRows.reading.some((each) => each)) ||
+		(typeListNeeded && types.data === undefined && !types.isError);
 	const unread = deletes
 		? updatedTypes.filter((_, at) => savedRows.failed[at] === true)
 		: [];
@@ -380,47 +397,45 @@ function SaveVersionDialogBody({
 			),
 		[types.data],
 	);
-	const gone: BatchRefusal[] = useMemo(
-		() =>
-			draft === undefined || !deletes
-				? []
-				: written.flatMap((entry) => {
-						const own = entry.op === "create" ? entry.body : entry.patch;
-						const values =
-							entry.op === "create"
-								? own
-								: {
-										...savedByKey.get(JSON.stringify([entry.type, entry.name])),
-										...own,
-									};
-						const description = descriptionOf.get(entry.type);
-						// With the port members the entry writes, as the grid lists them.
-						const fields =
-							description === undefined
-								? []
-								: gridFields(description, [values as ComponentBody], {});
-						return fields.flatMap((field) => {
-							const typeField = field.references?.type_from_field;
-							if (
-								!(field.name in own) &&
-								!(typeof typeField === "string" && typeField in own)
-							)
-								return [];
-							const named = deletedReference(field, values, tokens, draft);
-							return named === undefined
-								? []
-								: [
-										{
-											entry: { type: entry.type, name: entry.name },
-											field: field.name,
-											message: deletedMessage(named),
-											part: undefined,
-										},
-									];
-						});
-					}),
-		[draft, deletes, written, descriptionOf, savedByKey, tokens],
-	);
+	const gone: BatchRefusal[] = useMemo(() => {
+		if (draft === undefined || !deletes) return [];
+		const deletedReference = deletedReferenceIn(tokens, draft);
+		return written.flatMap((entry) => {
+			const own = entry.op === "create" ? entry.body : entry.patch;
+			const values =
+				entry.op === "create"
+					? own
+					: {
+							...savedByKey.get(JSON.stringify([entry.type, entry.name])),
+							...own,
+						};
+			const description = descriptionOf.get(entry.type);
+			// With the port members the entry writes, as the grid lists them.
+			const fields =
+				description === undefined
+					? []
+					: gridFields(description, [values as ComponentBody], {});
+			return fields.flatMap((field) => {
+				const typeField = field.references?.type_from_field;
+				if (
+					!(field.name in own) &&
+					!(typeof typeField === "string" && typeField in own)
+				)
+					return [];
+				const named = deletedReference(field, values);
+				return named === undefined
+					? []
+					: [
+							{
+								entry: { type: entry.type, name: entry.name },
+								field: field.name,
+								message: deletedMessage(named),
+								part: undefined,
+							},
+						];
+			});
+		});
+	}, [draft, deletes, written, descriptionOf, savedByKey, tokens]);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -836,6 +851,7 @@ function SaveVersionDialogBody({
 				undescribed.length > 0 ||
 				networkUnread ||
 				unread.length > 0 ||
+				typeListUnread ||
 				empty.length > 0 ||
 				gone.length > 0));
 	const next = current.data?.version_number;
@@ -915,7 +931,7 @@ function SaveVersionDialogBody({
 					</Button>
 				</div>
 			)}
-			{landed === undefined && unread.length > 0 && (
+			{landed === undefined && (unread.length > 0 || typeListUnread) && (
 				<div className="flex items-center gap-3">
 					<p role="alert" className="flex-1 text-destructive text-sm">
 						{t`The components the draft changes could not be read.`}
@@ -925,6 +941,7 @@ function SaveVersionDialogBody({
 						variant="outline"
 						size="sm"
 						onClick={() => {
+							if (typeListUnread) void types.refetch();
 							for (const type of unread)
 								void queryClient.refetchQueries({
 									queryKey: getListComponentsQueryOptions(project, name, type, {
