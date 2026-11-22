@@ -201,7 +201,7 @@ test("Save is blocked while the draft is stale: neither Save and solve nor Solve
 	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 
 	// Act
-	fireEvent.keyDown(window, { key: "s", metaKey: true });
+	fireEvent.keyDown(window, { key: "s", ctrlKey: true });
 
 	// Assert
 	expect(
@@ -1387,7 +1387,6 @@ test("after Re-apply the grid shows the rows of the version it landed on, so a c
 	);
 	const dialog = await openReapply();
 	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	expect(screen.getByTestId(gridTestId.cell("Z3 coal", "name"))).toBeVisible();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));

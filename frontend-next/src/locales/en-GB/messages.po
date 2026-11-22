@@ -169,6 +169,10 @@ msgid "{component} {attribute} has no value at {at}."
 msgstr "{component} {attribute} has no value at {at}."
 
 #: src/features/drafts/utils.ts
+msgid "{component} {attribute}: \"{typed}\" is not a number at {at}."
+msgstr "{component} {attribute}: \"{typed}\" is not a number at {at}."
+
+#: src/features/drafts/utils.ts
 msgid "{component} is no longer in {name}."
 msgstr "{component} is no longer in {name}."
 
@@ -360,10 +364,6 @@ msgstr "{m}m {s}s"
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
-#: src/features/drafts/utils.ts
-msgid "{missing, plural, one {# timestep} other {# timesteps}}"
-msgstr "{missing, plural, one {# timestep} other {# timesteps}}"
-
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
 msgstr "{n, plural, one {# constraint added} other {# constraints added}}"
@@ -432,6 +432,10 @@ msgstr "{name} is already in use."
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/runs/solve-form.tsx
+msgid "{name} now has a newer version, so nothing was solved."
+msgstr "{name} now has a newer version, so nothing was solved."
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
@@ -552,6 +556,10 @@ msgstr "{word}, current version, {date}"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
+
+#: src/features/runs/run-controls.tsx
+msgid "⌘S"
+msgstr "⌘S"
 
 #: src/features/drafts/draft-header-controls.tsx
 msgid "⌘Z"
@@ -1236,6 +1244,10 @@ msgstr "CSV (all columns)"
 #: src/features/components/export-menu.tsx
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
+
+#: src/features/runs/run-controls.tsx
+msgid "Ctrl+S"
+msgstr "Ctrl+S"
 
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Ctrl+Z"
@@ -3199,6 +3211,10 @@ msgstr "The draft moved to another version while the components that name it wer
 msgid "The draft was discarded or replaced while the components that name it were read."
 msgstr "The draft was discarded or replaced while the components that name it were read."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The draft was not cleared."
+msgstr "The draft was not cleared."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
@@ -3267,6 +3283,10 @@ msgstr "The solve had finished, so it was not cancelled."
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
+msgstr "The version saved, but this browser kept the old draft. Discard it if it comes back."
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
@@ -3472,6 +3492,10 @@ msgstr "Updated"
 msgid "Updated {updated}"
 msgstr "Updated {updated}"
 
+#: src/features/components/components-page.tsx
+msgid "Updating…"
+msgstr "Updating…"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Upload CSV"
 msgstr "Upload CSV"
@@ -3653,6 +3677,10 @@ msgstr "What would you like to be able to do?"
 #: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
+
+#: src/features/runs/solve-form.tsx
+msgid "Whether the solve started could not be confirmed."
+msgstr "Whether the solve started could not be confirmed."
 
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"

@@ -82,6 +82,8 @@ interface Operation {
 	// A Discard lands only over the record this tab rests on, at this revision.
 	revision?: number;
 	settle?: (outcome: WriteOutcome) => void;
+	// Its caller reports a refused write, so the generic warning stays quiet.
+	reports?: boolean;
 	// The life the draft takes when this operation starts it.
 	life: string;
 	writing: boolean;
@@ -624,7 +626,11 @@ function flush(key: string): Promise<void> {
 					refresh(key);
 				}
 			}
-			if (attempted.some((operation) => operation.kind !== "discard")) {
+			if (
+				attempted.some(
+					(operation) => operation.kind !== "discard" && !operation.reports,
+				)
+			) {
 				warnUnstored();
 			}
 		},
@@ -679,10 +685,11 @@ function change(
 	key: string,
 	apply: Change,
 	settle?: (outcome: WriteOutcome) => void,
+	reports?: boolean,
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
-		const operation = append(key, { kind: "edit", apply, settle });
+		const operation = append(key, { kind: "edit", apply, settle, reports });
 		id = operation.id;
 		show(key, operation);
 		void write(key);
@@ -1078,6 +1085,7 @@ export function clearSaved(
 			draftKey(project, network),
 			(current) => withoutSaved(current, saved),
 			resolve,
+			true,
 		);
 	});
 }
