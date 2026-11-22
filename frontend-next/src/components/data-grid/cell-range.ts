@@ -168,3 +168,10 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 }
 
 export type CellRangeStore = ReturnType<typeof cellRangeStore>;
+
+export function onMac(): boolean {
+	return (
+		typeof navigator !== "undefined" &&
+		/Mac|iP(hone|ad)/.test(navigator.platform)
+	);
+}

@@ -223,6 +223,7 @@ export function DataGrid<TRow>({
 		onPaste &&
 		((text: string, target: PasteTarget) => {
 			const { cells, dropped } = pastedCells(text, target);
+			if (cells.length === 0) return;
 			if (!range.shows(target, cells)) {
 				toast.add({
 					title: t`The cells shown changed before the clipboard was read. Paste again.`,
@@ -367,7 +368,13 @@ export function DataGrid<TRow>({
 				paste &&
 				((event) => {
 					const target = range.pasteTarget();
-					if (target === undefined || typingIn(event.target)) return;
+					if (
+						target === undefined ||
+						typingIn(event.target) ||
+						range.editing()
+					) {
+						return;
+					}
 					event.preventDefault();
 					paste(event.clipboardData.getData("text/plain"), target);
 				})

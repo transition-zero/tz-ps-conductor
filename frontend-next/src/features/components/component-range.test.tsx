@@ -187,6 +187,10 @@ function lit(column: string) {
 	);
 }
 
+// The range repaints on a timer after it changes.
+const settle = () =>
+	act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
 const inRange = (row: string, column: string) =>
 	cell(row, column).classList.contains("data-grid-range");
 
@@ -1167,7 +1171,7 @@ test("a paste selects only the cells it wrote, not one it refused", async () => 
 	expect(await screen.findByText(/^p_nom: Enter /)).toBeVisible();
 });
 
-test("a ragged paste selects the rectangle round every cell it wrote", async () => {
+test("a ragged paste ends the range, as its rectangle holds a cell it never wrote", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1177,9 +1181,11 @@ test("a ragged paste selects the rectangle round every cell it wrote", async () 
 	await user.paste("11\t12\n13");
 
 	// Assert
-	await waitFor(() => expect(inRange("Z1 gas", "p_nom")).toBe(true));
-	expect(inRange("Z2 wind", "carrier")).toBe(true);
-	expect(inRange("Z3 solar", "carrier")).toBe(false);
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveTextContent("12"));
+	await settle();
+	expect(inRange("Z1 gas", "carrier")).toBe(false);
+	expect(inRange("Z2 wind", "carrier")).toBe(false);
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
 });
 
 test("a paste scrolls its moving corner into view", async () => {
@@ -2504,7 +2510,7 @@ test("a paste selects a cell that already held the pasted value", async () => {
 	expect(inRange("Z3 solar", "p_nom")).toBe(false);
 });
 
-test("a paste that moves its rows apart selects the rectangle round them where they now sit", async () => {
+test("a paste that moves its rows apart ends the range rather than select rows it never wrote", async () => {
 	// Arrange
 	withRows(
 		[
@@ -2537,10 +2543,135 @@ test("a paste that moves its rows apart selects the rectangle round them where t
 
 	// Assert
 	await waitFor(() => expect(order()).toEqual(["C", "D", "A", "B"]));
+	await settle();
 	for (const row of ["A", "B", "C", "D"]) {
-		await waitFor(() => expect(inRange(row, "p_nom")).toBe(true));
+		expect(inRange(row, "p_nom")).toBe(false);
 	}
-	await waitFor(() => expect(cell("B", "p_nom")).toHaveFocus());
+});
+
+test("a paste with a refused cell between the cells it wrote ends the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await user.paste("12\nbad\n34");
+
+	// Assert
+	expect(await screen.findByText(/^p_nom: Enter /)).toBeVisible();
+	await settle();
+	for (const row of ["Z1 gas", "Z2 wind", "Z3 solar"]) {
+		expect(inRange(row, "p_nom")).toBe(false);
+	}
+});
+
+test("Space before the grid has settled after a fill ticks no row outside the range", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 4,
+				}),
+			],
+		},
+		rows: {
+			generators: [
+				["R", 40],
+				["O", 20],
+				["T", 20],
+			].map(([name, p_nom]) => ({
+				component_type: "Generator",
+				name,
+				bus: "Z1",
+				p_nom,
+			})) as ComponentBody[],
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("R", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(await within(header("p_nom")).findByText("p_nom"));
+	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
+	await user.click(cell("T", "p_nom"));
+	await shiftClick(user, cell("R", "p_nom_extendable"));
+	await waitFor(() => expect(inRange("R", "p_nom_extendable")).toBe(true));
+	const focused = document.activeElement as Element;
+
+	// Act
+	fireEvent.keyDown(focused, { key: "d", ctrlKey: true });
+	fireEvent.keyDown(focused, { key: " " });
+
+	// Assert
+	const entries = ((await stored()) as { entries: { name: string }[] }).entries;
+	expect(entries.map((entry) => entry.name)).not.toContain("O");
+});
+
+test("Ctrl+click on a Mac leaves the range for the menu it opens", async () => {
+	// Arrange
+	vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	fireEvent.mouseDown(cell("Z3 solar", "p_nom"), { button: 0, ctrlKey: true });
+
+	// Assert
+	await settle();
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(inRange("Z2 wind", "p_nom")).toBe(true);
+	expect(inRange("Z3 solar", "p_nom")).toBe(false);
+});
+
+test("a paste event from an open switch editor writes nothing", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	await screen.findByRole("switch");
+
+	// Act
+	await user.paste("true");
+
+	// Assert
+	await settle();
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/^Pasted/)).toBeNull();
+});
+
+test("a paste of an empty clipboard leaves the range alone", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	fireEvent.paste(document.activeElement as Element, {
+		clipboardData: { getData: () => "" },
+	});
+
+	// Assert
+	await settle();
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(inRange("Z2 wind", "p_nom")).toBe(true);
 });
 
 test("Tick lists a name cell it cannot write", async () => {

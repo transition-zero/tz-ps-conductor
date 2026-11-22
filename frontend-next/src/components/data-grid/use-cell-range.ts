@@ -11,6 +11,7 @@ import {
 	cellCoordFromEvent,
 	cellRangeStore,
 	onCellItself,
+	onMac,
 	type Rectangle,
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
@@ -271,6 +272,7 @@ export function useCellRange<TRow>({
 		}
 
 		function changed(moved: boolean) {
+			pending = undefined;
 			if (moved) repaint();
 		}
 
@@ -318,7 +320,6 @@ export function useCellRange<TRow>({
 		}
 
 		let pending: readonly { rowId: string; colId: string }[] | undefined;
-		let settle = 0;
 
 		function selectCells(
 			grid: GridApi<TRow>,
@@ -341,6 +342,18 @@ export function useCellRange<TRow>({
 			const first = ids[left];
 			const last = ids[right];
 			if (bottom < 0 || first === undefined || last === undefined) return;
+			const held = new Set(
+				cells.flatMap(({ rowId, colId }) => {
+					const rowIndex = grid.getRowNode(rowId)?.rowIndex;
+					return rowIndex == null || !ids.includes(colId)
+						? []
+						: [`${rowIndex}:${colId}`];
+				}),
+			);
+			if (held.size !== (bottom - top + 1) * (right - left + 1)) {
+				changed(store.clear());
+				return;
+			}
 			store.clear();
 			store.startAt({ rowIndex: top, colId: first });
 			store.extendTo({ rowIndex: bottom, colId: last });
@@ -466,7 +479,14 @@ export function useCellRange<TRow>({
 			const from = pressedFrom;
 			pressedFrom = undefined;
 			shiftPressed = false;
-			if (event.button !== 0 || coord === undefined || grid === undefined) {
+			// On a Mac Ctrl+click is the secondary click, whose menu acts on the range.
+			const secondary = onMac() && event.ctrlKey && !event.metaKey;
+			if (
+				event.button !== 0 ||
+				secondary ||
+				coord === undefined ||
+				grid === undefined
+			) {
 				return;
 			}
 			dragging.current = true;
@@ -562,7 +582,7 @@ export function useCellRange<TRow>({
 				!command &&
 				event.key === " " &&
 				onCellItself(event.target)
-					? rangeOf(grid, shown())
+					? rangeOf(grid, live())
 					: undefined;
 			let handled: boolean;
 			if (command && key === "a") {
@@ -612,6 +632,9 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
+			editing(): boolean {
+				return (api()?.getEditingCells().length ?? 0) > 0;
+			},
 			// A corner's row or column that is no longer shown, or rows that a re-sort has
 			// moved into or out of the range, end it; rows or columns added or removed
 			// around it move its highlight.
@@ -653,7 +676,7 @@ export function useCellRange<TRow>({
 			pasteTarget(): PasteTarget | undefined {
 				const grid = api();
 				if (grid === undefined) return undefined;
-				const at = shown();
+				const at = live();
 				const range = rangeOf(grid, at);
 				const start =
 					range === undefined || at === undefined
@@ -706,8 +729,8 @@ export function useCellRange<TRow>({
 			},
 			// The smallest rectangle round these cells, with its bottom-right corner,
 			// the moving one, scrolled into view and focused; no cells ends the range.
-			// Cells may sit at positions the grid has yet to apply, so the first model
-			// update after a call, if one follows within a frame, selects again.
+			// Cells may sit at positions the grid has yet to apply, so the next model
+			// update selects again, unless the range changes first.
 			select(cells: readonly { rowId: string; colId: string }[]) {
 				const grid = api();
 				if (!grid) return;
@@ -717,10 +740,6 @@ export function useCellRange<TRow>({
 				}
 				selectCells(grid, cells);
 				pending = cells;
-				cancelAnimationFrame(settle);
-				settle = requestAnimationFrame(() => {
-					pending = undefined;
-				});
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {
