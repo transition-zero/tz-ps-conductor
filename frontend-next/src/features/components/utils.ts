@@ -747,14 +747,20 @@ export function filledCells(
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
-	const readOnlyCells = chosen
-		.filter((field) => field.is_output)
-		.map((field) => ({
-			key: source.key,
-			name: source.body.name,
-			reason: readOnly(field.name),
-			cells: below.length,
-		}));
+	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const readOnlyCells = below.flatMap((rowId) => {
+		const row = rowsById.get(rowId);
+		return row === undefined
+			? []
+			: chosen
+					.filter((field) => field.is_output)
+					.map((field) => ({
+						key: row.key,
+						name: row.body.name,
+						reason: readOnly(field.name),
+						cells: 1,
+					}));
+	});
 	if (source.status === "deleted") {
 		const cells = below.length * filled.length;
 		return {

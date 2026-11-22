@@ -945,6 +945,31 @@ test("Delete in a column with no value is left alone by the range", async () => 
 	expect(onCellRangeClear).not.toHaveBeenCalled();
 });
 
+test("Ctrl+A in a grid with no column that holds a value is left to the browser", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[{ colId: "open", headerName: "Open" }]}
+			rows={PLANTS}
+			cellRange
+			onSelectionChange={() => {}}
+		/>,
+	);
+	const open = await screen.findByTestId(gridTestId.cell("p1", "open"));
+	await userEvent.click(open);
+
+	// Act
+	const unprevented = fireEvent.keyDown(document.activeElement as Element, {
+		key: "a",
+		ctrlKey: true,
+	});
+
+	// Assert
+	expect(unprevented).toBe(true);
+});
+
 describe("a sheet", () => {
 	const downloads = captureDownloads();
 

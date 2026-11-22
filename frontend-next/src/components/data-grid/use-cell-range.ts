@@ -62,6 +62,14 @@ function awayFromCells(target: EventTarget | null): boolean {
 	);
 }
 
+// The key's letter when it is a Latin one, so Dvorak and Colemak follow what is
+// printed on the key; otherwise the physical key, for a layout with no Latin letters.
+function shortcutLetter(event: KeyboardEvent): string {
+	const key = event.key.toLowerCase();
+	if (/^[a-z]$/.test(key)) return key;
+	return event.code.startsWith("Key") ? event.code.slice(3).toLowerCase() : key;
+}
+
 function focusedCoord(api: GridApi): CellCoord | undefined {
 	const focused = api.getFocusedCell();
 	return focused == null || focused.rowPinned != null
@@ -215,6 +223,14 @@ export function useCellRange<TRow>({
 			return cached;
 		}
 
+		// The model-updated callback is queued, so a shortcut can arrive between a re-sort
+		// and it; a range read for a write or copy is checked here against the rows now.
+		function live(): Shown | undefined {
+			cached = null;
+			if (store.lost()) changed(store.clear());
+			return shown();
+		}
+
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
@@ -255,14 +271,15 @@ export function useCellRange<TRow>({
 			grid.setFocusedCell(rowIndex, colId);
 		}
 
-		function selectAll(grid: GridApi<TRow>) {
+		function selectAll(grid: GridApi<TRow>): boolean {
 			const ids = rangeColumnIds(grid);
 			const last = grid.getDisplayedRowCount() - 1;
 			const first = ids[0];
 			const end = ids.at(-1);
-			if (last < 0 || first === undefined || end === undefined) return;
+			if (last < 0 || first === undefined || end === undefined) return false;
 			const moved = store.startAt({ rowIndex: 0, colId: first });
 			changed(store.extendTo({ rowIndex: last, colId: end }) || moved);
+			return true;
 		}
 
 		function shownAt({ node, column }: CellClassParams) {
@@ -323,7 +340,7 @@ export function useCellRange<TRow>({
 		};
 
 		function copied(grid: GridApi<TRow>, headers: boolean) {
-			const range = reported(grid, shown());
+			const range = reported(grid, live());
 			return range === undefined
 				? undefined
 				: {
@@ -338,6 +355,7 @@ export function useCellRange<TRow>({
 			const grid = api();
 			const active = document.activeElement;
 			if (
+				writing ||
 				grid === undefined ||
 				event.clipboardData === null ||
 				active === null ||
@@ -354,12 +372,19 @@ export function useCellRange<TRow>({
 			latest.current.onCopied(at.cells, true);
 		}
 
+		// The copy-command fallback raises a copy event of its own, which onCopy must not
+		// answer with a second write and toast.
+		let writing = false;
+
 		function copyWithHeaders(grid: GridApi<TRow>) {
 			const at = copied(grid, true);
 			if (at === undefined) return false;
-			void writeClipboard(at.text).then((done) =>
-				latest.current.onCopied(at.cells, done),
-			);
+			writing = true;
+			void writeClipboard(at.text)
+				.then((done) => latest.current.onCopied(at.cells, done))
+				.finally(() => {
+					writing = false;
+				});
 			return true;
 		}
 
@@ -450,17 +475,16 @@ export function useCellRange<TRow>({
 				return;
 			}
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
-			const key = event.key.toLowerCase();
+			const key = shortcutLetter(event);
 			const step = ARROWS[event.key];
 			const { onClear: clear, onFillDown: fillDown } = latest.current;
 			let handled: boolean;
 			if (command && key === "a") {
-				selectAll(grid);
-				handled = true;
+				handled = selectAll(grid);
 			} else if (command && key === "c") {
 				handled = event.shiftKey && copyWithHeaders(grid);
 			} else if (command && key === "d") {
-				const range = rangeOf(grid, shown());
+				const range = rangeOf(grid, live());
 				handled =
 					fillDown !== undefined &&
 					range !== undefined &&
@@ -470,7 +494,7 @@ export function useCellRange<TRow>({
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
-				const range = reported(grid, shown());
+				const range = reported(grid, live());
 				handled = clear !== undefined && range !== undefined;
 				if (handled && range !== undefined) clear?.(range);
 			} else if (step !== undefined && event.shiftKey && !command) {
