@@ -1058,3 +1058,146 @@ test("a reference read that fails again after it answered keeps the review", asy
 	);
 	expect(dialog.queryByRole("alert")).toBeNull();
 });
+
+test("Enter on a reason's summary opens it rather than importing", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,500\nNew B,,5\n");
+	const summary = (await dialog.findByText("1 row has no bus")).closest(
+		"summary",
+	);
+	if (summary === null) throw new Error("No summary");
+	summary.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Import generators" }),
+	).toBeVisible();
+	expect(screen.queryByText("1 generator in your draft")).toBeNull();
+});
+
+test("reference listings are read only while the import is open, and only for the types its columns name", async () => {
+	// Arrange
+	const asked: string[] = [];
+	server.use(
+		http.get("*/components/:type", ({ params, request }) => {
+			const type = String(params.type);
+			if (type === "generators") return undefined;
+			asked.push(`${type}?${new URL(request.url).searchParams}`);
+			return HttpResponse.json({ title: "Broken" }, { status: 500 });
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,p_nom\nZ1 gas,1700\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(asked).toEqual([]);
+
+	// Act
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (input === null) throw new Error("No file input");
+	await userEvent.upload(input, csv("name,bus,p_nom\nNew A,Z1,5\n"));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Couldn't read the components this type refers to. Close and try again.",
+		),
+	).toBeVisible();
+	expect(asked).toEqual(["buses?version=v7"]);
+});
+
+const TYPED_FIELDS: FieldDescription[] = [
+	...FIELDS,
+	field("target_type", { value_type: "string" }),
+	{
+		...field("target", { value_type: "string" }),
+		references: {
+			...reference("Bus", "advisory"),
+			component_types: [],
+			type_from_field: "target_type",
+		},
+	},
+];
+
+function arrangeTyped(generators = GENERATORS) {
+	arrange({
+		fields: { generators: TYPED_FIELDS },
+		rows: {
+			generators,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+}
+
+test("retyping a row checks the reference it keeps against the new type", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS.map((each) =>
+			each.name === "Z1 gas"
+				? ({ ...each, target_type: "Bus", target: "Z1" } as ComponentBody)
+				: each,
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,target_type\nZ1 gas,Carrier\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+});
+
+test("a typed reference reads its type as the server does, and may name a component the file adds", async () => {
+	// Arrange
+	arrangeTyped();
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,bus,target_type,target\nNew A,Z1,bus ,Z9\nNew B,Z1,Generator,New C\nNew C,Z1,,\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("3 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bus this network doesn't haveSaving will warn",
+	]);
+});
+
+test("a .csv dropped where the table could not be read is not opened, and no toast says to wait", async () => {
+	// Arrange
+	server.use(
+		http.get("*/components/generators", () =>
+			HttpResponse.json({ title: "Broken" }, { status: 500 }),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Generators could not be read");
+
+	// Act
+	const { drop } = dropOnWindow([csv(CSV)]);
+	await act(() => new Promise((settled) => setTimeout(settled, 100)));
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(
+		screen.queryByText("Wait for the table to load, then drop the file again."),
+	).toBeNull();
+});

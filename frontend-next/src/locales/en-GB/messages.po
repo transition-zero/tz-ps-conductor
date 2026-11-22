@@ -521,6 +521,10 @@ msgid "{lines, plural, one {# line} other {# lines}}"
 msgstr "{lines, plural, one {# line} other {# lines}}"
 
 #: src/features/components/import-dialog.tsx
+msgid "{list} or {next}"
+msgstr "{list} or {next}"
+
+#: src/features/components/import-dialog.tsx
 msgid "{listed} can't be written and is ignored."
 msgstr "{listed} can't be written and is ignored."
 

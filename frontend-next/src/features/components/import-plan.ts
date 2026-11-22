@@ -13,7 +13,6 @@ import {
 	takesNonFinite,
 } from "@/features/components/utils";
 import { type DraftRow, sameValue } from "@/features/drafts/draft";
-import { singular } from "@/features/drafts/utils";
 import { parseCsv, readValue } from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";
 
@@ -178,6 +177,28 @@ function mapColumns(
 	return { columns, ignored };
 }
 
+// The fields the file's columns write, for reading only what their references need;
+// none for a file whose columns cannot be mapped.
+export function columnFields(
+	file: ComponentFile,
+	{
+		description,
+		rows,
+		series,
+	}: Pick<ImportTarget, "description" | "rows" | "series">,
+): FieldDescription[] {
+	const mapped = mapColumns(
+		description,
+		file.headers,
+		rows.map((row) => row.body),
+		series,
+	);
+	if ("problem" in mapped) return [];
+	return [...mapped.columns.values()].flatMap((column) =>
+		column.role === "field" ? [column.field] : [],
+	);
+}
+
 export type CellError = "number" | "whole" | "bool" | "series" | "curve";
 
 // Why a row is left out, or warned about. `header` is the file's column.
@@ -190,7 +211,8 @@ export type Reason =
 	| { kind: "renamed" }
 	| { kind: "cell"; header: string; error: CellError }
 	| { kind: "required"; field: string }
-	| { kind: "reference"; header: string; field: string; label: string }
+	// `types` are the component types the value may name.
+	| { kind: "reference"; header: string; field: string; types: string[] }
 	| { kind: "held" }
 	| { kind: "trimmed" };
 
@@ -298,7 +320,7 @@ interface Allowed {
 	// Whether a component the file creates may be named, as the reference reaches this
 	// type.
 	ownType: boolean;
-	label: string;
+	types: string[];
 	required: boolean;
 }
 
@@ -329,7 +351,7 @@ function allowedFor(
 	return {
 		names: names.filter((each) => each !== undefined),
 		ownType: types.includes(description.component_type),
-		label: types.map(singular).join(" or "),
+		types,
 		required: reference.strength === "required",
 	};
 }
@@ -391,6 +413,21 @@ export function planImport(
 			each.series_support !== "required" &&
 			each.name !== "name",
 	);
+	const typed = description.fields.filter(
+		(each) => !each.is_output && each.references?.type_from_field != null,
+	);
+	const headerOfField = new Map(
+		fields.map(({ header, field }) => [field.name, header]),
+	);
+	// Type names match trimmed and lowercased, as the server matches them.
+	const byLowerType = new Map(
+		[...references.components.keys()].map((type) => [
+			type.trim().toLowerCase(),
+			type,
+		]),
+	);
+	const typeNamed = (text: string) =>
+		byLowerType.get(text.trim().toLowerCase());
 	const live = new Map<string, DraftRow>();
 	const deleted = new Set<string>();
 	const givenUp = new Set<string>();
@@ -504,7 +541,7 @@ export function planImport(
 					kind: "reference",
 					header,
 					field: each.name,
-					label: allowed.label,
+					types: allowed.types,
 				};
 				if (allowed.ownType && created.has(value as string)) {
 					own.push({
@@ -519,25 +556,31 @@ export function planImport(
 					warnings.push(reason);
 				}
 			}
-			for (const { header, field: each } of fields) {
+			for (const each of typed) {
 				const sibling = each.references?.type_from_field;
-				const value = values[each.name];
-				if (sibling == null || typeof value !== "string" || value === "") {
+				if (sibling == null) continue;
+				const retyped = values[sibling] !== undefined;
+				const value =
+					values[each.name] ??
+					(retyped ? (read[each.name] ?? target?.body[each.name]) : undefined);
+				if (typeof value !== "string" || value === "") continue;
+				const named = read[sibling] ?? target?.body[sibling];
+				const type = typeof named === "string" ? typeNamed(named) : undefined;
+				const known =
+					type === undefined ? undefined : references.components.get(type);
+				if (type === undefined || known === undefined || known.has(value)) {
 					continue;
 				}
-				const named = read[sibling] ?? target?.body[sibling];
-				const known =
-					typeof named === "string"
-						? references.components.get(named)
-						: undefined;
-				if (known === undefined || known.has(value)) continue;
 				const reason: Reason = {
 					kind: "reference",
-					header,
+					header: headerOfField.get(each.name) ?? each.name,
 					field: each.name,
-					label: singular(named as string),
+					types: [type],
 				};
-				if (each.references?.strength === "required") {
+				const strong = each.references?.strength === "required";
+				if (type === description.component_type && created.has(value)) {
+					own.push({ name: value, reason, required: strong });
+				} else if (strong) {
 					reasons.push(reason);
 					refused.add(each.name);
 				} else {

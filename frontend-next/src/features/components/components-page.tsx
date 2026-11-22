@@ -956,6 +956,7 @@ export function ComponentsPageCard({
 	useWindowFileDrop((files) => {
 		if (version !== undefined) return;
 		if (!canImport) {
+			if (error) return;
 			toast.add({
 				title: t`Wait for the table to load, then drop the file again.`,
 				type: "warning",

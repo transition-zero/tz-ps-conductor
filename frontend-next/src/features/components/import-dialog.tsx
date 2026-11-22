@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import {
+	columnFields,
 	type FileProblem,
 	type Ignored,
 	type ImportPlan,
@@ -43,7 +44,8 @@ import {
 	overlayRows,
 } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
-import { shownValue } from "@/features/drafts/utils";
+import { shownValue, singular } from "@/features/drafts/utils";
+import { typeNounOne } from "@/features/networks/utils";
 import { saveFile } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -68,6 +70,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 const MAX_BYTES = 5_000_000;
 
 const NAMED = 3;
+
+const NO_FIELDS: FieldDescription[] = [];
 
 // Files dropped on the window outside a dialog.
 export interface DroppedFiles {
@@ -120,6 +124,7 @@ export function ImportDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<ImportDialogContent
 				key={opened.count}
+				open={open}
 				{...props}
 				undos={undos.current}
 				onDone={() => onOpenChange(false)}
@@ -147,11 +152,13 @@ function readPages<T>(
 	};
 }
 
-// Read at `version`, the one the table shows. A reference whose type another field
-// names may name any type, so every type is read for it.
+// Only for the fields the file writes, read at `version`, the one the table shows. A
+// reference whose type another field names may name any type, so every type is read
+// for it, as it is when the file writes that other field.
 function useReferenceNames(
 	editing: EditScope,
 	description: ComponentTypeDescription,
+	written: readonly FieldDescription[],
 	version: string,
 ): ReferenceNames | "failed" | undefined {
 	const { project, name, framework, tokens } = editing;
@@ -159,12 +166,14 @@ function useReferenceNames(
 	const { components, standard } = useMemo(() => {
 		const components = new Map<string, string>();
 		const standard = new Map<string, string>();
-		const references = [
-			...description.fields
-				.filter((each) => !each.is_output)
-				.map((each) => each.references),
-			...description.port_families.map((each) => each.references),
-		];
+		const names = new Set(written.map((each) => each.name));
+		const retyped = description.fields.filter((each) => {
+			const sibling = each.references?.type_from_field;
+			return sibling != null && names.has(sibling);
+		});
+		const references = [...written, ...retyped]
+			.filter((each) => !each.is_output)
+			.map((each) => each.references);
 		for (const reference of references) {
 			if (reference?.strength == null) continue;
 			if (reference.type_from_field !== null) {
@@ -180,7 +189,7 @@ function useReferenceNames(
 			}
 		}
 		return { components: [...components], standard: [...standard] };
-	}, [description, tokens]);
+	}, [description, written, tokens]);
 	const rows = useQueries({
 		queries: components.map(([, token]) =>
 			referenceRowsQueryOptions(project, name, token, version),
@@ -222,6 +231,7 @@ function useReferenceNames(
 }
 
 function ImportDialogContent({
+	open,
 	dropped,
 	editing,
 	version,
@@ -231,7 +241,7 @@ function ImportDialogContent({
 	noun,
 	undos,
 	onDone,
-}: Omit<ImportDialogProps, "open" | "onOpenChange"> & {
+}: Omit<ImportDialogProps, "onOpenChange"> & {
 	undos: Map<string, () => void>;
 	onDone: () => void;
 }) {
@@ -241,7 +251,17 @@ function ImportDialogContent({
 	const [tooMany, setTooMany] = useState(false);
 	const [existing, setExisting] = useState<Existing>("update");
 	const [over, setOver] = useState(false);
-	const references = useReferenceNames(editing, description, version);
+	const written = useMemo(
+		() =>
+			open &&
+			loaded !== undefined &&
+			"read" in loaded &&
+			!("problem" in loaded.read)
+				? columnFields(loaded.read, { description, rows, series })
+				: NO_FIELDS,
+		[open, loaded, description, rows, series],
+	);
+	const references = useReferenceNames(editing, description, written, version);
 	const { one, other } = noun;
 
 	const take = (files: readonly File[]) => {
@@ -448,7 +468,7 @@ function ImportDialogContent({
 			event.altKey ||
 			event.nativeEvent.isComposing ||
 			(event.target as HTMLElement).closest(
-				"button, a, input, select, textarea, [role='menu']",
+				"button, a, input, select, summary, textarea, [role='menu']",
 			) !== null
 		) {
 			return;
@@ -586,7 +606,7 @@ function ImportDialogContent({
 						onExistingChange={setExisting}
 						noun={noun}
 					/>
-					<ImportReasons outcome={outcome} />
+					<ImportReasons outcome={outcome} tokens={editing.tokens} />
 					{outcome.shown.length > 0 && (
 						<ImportPreview
 							outcome={outcome}
@@ -849,8 +869,10 @@ function useNotTaken(plan: ImportPlan, existing: Existing): string[] {
 	];
 }
 
-function useReasonText() {
+function useReasonText(tokens: ReadonlyMap<string, string>) {
 	const { t } = useLingui();
+	const either = (nouns: readonly string[]) =>
+		nouns.reduce((list, next) => t`${list} or ${next}`);
 	return (reason: Reason, count: number): ReactNode => {
 		switch (reason.kind) {
 			case "twice":
@@ -891,7 +913,12 @@ function useReasonText() {
 				});
 			}
 			case "reference": {
-				const { header, label } = reason;
+				const header = reason.header;
+				const label = either(
+					reason.types.map(
+						(type) => typeNounOne(tokens.get(type) ?? "") ?? singular(type),
+					),
+				);
 				return plural(count, {
 					one: `${header}: # row names a ${label} this network doesn't have`,
 					other: `${header}: # rows name a ${label} this network doesn't have`,
@@ -943,9 +970,15 @@ function grouped(
 	return [...by.values()].sort((a, b) => b.rows.length - a.rows.length);
 }
 
-function ImportReasons({ outcome }: { outcome: Outcome }) {
+function ImportReasons({
+	outcome,
+	tokens,
+}: {
+	outcome: Outcome;
+	tokens: ReadonlyMap<string, string>;
+}) {
 	const { t } = useLingui();
-	const text = useReasonText();
+	const text = useReasonText(tokens);
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
