@@ -298,8 +298,24 @@ msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
 #: src/features/components/import-dialog.tsx
-msgid "{count, plural, one {# row has a {header} that {what}} other {# rows have a {header} that {what}}}"
-msgstr "{count, plural, one {# row has a {header} that {what}} other {# rows have a {header} that {what}}}"
+msgid "{count, plural, one {# row has a {header} that holds a curve, which an import can't take} other {# rows have a {header} that holds a curve, which an import can't take}}"
+msgstr "{count, plural, one {# row has a {header} that holds a curve, which an import can't take} other {# rows have a {header} that holds a curve, which an import can't take}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that holds a series, which an import can't take} other {# rows have a {header} that holds a series, which an import can't take}}"
+msgstr "{count, plural, one {# row has a {header} that holds a series, which an import can't take} other {# rows have a {header} that holds a series, which an import can't take}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't a number} other {# rows have a {header} that isn't a number}}"
+msgstr "{count, plural, one {# row has a {header} that isn't a number} other {# rows have a {header} that isn't a number}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't a whole number} other {# rows have a {header} that isn't a whole number}}"
+msgstr "{count, plural, one {# row has a {header} that isn't a whole number} other {# rows have a {header} that isn't a whole number}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't true or false} other {# rows have a {header} that isn't true or false}}"
+msgstr "{count, plural, one {# row has a {header} that isn't true or false} other {# rows have a {header} that isn't true or false}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row has a name a component can't take} other {# rows have a name a component can't take}}"
@@ -2209,14 +2225,6 @@ msgstr "HiPO interior point (hipo)"
 msgid "History"
 msgstr "History"
 
-#: src/features/components/import-dialog.tsx
-msgid "holds a curve, which an import can't take"
-msgstr "holds a curve, which an import can't take"
-
-#: src/features/components/import-dialog.tsx
-msgid "holds a series, which an import can't take"
-msgstr "holds a series, which an import can't take"
-
 #: src/features/home/home-page.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
@@ -2306,18 +2314,6 @@ msgstr "Interior point (ipm)"
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
-
-#: src/features/components/import-dialog.tsx
-msgid "isn't a number"
-msgstr "isn't a number"
-
-#: src/features/components/import-dialog.tsx
-msgid "isn't a whole number"
-msgstr "isn't a whole number"
-
-#: src/features/components/import-dialog.tsx
-msgid "isn't true or false"
-msgstr "isn't true or false"
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."

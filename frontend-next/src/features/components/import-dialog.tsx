@@ -570,73 +570,86 @@ function useNotTaken(plan: ImportPlan): string[] {
 	];
 }
 
-function useReasonText() {
-	const { t } = useLingui();
-	return (reason: Reason, count: number): ReactNode => {
-		switch (reason.kind) {
-			case "twice":
-				return plural(count, {
-					one: "# row shares its name with another row",
-					other: "# rows share a name with another row",
-				});
-			case "no-name":
-				return plural(count, {
-					one: "# row has no name",
-					other: "# rows have no name",
-				});
-			case "bad-name":
-				return plural(count, {
-					one: "# row has a name a component can't take",
-					other: "# rows have a name a component can't take",
-				});
-			case "other-type":
-				return plural(count, {
-					one: "# row names another component type",
-					other: "# rows name another component type",
-				});
-			case "deleted":
-				return plural(count, {
-					one: "# row is deleted in your draft",
-					other: "# rows are deleted in your draft",
-				});
-			case "renamed":
-				return plural(count, {
-					one: "# row names a component your draft renames",
-					other: "# rows name components your draft renames",
-				});
-			case "required": {
-				const field = reason.field;
-				return plural(count, {
-					one: `# row has no ${field}`,
-					other: `# rows have no ${field}`,
-				});
-			}
-			case "held":
-				return plural(count, {
-					one: "# row names a component your draft already holds",
-					other: "# rows name components your draft already holds",
-				});
-			case "trimmed":
-				return plural(count, {
-					one: "# row has spaces around its name",
-					other: "# rows have spaces around their names",
-				});
-			case "cell": {
-				const header = reason.header;
-				const what = {
-					number: t`isn't a number`,
-					whole: t`isn't a whole number`,
-					bool: t`isn't true or false`,
-					series: t`holds a series, which an import can't take`,
-					curve: t`holds a curve, which an import can't take`,
-				}[reason.error];
-				return plural(count, {
-					one: `# row has a ${header} that ${what}`,
-					other: `# rows have a ${header} that ${what}`,
-				});
+function reasonText(reason: Reason, count: number): ReactNode {
+	switch (reason.kind) {
+		case "twice":
+			return plural(count, {
+				one: "# row shares its name with another row",
+				other: "# rows share a name with another row",
+			});
+		case "no-name":
+			return plural(count, {
+				one: "# row has no name",
+				other: "# rows have no name",
+			});
+		case "bad-name":
+			return plural(count, {
+				one: "# row has a name a component can't take",
+				other: "# rows have a name a component can't take",
+			});
+		case "other-type":
+			return plural(count, {
+				one: "# row names another component type",
+				other: "# rows name another component type",
+			});
+		case "deleted":
+			return plural(count, {
+				one: "# row is deleted in your draft",
+				other: "# rows are deleted in your draft",
+			});
+		case "renamed":
+			return plural(count, {
+				one: "# row names a component your draft renames",
+				other: "# rows name components your draft renames",
+			});
+		case "required": {
+			const field = reason.field;
+			return plural(count, {
+				one: `# row has no ${field}`,
+				other: `# rows have no ${field}`,
+			});
+		}
+		case "held":
+			return plural(count, {
+				one: "# row names a component your draft already holds",
+				other: "# rows name components your draft already holds",
+			});
+		case "trimmed":
+			return plural(count, {
+				one: "# row has spaces around its name",
+				other: "# rows have spaces around their names",
+			});
+		case "cell": {
+			const header = reason.header;
+			switch (reason.error) {
+				case "number":
+					return plural(count, {
+						one: `# row has a ${header} that isn't a number`,
+						other: `# rows have a ${header} that isn't a number`,
+					});
+				case "whole":
+					return plural(count, {
+						one: `# row has a ${header} that isn't a whole number`,
+						other: `# rows have a ${header} that isn't a whole number`,
+					});
+				case "bool":
+					return plural(count, {
+						one: `# row has a ${header} that isn't true or false`,
+						other: `# rows have a ${header} that isn't true or false`,
+					});
+				case "series":
+					return plural(count, {
+						one: `# row has a ${header} that holds a series, which an import can't take`,
+						other: `# rows have a ${header} that holds a series, which an import can't take`,
+					});
+				case "curve":
+					return plural(count, {
+						one: `# row has a ${header} that holds a curve, which an import can't take`,
+						other: `# rows have a ${header} that holds a curve, which an import can't take`,
+					});
 			}
 		}
-	};
+	}
 }
 
 function grouped(
@@ -659,7 +672,6 @@ function grouped(
 
 function ImportReasons({ outcome }: { outcome: Outcome }) {
 	const { t } = useLingui();
-	const text = useReasonText();
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
@@ -681,7 +693,7 @@ function ImportReasons({ outcome }: { outcome: Outcome }) {
 			{lines.map(({ reason, rows, tone, note }) => (
 				<ImportReasonsLine
 					key={`${tone}/${reasonId(reason)}`}
-					text={text(reason, rows.length)}
+					text={reasonText(reason, rows.length)}
 					rows={rows}
 					tone={tone}
 					note={note}
