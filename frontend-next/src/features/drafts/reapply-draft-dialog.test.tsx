@@ -2471,6 +2471,13 @@ test("an Apply whose rows read finds the version retired re-reads the network an
 						)
 					: undefined,
 		),
+		getListComponentsMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? current,
+			items: AT_V8 as ComponentBody[],
+			total: AT_V8.length,
+			limit: null,
+			offset: 0,
+		})),
 	);
 	const { queryClient } = await open();
 	const dialog = await openReapply();
