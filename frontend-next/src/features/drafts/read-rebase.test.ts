@@ -1,6 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBody,
+	ComponentTypeDescription,
+	FieldReference,
+	ReferenceStrength,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
@@ -13,11 +18,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overlayRows } from "@/features/drafts/draft";
 import { readRebase } from "@/features/drafts/read-rebase";
+import { applyRebase } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { createQueryClient } from "@/lib/query-client";
-import { GRID, type } from "@/test/components";
+import { field, GRID, type } from "@/test/components";
 import { server } from "@/test/server";
 
 // Each component's p_max_pu at the draft's base and at the target. Z2's changed at v8;
@@ -1012,45 +1019,10 @@ test("a series edit to a component a dropped cascade delete listed is still read
 });
 
 async function planCascadeWithZ1(z1: Record<string, string>) {
-	server.use(
-		getListComponentsMockHandler(({ params }) => {
-			const items =
-				params.type === "buses"
-					? [{ component_type: "Bus", name: "B" } as ComponentBody]
-					: ["Z1", "Z2", "Z4"].map(
-							(name) =>
-								({
-									component_type: "Generator",
-									name,
-									...(name === "Z1" ? z1 : {}),
-								}) as ComponentBody,
-						);
-			return {
-				version_id: "v8",
-				items,
-				total: items.length,
-				limit: null,
-				offset: 0,
-			};
-		}),
-		getListFrameworkComponentTypesMockHandler({
-			items: [
-				type("buses", "Bus", GRID, 1, "always"),
-				type("generators", "Generator", GRID, 2, "always"),
-			],
-		}),
-		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
-			component_type: params.type === "buses" ? "Bus" : "Generator",
-			url_token: String(params.type),
-			display: type(String(params.type), "Any", GRID, 1, "always").display,
-			fields: [],
-			port_families: [],
-			referenced_by:
-				params.type === "buses"
-					? [{ component_type: "Generator", field: "bus", pattern: null }]
-					: [],
-		})),
-	);
+	serveCascade({
+		buses: [{ name: "B" }],
+		generators: [{ name: "Z1", ...z1 }, { name: "Z2" }, { name: "Z4" }],
+	});
 	return readRebase(
 		new QueryClient(),
 		{ project: "gb", name: "zonal" },
@@ -1437,4 +1409,253 @@ test("a base gone by a later window of a series read in windows leaves the serie
 
 	// Assert
 	expect(marks(rebase)).toEqual({ Z1: "unknown" });
+});
+
+const reference = (
+	componentTypes: string[],
+	strength: ReferenceStrength,
+	typeFromField: string | null = null,
+): FieldReference => ({
+	kind: "component",
+	component_types: componentTypes,
+	type_from_field: typeFromField,
+	component_type: null,
+	strength,
+	also_catalogue: false,
+});
+
+const LINK_BUSES = "^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])";
+
+const SHAPE_IDX = { component_type: "Shape", field: "idx", pattern: null };
+
+// As PyPSA describes them, but for the strength of a Shape's `idx`, which it declares
+// advisory.
+function describedTypes(shapeStrength: ReferenceStrength) {
+	const bus = (name: string) => ({
+		...field(name, { value_type: "string" }),
+		references: reference(["Bus"], "required"),
+	});
+	return {
+		buses: {
+			component_type: "Bus",
+			fields: [],
+			port_families: [],
+			referenced_by: [
+				{ component_type: "Generator", field: "bus", pattern: null },
+				{ component_type: "Link", field: "bus0", pattern: null },
+				{ component_type: "Link", field: "bus1", pattern: null },
+				{ component_type: "Link", field: "bus", pattern: LINK_BUSES },
+				{ component_type: "Load", field: "bus", pattern: null },
+				SHAPE_IDX,
+			],
+		},
+		generators: {
+			component_type: "Generator",
+			fields: [
+				bus("bus"),
+				{
+					...field("carrier", { value_type: "string" }),
+					references: reference(["Carrier"], "advisory"),
+				},
+			],
+			port_families: [],
+			referenced_by: [SHAPE_IDX],
+		},
+		links: {
+			component_type: "Link",
+			fields: [bus("bus0"), bus("bus1")],
+			port_families: [
+				{
+					name: "bus",
+					members: "bus2, bus3, …",
+					pattern: LINK_BUSES,
+					base: "bus1",
+					input: true,
+					references: reference(["Bus"], "required"),
+				},
+			],
+			referenced_by: [SHAPE_IDX],
+		},
+		loads: {
+			component_type: "Load",
+			fields: [bus("bus")],
+			port_families: [],
+			referenced_by: [SHAPE_IDX],
+		},
+		shapes: {
+			component_type: "Shape",
+			fields: [
+				field("component", { value_type: "string" }),
+				{
+					...field("idx", { value_type: "string" }),
+					references: reference([], shapeStrength, "component"),
+				},
+			],
+			port_families: [],
+			referenced_by: [SHAPE_IDX],
+		},
+	} satisfies Record<
+		string,
+		Pick<
+			ComponentTypeDescription,
+			"component_type" | "fields" | "port_families" | "referenced_by"
+		>
+	>;
+}
+
+function serveCascade(
+	rows: Record<string, Record<string, unknown>[]>,
+	shapeStrength: ReferenceStrength = "advisory",
+) {
+	const described: Record<
+		string,
+		Pick<
+			ComponentTypeDescription,
+			"component_type" | "fields" | "port_families" | "referenced_by"
+		>
+	> = describedTypes(shapeStrength);
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			const type = String(params.type);
+			const items = (rows[type] ?? []).map(
+				(row) =>
+					({
+						component_type: described[type]?.component_type,
+						...row,
+					}) as ComponentBody,
+			);
+			return {
+				version_id: "v8",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+		getListFrameworkComponentTypesMockHandler({
+			items: Object.entries(described).map(([token, each], index) =>
+				type(token, each.component_type, GRID, index + 1, "always"),
+			),
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			const each = described[token];
+			if (each === undefined) throw new Error(`no type ${token}`);
+			return {
+				...each,
+				url_token: token,
+				display: type(token, each.component_type, GRID, 1, "always").display,
+			};
+		}),
+	);
+}
+
+const cascadeOfB = (
+	referrers: { type: string; name: string }[],
+	series: DraftRecord["series"],
+): DraftRecord => ({
+	baseVersion: "v7",
+	entries: [
+		{ op: "delete", type: "buses", name: "B", cascade: true, referrers },
+	],
+	series,
+});
+
+const carriedReferrers = (rebase: Awaited<ReturnType<typeof readRebase>>) => {
+	const entry = rebase.items[0]?.entry;
+	return entry?.op === "delete" ? entry.referrers : undefined;
+};
+
+test("a referrer of a type the draft does not edit, which the target moved off the cascade's root, is not taken by it", async () => {
+	// Arrange
+	serveCascade({
+		buses: [{ name: "B" }],
+		generators: [{ name: "Z1", bus: "B" }, { name: "Z2" }, { name: "Z4" }],
+		loads: [{ name: "L", bus: "B2" }],
+	});
+	const record = cascadeOfB(
+		[
+			{ type: "generators", name: "Z1" },
+			{ type: "loads", name: "L" },
+		],
+		RECORD.series,
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(carriedReferrers(rebase)).toEqual([
+		{ type: "generators", name: "Z1" },
+	]);
+	const next = applyRebase(record, rebase, new Map());
+	if (next === undefined) throw new Error("expected a draft");
+	expect(
+		overlayRows(next, "loads", "Load", [
+			{ component_type: "Load", name: "L", bus: "B2" } as ComponentBody,
+		])[0]?.status,
+	).toBeUndefined();
+});
+
+const SHAPES: DraftRecord["series"] = {
+	shapes: {
+		p_set: Object.fromEntries(
+			["S1", "S2", "S3"].map((name) => [name, { "0": "9" }]),
+		),
+	},
+};
+
+const SHAPE_ROWS = {
+	buses: [{ name: "B" }],
+	links: [{ name: "K", bus0: "X", bus1: "Y", bus2: "B" }],
+	shapes: [
+		{ name: "S1", component: "Bus", idx: "B" },
+		{ name: "S2", component: "Generator", idx: "B" },
+		{ name: "S3", component: "link", idx: "K" },
+	],
+};
+
+const dropped = (rebase: Awaited<ReturnType<typeof readRebase>>) =>
+	rebase.series.flatMap((item) =>
+		item.dropped === "already-deleted" ? [item.key.component] : [],
+	);
+
+test("a required typed reference takes a component into the cascade while its sibling holds the taken component's type, as a port family's member does", async () => {
+	// Arrange
+	serveCascade(SHAPE_ROWS, "required");
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		cascadeOfB([], SHAPES),
+	);
+
+	// Assert
+	expect(
+		carriedReferrers(rebase)
+			?.map(({ type, name }) => `${type}/${name}`)
+			.sort(),
+	).toEqual(["links/K", "shapes/S1", "shapes/S3"]);
+	expect(dropped(rebase).sort()).toEqual(["S1", "S3"]);
+});
+
+test("an advisory typed reference, as a Shape's idx is, takes nothing into the cascade", async () => {
+	// Arrange
+	serveCascade(SHAPE_ROWS, "advisory");
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		cascadeOfB([], SHAPES),
+	);
+
+	// Assert
+	expect(carriedReferrers(rebase)).toEqual([{ type: "links", name: "K" }]);
+	expect(dropped(rebase)).toEqual([]);
 });

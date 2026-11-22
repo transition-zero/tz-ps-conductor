@@ -7,6 +7,7 @@ import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
 	ComponentPage,
+	ComponentTypeDescription,
 	ExtendedFloat,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -21,13 +22,17 @@ import {
 	incomingFields,
 	loadRenameScope,
 	referenceRowsQueryOptions,
-	typedFields,
 } from "@/features/components/utils";
-import type { EntryKey } from "@/features/drafts/draft";
+import type {
+	DeleteEntry,
+	EntryKey,
+	IncomingField,
+} from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	canKeepName,
 	entryId,
+	landingDeletes,
 	planRebase,
 	type Rebase,
 	type RebaseItem,
@@ -376,11 +381,13 @@ export async function readRebase(
 				signal,
 			);
 			const components = new Map(pages);
-			const references = await readReferenceFields(
+			const { references, landing } = await readCascades(
 				queryClient,
-				network.framework,
+				{ ...place, framework: network.framework },
 				record,
+				target,
 				components,
+				signal,
 			);
 			signal?.throwIfAborted();
 			const series = await readSeriesAt(
@@ -389,16 +396,20 @@ export async function readRebase(
 				target,
 				timesteps,
 				components,
-				seriesDeleted(record, { components, references }),
+				seriesDeleted(record, landing),
 				signal,
 			);
-			const rebase = planRebase(record, {
-				target,
-				axis: axisFingerprint(timesteps),
-				components,
-				references,
-				...(series === undefined ? {} : { series }),
-			});
+			const rebase = planRebase(
+				record,
+				{
+					target,
+					axis: axisFingerprint(timesteps),
+					components,
+					references,
+					...(series === undefined ? {} : { series }),
+				},
+				landing,
+			);
 			const items = await withRenameScopes(
 				queryClient,
 				{ ...place, framework: network.framework },
@@ -420,63 +431,136 @@ export async function readRebase(
 	}
 }
 
-// Read only for a cascade delete whose root the target holds: each type it takes, the
-// root's and its referrers', with the fields of a referrer's type that can name it.
-async function readReferenceFields(
-	queryClient: QueryClient,
-	framework: string,
-	record: DraftRecord,
-	components: ReadonlyMap<string, readonly ComponentBody[]>,
-): Promise<ReferenceFields> {
-	const cascades = record.entries.flatMap((entry) =>
-		entry.op === "delete" &&
-		entry.cascade &&
-		(components.get(entry.type) ?? []).some((body) => body.name === entry.name)
-			? [entry]
+function requiredFields(
+	description: ComponentTypeDescription,
+	type: string,
+): IncomingField[] {
+	return [
+		...description.fields.map(({ name, references }) => ({
+			field: name,
+			pattern: null,
+			references,
+		})),
+		...description.port_families.map(({ name, pattern, references }) => ({
+			field: name,
+			pattern,
+			references,
+		})),
+	].flatMap(({ field, pattern, references }) =>
+		references?.kind === "component" && references.strength === "required"
+			? [{ type, field, pattern, typeFromField: references.type_from_field }]
 			: [],
 	);
-	if (cascades.length === 0) return new Map();
-	const holders = new Set(
-		cascades.flatMap((entry) => entry.referrers.map(({ type }) => type)),
-	);
-	const types = [...new Set([...cascades.map(({ type }) => type), ...holders])];
+}
+
+// For each cascade delete whose root the target holds, the rows at the target of every
+// type whose required reference can name a component it takes, added to `components`,
+// so the cascade is found in the target's rows. A type's referrers are read only once
+// the cascade takes one of its components. The descriptions come from the cache and are
+// not aborted.
+async function readCascades(
+	queryClient: QueryClient,
+	{ project, name, framework }: Place & { framework: string },
+	record: DraftRecord,
+	target: string,
+	components: Map<string, readonly ComponentBody[]>,
+	signal: AbortSignal | undefined,
+): Promise<{ references: ReferenceFields; landing: DeleteEntry[] }> {
+	const references = new Map<
+		string,
+		{ componentType: string; incoming: readonly IncomingField[] }
+	>();
+	let landing = landingDeletes(record, { components, references });
+	const roots = landing.filter((entry) => entry.cascade);
+	if (roots.length === 0) return { references, landing };
 	const listed = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
 	);
 	const tokens = new Map(
 		listed.items.map((each) => [each.component_type, each.url_token]),
 	);
-	const described = await Promise.all(
-		types.map(async (type) => ({
-			type,
-			description: await queryClient.ensureQueryData(
-				componentTypeQueryOptions(framework, type),
+	const readDescription = (type: string) =>
+		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
+	let pending = new Set(roots.map(({ type }) => type));
+	while (pending.size > 0) {
+		const described = await Promise.all(
+			[...pending].map(async (type) => ({
+				type,
+				description: await readDescription(type),
+			})),
+		);
+		const holders = [
+			...new Set(
+				described.flatMap(({ description }) =>
+					incomingFields(description.referenced_by, tokens).map(
+						({ type }) => type,
+					),
+				),
 			),
-		})),
-	);
-	const typed = described.flatMap(({ type, description }) =>
-		holders.has(type) ? typedFields(description, type) : [],
-	);
-	return new Map(
-		described.map(({ type, description }) => [
-			type,
-			{
+		];
+		const declared = new Map(
+			await Promise.all(
+				holders.map(
+					async (type) =>
+						[type, requiredFields(await readDescription(type), type)] as const,
+				),
+			),
+		);
+		for (const { type, description } of described) {
+			references.set(type, {
 				componentType: description.component_type,
-				incoming: incomingFields(description.referenced_by, tokens)
-					.filter((field) => holders.has(field.type))
-					.map((field) => ({
-						...field,
-						typeFromField:
-							typed.find(
+				incoming: incomingFields(description.referenced_by, tokens).flatMap(
+					(field) => {
+						const required = declared
+							.get(field.type)
+							?.find(
 								(each) =>
-									each.type === field.type &&
-									each.field === field.field &&
-									each.pattern === field.pattern,
-							)?.typeFromField ?? null,
-					})),
+									each.field === field.field && each.pattern === field.pattern,
+							);
+						return required === undefined
+							? []
+							: [{ ...field, typeFromField: required.typeFromField }];
+					},
+				),
+			});
+		}
+		const naming = new Set(
+			described.flatMap(({ type }) =>
+				(references.get(type)?.incoming ?? []).map((field) => field.type),
+			),
+		);
+		signal?.throwIfAborted();
+		const pages = await readAll(
+			[...naming].filter((type) => !components.has(type)),
+			async (type, stop): Promise<[string, ComponentBody[]]> => {
+				const page = await readRows(
+					queryClient,
+					referenceRowsQueryOptions(project, name, type, target),
+					stop,
+				);
+				return [type, page.items];
 			},
-		]),
-	);
+			signal,
+		);
+		for (const [type, items] of pages) components.set(type, items);
+		landing = landingDeletes(record, { components, references });
+		const names = new Map<string, ReadonlySet<string>>();
+		const held = ({ type, name: component }: EntryKey) => {
+			let known = names.get(type);
+			if (known === undefined) {
+				known = new Set((components.get(type) ?? []).map((body) => body.name));
+				names.set(type, known);
+			}
+			return known.has(component);
+		};
+		pending = new Set(
+			landing
+				.flatMap((entry) => (entry.cascade ? entry.referrers : []))
+				.filter((key) => !references.has(key.type) && held(key))
+				.map(({ type }) => type),
+		);
+	}
+	return { references, landing };
 }
 
 // Keeping a taken rename's old name rewrites the draft's references to it, as a

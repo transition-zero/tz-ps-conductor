@@ -378,3 +378,83 @@ test("a typed reference keeps a component in the cascade only while the type it 
 	// Assert
 	expect(rebase.series[0]?.dropped).toBeUndefined();
 });
+
+test("a component the target moved onto the cascade's root is taken by it: its series is left out of Save and it is drawn as deleted", () => {
+	// Arrange
+	const record: DraftRecord = {
+		...CASCADE,
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: [{ type: "loads", name: "L" }],
+			},
+		],
+	};
+	const rebase = planRebase(record, cascadeAtV8({ bus: "B" }));
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map()).size).toBe(0);
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual({});
+	expect(
+		overlayRows(component, "generators", "Generator", [
+			{ component_type: "Generator", name: "G", bus: "B" } as ComponentBody,
+		])[0]?.status,
+	).toBe("deleted");
+});
+
+test("a cascade of twenty thousand referrers, half moved off its root, is planned at once", () => {
+	// Arrange
+	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: names.map((name) => ({ type: "generators", name })),
+			},
+		],
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"generators",
+				names.map(
+					(name, index) =>
+						({
+							component_type: "Generator",
+							name,
+							bus: index % 2 === 0 ? "B" : "B2",
+						}) as ComponentBody,
+				),
+			],
+		]),
+		references: REFERENCES,
+	};
+	const started = performance.now();
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(400);
+	const [item] = rebase.items;
+	expect(item?.entry.op === "delete" && item.entry.referrers.length).toBe(
+		10000,
+	);
+});

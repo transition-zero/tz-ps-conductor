@@ -270,29 +270,18 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 		: new RegExp(incoming.pattern).test(attribute);
 }
 
-// Whether `row`, a component of `type`, names the component `name` of `componentType` in
-// one of `incoming`'s fields; a typed one only while its sibling holds that type.
-export function namesComponent(
+// Whether `field`, a reference of `row`'s type, names a component of `componentType`
+// through `attribute`: a typed one only while its sibling holds that type.
+export function namesThrough(
 	row: Attributes,
-	type: string,
-	name: string,
+	attribute: string,
+	field: IncomingField,
 	componentType: string,
-	incoming: readonly IncomingField[],
 ): boolean {
-	return Object.entries(row).some(
-		([attribute, value]) =>
-			value === name &&
-			incoming.some((field) => {
-				if (field.type !== type || !namesTheType(attribute, field)) {
-					return false;
-				}
-				if (field.typeFromField === null) return true;
-				const chosen = row[field.typeFromField];
-				return (
-					typeof chosen === "string" && sameTypeName(chosen, componentType)
-				);
-			}),
-	);
+	if (!namesTheType(attribute, field)) return false;
+	if (field.typeFromField === null) return true;
+	const chosen = row[field.typeFromField];
+	return typeof chosen === "string" && sameTypeName(chosen, componentType);
 }
 
 function rewrite(
@@ -305,19 +294,12 @@ function rewrite(
 	held: Attributes,
 ): Attributes {
 	const fields = scope.incoming.filter((field) => field.type === type);
-	const namesTheRenamed = (field: IncomingField) => {
-		if (field.typeFromField === null) return true;
-		const chosen = held[field.typeFromField];
-		return (
-			typeof chosen === "string" && sameTypeName(chosen, scope.componentType)
-		);
-	};
 	let rewritten: Attributes | undefined;
 	for (const [attribute, value] of Object.entries(attributes)) {
 		if (
 			value === from &&
-			fields.some(
-				(field) => namesTheType(attribute, field) && namesTheRenamed(field),
+			fields.some((field) =>
+				namesThrough(held, attribute, field, scope.componentType),
 			)
 		) {
 			rewritten ??= { ...attributes };
