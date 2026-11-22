@@ -13,6 +13,8 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
 
+const GESTURE = ["pointerdown", "mousedown", "click"] as const;
+
 // Safari reports a composing IME's key by keyCode 229 alone.
 const composing = (event: KeyboardEvent<HTMLInputElement>) =>
 	event.nativeEvent.isComposing || event.keyCode === 229;
@@ -20,8 +22,9 @@ const composing = (event: KeyboardEvent<HTMLInputElement>) =>
 const asText = (value: unknown) =>
 	value === null || value === undefined ? "" : String(value);
 
-// Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
-// parse when focus leaves, leaves the cell as it was.
+// Enter or a click elsewhere keeps a valid edit; Escape leaves the cell as it was. A
+// click elsewhere with text that does not parse is swallowed, so the editor stays open
+// with the reason.
 export function ValueEditor({
 	row,
 	colId,
@@ -36,6 +39,7 @@ export function ValueEditor({
 	const [text, setText] = useState(typed ?? initial);
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
+	const wrapper = useRef<HTMLDivElement>(null);
 	// Read on unmount, which a click elsewhere causes without a blur.
 	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ field, edit, row });
@@ -50,6 +54,35 @@ export function ValueEditor({
 		if (typed === undefined) element.select();
 		else element.setSelectionRange(typed.length, typed.length);
 	}, [typed]);
+
+	// Capture on the window, ahead of the grid, which ends a popup edit on a press or
+	// click outside it and offers no way to refuse.
+	useEffect(() => {
+		const refuse = (event: Event) => {
+			const { text, settled } = pending.current;
+			const { field } = latest.current;
+			if (
+				settled ||
+				text === initial ||
+				field === undefined ||
+				!(event.target instanceof Node) ||
+				wrapper.current?.contains(event.target) !== false
+			) {
+				return;
+			}
+			const checked = parseValue(field, text);
+			if (!("error" in checked)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			setError(checked.error);
+			input.current?.focus();
+		};
+		for (const type of GESTURE) window.addEventListener(type, refuse, true);
+		return () => {
+			for (const type of GESTURE)
+				window.removeEventListener(type, refuse, true);
+		};
+	}, [initial]);
 
 	useEffect(
 		() => () => {
@@ -70,7 +103,7 @@ export function ValueEditor({
 	const component = row.key;
 
 	return (
-		<div style={{ width: cell.width }}>
+		<div ref={wrapper} style={{ width: cell.width }}>
 			<Input
 				ref={input}
 				value={text}

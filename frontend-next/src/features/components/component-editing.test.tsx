@@ -1015,6 +1015,49 @@ test("a click elsewhere keeps the edit", async () => {
 	});
 });
 
+test("a click elsewhere keeps a number that does not parse in the editor with the reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "lots");
+
+	// Act
+	await userEvent.click(cell("Z2 wind", "name"));
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a reference emptied, then a click elsewhere, resets the field to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
 test("an editor left open a moment still takes what is typed", async () => {
 	// Arrange
 	await open();
@@ -1422,6 +1465,11 @@ test("an editor on a row the draft adds writes nothing once another tab renames 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z3 solar" }),
+		).toBeNull(),
+	);
 	expect(await stored()).toEqual(theirs);
 });
 
@@ -1460,6 +1508,11 @@ test("an editor on a row the draft adds without an id writes nothing once anothe
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z3 solar" }),
+		).toBeNull(),
+	);
 	expect(await stored()).toEqual(theirs);
 });
 
@@ -2066,6 +2119,7 @@ test("Enter straight after typing over an optional reference while its names loa
 	await userEvent.type(picker, "{Enter}");
 
 	// Assert
+	expect(screen.getByRole("combobox", { name: "Type of L1" })).toHaveValue("e");
 	expect(await stored()).toBeUndefined();
 });
 
