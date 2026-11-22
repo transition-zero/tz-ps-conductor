@@ -40,11 +40,11 @@ function digestOf(labels: readonly string[]): string {
 		h2 = Math.imul(h2 ^ code, 1597334677);
 	};
 	for (const label of labels) {
+		// Its length first, so ["ab", "c"] and ["a", "bc"] differ whatever a label holds.
+		mix(label.length);
 		for (let index = 0; index < label.length; index += 1) {
 			mix(label.charCodeAt(index));
 		}
-		// Between labels, so ["ab", "c"] and ["a", "bc"] differ.
-		mix(0);
 	}
 	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
 	h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
