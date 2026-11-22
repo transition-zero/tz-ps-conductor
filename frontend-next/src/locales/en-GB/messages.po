@@ -853,6 +853,11 @@ msgid "Build your first network"
 msgstr "Build your first network"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "bus"
+msgstr "bus"
+
+#: src/features/networks/utils.ts
 msgid "Bus"
 msgstr "Bus"
 
@@ -906,6 +911,11 @@ msgstr "Capacity"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "carrier"
+msgstr "carrier"
 
 #: src/features/networks/utils.ts
 msgid "Carrier"
@@ -1785,6 +1795,11 @@ msgid "From version"
 msgstr "From version"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "generator"
+msgstr "generator"
+
+#: src/features/networks/utils.ts
 msgid "Generator"
 msgstr "Generator"
 
@@ -1808,6 +1823,11 @@ msgid "Give each option a value."
 msgstr "Give each option a value."
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global"
+msgstr "global"
+
+#: src/features/networks/utils.ts
 msgid "Global"
 msgstr "Global"
 
@@ -1815,6 +1835,11 @@ msgstr "Global"
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global constraint"
+msgstr "global constraint"
 
 #: src/features/networks/utils.ts
 msgid "Global constraint"
@@ -2081,8 +2106,18 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line"
+msgstr "line"
+
+#: src/features/networks/utils.ts
 msgid "Line"
 msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line type"
+msgstr "line type"
 
 #: src/features/networks/utils.ts
 msgid "Line type"
@@ -2108,6 +2143,11 @@ msgid "Lines"
 msgstr "Lines"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "link"
+msgstr "link"
+
+#: src/features/networks/utils.ts
 msgid "Link"
 msgstr "Link"
 
@@ -2119,6 +2159,11 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "load"
+msgstr "load"
 
 #: src/features/networks/utils.ts
 msgid "Load"
@@ -2400,6 +2445,11 @@ msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "node"
+msgstr "node"
+
+#: src/features/networks/utils.ts
 msgid "Node"
 msgstr "Node"
 
@@ -2639,6 +2689,11 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "process"
+msgstr "process"
 
 #: src/features/networks/utils.ts
 msgid "Process"
@@ -3021,6 +3076,11 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shape"
+msgstr "shape"
+
+#: src/features/networks/utils.ts
 msgid "Shape"
 msgstr "Shape"
 
@@ -3068,6 +3128,11 @@ msgstr "Show fewer"
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shunt impedance"
+msgstr "shunt impedance"
 
 #: src/features/networks/utils.ts
 msgid "Shunt impedance"
@@ -3168,6 +3233,11 @@ msgid "Storage"
 msgstr "Storage"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "storage unit"
+msgstr "storage unit"
+
+#: src/features/networks/utils.ts
 msgid "Storage unit"
 msgstr "Storage unit"
 
@@ -3179,6 +3249,11 @@ msgstr "storage units"
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "store"
+msgstr "store"
 
 #: src/features/networks/utils.ts
 msgid "Store"
@@ -3225,8 +3300,18 @@ msgid "Table"
 msgstr "Table"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech"
+msgstr "tech"
+
+#: src/features/networks/utils.ts
 msgid "Tech"
 msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech node"
+msgstr "tech node"
 
 #: src/features/networks/utils.ts
 msgid "Tech node"
@@ -3494,8 +3579,18 @@ msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer"
+msgstr "transformer"
+
+#: src/features/networks/utils.ts
 msgid "Transformer"
 msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer type"
+msgstr "transformer type"
 
 #: src/features/networks/utils.ts
 msgid "Transformer type"

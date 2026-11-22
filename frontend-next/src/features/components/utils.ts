@@ -960,3 +960,6 @@ export function defaultOutputs(
 				})
 	).map((each) => each.name);
 }
+
+// A created row keeps its id through a rename, which changes its key.
+export const tickId = (row: DraftRow) => row.id ?? row.key;

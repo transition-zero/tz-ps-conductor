@@ -474,6 +474,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) api.autoSizeAllColumns();
+					if (selected !== undefined) selectOnly(api, selected);
 					tryFocus(api);
 				}}
 				quickFilterText={quickFilter}
@@ -509,11 +510,13 @@ export function DataGrid<TRow>({
 						? SHEET_SELECTION_COLUMN
 						: undefined
 				}
+				// A controlled selection is not reapplied here: it would overwrite a tick clicked
+				// since the props last rendered, and the grid keeps the selection of a row id that
+				// survives the update.
 				onRowDataUpdated={
 					onSelectionChange &&
 					(({ api }) => {
 						if (selected === undefined) api.deselectAll();
-						else selectOnly(api, selected);
 					})
 				}
 				onSelectionChanged={

@@ -7,6 +7,7 @@ import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/genera
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay } from "msw";
+import { useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { ComponentGrid } from "@/features/components/component-grid";
@@ -208,6 +209,40 @@ test("Clear selection unticks every row and puts the bar away", async () => {
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
 	).not.toBeChecked();
+});
+
+test("Clear selection hands focus to the grid, so range keys still reach it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await tick("Z1 gas");
+	await user.click(bar().getByRole("button", { name: "Clear selection" }));
+
+	// Act
+	await waitFor(() => expect(noBar()).toBeNull());
+
+	// Assert
+	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
+});
+
+test("the bar leaves room under the grid while it is up", async () => {
+	// Arrange
+	await open();
+	const card = () =>
+		screen.getByRole("heading", { level: 1 }).closest('[data-slot="card"]');
+	expect(card()).not.toHaveClass("pb-20");
+
+	// Act
+	await tick("Z1 gas");
+
+	// Assert
+	expect(card()).toHaveClass("pb-20");
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
+
+	// Assert
+	await waitFor(() => expect(card()).not.toHaveClass("pb-20"));
 });
 
 test("Clear selection also unticks the rows a filter hides", async () => {
@@ -415,7 +450,13 @@ describe("Export selected", () => {
 			await screen.findByText("Exported 1 selected row as CSV"),
 		).toBeVisible();
 		const viewport = document.querySelector('[data-slot="toast-viewport"]');
-		expect(viewport?.className).toContain("body:has([role=toolbar])");
+		expect(document.querySelector('[data-slot="selection-bar"]')).toBe(
+			screen.getByRole("toolbar", { name: "Selected" }),
+		);
+		expect(viewport?.className).toContain(
+			"body:has([data-slot=selection-bar])",
+		);
+		expect(viewport?.className).not.toContain("[role=toolbar]");
 	});
 
 	test("leaves out a ticked row the filter hides", async () => {
@@ -687,6 +728,58 @@ describe("the menu's Delete", () => {
 	});
 });
 
+const EDITING: EditScope = {
+	key: "scope",
+	project: "gb",
+	name: "zonal",
+	framework: "pypsa",
+	type: "generators",
+	tokens: new Map(),
+	fields: FIELDS,
+	edit: () => {},
+	revert: () => {},
+	editCells: () => undefined,
+	revertCells: () => {},
+	revertible: () => false,
+	retry: () => {},
+	rename: () => {},
+	namesInUse: () => new Set(),
+};
+
+function Held({
+	rows,
+	first,
+	frozen = false,
+}: {
+	rows: DraftRow[];
+	first: string[];
+	frozen?: boolean;
+}) {
+	const [held, setHeld] = useState(first);
+	return (
+		<>
+			<output aria-label="ticks">{held.join(",")}</output>
+			<ComponentGrid
+				label="Generators"
+				fields={FIELDS}
+				visible={new Set(["carrier", "p_nom"])}
+				rows={rows}
+				series={{}}
+				outputs={{}}
+				quickFilter=""
+				noRows={null}
+				onShownChange={() => {}}
+				editing={EDITING}
+				ticked={held}
+				onTickedChange={(keys) => {
+					if (!frozen) setHeld(keys);
+				}}
+				noun={{ one: "generator", other: "generators" }}
+			/>
+		</>
+	);
+}
+
 describe("the grid", () => {
 	const row = (name: string): DraftRow => ({
 		key: name,
@@ -695,24 +788,6 @@ describe("the grid", () => {
 	});
 
 	const ROWS = GENERATORS.map(({ name }) => row(name));
-
-	const EDITING: EditScope = {
-		key: "scope",
-		project: "gb",
-		name: "zonal",
-		framework: "pypsa",
-		type: "generators",
-		tokens: new Map(),
-		fields: FIELDS,
-		edit: () => {},
-		revert: () => {},
-		editCells: () => undefined,
-		revertCells: () => {},
-		revertible: () => false,
-		retry: () => {},
-		rename: () => {},
-		namesInUse: () => new Set(),
-	};
 
 	function grid(
 		quickFilter: string,
@@ -753,5 +828,69 @@ describe("the grid", () => {
 
 		// Assert
 		expect(shownTicked).toHaveBeenCalledTimes(calls);
+	});
+
+	const checkbox = (name: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(name));
+
+	test("ticks a row the grid is first given", async () => {
+		// Act
+		renderWithQuery(<Held rows={ROWS} first={["Z3 solar"]} />);
+
+		// Assert
+		await waitFor(() => expect(checkbox("Z3 solar")).toBeChecked());
+		expect(checkbox("Z1 gas")).not.toBeChecked();
+	});
+
+	test("keeps a tick clicked before the ticks it was given catch up with a row update", async () => {
+		// Arrange
+		const rows = [row("Z1 gas"), row("Z2 wind")];
+		const { rerender } = renderWithQuery(
+			<Held rows={rows} first={[]} frozen />,
+		);
+		await waitFor(() => expect(checkbox("Z1 gas")).toBeInTheDocument());
+		await userEvent.click(checkbox("Z1 gas"));
+		await waitFor(() => expect(checkbox("Z1 gas")).toBeChecked());
+
+		// Act
+		rerender(
+			<Held
+				rows={rows.map((each) => ({
+					...each,
+					body: { ...each.body, p_nom: 2 } as ComponentBody,
+				}))}
+				first={[]}
+				frozen
+			/>,
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(cell("Z2 wind", "p_nom")).toHaveTextContent("2"),
+		);
+		expect(checkbox("Z1 gas")).toBeChecked();
+	});
+
+	test("keeps the tick on a created row its rename gives another name", async () => {
+		// Arrange
+		const created = (name: string): DraftRow => ({
+			...row(name),
+			id: "stable-id",
+			status: "created",
+		});
+		const { rerender } = renderWithQuery(
+			<Held rows={[created("New 1"), row("Z1 gas")]} first={[]} />,
+		);
+		await waitFor(() => expect(checkbox("New 1")).toBeInTheDocument());
+		await userEvent.click(checkbox("New 1"));
+		await waitFor(() => expect(checkbox("New 1")).toBeChecked());
+
+		// Act
+		rerender(<Held rows={[created("New 2"), row("Z1 gas")]} first={[]} />);
+
+		// Assert
+		await waitFor(() => expect(checkbox("New 2")).toBeChecked());
+		expect(screen.getByLabelText("ticks")).toHaveTextContent("stable-id");
+		expect(screen.getByLabelText("ticks")).not.toHaveTextContent("New");
 	});
 });

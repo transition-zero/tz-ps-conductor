@@ -42,6 +42,7 @@ import {
 	outputValuesBeside,
 	readOnlyNames,
 	type TypeSeries,
+	tickId,
 	typedFields,
 	withOutputs,
 } from "@/features/components/utils";
@@ -83,7 +84,7 @@ import {
 	networkOverviewQueryOptions,
 	typeLabel,
 	typeNoun,
-	typeSingularLabel,
+	typeNounOne,
 } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -303,14 +304,14 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
-	// A remounted grid reports no selection, so a tick on a row a refresh removed would
-	// linger and hold the menu's Delete off the range. A row a filter hides is loaded.
+	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
+	// range. A row a filter hides is loaded.
 	const loadedRows = current === undefined ? undefined : draftRows;
 	useEffect(() => {
 		if (loadedRows === undefined) return;
-		const keys = new Set(loadedRows.map((row) => row.key));
+		const ids = new Set(loadedRows.map(tickId));
 		const prune = (current: string[]) => {
-			const kept = current.filter((key) => keys.has(key));
+			const kept = current.filter((id) => ids.has(id));
 			return kept.length === current.length ? current : kept;
 		};
 		setTicked(prune);
@@ -763,7 +764,7 @@ export function ComponentsPageCard({
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
 		return {
-			one: typeSingularLabel(type)?.toLowerCase() ?? (singular(kind) || lower),
+			one: typeNounOne(type) ?? (singular(kind) || lower),
 			other: lower,
 		};
 	}, [type, componentType, items, lower]);
@@ -783,7 +784,7 @@ export function ComponentsPageCard({
 			type: "success",
 		});
 	};
-	const gridShown = !error && loaded;
+	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
@@ -811,7 +812,7 @@ export function ComponentsPageCard({
 		<Card
 			aria-labelledby={title}
 			aria-busy={!error && !loaded}
-			className="min-h-0 flex-1"
+			className={cn("min-h-0 flex-1", barUp && "pb-20")}
 		>
 			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
@@ -966,10 +967,13 @@ export function ComponentsPageCard({
 					}
 				/>
 			)}
-			{gridShown && editing !== undefined && (
+			{showsGrid && editing !== undefined && (
 				<SelectionBar
 					count={shownTicked.length}
-					onClear={() => setTicked(NO_TICKS)}
+					onClear={() => {
+						setTicked(NO_TICKS);
+						grid.current?.focus();
+					}}
 				>
 					<SelectionBarAction disabled>
 						<CopyIcon />

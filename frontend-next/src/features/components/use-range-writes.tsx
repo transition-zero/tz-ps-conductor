@@ -29,6 +29,7 @@ import {
 	spaceTicks,
 	type TypeSeries,
 	tickedCells,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { toast } from "@/ui/toast";
@@ -80,8 +81,13 @@ function rowsToDelete(
 	ticked: readonly string[],
 	shownTicked: readonly string[],
 ): DraftRow[] {
-	const chosen = new Set(ticked.length > 0 ? shownTicked : range.rowIds);
-	return rows.filter((row) => chosen.has(row.key) && row.status !== "deleted");
+	const ticks = ticked.length > 0 ? new Set(shownTicked) : undefined;
+	const covered = new Set(range.rowIds);
+	return rows.filter(
+		(row) =>
+			(ticks === undefined ? covered.has(row.key) : ticks.has(tickId(row))) &&
+			row.status !== "deleted",
+	);
 }
 
 // Set selected cells…, for an editor's Ctrl/Cmd+Enter.

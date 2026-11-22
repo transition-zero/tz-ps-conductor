@@ -27,7 +27,7 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
 			data-slot="toast-viewport"
 			className={cn(
 				"pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm outline-none",
-				"[body:has([role=toolbar])_&]:bottom-24",
+				"[body:has([data-slot=selection-bar])_&]:bottom-24",
 				className,
 			)}
 			{...props}

@@ -40,6 +40,7 @@ import {
 	type OutputValues,
 	stepsOf,
 	type TypeSeries,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
@@ -64,10 +65,10 @@ export interface ComponentGridProps {
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
-	// The keys of the ticked rows; a grid that edits nothing has no checkboxes.
+	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
 	ticked?: readonly string[];
 	onTickedChange?: (keys: string[]) => void;
-	// The keys of the ticked rows the grid shows, which the menu's Delete counts.
+	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
 	shownTicked?: readonly string[];
 	onShownTickedChange?: (keys: string[]) => void;
 	noun: TypeNoun;
@@ -340,9 +341,18 @@ export function ComponentGrid({
 		() =>
 			editing === undefined || onTickedChange === undefined
 				? undefined
-				: (chosen: DraftRow[]) => onTickedChange(chosen.map(rowId)),
+				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
 		[editing, onTickedChange],
 	);
+	// The same array while the keys are, so a row update that leaves them alone does not
+	// have the grid apply them over a tick clicked since.
+	const lastKeys = useRef<readonly string[]>(NO_TICKS);
+	const tickedKeys = useMemo(() => {
+		const wanted = new Set(ticked);
+		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
+		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
+		return lastKeys.current;
+	}, [rows, ticked]);
 	// The grid reports on every filter keystroke, mostly with the same ticks.
 	const lastShown = useRef<readonly string[]>(shownTicked);
 	const onShownSelectionChange = useMemo(
@@ -350,7 +360,7 @@ export function ComponentGrid({
 			editing === undefined || onShownTickedChange === undefined
 				? undefined
 				: (shown: DraftRow[]) => {
-						const keys = shown.map(rowId);
+						const keys = shown.map(tickId);
 						if (sameKeys(keys, lastShown.current)) return;
 						lastShown.current = keys;
 						onShownTickedChange(keys);
@@ -581,7 +591,7 @@ export function ComponentGrid({
 					focusCell={focusCell}
 					onSelectionChange={onSelectionChange}
 					onShownSelectionChange={onShownSelectionChange}
-					selected={onSelectionChange && ticked}
+					selected={onSelectionChange && tickedKeys}
 					cellRange
 					onCellRangeClear={writes?.clear}
 					onCellRangeFillDown={writes?.fillDown}
