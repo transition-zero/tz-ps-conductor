@@ -10,6 +10,7 @@ import {
 	holdTypedFields,
 	holdTypedFieldsOf,
 	overlayRows,
+	toBatch,
 } from "@/features/drafts/draft";
 
 const G1 = { type: "generators", name: "g1" };
@@ -227,21 +228,75 @@ test("typed references of 10,000 retyped rows are held in one pass, as one row a
 	const many = shapes(10_000);
 	const oneAtATime = [...few.saved].reduce(
 		(each, [name, body]) =>
-			holdTypedFields(each, { type: "shapes", name }, body, fields),
+			holdTypedFields(
+				each,
+				few.draft,
+				{ type: "shapes", name },
+				body,
+				fields,
+				new Map(),
+			),
 		few.draft,
 	);
+	const rowsOf = (saved: typeof many.saved) =>
+		[...saved].map(([name, body]) => ({ name, saved: body }));
 	const started = performance.now();
 
 	// Act
-	const held = holdTypedFieldsOf(many.draft, "shapes", many.saved, fields);
+	const held = holdTypedFieldsOf(
+		many.draft,
+		many.draft,
+		"shapes",
+		rowsOf(many.saved),
+		fields,
+		new Map(),
+	);
 
 	// Assert
 	expect(performance.now() - started).toBeLessThan(2000);
-	expect(holdTypedFieldsOf(few.draft, "shapes", few.saved, fields)).toEqual(
-		oneAtATime,
-	);
+	expect(
+		holdTypedFieldsOf(
+			few.draft,
+			few.draft,
+			"shapes",
+			rowsOf(few.saved),
+			fields,
+			new Map(),
+		),
+	).toEqual(oneAtATime);
 	expect(held.entries[0]).toMatchObject({
 		patch: { component: "Line", idx: "Z1" },
 		before: { component: "Bus", idx: "Z1" },
 	});
+});
+
+test("the batch sends no create a cascade takes", () => {
+	// Arrange
+	const draft = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create" as const,
+				type: "links",
+				name: "K9",
+				body: { bus0: "B1" },
+			},
+			{
+				op: "delete" as const,
+				type: "buses",
+				name: "B1",
+				cascade: true,
+				referrers: [{ type: "links", name: "K9" }],
+			},
+		],
+	};
+
+	// Act
+	const { batch, sources } = toBatch(draft, "Title", "");
+
+	// Assert
+	expect(batch.operations).toEqual([
+		{ op: "delete", type: "buses", name: "B1", cascade: true },
+	]);
+	expect(sources).toEqual([{ type: "buses", name: "B1" }]);
 });

@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { type RefObject, useRef } from "react";
 import type { DeletePlan } from "@/features/components/delete-plan";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -24,6 +25,9 @@ export interface DeleteDialogProps {
 	glyphOf: (type: string) => string;
 	onConfirm: () => void;
 	onCancel: () => void;
+	// Where focus goes once the dialog closes; the dialog's own default is the button
+	// that opened it, which a confirm can take away.
+	finalFocus: () => boolean;
 }
 
 export function DeleteDialog({
@@ -32,7 +36,9 @@ export function DeleteDialog({
 	glyphOf,
 	onConfirm,
 	onCancel,
+	finalFocus,
 }: DeleteDialogProps) {
+	const cancel = useRef<HTMLButtonElement>(null);
 	return (
 		<Dialog
 			open={plan !== undefined}
@@ -40,7 +46,11 @@ export function DeleteDialog({
 				if (!open) onCancel();
 			}}
 		>
-			<DialogContent className="sm:max-w-140">
+			<DialogContent
+				className="sm:max-w-140"
+				initialFocus={cancel}
+				finalFocus={finalFocus}
+			>
 				{plan && (
 					<DeleteDialogBody
 						plan={plan}
@@ -48,6 +58,7 @@ export function DeleteDialog({
 						glyphOf={glyphOf}
 						onConfirm={onConfirm}
 						onCancel={onCancel}
+						cancel={cancel}
 					/>
 				)}
 			</DialogContent>
@@ -61,7 +72,11 @@ function DeleteDialogBody({
 	glyphOf,
 	onConfirm,
 	onCancel,
-}: DeleteDialogProps & { plan: DeletePlan }) {
+	cancel,
+}: Omit<DeleteDialogProps, "finalFocus"> & {
+	plan: DeletePlan;
+	cancel: RefObject<HTMLButtonElement | null>;
+}) {
 	const { t } = useLingui();
 	const targets = plan.rows.filter((row) => row.target);
 	const referrers = plan.rows.filter((row) => !row.target);
@@ -76,8 +91,17 @@ function DeleteDialogBody({
 					other: `Delete # ${many}?`,
 				})
 			: t`Delete ${one} ${component}?`;
-	const refer =
-		only === undefined
+	const refer = referrers.some((row) => row.refersTo !== undefined)
+		? only === undefined
+			? plural(referrers.length, {
+					one: "# more component is deleted with them.",
+					other: "# more components are deleted with them.",
+				})
+			: plural(referrers.length, {
+					one: "# more component is deleted with it.",
+					other: "# more components are deleted with it.",
+				})
+		: only === undefined
 			? plural(referrers.length, {
 					one: "# component refers to them. It is deleted with them.",
 					other: "# components refer to them. They are deleted with them.",
@@ -86,6 +110,7 @@ function DeleteDialogBody({
 					one: `# component refers to ${component}. It is deleted with it.`,
 					other: `# components refer to ${component}. They are deleted with it.`,
 				});
+	const refersToText = (name: string) => t`refers to ${name}`;
 	const draftNote =
 		plan.rows.length === 1
 			? t`The delete goes to your draft. Undo or Discard brings it back.`
@@ -122,8 +147,10 @@ function DeleteDialogBody({
 									{[
 										typeWord(row.type),
 										...row.attributes,
+										...(row.refersTo === undefined
+											? []
+											: [refersToText(row.refersTo)]),
 										...(row.unsaved ? [t`Added in your draft`] : []),
-										...(row.edited ? [t`Its draft edits are dropped`] : []),
 									].join(" · ")}
 								</span>
 							</li>
@@ -148,7 +175,13 @@ function DeleteDialogBody({
 				<p className="text-sm text-muted-foreground">{draftNote}</p>
 			)}
 			<DialogFooter>
-				<Button type="button" variant="outline" size="lg" onClick={onCancel}>
+				<Button
+					ref={cancel}
+					type="button"
+					variant="outline"
+					size="lg"
+					onClick={onCancel}
+				>
 					{t`Cancel`}
 				</Button>
 				<Button
