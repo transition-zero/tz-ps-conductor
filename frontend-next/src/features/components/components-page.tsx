@@ -595,6 +595,7 @@ export function ComponentsPageCard({
 		framework,
 		type,
 		base,
+		current: networkVersion,
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,

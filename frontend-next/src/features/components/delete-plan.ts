@@ -55,6 +55,8 @@ export interface DeletePlan {
 		cascade: boolean;
 		referrers: EntryKey[];
 		restoredWith?: EntryKey[];
+		// Sent before every other delete, so no cascade removes its row first.
+		ahead?: boolean;
 	}[];
 	// Creates that only leave the draft: chosen ones, and those requiring one.
 	created: EntryKey[];
@@ -356,19 +358,20 @@ export function planDeletes(
 			(each) => !removed.has(id(each.key)),
 		),
 	});
-	// A closure absorbs any kept root its cascade takes; that root's own cascade is
-	// inside the absorbing one, so `taken` never needs to shrink.
-	const keep = (closures: Closure[]) => {
+	// A closure absorbs any kept root its cascade takes, other than one in `own`; that
+	// root's own cascade is inside the absorbing one, so `taken` never needs to shrink.
+	const keep = (closures: Closure[], own?: ReadonlySet<string>) => {
 		const kept = new Map<string, Closure>();
 		const taken = new Set<string>();
 		for (const closure of closures) {
-			if (taken.has(id(closure.node.key))) continue;
+			const root = id(closure.node.key);
+			if (taken.has(root) && !own?.has(root)) continue;
 			for (const each of closure.cascade) {
 				const at = id(each.key);
-				kept.delete(at);
+				if (!own?.has(at)) kept.delete(at);
 				taken.add(at);
 			}
-			kept.set(id(closure.node.key), closure);
+			kept.set(root, closure);
 		}
 		return [...kept.values()];
 	};
@@ -400,7 +403,7 @@ export function planDeletes(
 	const uncovered = promoted.filter((candidate) => !covered(candidate.key));
 	const changed = applyChanges(draft, reverts, [...removed.values()]);
 	const rootIds = (savedRoots: readonly Node[]) =>
-		new Set(savedRoots.map((node) => id(node.key)));
+		new Map(savedRoots.map((node, at) => [id(node.key), at]));
 
 	// A held delete takes only what this plan newly ties to it.
 	// A saved root it takes joins it with the root's own cascade, found under both the
@@ -421,10 +424,13 @@ export function planDeletes(
 			const tied = reached.some(
 				(each) => !before.has(id(each.key)) || roots.has(id(each.key)),
 			);
-			const reachedIds = new Set(reached.map((each) => id(each.key)));
-			const fromRoots = savedRoots
-				.filter((root) => reachedIds.has(id(root.key)))
-				.flatMap((root) => closureIn(final)(root).cascade);
+			const fromRoots = reached
+				.flatMap((each) => roots.get(id(each.key)) ?? [])
+				.sort((a, b) => a - b)
+				.flatMap((at) => {
+					const root = savedRoots[at];
+					return root === undefined ? [] : closureIn(final)(root).cascade;
+				});
 			const added: Candidate[] = [];
 			const addedIds = new Set<string>();
 			for (const each of [
@@ -457,8 +463,12 @@ export function planDeletes(
 		});
 	};
 
-	// `extra` are saved rows that become roots of their own.
-	const settle = (extra: readonly Candidate[]) => {
+	// `extra` are saved rows that become roots of their own; one in `ahead` keeps its own
+	// delete, which goes first, though another cascade takes it.
+	const settle = (
+		extra: readonly Candidate[],
+		ahead: ReadonlySet<string> = new Set(),
+	) => {
 		const savedRoots: Node[] = [
 			...chosenSaved,
 			...[...uncovered, ...extra].map((each) => ({
@@ -486,8 +496,9 @@ export function planDeletes(
 			savedRoots
 				.filter((node) => !folded.has(id(node.key)))
 				.map(closureIn(final)),
+			ahead,
 		);
-		return { savedRoots, final, widened, folded, kept };
+		return { savedRoots, final, widened, folded, kept, ahead };
 	};
 
 	// The batch as the server runs it: the struck creates left out, then each delete in
@@ -495,13 +506,27 @@ export function planDeletes(
 	// removed joins that one. A row the plan lists is recorded under every delete whose
 	// cascade could take it once the others are restored, not only the one that removes
 	// it first, so a Restore of the row takes each back. A saved row the plan lists that
-	// no delete removes, as one its cascade reaches only through a struck create, is
-	// stranded, with the roots of the deletes that listed it.
-	const simulate = ({ final, widened, kept }: ReturnType<typeof settle>) => {
+	// a delete's cascade reaches only through a struck create is stranded, with the roots
+	// of the deletes that listed it: a Restore of another delete that removes it would
+	// leave it struck where no cascade takes it. One another delete removes is `ahead`.
+	const simulate = ({
+		savedRoots,
+		final,
+		widened,
+		kept,
+		ahead,
+	}: ReturnType<typeof settle>) => {
 		const widenedBy = new Map(
 			widened.map((each) => [id(each.key), each.referrers]),
 		);
+		const newOp = ({ node, cascade }: Closure) => ({
+			node,
+			cascade: cascade.length > 0,
+			referrers: cascade.map((each) => each.key),
+			stored: undefined,
+		});
 		const ops = [
+			...kept.filter(({ node }) => ahead.has(id(node.key))).map(newOp),
 			...draft.entries.flatMap((entry) => {
 				if (entry.op !== "delete") return [];
 				const referrers = widenedBy.get(id(entry));
@@ -517,12 +542,7 @@ export function planDeletes(
 					},
 				];
 			}),
-			...kept.map(({ node, cascade }) => ({
-				node,
-				cascade: cascade.length > 0,
-				referrers: cascade.map((each) => each.key),
-				stored: undefined,
-			})),
+			...kept.filter(({ node }) => !ahead.has(id(node.key))).map(newOp),
 		];
 		const struck = new Set(
 			ops.flatMap((op) => (op.cascade ? op.referrers.map(id) : [])),
@@ -585,12 +605,20 @@ export function planDeletes(
 			const by = removedBy.get(at);
 			if (by !== undefined) record(by, each.key);
 		}
+		const through = new Set<string>();
 		ops.forEach((op, at) => {
 			if (!op.cascade) return;
+			const sent = new Set(
+				cascadeOf(op.node, server).map((each) => id(each.key)),
+			);
 			for (const each of cascadeOf(op.node, final)) {
-				if (listed.has(id(each.key))) record(at, each.key);
+				const row = id(each.key);
+				if (!listed.has(row)) continue;
+				record(at, each.key);
+				if (!each.created && !sent.has(row)) through.add(row);
 			}
 		});
+		const roots = rootIds(savedRoots);
 		for (const [at, by] of mergedInto) {
 			const op = ops[at];
 			if (op === undefined) continue;
@@ -605,17 +633,35 @@ export function planDeletes(
 				grew: (recorded[at]?.keys.length ?? 0) > (op.stored ?? 0),
 				merged: mergedInto.has(at),
 			})),
-			stranded: [...listed.values()].flatMap((each) =>
-				each.created || removedBy.has(id(each.key))
+			stranded: [...listed.values()].flatMap((each) => {
+				const at = id(each.key);
+				return each.created ||
+					roots.has(at) ||
+					(removedBy.has(at) && !through.has(at))
 					? []
-					: [{ candidate: each, by: listedBy.get(id(each.key)) ?? [] }],
-			),
+					: [
+							{
+								candidate: each,
+								by: listedBy.get(at) ?? [],
+								ahead: removedBy.has(at),
+							},
+						];
+			}),
 		};
 	};
 
-	let stranded: { candidate: Candidate; by: EntryKey[] }[] = [];
+	let stranded: { candidate: Candidate; by: EntryKey[]; ahead: boolean }[] = [];
 	const strandedRoots = () => stranded.map((each) => each.candidate);
-	let settled = settle(strandedRoots());
+	const resettle = () =>
+		settle(
+			strandedRoots(),
+			new Set(
+				stranded.flatMap((each) =>
+					each.ahead ? [id(each.candidate.key)] : [],
+				),
+			),
+		);
+	let settled = resettle();
 	let batch = simulate(settled);
 	for (;;) {
 		const known = new Set(stranded.map((each) => id(each.candidate.key)));
@@ -624,10 +670,10 @@ export function planDeletes(
 		);
 		if (fresh.length === 0) break;
 		stranded = [...stranded, ...fresh];
-		settled = settle(strandedRoots());
+		settled = resettle();
 		batch = simulate(settled);
 	}
-	const { savedRoots, final, widened, folded, kept } = settled;
+	const { savedRoots, final, widened, folded, kept, ahead } = settled;
 	const strandedBy = new Map(
 		stranded.map((each) => [id(each.candidate.key), each.by]),
 	);
@@ -748,6 +794,7 @@ export function planDeletes(
 					cascade,
 					referrers,
 					...(by !== undefined && by.length > 0 && { restoredWith: by }),
+					...(ahead.has(id(node.key)) && { ahead: true }),
 				};
 			}),
 		created: [...removed.values()],
@@ -814,18 +861,18 @@ export function applyDeletePlan(
 	);
 	const gone = new Set(roots.map(id));
 	const merged = new Set(plan.merged.map(id));
-	return {
-		...next,
-		entries: [
-			...next.entries.flatMap((entry): DraftEntry[] => {
-				if (entry.op !== "delete") return gone.has(id(entry)) ? [] : [entry];
-				if (merged.has(id(entry))) return [];
-				const referrers = widened.get(id(entry));
-				return referrers === undefined
-					? [entry]
-					: [{ ...entry, cascade: true, referrers }];
-			}),
-			...plan.deletes.map(
+	const kept = next.entries.flatMap((entry): DraftEntry[] => {
+		if (entry.op !== "delete") return gone.has(id(entry)) ? [] : [entry];
+		if (merged.has(id(entry))) return [];
+		const referrers = widened.get(id(entry));
+		return referrers === undefined
+			? [entry]
+			: [{ ...entry, cascade: true, referrers }];
+	});
+	const made = (ahead: boolean) =>
+		plan.deletes
+			.filter((each) => (each.ahead ?? false) === ahead)
+			.map(
 				({ key, cascade, referrers, restoredWith }): DraftEntry => ({
 					op: "delete",
 					...key,
@@ -838,7 +885,17 @@ export function applyDeletePlan(
 						})),
 					}),
 				}),
-			),
+			);
+	// The batch sends the deletes in the draft's order.
+	const first = kept.findIndex((entry) => entry.op === "delete");
+	const at = first === -1 ? kept.length : first;
+	return {
+		...next,
+		entries: [
+			...kept.slice(0, at),
+			...made(true),
+			...kept.slice(at),
+			...made(false),
 		],
 	};
 }

@@ -1,9 +1,14 @@
-import { getGetComponentReferrersMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getGetComponentReferrersMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentReferrers,
 	FieldDescription,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
@@ -1812,6 +1817,36 @@ test("a delete whose draft moved to another version while the dialog was open wr
 	expect(await stored()).toMatchObject({ baseVersion: "v8", entries: [MOVED] });
 });
 
+test("a delete confirmed while the rows shown are behind the network writes nothing", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await deleteTicked("Z1_3");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_3?" });
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+
+	// Act
+	await confirm();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft moved to another version while the delete was read. Delete again.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
 test("a renamed bus whose rename reads rows whose results cannot be read still asks", async () => {
 	// Arrange
 	setUp({
@@ -3176,6 +3211,53 @@ test("Restore of a root brings back a row its delete took only through a create 
 	await waitFor(async () =>
 		expect((await stored())?.entries).toEqual([CREATED_T]),
 	);
+});
+
+test("Restore of one root leaves a row the other took only through a create it strikes deleted, so Save names no create it leaves out", async () => {
+	// Arrange
+	arrangeCalliope({
+		nodes: [node("N"), node("M")],
+		techs: [tech("T0", "M")],
+		tech_nodes: [techNode("TN", "T0", "M")],
+	});
+	storeDraft([
+		{
+			op: "create",
+			type: "techs",
+			name: "T",
+			id: "t",
+			body: { link_from: "N" },
+		},
+		{
+			op: "update",
+			type: "tech_nodes",
+			name: "TN",
+			patch: { tech: "T" },
+			before: { tech: "T0" },
+		},
+	]);
+	await openType("nodes", "N");
+	await deleteTicked("N", "M");
+	await confirm();
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("M")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(isDeleted("M")).toBe(false));
+	const record = await stored();
+	expect(
+		toBatch(
+			{ baseVersion: "v7", entries: (record?.entries ?? []) as DraftEntry[] },
+			"Title",
+			"",
+		).batch.operations,
+	).toEqual([
+		{ op: "delete", type: "tech_nodes", name: "TN" },
+		{ op: "delete", type: "nodes", name: "N", cascade: true },
+	]);
 });
 
 test("a saved row a chosen root reaches only through a deleted create is deleted as a root of its own", async () => {
