@@ -343,7 +343,9 @@ export function ComponentsPageCard({
 		setShownTicked(prune);
 		createdKeys.current = new Map(
 			loadedRows.flatMap((row) =>
-				row.id === undefined ? [] : [[row.id, row.key] as const],
+				row.id === undefined && row.status !== "created"
+					? []
+					: [[tickId(row), row.key] as const],
 			),
 		);
 	}, [loadedRows, items]);
@@ -1008,6 +1010,7 @@ export function ComponentsPageCard({
 					count={shownTicked.length}
 					onClear={() => {
 						setTicked(NO_TICKS);
+						awaited.current.clear();
 						grid.current?.focus();
 					}}
 				>
