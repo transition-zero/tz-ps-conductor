@@ -65,6 +65,7 @@ import {
 	readDraft,
 	readDraftRecord,
 	updateDraft,
+	type WriteOutcome,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -328,9 +329,12 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
-	// How often this tab has renamed each created row with no id, so a second rename
-	// begun before the first landed can tell that from another tab taking the create away.
-	const createRenames = useRef(new Map<string, number>());
+	// How often this tab has renamed each created row with no id, and to what last, so a
+	// second rename begun before the first landed can tell that from another tab taking
+	// the create away.
+	const createRenames = useRef(
+		new Map<string, { count: number; to: string }>(),
+	);
 	const incoming = useMemo(
 		() =>
 			typeItems === undefined
@@ -362,7 +366,7 @@ export function ComponentsPageCard({
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
 		) =>
-			new Promise<unknown>((settled) => {
+			new Promise<WriteOutcome>((settled) => {
 				useDraftUndo.getState().undoable(project, name, () =>
 					updateDraft(project, name, base, change, (outcome) => {
 						if (outcome === "refused") refused?.();
@@ -379,6 +383,7 @@ export function ComponentsPageCard({
 				{ type, name: row.key },
 				row.saved,
 				typed,
+				tokens,
 			);
 			return sameValue(held, record) ? record : held;
 		};
@@ -413,7 +418,7 @@ export function ComponentsPageCard({
 				began && row.status === "created"
 					? findCreate(began, key, undefined)?.id
 					: undefined;
-			const renamedBefore = createRenames.current.get(row.key) ?? 0;
+			const renamedBefore = createRenames.current.get(row.key)?.count ?? 0;
 			// Leaving asks while a read or write is under way, but not once a write is
 			// refused; the store's warning says the rest.
 			let release = () => {};
@@ -447,7 +452,7 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write(
+				const outcome = await write(
 					(current, currentLife) => {
 						refusal = undefined;
 						stale = false;
@@ -464,9 +469,13 @@ export function ComponentsPageCard({
 							row.status === "created"
 								? findCreate(current, key, createId)
 								: undefined;
+						const ours = createRenames.current.get(row.key);
 						if (row.status === "created" && created === undefined)
 							return createId !== undefined ||
-								(createRenames.current.get(row.key) ?? 0) === renamedBefore
+								(ours?.count ?? 0) === renamedBefore ||
+								(ours?.to === to &&
+									findCreate(current, { type, name: to }, undefined) !==
+										undefined)
 								? current
 								: refuse(
 										failed,
@@ -499,12 +508,17 @@ export function ComponentsPageCard({
 								? changed
 								: holding(current, changed, row);
 						if (row.status === "created" && next !== current)
-							createRenames.current.set(row.key, renamedBefore + 1);
+							createRenames.current.set(row.key, {
+								count: renamedBefore + 1,
+								to,
+							});
 						return next;
 					},
 					() => release(),
 				);
-				if (stale) {
+				// "changed" is an Undo taking the rename out of the log, which a retry would
+				// put back.
+				if (stale && outcome === "stored") {
 					hold();
 					return attempt(true);
 				}
