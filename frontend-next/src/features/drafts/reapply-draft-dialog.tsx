@@ -15,7 +15,7 @@ import {
 	componentSeriesQueryOptions,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
-import { sameValue } from "@/features/drafts/draft";
+import { type DraftEntry, sameValue } from "@/features/drafts/draft";
 import {
 	DraftChangeList,
 	type DraftChangeListRow,
@@ -26,6 +26,7 @@ import {
 	type Choice,
 	type Choices,
 	canKeepName,
+	chosenEntries,
 	conflictsWith,
 	entryId,
 	type FieldConflict,
@@ -162,8 +163,11 @@ function ReapplyDraftDialogBody({
 	const planned =
 		read?.planned === record && (latest == null || rebase?.target === latest);
 	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
+	const ready = rebase !== undefined && planned && left === 0 && !applying;
 	const conflicts: ReadonlyMap<string, FieldConflict[]> =
 		rebase === undefined ? new Map() : conflictsWith(rebase, choices);
+	const chosen: ReadonlyMap<string, DraftEntry | undefined> =
+		rebase === undefined ? new Map() : chosenEntries(rebase, choices);
 	const conflictsOf = (item: RebaseItem): FieldConflict[] =>
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
 
@@ -175,17 +179,21 @@ function ReapplyDraftDialogBody({
 		const lines = [
 			...(item.gone ? [t`no longer in ${on}`] : []),
 			...(taken === undefined ? [] : [t`${taken} is taken in ${on}`]),
+			// A clash with the value the draft gives is a reference awaiting a rename's
+			// choice, which works it out again.
 			...(item.gone
 				? []
-				: conflictsOf(item).map((conflict) => {
-						const field = conflict.field;
-						const before = shown(conflict.before);
-						const mine = shown(conflict.mine);
-						const theirs = shown(conflict.theirs);
-						return sameValue(conflict.before, conflict.mine)
-							? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
-							: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
-					})),
+				: conflictsOf(item)
+						.filter(({ mine, theirs }) => !sameValue(mine, theirs))
+						.map((conflict) => {
+							const field = conflict.field;
+							const before = shown(conflict.before);
+							const mine = shown(conflict.mine);
+							const theirs = shown(conflict.theirs);
+							return sameValue(conflict.before, conflict.mine)
+								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
+								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
+						})),
 			...(item.retargeted ?? []).map(
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
@@ -205,10 +213,13 @@ function ReapplyDraftDialogBody({
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
+		const now = chosen.get(id);
+		const emptied =
+			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
 		return {
-			entry: item.entry,
-			detail: detail(item),
-			muted: item.outcome === "dropped" || choice === "drop",
+			entry: now ?? item.entry,
+			detail: emptied ? [t`already so in ${on}`] : detail(item),
+			muted: item.outcome === "dropped" || choice === "drop" || emptied,
 			action: needsChoice(item) && (
 				<span className="flex shrink-0 gap-1">
 					{canKeepName(item) && (
@@ -256,7 +267,7 @@ function ReapplyDraftDialogBody({
 		});
 
 	const apply = async () => {
-		if (rebase === undefined || read === undefined) return;
+		if (!ready || rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
 		// Read so the grid can show the target's rows once written, of every type the
@@ -382,7 +393,7 @@ function ReapplyDraftDialogBody({
 			{unchecked !== undefined && (
 				<ReapplyDraftDialogAlert
 					message={unchecked}
-					disabled={applying}
+					disabled={!ready}
 					onRetry={() => void apply()}
 				/>
 			)}
@@ -402,7 +413,7 @@ function ReapplyDraftDialogBody({
 				<Button
 					type="button"
 					size="lg"
-					disabled={rebase === undefined || !planned || left > 0 || applying}
+					disabled={!ready}
 					onClick={() => void apply()}
 				>
 					{t`Re-apply on ${on}`}

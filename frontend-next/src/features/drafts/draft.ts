@@ -340,9 +340,8 @@ const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
 
-// Each patched typed reference of a row the patch retypes, with the field holding its
-// type.
-export function heldReferences(
+// Each patched typed reference, with the field holding its type.
+export function typedReferences(
 	entry: UpdateEntry,
 	fields: readonly IncomingField[],
 ): { attribute: string; typeField: string }[] {
@@ -350,13 +349,21 @@ export function heldReferences(
 		fields.flatMap((field) =>
 			field.type === entry.type &&
 			field.typeFromField !== null &&
-			namesTheType(attribute, field) &&
-			retyped(entry, field.typeFromField)
+			namesTheType(attribute, field)
 				? [{ attribute, typeField: field.typeFromField }]
 				: [],
 		),
 	);
 }
+
+// Each patched typed reference of a row the patch retypes.
+export const heldReferences = (
+	entry: UpdateEntry,
+	fields: readonly IncomingField[],
+) =>
+	typedReferences(entry, fields).filter(({ typeField }) =>
+		retyped(entry, typeField),
+	);
 
 // Whether `attribute` is a typed reference of a row the patch retypes. The server's
 // cascade follows the saved type, so the draft holds it, even at its saved text.
