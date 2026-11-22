@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
 	FieldDescription,
@@ -19,6 +20,14 @@ function isOffered(measure: string, componentType: string) {
 	);
 }
 
+const NO_FIELDS: FieldDescription[] = [];
+
+// The API names a measure by its identifier alone.
+const readable = (measure: string) => {
+	const words = measure.replaceAll("_", " ");
+	return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 // Any custom statistic may have a value per component, which only reading it tells, so
 // each is listed; a built-in one says so in the framework's description.
 export function useStatisticFields(
@@ -26,16 +35,20 @@ export function useStatisticFields(
 	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
 ): FieldDescription[] {
+	// Until the server says it keeps run measures, none is offered.
+	const keepsMeasures =
+		useQuery(getGetCapabilitiesQueryOptions()).data?.run_measures
+			.is_available === true;
 	const published = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: framework !== "",
+		enabled: framework !== "" && keepsMeasures,
 	}).data;
-	return useMemo(
+	const listed = useMemo(
 		() =>
 			componentType === ""
-				? []
+				? NO_FIELDS
 				: [
-						...(published?.measures ?? [])
+						...((keepsMeasures && published?.measures) || [])
 							.filter(
 								(measure) =>
 									measure.dimensions.includes("components") &&
@@ -46,7 +59,7 @@ export function useStatisticFields(
 							.map((measure) =>
 								statisticField(
 									measureColumn(measure.name),
-									measure.name,
+									readable(measure.name),
 									measure.unit,
 								),
 							),
@@ -58,6 +71,8 @@ export function useStatisticFields(
 							),
 						),
 					],
-		[published, componentType, custom],
+		[keepsMeasures, published, componentType, custom],
 	);
+	// A new empty list would rebuild every grid column for nothing.
+	return listed.length === 0 ? NO_FIELDS : listed;
 }

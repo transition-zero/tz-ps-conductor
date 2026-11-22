@@ -1,3 +1,5 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -164,17 +166,22 @@ function setUp() {
 	});
 	server.use(
 		getQueryRunMeasuresMockHandler(RUN_MEASURES),
-		getGetRunDerivedValuesMockHandler(derived(0.6)),
+		getGetNetworkDerivedValueResultsMockHandler(({ request }) =>
+			derived(
+				new URL(request.url).searchParams.get("version") === "v3" ? 0.25 : 0.6,
+			),
+		),
 	);
 }
 
 async function open(location = `${NETWORK}/components/generators`) {
-	await renderWithRouter({ initialLocation: location });
+	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByTestId(
 		gridTestId.cell("Z1 wind", "name"),
 		{},
 		{ timeout: 5000 },
 	);
+	return rendered;
 }
 
 async function openColumns() {
@@ -200,24 +207,41 @@ function choose(columns: string[]) {
 	);
 }
 
-function recordReads() {
+function recordReads(
+	answer: (body: MeasureQuery) => RunMeasures = () => RUN_MEASURES,
+) {
 	const measures: { run: string; body: MeasureQuery }[] = [];
 	const derivedRuns: string[] = [];
+	const custom: (string | null)[] = [];
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
-			measures.push({
-				run: String(params.id),
-				body: (await request.json()) as MeasureQuery,
-			});
-			return RUN_MEASURES;
+			const body = (await request.json()) as MeasureQuery;
+			measures.push({ run: String(params.id), body });
+			return answer(body);
 		}),
 		getGetRunDerivedValuesMockHandler(({ params }) => {
 			derivedRuns.push(String(params.id));
+			return derived(0.9);
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(({ request }) => {
+			custom.push(new URL(request.url).searchParams.get("version"));
 			return derived(0.6);
 		}),
 	);
-	return { measures, derivedRuns };
+	return { measures, derivedRuns, custom };
 }
+
+const bodyFor = (measure: string): MeasureQuery => ({
+	measures: [measure],
+	group_by: ["component_type", "component"],
+	filters: { component_type: ["Generator"] },
+});
+
+const problem = (status: number, type: string, detail: string) =>
+	HttpResponse.json(
+		{ type, title: "Refused", status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
 
 test("Columns lists the framework's measures under Statistics and the network's under Your measures, and each picked shows its values", async () => {
 	// Arrange
@@ -231,14 +255,14 @@ test("Columns lists the framework's measures under Statistics and the network's 
 			.map((each) => each.getAttribute("aria-label")),
 	).toEqual([
 		"Show all Statistics columns",
-		"Show curtailment",
-		"Show capacity_factor",
-		"Show optimal_capacity",
+		"Show Curtailment",
+		"Show Capacity factor",
+		"Show Optimal capacity",
 	]);
 
 	// Act
 	await userEvent.click(
-		statistics.getByRole("checkbox", { name: "Show curtailment" }),
+		statistics.getByRole("checkbox", { name: "Show Curtailment" }),
 	);
 	await userEvent.click(
 		yours.getByRole("checkbox", { name: "Show wind_share" }),
@@ -261,7 +285,7 @@ test("Columns lists the framework's measures under Statistics and the network's 
 	);
 	expect(cell("Z1 gas", "statistic:wind_share")).toHaveTextContent("—");
 	expect(
-		screen.getByRole("columnheader", { name: /^curtailment/ }),
+		screen.getByRole("columnheader", { name: /^Curtailment/ }),
 	).toBeVisible();
 });
 
@@ -354,7 +378,7 @@ test("a Store shows its energy capacity by default, and has no power capacity to
 	);
 	const columns = await openColumns();
 	expect(
-		columns.queryByRole("checkbox", { name: "Show optimal_capacity" }),
+		columns.queryByRole("checkbox", { name: "Show Optimal capacity" }),
 	).toBeNull();
 });
 
@@ -392,11 +416,11 @@ test("statistics are read only once a column of them shows, and then only the me
 	expect(columns.getByRole("group", { name: "Your measures" })).toBeVisible();
 	await settle();
 	expect(reads.measures).toEqual([]);
-	expect(reads.derivedRuns).toEqual([]);
+	expect(reads.custom).toEqual([]);
 
 	// Act
 	await userEvent.click(
-		columns.getByRole("checkbox", { name: "Show curtailment" }),
+		columns.getByRole("checkbox", { name: "Show Curtailment" }),
 	);
 
 	// Assert
@@ -404,16 +428,9 @@ test("statistics are read only once a column of them shows, and then only the me
 		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
 	);
 	expect(reads.measures).toEqual([
-		{
-			run: "run-1",
-			body: {
-				measures: ["curtailment"],
-				group_by: ["component_type", "component"],
-				filters: { component_type: ["Generator"] },
-			},
-		},
+		{ run: "run-1", body: bodyFor("curtailment") },
 	]);
-	expect(reads.derivedRuns).toEqual([]);
+	expect(reads.custom).toEqual([]);
 });
 
 test("statistics wait while the network has moved past the rows the grid shows", async () => {
@@ -432,17 +449,18 @@ test("statistics wait while the network has moved past the rows the grid shows",
 
 	// Act
 	await open();
-	await screen.findByRole("columnheader", { name: /^curtailment/ });
+	await screen.findByRole("columnheader", { name: /^Curtailment/ });
 	await settle();
 
 	// Assert
 	expect(reads.measures).toEqual([]);
-	expect(reads.derivedRuns).toEqual([]);
+	expect(reads.custom).toEqual([]);
 	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 	expect(leafColumns()).not.toContain("statistic:wind_share");
 });
 
-test("an earlier version reads its measures again once the run's backfill ends", async () => {
+test("the version's custom statistics are read again once the run's backfill ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	choose(["statistic:wind_share"]);
@@ -463,9 +481,9 @@ test("an earlier version reads its measures again once the run's backfill ends",
 				: derived(0.25),
 		),
 	);
-	await open(`${NETWORK}/versions/v3/components/generators`);
+	await open();
 	await waitFor(() => expect(probes.length).toBeGreaterThan(0));
-	expect(probes[0]).toEqual({ measures: ["curtailment"], group_by: [] });
+	expect(probes[0]).toEqual(bodyFor("curtailment"));
 	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
 
 	// Act
@@ -476,6 +494,7 @@ test("an earlier version reads its measures again once the run's backfill ends",
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
 test("Export waits while a shown statistic is read", async () => {
@@ -597,4 +616,273 @@ test("an earlier version shows its own measures when the run's backfill can't be
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("the current version's custom statistics are worked out at its own version, not from the run", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	const reads = recordReads();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	expect(reads.custom).toEqual(["v7"]);
+	expect(reads.derivedRuns).toEqual([]);
+});
+
+test("ticking a second measure reads it alone, and the first keeps its values", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	const reads = recordReads();
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Capacity factor" }),
+	);
+
+	// Assert
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120");
+	await waitFor(() => expect(reads.measures).toHaveLength(2));
+	expect(reads.measures.map(({ body }) => body)).toEqual([
+		bodyFor("curtailment"),
+		bodyFor("capacity_factor"),
+	]);
+	await settle();
+	expect(reads.measures).toHaveLength(2);
+});
+
+test("unticking a statistic still being computed lets Export go ahead", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	recordReads(() => ({ ...RUN_MEASURES, measures_computing: ["curtailment"] }));
+	await open();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Curtailment" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+});
+
+test("a read that fails while its measure is computed lets Export go ahead", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment"]);
+	let expired = false;
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () =>
+			expired
+				? problem(
+						409,
+						"/problems/results-expired",
+						"The run's results are gone.",
+					)
+				: HttpResponse.json({
+						...RUN_MEASURES,
+						measures_computing: ["curtailment"],
+					}),
+		),
+	);
+	await open();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+
+	// Act
+	expired = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByText("Couldn't read the statistics."),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+});
+
+test("a server that keeps no run measures offers and reads no built-in statistic", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+		}),
+	);
+	const reads = recordReads();
+
+	// Act
+	await open();
+	const columns = await openColumns();
+
+	// Assert
+	expect(columns.getByRole("group", { name: "Your measures" })).toBeVisible();
+	expect(columns.queryByRole("group", { name: "Statistics" })).toBeNull();
+	await settle();
+	expect(reads.measures).toEqual([]);
+	expect(leafColumns()).not.toContain("measure:curtailment");
+});
+
+test("the same failed read is told once, however often it is read again", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () =>
+			problem(409, "/problems/results-expired", "The run's results are gone."),
+		),
+	);
+	await open();
+	expect(
+		await screen.findByText("Couldn't read the statistics."),
+	).toBeVisible();
+	const columns = await openColumns();
+	const curtailment = columns.getByRole("checkbox", {
+		name: "Show Curtailment",
+	});
+
+	// Act
+	await userEvent.click(curtailment);
+	await userEvent.click(curtailment);
+	await settle();
+
+	// Assert
+	expect(screen.getAllByText("Couldn't read the statistics.")).toHaveLength(1);
+});
+
+test("a custom statistic whose name holds a line break shows its values", async () => {
+	// Arrange
+	const name = "wind\nshare";
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		derivedValues: [
+			{ name, expression: "x" },
+			{ name: "wind", expression: "y" },
+		],
+		resultsRunId: "run-1",
+	});
+	const answer = derived(0.6);
+	const first = answer.derived_values[0];
+	if (first === undefined) throw new Error("No derived value");
+	server.use(
+		getGetNetworkDerivedValueResultsMockHandler({
+			...answer,
+			derived_values: [
+				{ ...first, name },
+				{
+					...first,
+					name: "wind",
+					value: {
+						dimensions: ["components"],
+						rows: [
+							{
+								component_type: "Generator",
+								component: "Z1 gas",
+								total: 3,
+								values: null,
+							},
+						],
+					},
+				},
+			],
+		}),
+	);
+	choose([`statistic:${name}`]);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("Z1 wind", `statistic:${name}`), {
+				normalizer: (text) => text,
+			}),
+		).toHaveTextContent("0.6"),
+	);
+	expect(leafColumns()).not.toContain("statistic:wind");
+	expect(screen.queryByText("3")).toBeNull();
+});
+
+test("Columns finds a built-in statistic by its label", async () => {
+	// Arrange
+	await open();
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.type(
+		columns.getByRole("searchbox", { name: "Search columns" }),
+		"capacity f",
+	);
+
+	// Assert
+	expect(
+		columns.getByRole("checkbox", { name: "Show Capacity factor" }),
+	).toBeVisible();
+});
+
+test("while the rows move on ahead of the network, a custom statistic keeps its column and Export waits", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	let rowsAt = "v7";
+	server.use(
+		getListComponentsMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? rowsAt,
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+	);
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+
+	// Act
+	rowsAt = "v8";
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				String(queryKey[0]).endsWith("/components/generators"),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—"),
+	);
+	expect(leafColumns()).toContain("statistic:wind_share");
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });

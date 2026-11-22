@@ -1068,6 +1068,10 @@ export const measureColumn = (measure: string) => MEASURE + measure;
 
 export const customColumn = (statistic: string) => CUSTOM + statistic;
 
+// The measure or custom statistic a statistic column reads.
+export const statisticOf = (column: string) =>
+	column.slice(column.indexOf(":") + 1);
+
 export function statisticField(
 	name: string,
 	displayName: string,

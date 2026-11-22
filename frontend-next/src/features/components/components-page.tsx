@@ -381,6 +381,7 @@ export function ComponentsPageCard({
 	);
 	// The network as of the rows' version: the last read of it that agreed, kept while it
 	// is read again, so a solve or a formula edit since never shows beside older rows.
+	// Its custom statistics stay listed while the next agreeing read is awaited.
 	const atRows =
 		network.data !== undefined && network.data.version_id === current?.version
 			? network.data
@@ -394,7 +395,7 @@ export function ComponentsPageCard({
 	const statisticFields = useStatisticFields(
 		framework,
 		componentType,
-		statisticSource?.derived_values,
+		agreed?.derived_values,
 	);
 	const withResults = useMemo(
 		() =>
@@ -473,14 +474,21 @@ export function ComponentsPageCard({
 		outputNames,
 		resultsShown,
 	);
+	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		versionId: current?.version,
-		network: version === undefined ? undefined : { project, name },
+		network: networkRef,
 		componentType,
 		fields: statisticFields,
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
+	const statisticsWait =
+		statistics.loading ||
+		(solved &&
+			resultsShown &&
+			statisticSource === undefined &&
+			statisticFields.some((each) => visible.has(each.name)));
 	const shownOutputs = useMemo(
 		() => withStatistics(outputValues, drafted, statistics.values),
 		[outputValues, drafted, statistics.values],
@@ -1137,7 +1145,7 @@ export function ComponentsPageCard({
 								shownFields.filter((each) => visible.has(each.name)).length
 							}
 							allColumns={columnFields.length}
-							disabled={!showsGrid || statistics.loading}
+							disabled={!showsGrid || statisticsWait}
 							onExport={exportCsv}
 						/>
 						{version === undefined && (
@@ -1252,7 +1260,7 @@ export function ComponentsPageCard({
 							{t`Duplicate`}
 						</SelectionBarAction>
 						<SelectionBarAction
-							disabled={statistics.loading}
+							disabled={statisticsWait}
 							onClick={exportTicked}
 						>
 							<DownloadIcon />

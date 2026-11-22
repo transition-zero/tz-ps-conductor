@@ -1,25 +1,23 @@
 import { useLingui } from "@lingui/react/macro";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import type {
-	FieldDescription,
-	MeasureQuery,
-} from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkDerivedValueResultsQueryKey,
-	getGetNetworkDerivedValueResultsQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/networks/networks";
+	queryOptions,
+	type UseQueryResult,
+	useQueries,
+	useQuery,
+} from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetRunDerivedValuesQueryKey,
-	getGetRunDerivedValuesQueryOptions,
 	getQueryRunMeasuresMutationKey,
 	queryRunMeasures,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
 	customColumn,
 	measureColumn,
 	type OutputValues,
 	statisticKind,
+	statisticOf,
 } from "@/features/components/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
@@ -39,17 +37,41 @@ const whileComputing = ({
 }) =>
 	isComputing(state.data) && !isClientError(state.error) ? RUN_POLL_MS : false;
 
-function measuresQueryOptions(
-	id: string,
-	query: MeasureQuery,
-	enabled: boolean,
-) {
+// One measure a query, so ticking another reads it alone.
+function measureQueryOptions(id: string, componentType: string, name: string) {
 	return queryOptions({
-		queryKey: [...getQueryRunMeasuresMutationKey(), id, query],
-		queryFn: ({ signal }) => queryRunMeasures(id, query, { signal }),
-		enabled,
+		queryKey: [...getQueryRunMeasuresMutationKey(), id, componentType, name],
+		queryFn: ({ signal }) =>
+			queryRunMeasures(
+				id,
+				{
+					measures: [name],
+					group_by: ["component_type", "component"],
+					filters: { component_type: [componentType] },
+				},
+				{ signal },
+			),
 		refetchInterval: whileComputing,
 	});
+}
+
+type MeasureResult = UseQueryResult<
+	Awaited<ReturnType<typeof queryRunMeasures>>
+>;
+
+// Module-level, so the combined result keeps its identity while no read changes.
+function combine(results: MeasureResult[]) {
+	return {
+		data: results.map((each) => each.data),
+		errors: results.map((each) => each.error),
+		loading: results.some((each) => each.isLoading),
+		computing: results.some(
+			(each) => each.error === null && isComputing(each.data),
+		),
+		answered: results.some(
+			(each) => each.data !== undefined || each.error !== null,
+		),
+	};
 }
 
 function put(
@@ -63,13 +85,21 @@ function put(
 	}
 }
 
+const signatureOf = (error: unknown) => {
+	const problem = problemOf(error);
+	return JSON.stringify([
+		problem?.type ?? null,
+		problem?.status ?? null,
+		problem?.detail ?? (error instanceof Error ? error.message : null),
+	]);
+};
+
 export interface StatisticReads {
-	// The run that wrote the shown version's results; undefined when it holds none.
+	// The run that wrote the rows' version's results; undefined when it holds none.
 	runId: string | undefined;
 	// The version the grid's rows are of.
 	versionId: string | undefined;
-	// Given, the custom statistics are those of `versionId`, not the network's current.
-	network: { project: string; name: string } | undefined;
+	network: { project: string; name: string };
 	componentType: string;
 	fields: readonly FieldDescription[];
 	shown: ReadonlySet<string>;
@@ -91,109 +121,97 @@ export function useStatisticValues({
 	shown,
 }: StatisticReads): StatisticValues {
 	const { t } = useLingui();
-	const measureFields = fields.filter(
-		(each) => statisticKind(each.name) === "measure",
-	);
-	const shownMeasures = measureFields
-		.filter((each) => shown.has(each.name))
-		.map((each) => each.display_name)
-		.sort();
-	const shownCustom = fields.filter(
-		(each) => statisticKind(each.name) === "custom" && shown.has(each.name),
-	);
-	const customWanted = runId !== undefined && shownCustom.length > 0;
-	// A version's own custom statistics say nothing of the backfill, so one measure of
-	// the run is read for its `measures_computing`.
+	const { offered, shownMeasures, shownCustom } = useMemo(() => {
+		const ofKind = (kind: "measure" | "custom") =>
+			fields
+				.filter((each) => statisticKind(each.name) === kind)
+				.map((each) => each.name);
+		const measures = ofKind("measure");
+		return {
+			offered: measures.map(statisticOf),
+			shownMeasures: measures
+				.filter((each) => shown.has(each))
+				.map(statisticOf),
+			shownCustom: new Set(
+				ofKind("custom")
+					.filter((each) => shown.has(each))
+					.map(statisticOf),
+			),
+		};
+	}, [fields, shown]);
+	const customWanted =
+		runId !== undefined && versionId !== undefined && shownCustom.size > 0;
+	// A version's custom statistics say nothing of the backfill, which the run's
+	// measures do.
 	const probe =
-		network !== undefined && customWanted && shownMeasures.length === 0
-			? measureFields[0]?.display_name
-			: undefined;
-	const measured = useQuery(
-		measuresQueryOptions(
-			runId ?? "",
-			probe === undefined
-				? {
-						measures: shownMeasures,
-						group_by: ["component_type", "component"],
-						filters: { component_type: [componentType] },
-					}
-				: { measures: [probe], group_by: [] },
-			runId !== undefined && (shownMeasures.length > 0 || probe !== undefined),
-		),
-	);
-	const computing = isComputing(measured.data);
-	const statusKnown =
-		measured.data !== undefined ||
-		measured.error !== null ||
-		(shownMeasures.length === 0 && probe === undefined);
-	const ofRun = useQuery({
-		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
-			query: {
-				queryKey: [...getGetRunDerivedValuesQueryKey(runId ?? ""), versionId],
-				refetchInterval: whileComputing,
-			},
-		}),
-		enabled: customWanted && network === undefined,
+		customWanted && shownMeasures.length === 0 ? offered[0] : undefined;
+	const queried = probe === undefined ? shownMeasures : [probe];
+	const measured = useQueries({
+		queries: queried.map((name) => ({
+			...measureQueryOptions(runId ?? "", componentType, name),
+			enabled: runId !== undefined,
+		})),
+		combine,
 	});
-	const versionParams = { version: versionId };
-	const ofVersion = useQuery({
+	const computing = measured.computing;
+	const statusKnown = queried.length === 0 || measured.answered;
+	const custom = useQuery({
 		...getGetNetworkDerivedValueResultsQueryOptions(
-			network?.project ?? "",
-			network?.name ?? "",
-			versionParams,
-			{
-				query: {
-					// Read again once the backfill ends.
-					queryKey: [
-						...getGetNetworkDerivedValueResultsQueryKey(
-							network?.project ?? "",
-							network?.name ?? "",
-							versionParams,
-						),
-						computing,
-					],
-				},
-			},
+			network.project,
+			network.name,
+			{ version: versionId },
 		),
-		enabled: customWanted && network !== undefined && statusKnown,
+		enabled: customWanted && statusKnown,
 	});
-	const derived = network === undefined ? ofRun : ofVersion;
-	const reads = [measured, derived];
-	const loading =
-		reads.some((each) => each.isLoading) ||
-		(customWanted && network !== undefined && !statusKnown) ||
-		computing ||
-		isComputing(ofRun.data);
-	const failure = reads.find((each) => each.error !== null)?.error;
+	const wasComputing = useRef(computing);
+	const { refetch } = custom;
 	useEffect(() => {
-		if (failure)
-			toast.add({
-				title: t`Couldn't read the statistics.`,
-				description: problemOf(failure)?.detail,
-				type: "error",
-			});
-	}, [failure, t]);
-	const customNames = shownCustom.map((each) => each.display_name).join("\n");
-	const measureNames = shownMeasures.join("\n");
-	const measures = probe === undefined ? measured.data : undefined;
-	const custom = runId === undefined ? undefined : derived.data;
+		if (wasComputing.current && !computing && customWanted) void refetch();
+		wasComputing.current = computing;
+	}, [computing, customWanted, refetch]);
+	const loading =
+		measured.loading ||
+		computing ||
+		(customWanted && (!statusKnown || custom.isLoading));
+	const failures = [
+		...measured.errors,
+		customWanted ? custom.error : null,
+	].filter((each) => each !== null);
+	const failure = failures[0];
+	const signature = failure === undefined ? undefined : signatureOf(failure);
+	const toasted = useRef<{ run: string | undefined; seen: Set<string> }>({
+		run: runId,
+		seen: new Set(),
+	});
+	useEffect(() => {
+		if (toasted.current.run !== runId)
+			toasted.current = { run: runId, seen: new Set() };
+		if (signature === undefined || toasted.current.seen.has(signature)) return;
+		toasted.current.seen.add(signature);
+		toast.add({
+			title: t`Couldn't read the statistics.`,
+			description: problemOf(failure)?.detail,
+			type: "error",
+		});
+	}, [signature, failure, runId, t]);
+	const measureData = probe === undefined ? measured.data : undefined;
+	const customData = customWanted ? custom.data : undefined;
 	const values = useMemo(() => {
-		const wantedMeasures = new Set(measureNames.split("\n"));
-		const wantedCustom = new Set(customNames.split("\n"));
 		// A component may be named `__proto__`.
 		const values: ByComponent = Object.create(null);
-		for (const measure of measures?.measures ?? []) {
-			if (!wantedMeasures.has(measure.name)) continue;
-			for (const row of measure.rows) {
-				const component = row.group.component;
-				if (row.group.component_type === componentType && component) {
-					put(values, component, measureColumn(measure.name), row.total);
+		for (const read of measureData ?? []) {
+			for (const measure of read?.measures ?? []) {
+				for (const row of measure.rows) {
+					const component = row.group.component;
+					if (row.group.component_type === componentType && component) {
+						put(values, component, measureColumn(measure.name), row.total);
+					}
 				}
 			}
 		}
-		for (const statistic of custom?.derived_values ?? []) {
+		for (const statistic of customData?.derived_values ?? []) {
 			if (
-				!wantedCustom.has(statistic.name) ||
+				!shownCustom.has(statistic.name) ||
 				!statistic.value?.dimensions.includes("components")
 			)
 				continue;
@@ -204,6 +222,6 @@ export function useStatisticValues({
 			}
 		}
 		return values;
-	}, [measures, custom, componentType, measureNames, customNames]);
+	}, [measureData, customData, componentType, shownCustom]);
 	return { values, loading };
 }
