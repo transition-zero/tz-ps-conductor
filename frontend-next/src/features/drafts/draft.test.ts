@@ -2,6 +2,7 @@ import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
 import {
 	createComponent,
+	createComponents,
 	type Draft,
 	type DraftEntry,
 	editField,
@@ -164,4 +165,29 @@ test("a create never replaces an entry already under its name", () => {
 
 	// Assert
 	expect(created).toBe(edited);
+});
+
+test("5,000 creates land in one pass, after the entries held, skipping a name already taken", () => {
+	// Arrange
+	const held = createComponent(emptyDraft("v7"), "generators", { name: "g7" });
+	const bodies = Array.from({ length: 5000 }, (_, index) => ({
+		name: `g${index}`,
+		p_nom: index,
+	}));
+	const started = performance.now();
+
+	// Act
+	const draft = createComponents(held, "generators", bodies);
+
+	// Assert
+	expect(performance.now() - started).toBeLessThan(250);
+	expect(draft.entries).toHaveLength(5000);
+	expect(draft.entries[0]).toBe(held.entries[0]);
+	expect(draft.entries[1]).toMatchObject({
+		op: "create",
+		type: "generators",
+		name: "g0",
+		body: { p_nom: 0 },
+	});
+	expect(draft.entries.filter((each) => each.name === "g7")).toHaveLength(1);
 });

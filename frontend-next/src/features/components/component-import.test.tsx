@@ -3,7 +3,7 @@ import type {
 	FieldDescription,
 	FieldReference,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -124,7 +124,9 @@ async function stored() {
 
 const reasons = (dialog: ReturnType<typeof within>) =>
 	[
-		...dialog.getByRole("list", { name: "Problems" }).querySelectorAll("li"),
+		...dialog
+			.getByRole("list", { name: "Problems" })
+			.querySelectorAll("li > details > summary"),
 	].map((each) => each.textContent);
 
 const previewRows = (dialog: ReturnType<typeof within>) =>
@@ -284,6 +286,22 @@ test("a file with no name column is refused, and Change takes another", async ()
 		"Nothing to import",
 	);
 	expect(reasons(dialog)).toEqual(["1 row has no busLeft out"]);
+
+	// Act
+	await userEvent.upload(input, csv("name,p_nom\nZ1 gas,1700\n"));
+	await dialog.findByText("1 generator changed");
+	const picker = vi.spyOn(input, "click");
+	await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+
+	// Assert
+	expect(picker).toHaveBeenCalledOnce();
+
+	// Act
+	await userEvent.upload(input, csv("name,p_nom\nZ3 solar,350\n", "next.csv"));
+
+	// Assert
+	expect(await dialog.findByText("next.csv")).toBeVisible();
+	expect(dialog.getByRole("status")).toHaveTextContent("1 generator changed");
 });
 
 test("a file dropped on the dialog is read as one chosen, and two at once are refused", async () => {
@@ -311,4 +329,220 @@ test("a file dropped on the dialog is read as one chosen, and two at once are re
 	expect(await dialog.findByRole("status")).toHaveTextContent(
 		"1 generator changed · 2 added",
 	);
+});
+
+test("a file wider than an import takes is refused before it is planned", async () => {
+	// Arrange
+	await open();
+	const headers = Array.from({ length: 50_000 }, (_, index) => `c${index}`);
+
+	// Act
+	const dialog = await upload(
+		[
+			["name", ...headers].join(","),
+			["X", ...headers.map(() => "1")].join(","),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The file has 50,001 columns. An import takes at most 1,000.",
+		),
+	).toBeVisible();
+});
+
+test("Import writes once, however often it is pressed", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	const button = await dialog.findByRole("button", {
+		name: "Import 3 generators",
+	});
+
+	// Act
+	act(() => {
+		button.click();
+		button.click();
+	});
+
+	// Assert
+	await screen.findByText("3 generators in your draft");
+	expect(screen.getAllByText("3 generators in your draft")).toHaveLength(1);
+});
+
+test("an import that leaves the draft empty can still be undone", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 1700 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	const dialog = await upload("name,p_nom\nZ1 gas,1600\n");
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Undo import" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [{ op: "update", name: "Z1 gas", patch: { p_nom: 1700 } }],
+		}),
+	);
+});
+
+test("each reason lists the rows it leaves out by file row and name", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,p_nom", "Z1 gas,lots", ",5", "New A,3,"].join("\n"),
+	);
+
+	// Assert
+	await dialog.findByRole("status");
+	const list = dialog.getByRole("list", { name: "Problems" });
+	const rowsOf = (text: string) => {
+		const summary = within(list).getByText(text);
+		const details = summary.closest("details");
+		if (details === null) throw new Error("No details");
+		return [...details.querySelectorAll("ul li")].map(
+			(each) => each.textContent,
+		);
+	};
+	expect(rowsOf("1 row has a p_nom that isn't a number")).toEqual([
+		"Row 2 · Z1 gas",
+	]);
+	expect(rowsOf("1 row has no name")).toEqual(["Row 3"]);
+	expect(rowsOf("1 row has no bus")).toEqual(["Row 4 · New A"]);
+});
+
+test("the preview shows a series a changed row keeps, and a series cell of a refused row is not counted", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		[
+			"name,bus,p_nom,p_max_pu",
+			"Z2 wind,Z2,950,0.5",
+			"New A,Z1,500,0.8",
+			"Z1 gas,Z1,lots,",
+		].join("\n"),
+	);
+
+	// Assert
+	await dialog.findByRole("status");
+	const rows = [...previewRows(dialog)].map((row) =>
+		[...row.querySelectorAll("td")].map((each) => each.textContent),
+	);
+	expect(rows).toEqual([
+		["Z2 wind", "Z2", "900950", "Series · 24 steps"],
+		["New ANew", "Z1", "500", "0.8"],
+	]);
+	expect(
+		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.upload(
+		document.querySelector<HTMLInputElement>(
+			'input[type="file"]',
+		) as HTMLInputElement,
+		csv("name,p_nom,p_max_pu\nZ2 wind,lots,0.5\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(dialog.queryByText(/series cell/)).toBeNull();
+});
+
+test("a text cell keeps its spaces, and a header's unit may be spaced", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,carrier,p_nom [ MW ]", "New A,Z1, wind farm ,500"].join("\n"),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				name: "New A",
+				body: { bus: "Z1", carrier: " wind farm ", p_nom: 500 },
+			},
+		],
+	});
+});
+
+test("a name the draft still holds under an entry is left out, not dropped", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Ghost",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus\nGhost,Z1\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(reasons(dialog)).toEqual([
+		"1 row names a component your draft already holdsLeft out",
+	]);
+});
+
+test("Show all lists every row past the first 200", async () => {
+	// Arrange
+	await open();
+	const lines = Array.from({ length: 201 }, (_, index) => `New ${index},Z1`);
+
+	// Act
+	const dialog = await upload(["name,bus", ...lines].join("\n"));
+
+	// Assert
+	await dialog.findByRole("status");
+	expect(previewRows(dialog)).toHaveLength(200);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Show all 201" }));
+
+	// Assert
+	expect(previewRows(dialog)).toHaveLength(201);
 });

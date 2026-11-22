@@ -28,11 +28,16 @@ export interface EditScope {
 	revert: (row: DraftRow, field: string) => void;
 	// False where a Revert would change nothing, though the cell is changed.
 	revertible: (row: DraftRow, field: string) => boolean;
-	// Every write, then every create, as one draft change, which one Undo takes back.
-	// Answers none when the draft did not change.
+	// Every write as one draft change, which one Undo takes back. Answers none when
+	// the draft did not change.
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
-		creates?: readonly (Attributes & { name: string })[],
+	) => WriteUndo | undefined;
+	// As `editCells`, then every create, in the same change. Its Undo outlives a draft
+	// the change empties, until anything else writes.
+	importRows: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+		creates: readonly (Attributes & { name: string })[],
 	) => WriteUndo | undefined;
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.

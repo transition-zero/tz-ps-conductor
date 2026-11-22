@@ -251,6 +251,25 @@ export function createComponent(
 	return replaceEntry(draft, { type, name }, createEntry({ type, name }, body));
 }
 
+// As `createComponent` for each body in turn, copying the entries once.
+export function createComponents(
+	draft: Draft,
+	type: string,
+	bodies: readonly (Attributes & { name: string })[],
+): Draft {
+	const held = indexOf(draft).entries.get(type);
+	const added = new Set<string>();
+	const creates: CreateEntry[] = [];
+	for (const { name, ...body } of bodies) {
+		if (held?.has(name) || added.has(name)) continue;
+		added.add(name);
+		creates.push(createEntry({ type, name }, body));
+	}
+	return creates.length === 0
+		? draft
+		: { ...draft, entries: [...draft.entries, ...creates] };
+}
+
 export interface FieldEdit {
 	name: string;
 	field: string;

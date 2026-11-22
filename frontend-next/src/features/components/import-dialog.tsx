@@ -9,6 +9,7 @@ import {
 	type FileProblem,
 	type Ignored,
 	type ImportPlan,
+	MAX_COLUMNS,
 	MAX_ROWS,
 	type PlannedRow,
 	planImport,
@@ -18,8 +19,9 @@ import {
 } from "@/features/components/import-plan";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
-import type { TypeSeries } from "@/features/components/utils";
-import type { DraftRow } from "@/features/drafts/draft";
+import { stepsOf, type TypeSeries } from "@/features/components/utils";
+import { currentName, type DraftRow } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import { shownValue } from "@/features/drafts/utils";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -34,6 +36,7 @@ import {
 import {
 	ArrowRightIcon,
 	CheckIcon,
+	ChevronRightIcon,
 	FileUpIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
@@ -50,7 +53,6 @@ export interface ImportDialogProps {
 	onOpenChange: (open: boolean) => void;
 	editing: EditScope;
 	description: ComponentTypeDescription;
-	// The type's rows with the draft laid over them.
 	rows: readonly DraftRow[];
 	series: TypeSeries;
 	noun: TypeNoun;
@@ -170,15 +172,37 @@ function ImportDialogContent({
 				const most = i18n.number(MAX_ROWS);
 				return t`The file has ${count} rows. An import takes at most ${most}.`;
 			}
+			case "too-wide": {
+				const count = i18n.number(problem.columns);
+				const most = i18n.number(MAX_COLUMNS);
+				return t`The file has ${count} columns. An import takes at most ${most}.`;
+			}
 		}
 	};
 
+	const draft = useDraft(editing.project, editing.name);
+	const held = useMemo(
+		() =>
+			new Set([
+				...editing.namesInUse(""),
+				...(draft?.entries ?? [])
+					.filter((entry) => entry.type === editing.type)
+					.flatMap((entry) => [entry.name, currentName(entry)]),
+			]),
+		[editing, draft],
+	);
+	// Once applied, the plan stays as it was written, whatever the draft does next.
+	const [applied, setApplied] = useState<ImportPlan>();
+	const writing = useRef(false);
 	const planned = useMemo(() => {
+		if (applied !== undefined) return undefined;
 		if (loaded === undefined || !("read" in loaded)) return undefined;
 		if ("problem" in loaded.read) return { problem: loaded.read.problem };
-		return planImport(loaded.read, { description, rows, series });
-	}, [loaded, description, rows, series]);
-	const plan = planned !== undefined && "rows" in planned ? planned : undefined;
+		return planImport(loaded.read, { description, rows, series, held });
+	}, [applied, loaded, description, rows, series, held]);
+	const plan =
+		applied ??
+		(planned !== undefined && "rows" in planned ? planned : undefined);
 	const problem =
 		loaded !== undefined && "problem" in loaded
 			? loaded.problem
@@ -193,7 +217,10 @@ function ImportDialogContent({
 		outcome === undefined ? 0 : outcome.changed.length + outcome.added.length;
 
 	const apply = () => {
-		if (outcome === undefined || total === 0) return;
+		if (plan === undefined || outcome === undefined || total === 0) return;
+		if (writing.current) return;
+		writing.current = true;
+		setApplied(plan);
 		const writes = outcome.changed.flatMap((row) =>
 			row.target === undefined
 				? []
@@ -207,7 +234,7 @@ function ImportDialogContent({
 			...row.values,
 			name: row.name,
 		}));
-		const undo = editing.editCells(writes, creates);
+		const undo = editing.importRows(writes, creates);
 		const changed = i18n.number(outcome.changed.length);
 		const added = i18n.number(outcome.added.length);
 		const id: string = toast.add({
@@ -355,6 +382,7 @@ function ImportDialogContent({
 							outcome={outcome}
 							fields={plan.fields}
 							nameHeader={plan.nameHeader}
+							series={series}
 						/>
 					)}
 				</>
@@ -481,6 +509,18 @@ function ImportSummary({
 	);
 }
 
+// By attribute, the series cells of the rows Import does not leave out.
+function seriesCells(plan: ImportPlan): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const row of plan.rows) {
+		if (row.state === "left") continue;
+		for (const attribute of row.seriesKept) {
+			counts.set(attribute, (counts.get(attribute) ?? 0) + 1);
+		}
+	}
+	return counts;
+}
+
 function useNotTaken(plan: ImportPlan): string[] {
 	const { t, i18n } = useLingui();
 	const names = (headers: readonly string[]) => {
@@ -522,7 +562,7 @@ function useNotTaken(plan: ImportPlan): string[] {
 		...(Object.keys(words) as Ignored[])
 			.filter((why) => plan.ignored[why].length > 0)
 			.map((why) => words[why](plan.ignored[why])),
-		...[...plan.seriesCells].map(([attribute, cells]) =>
+		...[...seriesCells(plan)].map(([attribute, cells]) =>
 			plural(cells, {
 				one: `${attribute}: # series cell is left as it is.`,
 				other: `${attribute}: # series cells are left as they are.`,
@@ -572,6 +612,11 @@ function useReasonText() {
 					other: `# rows have no ${field}`,
 				});
 			}
+			case "held":
+				return plural(count, {
+					one: "# row names a component your draft already holds",
+					other: "# rows name components your draft already holds",
+				});
 			case "trimmed":
 				return plural(count, {
 					one: "# row has spaces around its name",
@@ -599,16 +644,16 @@ function grouped(
 	rows: readonly PlannedRow[],
 	pick: (row: PlannedRow) => Reason[],
 ) {
-	const by = new Map<string, { reason: Reason; count: number }>();
+	const by = new Map<string, { reason: Reason; rows: PlannedRow[] }>();
 	for (const row of rows) {
 		for (const reason of new Map(
 			pick(row).map((each) => [reasonId(each), each]),
 		).values()) {
 			const id = reasonId(reason);
-			by.set(id, { reason, count: (by.get(id)?.count ?? 0) + 1 });
+			by.set(id, { reason, rows: [...(by.get(id)?.rows ?? []), row] });
 		}
 	}
-	return [...by.values()].sort((a, b) => b.count - a.count);
+	return [...by.values()].sort((a, b) => b.rows.length - a.rows.length);
 }
 
 function ImportReasons({
@@ -618,8 +663,12 @@ function ImportReasons({
 	plan: ImportPlan;
 	outcome: Outcome;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const text = useReasonText();
+	const rowLabel = ({ row, name }: PlannedRow) => {
+		const number = i18n.number(row);
+		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
+	};
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
@@ -638,22 +687,37 @@ function ImportReasons({
 			aria-label={t`Problems`}
 			className="-mt-2 overflow-hidden rounded-lg border"
 		>
-			{lines.map(({ reason, count, tone, note }) => (
+			{lines.map(({ reason, rows, tone, note }) => (
 				<li
 					key={`${tone}/${reasonId(reason)}`}
-					className="flex h-9 items-center gap-2 border-t px-3 first:border-t-0"
+					className="border-t first:border-t-0"
 				>
-					<TriangleAlertIcon
-						strokeWidth={1.75}
-						className={cn(
-							"size-3.5 shrink-0",
-							tone === "destructive" ? "text-destructive" : "text-warning",
-						)}
-					/>
-					<span className="min-w-0 flex-1 truncate tabular-nums">
-						{text(reason, count)}
-					</span>
-					<span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+					<details className="group">
+						<summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+							<TriangleAlertIcon
+								strokeWidth={1.75}
+								className={cn(
+									"size-3.5 shrink-0",
+									tone === "destructive" ? "text-destructive" : "text-warning",
+								)}
+							/>
+							<span className="min-w-0 flex-1 truncate tabular-nums">
+								{text(reason, rows.length)}
+							</span>
+							<span className="shrink-0 text-xs text-muted-foreground">
+								{note}
+							</span>
+							<ChevronRightIcon
+								aria-hidden
+								className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+							/>
+						</summary>
+						<ul className="max-h-40 overflow-auto px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums">
+							{rows.map((row) => (
+								<li key={row.row}>{rowLabel(row)}</li>
+							))}
+						</ul>
+					</details>
 				</li>
 			))}
 		</ul>
@@ -671,12 +735,19 @@ function ImportPreview({
 	outcome,
 	fields,
 	nameHeader,
+	series,
 }: {
 	outcome: Outcome;
 	fields: readonly FieldDescription[];
 	nameHeader: string;
+	series: TypeSeries;
 }) {
 	const { t, i18n } = useLingui();
+	const [all, setAll] = useState(false);
+	const steps = (row: PlannedRow, field: FieldDescription) =>
+		row.target === undefined
+			? undefined
+			: stepsOf(series, field.name, row.target.key);
 	const held = (row: PlannedRow, field: FieldDescription) => {
 		const value = row.target?.body[field.name];
 		return value === undefined || value === null ? field.default : value;
@@ -718,66 +789,86 @@ function ImportPreview({
 						</tr>
 					</thead>
 					<tbody>
-						{outcome.shown.slice(0, SHOWN_ROWS).map((row) => (
-							<tr key={row.name}>
-								<td
-									className={cn(CELL, "sticky start-0 z-1 bg-card font-medium")}
-								>
-									<span>{row.name}</span>
-									{row.state === "added" && (
-										<Badge
-											variant="secondary"
-											className="ms-2 bg-brand-soft align-middle text-brand"
-										>
-											{t`New`}
-										</Badge>
-									)}
-								</td>
-								{columns.map((field) => {
-									const next =
-										row.state === "added"
-											? row.read[field.name]
-											: row.values[field.name];
-									return (
-										<td
-											key={field.name}
-											className={cn(CELL, isNumber(field) && "text-end")}
-										>
-											{row.state === "changed" && next !== undefined ? (
-												<>
-													<span className="text-muted-foreground">
-														{show(held(row, field))}
+						{(all ? outcome.shown : outcome.shown.slice(0, SHOWN_ROWS)).map(
+							(row) => (
+								<tr key={row.name}>
+									<td
+										className={cn(
+											CELL,
+											"sticky start-0 z-1 bg-card font-medium",
+										)}
+									>
+										<span>{row.name}</span>
+										{row.state === "added" && (
+											<Badge
+												variant="secondary"
+												className="ms-2 bg-brand-soft align-middle text-brand"
+											>
+												{t`New`}
+											</Badge>
+										)}
+									</td>
+									{columns.map((field) => {
+										const next =
+											row.state === "added"
+												? row.read[field.name]
+												: row.values[field.name];
+										const kept =
+											next === undefined ? steps(row, field) : undefined;
+										return (
+											<td
+												key={field.name}
+												className={cn(CELL, isNumber(field) && "text-end")}
+											>
+												{row.state === "changed" && next !== undefined ? (
+													<>
+														<span className="text-muted-foreground">
+															{show(held(row, field))}
+														</span>
+														<ArrowRightIcon
+															aria-hidden
+															className="mx-1.5 inline size-3 text-foreground-faint"
+														/>
+														<span className="rounded-md bg-warning/15 px-1.5 py-0.5">
+															{show(next)}
+														</span>
+													</>
+												) : (
+													<span
+														className={
+															row.state === "added"
+																? undefined
+																: "text-foreground-secondary"
+														}
+													>
+														{kept === undefined
+															? show(next ?? held(row, field))
+															: plural(kept, {
+																	one: "Series · # step",
+																	other: "Series · # steps",
+																})}
 													</span>
-													<ArrowRightIcon
-														aria-hidden
-														className="mx-1.5 inline size-3 text-foreground-faint"
-													/>
-													<span className="rounded-md bg-warning/15 px-1.5 py-0.5">
-														{show(next)}
-													</span>
-												</>
-											) : (
-												<span
-													className={
-														row.state === "added"
-															? undefined
-															: "text-foreground-secondary"
-													}
-												>
-													{show(next ?? held(row, field))}
-												</span>
-											)}
-										</td>
-									);
-								})}
-							</tr>
-						))}
+												)}
+											</td>
+										);
+									})}
+								</tr>
+							),
+						)}
 					</tbody>
 				</table>
 			</div>
-			{outcome.shown.length > SHOWN_ROWS && (
-				<p className="-mt-4 text-xs text-foreground-faint tabular-nums">
+			{!all && outcome.shown.length > SHOWN_ROWS && (
+				<p className="-mt-4 flex items-center gap-2 text-xs text-foreground-faint tabular-nums">
 					{t`Showing ${shown} of ${of}`}
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						onClick={() => setAll(true)}
+					>
+						{t`Show all ${of}`}
+					</Button>
 				</p>
 			)}
 		</>

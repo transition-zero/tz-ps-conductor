@@ -792,6 +792,7 @@ const EDITING: EditScope = {
 	edit: () => {},
 	revert: () => {},
 	editCells: () => undefined,
+	importRows: () => undefined,
 	revertCells: () => {},
 	revertible: () => false,
 	retry: () => {},
