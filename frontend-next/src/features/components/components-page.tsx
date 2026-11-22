@@ -411,13 +411,9 @@ export function ComponentsPageCard({
 			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
-			const began = readDraft(project, name);
 			// Another tab can rename the create away and give its name to another, which
 			// only the id tells apart; a create `frontend/` wrote has none.
-			const createId =
-				began && row.status === "created"
-					? findCreate(began, key, undefined)?.id
-					: undefined;
+			const createId = row.status === "created" ? row.id : undefined;
 			const renamedBefore = createRenames.current.get(row.key)?.count ?? 0;
 			// Leaving asks while a read or write is under way, but not once a write is
 			// refused; the store's warning says the rest.

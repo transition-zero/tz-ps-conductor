@@ -2490,6 +2490,37 @@ test("a rename of a component the draft adds, waiting on a read, is refused once
 	await entriesBecome(theirs);
 });
 
+test("a rename of a component the draft adds, committed from an editor opened before another tab renames it away and gives its name to another add, renames neither", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [ADDED_Z4, ADDED_Z7],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z4", "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z5");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...ADDED_Z4, name: "Z6" },
+			{ ...ADDED_Z7, name: "Z4" },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	anotherTab(theirs);
+	await waitFor(() => expect(cell("Z6", "name")).toHaveTextContent("Z6"));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
+});
+
 test("an edit to a component the draft adds writes nothing once another tab renames it away and gives its name to another add", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -2704,7 +2735,7 @@ test("a rename whose saved rows cannot be read is refused with its reason", asyn
 	expect(
 		screen.getByText("The components that name it could not be read."),
 	).toBeVisible();
-	expect(await stored()).toMatchObject({ entries: [SHAPE_NAMING_Z3] });
+	await entriesBecome([SHAPE_NAMING_Z3]);
 	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
