@@ -159,17 +159,19 @@ function DeleteDialogBody({
 				</ScrollArea>
 			)}
 			{plan.advisory.length > 0 && (
-				<div className="flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-text">
-					{plan.advisory.map((referrer) => {
-						const kind = typeWord(referrer.type);
-						const { name, attribute } = referrer;
-						return (
-							<p key={JSON.stringify([referrer.type, name, attribute])}>
-								{t`${kind} ${name}'s ${attribute} will name nothing.`}
-							</p>
-						);
-					})}
-				</div>
+				<ScrollArea className="max-h-32 min-h-0 shrink-0 rounded-md border border-warning/30 bg-warning/10">
+					<div className="flex flex-col gap-1 px-3 py-2 text-sm text-warning-text">
+						{plan.advisory.map((referrer) => {
+							const kind = typeWord(referrer.type);
+							const { name, attribute } = referrer;
+							return (
+								<p key={JSON.stringify([referrer.type, name, attribute])}>
+									{t`${kind} ${name}'s ${attribute} will name nothing.`}
+								</p>
+							);
+						})}
+					</div>
+				</ScrollArea>
 			)}
 			{referrers.length > 0 && (
 				<p className="text-sm text-muted-foreground">{draftNote}</p>

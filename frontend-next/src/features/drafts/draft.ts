@@ -840,32 +840,6 @@ export function deletedBy(
 	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
-// A create leaves the draft. Otherwise the component's own edits go, and a rename must
-// be taken back first, with `revertName`, so its references follow. A referrer the
-// cascade takes keeps its entry: Save sends every update and create before the deletes,
-// and a Restore brings it back as it was.
-export function deleteComponent(
-	draft: Draft,
-	key: EntryKey,
-	{ cascade, referrers }: { cascade: boolean; referrers: readonly EntryKey[] },
-): Draft {
-	const entry = findEntry(draft, key);
-	if (entry?.op === "create") return replaceEntry(draft, key, undefined);
-	if (entry?.op === "delete") return draft;
-	return {
-		...draft,
-		entries: [
-			...draft.entries.filter((each) => !sameKey(each, key)),
-			{
-				op: "delete",
-				...key,
-				cascade,
-				referrers: referrers.map(({ type, name }) => ({ type, name })),
-			},
-		],
-	};
-}
-
 // Whether `name` names a component of `type` the draft deletes, under its saved name or
 // the one the draft gives it.
 export function deletedNamed(
