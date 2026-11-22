@@ -392,7 +392,7 @@ export function ComponentsPageCard({
 		agreed !== undefined && agreed.version_id === current?.version
 			? agreed
 			: undefined;
-	const statisticFields = useStatisticFields(
+	const { fields: statisticFields, measuresKnown } = useStatisticFields(
 		framework,
 		componentType,
 		agreed?.derived_values,
@@ -480,18 +480,21 @@ export function ComponentsPageCard({
 		resultsShown &&
 		statisticSource === undefined &&
 		statisticFields.some((each) => visible.has(each.name));
+	// A failure from before the read now in flight says nothing of it.
+	const networkFailure = network.isFetching ? null : network.error;
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		solved: solved && statisticSource !== undefined,
-		sourceError: waitingOnNetwork ? network.error : undefined,
+		sourceError: waitingOnNetwork ? networkFailure : undefined,
 		versionId: current?.version,
 		network: networkRef,
 		componentType,
 		fields: statisticFields,
+		measuresKnown,
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =
-		statistics.loading || (waitingOnNetwork && network.error === null);
+		statistics.loading || (waitingOnNetwork && networkFailure === null);
 	const shownOutputs = useMemo(
 		() => withStatistics(outputValues, drafted, statistics.values),
 		[outputValues, drafted, statistics.values],

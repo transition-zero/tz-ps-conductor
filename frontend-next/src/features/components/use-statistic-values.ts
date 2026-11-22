@@ -6,7 +6,10 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkDerivedValueResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkDerivedValueResultsQueryKey,
+	getNetworkDerivedValueResults,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getQueryRunMeasuresMutationKey,
 	queryRunMeasures,
@@ -73,9 +76,7 @@ function combine(results: UseQueryResult<MeasureRead>[]) {
 		data: results.map((each) => each.data),
 		errors: results.map((each) => each.error),
 		loading: results.some((each) => each.isLoading),
-		answered: results.some(
-			(each) => each.data !== undefined || each.error !== null,
-		),
+		updatedAt: results.map((each) => each.dataUpdatedAt),
 	};
 }
 
@@ -114,6 +115,8 @@ export interface StatisticReads {
 	network: { project: string; name: string };
 	componentType: string;
 	fields: readonly FieldDescription[];
+	// Whether `fields` lists every built-in measure the server offers.
+	measuresKnown: boolean;
 	shown: ReadonlySet<string>;
 }
 
@@ -132,6 +135,7 @@ export function useStatisticValues({
 	network,
 	componentType,
 	fields,
+	measuresKnown,
 	shown,
 }: StatisticReads): StatisticValues {
 	const { t } = useLingui();
@@ -178,54 +182,88 @@ export function useStatisticValues({
 		queried.some((name, at) =>
 			computingIn(measured.data[at], measured.errors[at], name),
 		);
+	// The backfill state comes from the watched read alone, which polls the whole run.
+	// `doneAt` is its first answer of "none computing" for the run, moved on only by a
+	// later one after it saw computing again. A custom read started before `doneAt` may
+	// hold blanks, so it is read again once for that `doneAt`, and never retried.
+	const watched = watching && queried.length > 0 ? 0 : undefined;
 	const runComputing =
-		watching &&
-		queried.length > 0 &&
-		computingIn(measured.data[0], measured.errors[0]);
+		watched !== undefined &&
+		computingIn(measured.data[watched], measured.errors[watched]);
 	const statusKnown =
 		!watching ||
-		queried.length === 0 ||
-		measured.data[0] !== undefined ||
-		measured.errors[0] !== null;
-	const custom = useQuery({
-		...getGetNetworkDerivedValueResultsQueryOptions(
-			network.project,
-			network.name,
-			{ version: versionId },
-		),
-		enabled: customWanted && statusKnown,
-	});
-	// Any measure read sees the backfill end, whether or not a custom statistic shows
-	// then; custom statistics read before it are read again when next shown.
-	const anyComputing = queried.some((_, at) =>
-		computingIn(measured.data[at], measured.errors[at]),
-	);
-	const wasComputing = useRef(anyComputing);
-	const [backfillEnded, setBackfillEnded] = useState<{
-		run: string | undefined;
-		at: number;
+		(measuresKnown &&
+			(watched === undefined ||
+				measured.data[watched] !== undefined ||
+				measured.errors[watched] !== null));
+	const watchedAt =
+		watched !== undefined && measured.data[watched] !== undefined
+			? measured.updatedAt[watched]
+			: undefined;
+	const [backfill, setBackfill] = useState<{
+		run: string;
+		doneAt: number | undefined;
+		sawComputing: boolean;
 	}>();
 	useEffect(() => {
-		if (wasComputing.current && !anyComputing)
-			setBackfillEnded({ run: runId, at: Date.now() });
-		wasComputing.current = anyComputing;
-	}, [anyComputing, runId]);
+		if (runId === undefined || watchedAt === undefined) return;
+		setBackfill((was) => {
+			const mine =
+				was?.run === runId
+					? was
+					: { run: runId, doneAt: undefined, sawComputing: false };
+			if (runComputing)
+				return mine.sawComputing ? mine : { ...mine, sawComputing: true };
+			if (mine.doneAt === undefined || mine.sawComputing)
+				return { run: runId, doneAt: watchedAt, sawComputing: false };
+			return mine;
+		});
+	}, [runId, runComputing, watchedAt]);
+	const doneAt =
+		backfill !== undefined && backfill.run === runId
+			? backfill.doneAt
+			: undefined;
+	const versionParams = { version: versionId };
+	const custom = useQuery({
+		queryKey: [
+			...getGetNetworkDerivedValueResultsQueryKey(
+				network.project,
+				network.name,
+				versionParams,
+			),
+			"stamped",
+		],
+		queryFn: async ({ signal }) => {
+			const startedAt = Date.now();
+			const read = await getNetworkDerivedValueResults(
+				network.project,
+				network.name,
+				versionParams,
+				{ signal },
+			);
+			return { startedAt, read };
+		},
+		enabled: customWanted && statusKnown,
+	});
 	const customStale =
 		customWanted &&
-		statusKnown &&
-		backfillEnded !== undefined &&
-		backfillEnded.run === runId &&
+		doneAt !== undefined &&
 		custom.data !== undefined &&
-		custom.dataUpdatedAt < backfillEnded.at;
+		custom.data.startedAt < doneAt;
+	const [rereadFor, setRereadFor] = useState<number>();
 	const { refetch, isFetching } = custom;
 	useEffect(() => {
-		if (customStale && !isFetching) void refetch();
-	}, [customStale, isFetching, refetch]);
+		if (customStale && doneAt !== rereadFor && !isFetching) {
+			setRereadFor(doneAt);
+			void refetch();
+		}
+	}, [customStale, doneAt, rereadFor, isFetching, refetch]);
+	const rereading = customStale && (doneAt !== rereadFor || isFetching);
 	const loading =
 		measured.loading ||
 		shownComputing ||
 		(customWanted &&
-			(!statusKnown || custom.isLoading || customStale || runComputing));
+			(!statusKnown || custom.isLoading || rereading || runComputing));
 	const failures: { signature: string; detail: string | undefined }[] = [];
 	// The probe is no column's read, so its failure is not the person's to hear of.
 	if (probe === undefined) {
@@ -251,9 +289,9 @@ export function useStatisticValues({
 			signature: signatureOf(custom.error),
 			detail: problemOf(custom.error)?.detail ?? undefined,
 		});
-	for (const statistic of customWanted
-		? (custom.data?.derived_values ?? [])
-		: []) {
+	const customData =
+		customWanted && !customStale ? custom.data?.read : undefined;
+	for (const statistic of customData?.derived_values ?? []) {
 		if (statistic.problem === null || !shownCustom.has(statistic.name))
 			continue;
 		failures.push({
@@ -291,7 +329,6 @@ export function useStatisticValues({
 		}
 	});
 	const measureData = probe === undefined ? measured.data : undefined;
-	const customData = customWanted ? custom.data : undefined;
 	const values = useMemo(() => {
 		// A component may be named `__proto__`.
 		const values: ByComponent = Object.create(null);

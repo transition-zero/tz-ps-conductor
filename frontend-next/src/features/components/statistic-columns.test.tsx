@@ -1311,3 +1311,195 @@ test("a network that can't be read again ends the wait and says so", async () =>
 	);
 	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
 });
+
+test.each([
+	[409, "/problems/results-expired"],
+	[503, "/problems/unavailable"],
+])(
+	"a failed %i re-read after the backfill is told once, lets Export go ahead and is not tried again",
+	async (status, type) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		choose(["statistic:wind_share"]);
+		const run = { computing: ["curtailment"] };
+		let customReads = 0;
+		server.use(
+			getQueryRunMeasuresMockHandler(() => ({
+				...RUN_MEASURES,
+				measures_computing: run.computing,
+			})),
+			http.get(
+				"*/projects/:project/networks/:name/results/derived-values",
+				() => {
+					customReads += 1;
+					return run.computing.length > 0
+						? HttpResponse.json({ ...derived(0.25), derived_values: [] })
+						: problem(status, type, "Can't work it out now.");
+				},
+			),
+		);
+		await open();
+		await waitFor(() => expect(customReads).toBe(1));
+
+		// Act
+		run.computing = [];
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+		// Assert
+		expect(await screen.findByText("Can't work it out now.")).toBeVisible();
+		expect(screen.getAllByText("Can't work it out now.")).toHaveLength(1);
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+		);
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+		for (let poll = 0; poll < 3; poll += 1)
+			await act(() => vi.advanceTimersByTimeAsync(5_000));
+		expect(customReads).toBe(2);
+	},
+);
+
+test("a ready measure shown beside the watched one does not hide the backfill's end", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose([
+		"measure:curtailment",
+		"measure:capacity_factor",
+		"statistic:wind_share",
+	]);
+	let computing = ["supply"];
+	server.use(
+		getQueryRunMeasuresMockHandler(() => ({
+			...RUN_MEASURES,
+			measures_computing: computing,
+		})),
+		getGetNetworkDerivedValueResultsMockHandler(() =>
+			computing.length > 0
+				? { ...derived(0.25), derived_values: [] }
+				: derived(0.25),
+		),
+	);
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+
+	// Act
+	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("a custom read started before the backfill ended is read again, however late it answers", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let computing = ["curtailment"];
+	let release = () => {};
+	const late = new Promise<void>((done) => {
+		release = done;
+	});
+	let customReads = 0;
+	server.use(
+		getQueryRunMeasuresMockHandler(() => ({
+			...RUN_MEASURES,
+			measures_computing: computing,
+		})),
+		getGetNetworkDerivedValueResultsMockHandler(async () => {
+			customReads += 1;
+			if (customReads === 1) {
+				await late;
+				return { ...derived(0.25), derived_values: [] };
+			}
+			return derived(0.25);
+		}),
+	);
+	await open();
+	await waitFor(() => expect(customReads).toBe(1));
+	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(customReads).toBe(2);
+});
+
+test("ticking a measure whose read has not answered yet does not read the custom statistics again", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	let customReads = 0;
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const { measures } = (await request.json()) as MeasureQuery;
+			if (measures?.[0] === "capacity_factor") await delay(200);
+			return RUN_MEASURES;
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			customReads += 1;
+			return derived(0.6);
+		}),
+	);
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Capacity factor" }),
+	);
+	await settle();
+	await settle();
+
+	// Assert
+	expect(customReads).toBe(1);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("an earlier failed network read neither ends a later wait nor is told", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	const network = movingNetwork("run-1");
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	network.failing = true;
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				String(queryKey[0]).endsWith("/networks/zonal"),
+		}),
+	);
+
+	// Act
+	network.failing = false;
+	network.at = "v8";
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never");
+		}),
+	);
+	act(() => {
+		void queryClient.invalidateQueries();
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+	await settle();
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+	expect(screen.queryByText("The network can't be read.")).toBeNull();
+});

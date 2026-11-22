@@ -34,15 +34,19 @@ export function useStatisticFields(
 	framework: string,
 	componentType: string,
 	custom: readonly DerivedValue[] | undefined,
-): FieldDescription[] {
+): { fields: FieldDescription[]; measuresKnown: boolean } {
 	// Until the server says it keeps run measures, none is offered.
-	const keepsMeasures =
-		useQuery(getGetCapabilitiesQueryOptions()).data?.run_measures
-			.is_available === true;
-	const published = useQuery({
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
+	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
 		enabled: framework !== "" && keepsMeasures,
-	}).data;
+	});
+	const published = measures.data;
+	const measuresKnown =
+		componentType !== "" &&
+		(capabilities.isFetched || capabilities.data !== undefined) &&
+		(!keepsMeasures || measures.isFetched || published !== undefined);
 	const listed = useMemo(
 		() =>
 			componentType === ""
@@ -76,5 +80,8 @@ export function useStatisticFields(
 		[keepsMeasures, published, componentType, custom],
 	);
 	// A new empty list would rebuild every grid column for nothing.
-	return listed.length === 0 ? NO_FIELDS : listed;
+	return {
+		fields: listed.length === 0 ? NO_FIELDS : listed,
+		measuresKnown,
+	};
 }
