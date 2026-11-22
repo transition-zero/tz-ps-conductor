@@ -2,6 +2,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -360,6 +361,7 @@ test("an empty type offers Add a row under its header", async () => {
 	expect(await stored()).toMatchObject({
 		entries: [{ op: "create", type: "stores", name: "New store 1", body: {} }],
 	});
+	await waitFor(() => expect(cell("New store 1", "name")).toHaveFocus());
 });
 
 test("a refusal on a cell an added row leaves empty still shows", async () => {
@@ -395,11 +397,37 @@ test("a refusal on a cell an added row leaves empty still shows", async () => {
 
 test("Save waits for the fields of each type the draft adds to", async () => {
 	// Arrange
-	storeCreate({ bus: "Z1" });
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				id: "g9",
+				body: { bus: "Z1" },
+			},
+			{
+				op: "create",
+				type: "stores",
+				name: "S9",
+				id: "s9",
+				body: { bus: "Z1" },
+			},
+		],
+		series: {},
+	});
 	server.use(
-		http.get(COMPONENT_TYPE, async () => {
-			await delay("infinite");
-			return HttpResponse.json({});
+		http.get(COMPONENT_TYPE, async ({ params }) => {
+			if (params.type === "stores") await delay("infinite");
+			return HttpResponse.json({
+				component_type: "Generator",
+				url_token: "generators",
+				display: null,
+				fields: FIELDS,
+				port_families: [],
+				referenced_by: [],
+			});
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -423,6 +451,94 @@ test("a failed read of a type's fields blocks Save with the error and Try again"
 		),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
+	const dialog = await openSave();
+	expect(
+		await dialog.findByText(
+			"The fields of the components the draft adds could not be read.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save/ })).toBeDisabled();
+	setUp();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: /^Save/ })).toBeEnabled(),
+	);
+});
+
+test("a row the draft names but the version lacks keeps its name from Add a row", async () => {
+	// Arrange
+	const edit = {
+		op: "update",
+		type: "generators",
+		name: "New generator 2",
+		patch: { p_nom: 5 },
+		before: { p_nom: null },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [edit],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [edit, { ...ADDED, name: "New generator 3" }],
+	});
+});
+
+test("a refused cell an added row leaves empty shows the server's words on hover", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await screen.findByTestId(gridTestId.cell("New generator 2", "name"));
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "New generator 2" },
+				field: "bus",
+				message: "No bus named Z9.",
+				part: undefined,
+			},
+		]),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			[...cell("New generator 2", "bus").querySelectorAll("[title]")].map(
+				(each) => each.getAttribute("title"),
+			),
+		).toEqual(["No bus named Z9."]),
+	);
+});
+
+test("a failed read of the network blocks Save with the error and Try again", async () => {
+	// Arrange
+	storeCreate({ bus: "Z1" });
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	queryClient.removeQueries({
+		queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		exact: true,
+	});
 	const dialog = await openSave();
 	expect(
 		await dialog.findByText(
