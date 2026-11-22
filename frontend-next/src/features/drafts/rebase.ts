@@ -753,7 +753,7 @@ export type SeriesLeftOut =
 	| "component-gone"
 	| "create-dropped";
 
-function seriesLeftOut(
+export function seriesLeftOut(
 	item: SeriesItem,
 	choices: Choices,
 ): SeriesLeftOut | undefined {

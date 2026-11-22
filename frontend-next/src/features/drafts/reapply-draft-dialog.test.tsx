@@ -965,6 +965,35 @@ test("Re-apply lists the series a draft of series alone carries", async () => {
 	expect(series.getByText("p_nom")).toBeVisible();
 });
 
+test("Re-apply lists a series it carries and not one it leaves out, which the note counts instead", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "0.5" }, "Z3 coal": { "1": "7" } },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.queryByText("Z3 coal")).toBeNull();
+	expect(
+		dialog.getByRole("note", { name: "Series edits left out" }),
+	).toHaveTextContent("1 series edit is left out: its component is gone.");
+	expect(dialog.queryByText("Z3 coal")).toBeNull();
+});
+
 async function openReapply() {
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: /^Re-apply on/ }),

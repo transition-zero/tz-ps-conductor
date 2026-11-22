@@ -36,8 +36,10 @@ import {
 	type Rebase,
 	type RebaseItem,
 	type SeriesLeftOut,
+	seriesId,
 	seriesLeftOutCounts,
 	unresolved,
+	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
@@ -255,10 +257,18 @@ function ReapplyDraftDialogBody({
 		};
 	});
 
+	const leftOutSeries = new Set(
+		(rebase?.series ?? []).flatMap((item) =>
+			whyLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+		),
+	);
 	const series =
 		read === undefined || rebase === undefined
 			? []
-			: changedSeries(seriesPart(read.planned));
+			: changedSeries(seriesPart(read.planned)).filter(
+					({ type, attribute, component }) =>
+						!leftOutSeries.has(seriesId({ type, attribute, component })),
+				);
 
 	const clashes = (rebase?.items ?? [])
 		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
