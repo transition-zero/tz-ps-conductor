@@ -36,7 +36,8 @@ import {
 	type RebaseItem,
 	unresolved,
 } from "@/features/drafts/rebase";
-import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRecord, seriesPart } from "@/features/drafts/record";
+import { changedSeries } from "@/features/drafts/series-draft";
 import { draftKey, replaceDraft } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
@@ -253,6 +254,11 @@ function ReapplyDraftDialogBody({
 		};
 	});
 
+	const series =
+		read === undefined || rebase === undefined
+			? []
+			: changedSeries(seriesPart(read.planned));
+
 	const clashes = (rebase?.items ?? [])
 		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
 		.flatMap((item) => {
@@ -411,8 +417,12 @@ function ReapplyDraftDialogBody({
 					onRetry={() => void apply()}
 				/>
 			)}
-			{rows.length > 0 && (
-				<DraftChangeList label={t`Changes to re-apply`} rows={rows} />
+			{(rows.length > 0 || series.length > 0) && (
+				<DraftChangeList
+					label={t`Changes to re-apply`}
+					rows={rows}
+					series={{ label: t`Series to re-apply`, rows: series }}
+				/>
 			)}
 			<DialogFooter>
 				<Button

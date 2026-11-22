@@ -2937,6 +2937,10 @@ msgstr "Series removed"
 msgid "Series to discard"
 msgstr "Series to discard"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Series to re-apply"
+msgstr "Series to re-apply"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"

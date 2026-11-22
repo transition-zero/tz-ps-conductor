@@ -386,7 +386,24 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 		entries: record.entries,
 	};
 	const pending = pendingReferences(draft, savedOf, atVersion.scopes);
-	const retargets = retargetsOf(draft, savedOf, atVersion.scopes);
+	// Judged by the type each typed reference keeps on Apply, not the target's.
+	const retargets = retargetsOf(
+		{
+			...draft,
+			entries: draft.entries.map((entry) =>
+				entry.op === "update"
+					? withDraftedTypes(
+							entry,
+							atVersion.typed.get(entry.type) ?? [],
+							draftedOf(entry.type, entry.name),
+							savedOf(entry.type).get(entry.name) ?? {},
+						)
+					: entry,
+			),
+		},
+		savedOf,
+		atVersion.scopes,
+	);
 	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);

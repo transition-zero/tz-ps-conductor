@@ -129,7 +129,7 @@ export async function rowsAt(
 
 // The rows, at the draft's base version, of each type an update patches a typed
 // reference of without its type field, which say the type the reference was drafted
-// to name. None where storage no longer keeps that version.
+// to name. None of a type whose rows storage no longer keeps at that version.
 async function rowsDraftedOn(
 	queryClient: QueryClient,
 	{ project, name }: Place,
@@ -148,21 +148,20 @@ async function rowsDraftedOn(
 				: [],
 		),
 	);
-	try {
-		return new Map(
-			await Promise.all(
-				[...types].map(async (type): Promise<[string, ComponentBody[]]> => {
-					const page = await queryClient.ensureQueryData(
-						referenceRowsQueryOptions(project, name, type, record.baseVersion),
-					);
-					return [type, page.items];
-				}),
-			),
-		);
-	} catch (error) {
-		if (isApiNotFound(error)) return new Map();
-		throw error;
-	}
+	const pages = await Promise.all(
+		[...types].map(async (type): Promise<[string, ComponentBody[]][]> => {
+			try {
+				const page = await queryClient.ensureQueryData(
+					referenceRowsQueryOptions(project, name, type, record.baseVersion),
+				);
+				return [[type, page.items]];
+			} catch (error) {
+				if (isApiNotFound(error)) return [];
+				throw error;
+			}
+		}),
+	);
+	return new Map(pages.flat());
 }
 
 // What can name each component a rename or create of the draft gives a name the target

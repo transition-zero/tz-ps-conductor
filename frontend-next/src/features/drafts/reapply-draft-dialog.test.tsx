@@ -538,6 +538,27 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	});
 });
 
+test("Re-apply lists the series a draft of series alone carries", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.getByText("p_nom")).toBeVisible();
+});
+
 async function openReapply() {
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
@@ -609,6 +630,7 @@ test("a read that failed offers Try again, which reads the version again", async
 
 	// Act
 	fail = false;
+	current = "v9";
 	await userEvent.click(alert.getByRole("button", { name: "Try again" }));
 
 	// Assert
@@ -616,6 +638,11 @@ test("a read that failed offers Try again, which reads the version again", async
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	).toBeVisible();
 	expect(dialog.queryByRole("alert")).toBeNull();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Re-apply on v5" }),
+	);
+	expect(await screen.findByText("Re-applied on v5")).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v9" });
 });
 
 test("until the version numbers are read, the dialog names the new version in words", async () => {
@@ -2024,6 +2051,68 @@ test("a dropped rename from a component the new version removed, onto a name it 
 	).toBeVisible();
 });
 
+test("a dropped rename from a removed component says a typed reference to its name names nothing, judged by the type the draft keeps where the new version retyped the row", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS },
+		rows: { generators: AT_V8, buses: [bus("west")] },
+		referencedBy: {
+			buses: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/shapes",
+			({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				const items = [
+					{
+						component_type: "Shape",
+						name: "S0",
+						component: version === "v7" ? "Bus" : "Link",
+						idx: "north",
+					},
+				];
+				return HttpResponse.json({
+					version_id: version ?? current,
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				});
+			},
+		),
+	);
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		{
+			op: "update",
+			type: "shapes",
+			name: "S0",
+			patch: { idx: "south" },
+			before: { idx: "north" },
+		},
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(
+		changes.getByText("idx names south, which is not in v4"),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(/S0\.idx names south, which is not in v4\./),
+	).toBeVisible();
+});
+
 test("a dropped create whose name the new version holds says each reference to that name now names the new version's component", async () => {
 	// Arrange
 	current = "v8";
@@ -2499,6 +2588,113 @@ test("a typed reference edited without its type re-applies as drafted where stor
 	);
 	expect(changes.getByText("idx: north → south")).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
+});
+
+// S0 and L0 each name Bus north at v7, which v8 retypes to Link north; the draft
+// points both at south. At v7, shapes answer `shapesAtV7`.
+function serveTwoRetypedReferences(
+	shapesAtV7: () => Promise<Response> | Response,
+) {
+	serve({
+		fields: { generators: FIELDS, shapes: SHAPE_FIELDS, lines: SHAPE_FIELDS },
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params, request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (params.type === "shapes" && version === "v7") return shapesAtV7();
+				const row = (type: string, name: string) => ({
+					component_type: type,
+					name,
+					component: version === "v7" ? "Bus" : "Link",
+					idx: "north",
+				});
+				const items =
+					params.type === "generators"
+						? AT_V8
+						: params.type === "shapes"
+							? [row("Shape", "S0")]
+							: params.type === "lines"
+								? [row("Line", "L0")]
+								: [];
+				return HttpResponse.json({
+					version_id: version ?? current,
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				});
+			},
+		),
+	);
+	storeDraft(
+		[
+			["shapes", "S0"],
+			["lines", "L0"],
+		].map(([type, name]) => ({
+			op: "update",
+			type,
+			name,
+			patch: { idx: "south" },
+			before: { idx: "north" },
+		})),
+	);
+}
+
+const NOT_FOUND = () =>
+	HttpResponse.json(
+		{
+			type: "/problems/not-found",
+			title: "Not found",
+			status: 404,
+			detail: "No such version.",
+		},
+		{ status: 404 },
+	);
+
+test("a type whose rows at the drafted version are gone does not lose another type's drafted type", async () => {
+	// Arrange
+	current = "v8";
+	serveTwoRetypedReferences(NOT_FOUND);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(
+		changes.getByText("component: Bus (kept) · v4 has Link"),
+	).toBeVisible();
+	expect(changes.getByText("idx: north → south")).toBeVisible();
+});
+
+test("a failed read of the drafted version's rows offers Try again though another type's rows there are gone", async () => {
+	// Arrange
+	current = "v8";
+	serveTwoRetypedReferences(NOT_FOUND);
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/lines",
+			async ({ request }) => {
+				if (new URL(request.url).searchParams.get("version") !== "v7") return;
+				await delay(50);
+				return STORAGE_DOWN();
+			},
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
 });
 
 test("Try again after a failed Apply waits, as Apply does, while a choice is cleared", async () => {
