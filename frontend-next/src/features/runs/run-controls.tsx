@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { readDraftRecord } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -49,7 +50,10 @@ export function RunControls({
 		stale
 			? useReapplyDraft.getState().open({ project, name })
 			: useSaveVersion.getState().open({ project, name }, solve);
-	useSaveShortcut(() => openSave(false), drafted);
+	useSaveShortcut(
+		() => openSave(false),
+		() => readDraftRecord(project, name) !== undefined,
+	);
 	return (
 		<>
 			{run && (
@@ -88,7 +92,7 @@ export function RunControls({
 								<SaveIcon />
 								{t`Save version…`}
 								<DropdownMenuShortcut>
-									{ON_MAC ? "⌘S" : "Ctrl+S"}
+									{ON_MAC ? t`⌘S` : t`Ctrl+S`}
 								</DropdownMenuShortcut>
 							</DropdownMenuItem>
 							<DropdownMenuItem onClick={() => openSave(true)}>
