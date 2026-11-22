@@ -1,22 +1,29 @@
 import { useEffect } from "react";
+import { editorPopupClass } from "@/components/data-grid/editor";
+import { ON_MAC } from "@/features/drafts/constants";
 
 // Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
 // aside for a key another handler took, a key held down, and while any dialog or
-// popover is open, except a toast, which is a dialog that is not modal.
-const OPEN_DIALOG =
-	"[role=dialog]:not([aria-modal=false]), [role=alertdialog]:not([aria-modal=false])";
+// popover is open, except a toast, which is a dialog that is not modal, and a cell's
+// editor, which the grid draws as a dialog.
+const OPEN_DIALOG = `[role=dialog]:not([aria-modal=false]):not(.${editorPopupClass}), [role=alertdialog]:not([aria-modal=false])`;
 
-const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+// The letter the key types, so a layout that moves S matches; the physical key only
+// where the layout types no Latin letter.
+const isS = (event: KeyboardEvent) =>
+	/^[a-z]$/i.test(event.key)
+		? event.key.toLowerCase() === "s"
+		: event.code === "KeyS";
 
 export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 	useEffect(() => {
 		if (!enabled) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (
-				!(isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey) ||
+				!(ON_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey) ||
 				event.shiftKey ||
 				event.altKey ||
-				event.code !== "KeyS" ||
+				!isS(event) ||
 				event.defaultPrevented
 			)
 				return;

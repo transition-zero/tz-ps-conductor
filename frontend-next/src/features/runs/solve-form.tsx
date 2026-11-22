@@ -69,9 +69,9 @@ export interface SaveFirst {
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
-	// Resolves to the version to solve (the base when the save changed nothing), or
-	// undefined when the save did not land.
-	save: () => Promise<string | undefined>;
+	// Resolves to the version to solve (the base when the save changed nothing; `saved`
+	// is whether a version was written), or undefined when the save did not land.
+	save: () => Promise<{ version: string; saved: boolean } | undefined>;
 	onSaveOnly: () => void;
 	// Whether the save or the solve after it is being sent.
 	onSubmittingChange: (submitting: boolean) => void;
@@ -297,10 +297,13 @@ function OptionsForm({
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
 			let solving = versionId;
+			let nothingSaved = true;
 			if (saveFirst !== undefined) {
-				const saved = await saveFirst.save();
-				if (saved === undefined) return;
+				const result = await saveFirst.save();
+				if (result === undefined) return;
+				const saved = result.version;
 				solving = saved;
+				nothingSaved = !result.saved;
 				// What the method can run on is judged again on the version just saved.
 				try {
 					const judged = await queryClient.fetchQuery({
@@ -335,7 +338,6 @@ function OptionsForm({
 					}
 				} catch {}
 			}
-			const nothingSaved = solving === versionId;
 			const method =
 				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
 			const data =

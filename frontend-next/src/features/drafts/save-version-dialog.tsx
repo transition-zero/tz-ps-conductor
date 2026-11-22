@@ -4,6 +4,7 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { editComponentsWithJson } from "@tz-ps-conductor/sdk/generated/components/components";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -65,6 +66,8 @@ const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 
 const refusalKey = (refusal: BatchRefusal) =>
 	`${refusal.entry.type}/${refusal.entry.name}/${refusal.field}/${refusal.message}`;
+
+type SavedVersion = { version: string; saved: boolean };
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
@@ -149,7 +152,10 @@ function SaveVersionDialogBody({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
 	});
-	const currentId = network.data?.version_id ?? "";
+	const liveId = network.data?.version_id ?? "";
+	// What the network was at when the save was sent: the version it writes is read once,
+	// for the toast, and a second reader unmounting would cancel that read.
+	const [currentId, setCurrentId] = useState(liveId);
 	const current = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, currentId),
 		enabled: currentId !== "",
@@ -182,7 +188,8 @@ function SaveVersionDialogBody({
 	const sending = useRef(false);
 	// Set once the save landed, so a solve that failed after it solves that version
 	// when tried again rather than saving a second time.
-	const saved = useRef<string>(undefined);
+	const saved = useRef<SavedVersion>(undefined);
+	if (landed === undefined && currentId !== liveId) setCurrentId(liveId);
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
 
@@ -261,8 +268,8 @@ function SaveVersionDialogBody({
 	};
 
 	// With `toSolve`, a draft with no component edits left resolves to its base version
-	// to solve instead of closing the dialog.
-	const save = async (toSolve = false): Promise<string | undefined> => {
+	// to solve instead of closing the dialog. `saved` is whether a batch landed.
+	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
@@ -274,6 +281,7 @@ function SaveVersionDialogBody({
 		if (settled === undefined) {
 			sending.current = false;
 			onBusyChange(false);
+			if (toSolve) return { version: record.baseVersion, saved: false };
 			onDone();
 			return undefined;
 		}
@@ -281,7 +289,7 @@ function SaveVersionDialogBody({
 		if (sent === undefined) {
 			sending.current = false;
 			onBusyChange(false);
-			if (toSolve) return settled.baseVersion;
+			if (toSolve) return { version: settled.baseVersion, saved: false };
 			onDone();
 			return undefined;
 		}
@@ -301,16 +309,16 @@ function SaveVersionDialogBody({
 			};
 			// The current version back means the batch changed nothing.
 			if (written.version_id === settled.baseVersion) {
-				saved.current = settled.baseVersion;
+				saved.current = { version: settled.baseVersion, saved: false };
 				setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 				setOutcome(undefined);
 				setTitleProblem(undefined);
 				await clearDraft(sentRecord);
 				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });
-				return settled.baseVersion;
+				return saved.current;
 			}
-			saved.current = written.version_id;
+			saved.current = { version: written.version_id, saved: true };
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
@@ -324,47 +332,60 @@ function SaveVersionDialogBody({
 			void queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
-			const number = await queryClient
-				.fetchQuery(
-					getGetNetworkVersionQueryOptions(project, name, written.version_id),
-				)
-				.then(
-					(version) => version.version_number,
-					() => undefined,
-				);
 			const all = unique(
 				written.warnings,
 				(warning) => `${warning.location}/${warning.message}`,
 			);
 			const warned = all.slice(0, SHOWN_WARNINGS);
 			const more = all.length - warned.length;
-			toast.add({
-				title:
-					number === undefined
-						? t`Saved a new version`
-						: t`Saved v${i18n.number(number)}`,
-				description:
-					warned.length === 0 ? (
-						batch.title
-					) : (
-						<>
-							<span className="block">{batch.title}</span>
-							{warned.map((warning) => (
-								<span
-									key={`${warning.location}/${warning.message}`}
-									className="block"
-								>
-									{`${warning.location}: ${warning.message}`}
-								</span>
-							))}
-							{more > 0 && (
-								<span className="block">{t`and ${i18n.number(more)} more`}</span>
-							)}
-						</>
-					),
-				type: warned.length === 0 ? "success" : "warning",
-			});
-			return written.version_id;
+			// Not awaited: a solve after the save must not wait on a read made only for the
+			// toast's number.
+			void queryClient
+				.fetchQuery(
+					getGetNetworkVersionQueryOptions(project, name, written.version_id),
+				)
+				.then(
+					(version) => version.version_number,
+					() => undefined,
+				)
+				.then((number) =>
+					toast.add({
+						title:
+							number === undefined
+								? t`Saved a new version`
+								: t`Saved v${i18n.number(number)}`,
+						description:
+							warned.length === 0 ? (
+								batch.title
+							) : (
+								<>
+									<span className="block">{batch.title}</span>
+									{warned.map((warning) => (
+										<span
+											key={`${warning.location}/${warning.message}`}
+											className="block"
+										>
+											{`${warning.location}: ${warning.message}`}
+										</span>
+									))}
+									{more > 0 && (
+										<span className="block">
+											{t`and ${i18n.number(more)} more`}
+										</span>
+									)}
+								</>
+							),
+						type: warned.length === 0 ? "success" : "warning",
+					}),
+				);
+			// After the number's read has begun, which a read of the network's current
+			// version would otherwise cancel. Components stays read-only until its rows are
+			// read at this version.
+			queryClient.setQueryData<Network>(
+				getGetNetworkQueryKey(project, name),
+				(was) => was && { ...was, version_id: written.version_id },
+			);
+			return saved.current;
 		} catch (error) {
 			await refuse(error, sources, sent);
 			return undefined;
@@ -567,8 +588,8 @@ function SaveVersionDialogBody({
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (cannotSave) return;
-				void save().then((version) => {
-					if (version !== undefined) onDone();
+				void save().then((result) => {
+					if (result !== undefined) onDone();
 				});
 			}}
 		>
