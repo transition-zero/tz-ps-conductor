@@ -1,5 +1,6 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type Attributes,
 	currentName,
 	type DeleteEntry,
 	type Draft,
@@ -7,9 +8,15 @@ import {
 	deletedBy,
 	type EntryKey,
 	findEntry,
+	heldReferences,
+	type IncomingField,
+	namesThrough,
 	type RenameScope,
+	referencesTo,
 	revertName,
+	sameType,
 	sameValue,
+	typedReferences,
 	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
@@ -34,8 +41,10 @@ export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 export interface AtVersion {
 	target: string;
 	axis: AxisFingerprint;
-	// The touched types' components at the target, by url token.
+	// At the target, by url token: the touched types' components, and those of every
+	// type a cascade delete was looked for in.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
+	references: ReferenceFields;
 	// Whether the time axis is the series part's base's, and, by `seriesId`, whether the
 	// target holds another series than the base did. A series absent from `changed`
 	// could not be compared.
@@ -43,7 +52,23 @@ export interface AtVersion {
 		axis: AxisMatch;
 		changed: ReadonlyMap<string, boolean>;
 	};
+	// The touched types' typed references, by url token.
+	typed: ReadonlyMap<string, readonly IncomingField[]>;
+	// The `component_type` of each type the draft updates, by url token.
+	componentTypes: ReadonlyMap<string, string>;
+	// By `entryId`, for each rename or create onto a name the target holds: what can
+	// name it.
+	scopes: ReadonlyMap<string, RenameScope>;
 }
+
+// By url token, for the root of each cascade delete the target holds and each type that
+// cascade takes: the type's `component_type`, and the required references of any type
+// that can name one of its components, each typed one with its `typeFromField`. A
+// cascade follows only those, as the server's does.
+export type ReferenceFields = ReadonlyMap<
+	string,
+	{ componentType: string; incoming: readonly IncomingField[] }
+>;
 
 export interface FieldConflict {
 	field: string;
@@ -63,6 +88,15 @@ export interface RebaseItem {
 	taken?: { name: string };
 	// For a rename that can keep its old name: what taking it back must rewrite.
 	scope?: RenameScope;
+	// For an update the target holds: its value of each field the draft patches, and of
+	// the type field of each patched typed reference.
+	theirs?: Attributes;
+	// Each patched reference to a taken name, with the `entryId`s of the renames onto
+	// it: until each one's choice is made, it may name the draft's component.
+	pending?: ReadonlyMap<string, readonly string[]>;
+	// Each field naming a name the draft can no longer take, which the target gives to
+	// another component, with the `entryId` of the entry only Drop can answer.
+	retargeted?: { field: string; name: string; by: string }[];
 }
 
 // `component` is the draft's key for it, as the series draft holds it.
@@ -75,15 +109,16 @@ export interface SeriesKey {
 export const seriesId = ({ type, attribute, component }: SeriesKey) =>
 	JSON.stringify(["series", type, attribute, component]);
 
-// Kept as data until the series epic gives a series a row of its own: a flagged series
-// that is still there carries the draft's cells.
 export interface SeriesItem {
 	key: SeriesKey;
 	cells: number;
 	whole: boolean;
 	outcome: "carried" | "dropped" | "flagged";
-	dropped?: "axis-changed" | "axis-unverified" | "already-deleted";
-	gone?: boolean;
+	dropped?:
+		| "axis-changed"
+		| "axis-unverified"
+		| "already-deleted"
+		| "component-gone";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -94,6 +129,8 @@ export interface Rebase {
 	axis: AxisFingerprint;
 	items: RebaseItem[];
 	series: SeriesItem[];
+	typed: ReadonlyMap<string, readonly IncomingField[]>;
+	componentTypes: ReadonlyMap<string, string>;
 }
 
 export type Choice = "drop" | "keep-name";
@@ -114,64 +151,399 @@ function dropped(
 
 function planDelete(
 	entry: DeleteEntry,
-	saved: ReadonlyMap<string, ComponentBody>,
+	landing: DeleteEntry | undefined,
 ): RebaseItem {
-	return saved.has(entry.name)
-		? carried(entry)
-		: dropped(entry, "already-deleted");
+	return landing === undefined
+		? dropped(entry, "already-deleted")
+		: carried(landing);
+}
+
+// A saved component an entry renames away from.
+type Renamed = { componentType: string; name: string };
+
+// The patched fields the target already holds at the draft's value, but for the
+// `unsettled` ones. A typed reference of a row the draft retypes, as `retypedFrom`'s
+// saved type says, goes only with its type field: its text names another component
+// under another type. A typed reference stays, type field and all, where it names a
+// component the draft renames, whether or not the row is still retyped: Save renames
+// first, and the cascade would move what the target holds. An earlier Re-apply leaves
+// such a row no longer retyped.
+function alreadySo(
+	entry: UpdateEntry,
+	theirs: Attributes,
+	typed: readonly IncomingField[],
+	{
+		unsettled = new Set(),
+		renamedFrom = [],
+		retypedFrom = entry,
+	}: {
+		unsettled?: ReadonlySet<string>;
+		renamedFrom?: readonly Renamed[];
+		retypedFrom?: UpdateEntry;
+	} = {},
+): Set<string> {
+	const held = heldReferences(
+		{ ...entry, before: { ...entry.before, ...retypedFrom.before } },
+		typed,
+	);
+	const same = new Set(
+		Object.entries(entry.patch).flatMap(([field, mine]) =>
+			field !== "name" &&
+			field in theirs &&
+			!unsettled.has(field) &&
+			sameValue(theirs[field], mine)
+				? [field]
+				: [],
+		),
+	);
+	// The type the target holds is the one Save's cascade follows.
+	for (const { attribute, typeField } of typedReferences(entry, typed)) {
+		if (
+			renamedFrom.some(
+				({ componentType, name }) =>
+					name === entry.patch[attribute] &&
+					sameType(componentType, theirs[typeField]),
+			)
+		) {
+			same.delete(attribute);
+			same.delete(typeField);
+		}
+	}
+	for (const { attribute, typeField } of held) {
+		if (!same.has(typeField)) same.delete(attribute);
+	}
+	return same;
+}
+
+const renamedFromOf = (
+	entries: readonly DraftEntry[],
+	componentTypes: ReadonlyMap<string, string>,
+): Renamed[] =>
+	entries.flatMap((entry) => {
+		const componentType = componentTypes.get(entry.type);
+		return entry.op === "update" &&
+			currentName(entry) !== entry.name &&
+			componentType !== undefined
+			? [{ componentType, name: entry.name }]
+			: [];
+	});
+
+// A field the target already holds at the draft's value clashes only while a rename's
+// choice may yet say that value names another component.
+function conflictsOf(
+	entry: UpdateEntry,
+	before: Attributes,
+	theirs: Attributes,
+	pending: ReadonlySet<string>,
+): FieldConflict[] {
+	return Object.keys(entry.patch).flatMap((field) =>
+		field === "name" ||
+		!(field in theirs) ||
+		sameValue(theirs[field], before[field]) ||
+		(sameValue(theirs[field], entry.patch[field]) && !pending.has(field))
+			? []
+			: [
+					{
+						field,
+						before: before[field],
+						mine: entry.patch[field],
+						theirs: theirs[field],
+					},
+				],
+	);
+}
+
+function without(entry: UpdateEntry, fields: ReadonlySet<string>) {
+	const patch = { ...entry.patch };
+	const before = { ...entry.before };
+	for (const field of fields) {
+		delete patch[field];
+		delete before[field];
+	}
+	return Object.keys(patch).length === 0
+		? undefined
+		: { ...entry, patch, before };
 }
 
 function planUpdate(
 	entry: UpdateEntry,
 	saved: ReadonlyMap<string, ComponentBody>,
+	typed: readonly IncomingField[],
+	pending: ReadonlyMap<string, readonly string[]>,
+	retargeted: readonly { field: string }[],
+	renamedFrom: readonly Renamed[],
 ): RebaseItem {
+	const name = currentName(entry);
+	const taken = name !== entry.name && saved.has(name) ? { name } : undefined;
 	const body = saved.get(entry.name);
 	if (body === undefined) {
-		return { entry, outcome: "flagged", conflicts: [], gone: true };
+		return {
+			entry,
+			outcome: "flagged",
+			conflicts: [],
+			gone: true,
+			...(taken === undefined ? {} : { taken }),
+		};
 	}
-	const patch = { ...entry.patch };
-	const before = { ...entry.before };
-	const conflicts: FieldConflict[] = [];
-	for (const [field, mine] of Object.entries(entry.patch)) {
-		if (field === "name") {
-			continue;
-		}
-		const theirs = body[field] ?? null;
-		if (sameValue(theirs, entry.before[field])) {
-			continue;
-		}
-		if (sameValue(theirs, mine)) {
-			delete patch[field];
-			delete before[field];
-		} else {
-			conflicts.push({ field, before: entry.before[field], mine, theirs });
-		}
-	}
-	if (Object.keys(patch).length === 0) {
+	const theirs = Object.fromEntries(
+		[
+			...Object.keys(entry.patch).filter((field) => field !== "name"),
+			...typedReferences(entry, typed).map(({ typeField }) => typeField),
+		].map((field) => [field, body[field] ?? null]),
+	);
+	const unsettled = new Set([
+		...pending.keys(),
+		...retargeted.map(({ field }) => field),
+	]);
+	const next = without(
+		entry,
+		alreadySo(entry, theirs, typed, { unsettled, renamedFrom }),
+	);
+	if (next === undefined) {
 		return dropped(entry, "already-applied");
 	}
-	const next = { ...entry, patch, before };
-	const name = currentName(next);
-	const taken = name !== entry.name && saved.has(name) ? { name } : undefined;
-	return conflicts.length === 0 && taken === undefined
-		? carried(next)
-		: {
-				entry: next,
-				outcome: "flagged",
-				conflicts,
-				...(taken === undefined ? {} : { taken }),
-			};
+	const held = new Map([...pending].filter(([field]) => field in next.patch));
+	const conflicts = conflictsOf(
+		next,
+		entry.before,
+		theirs,
+		new Set(held.keys()),
+	);
+	return {
+		...(conflicts.length === 0 && taken === undefined
+			? carried(next)
+			: { entry: next, outcome: "flagged" as const, conflicts }),
+		theirs,
+		...(held.size === 0 ? {} : { pending: held }),
+		...(taken === undefined ? {} : { taken }),
+	};
+}
+
+// By `entryId`, each entry's references to a name a rename takes from a component the
+// target holds, which the target gives to another.
+function pendingReferences(
+	draft: Draft,
+	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+	scopes: ReadonlyMap<string, RenameScope>,
+): Map<string, Map<string, string[]>> {
+	const pending = new Map<string, Map<string, string[]>>();
+	for (const entry of draft.entries) {
+		if (entry.op !== "update") continue;
+		const name = currentName(entry);
+		const saved = savedOf(entry.type);
+		const scope = scopes.get(entryId(entry));
+		if (
+			name === entry.name ||
+			!saved.has(entry.name) ||
+			!saved.has(name) ||
+			scope === undefined
+		)
+			continue;
+		for (const { key, attribute } of referencesTo(draft, entry, scope)) {
+			const fields = pending.get(entryId(key)) ?? new Map<string, string[]>();
+			pending.set(entryId(key), fields);
+			fields.set(attribute, [...(fields.get(attribute) ?? []), entryId(entry)]);
+		}
+	}
+	return pending;
+}
+
+// A name only Drop can answer: a create's, or a rename's from a component the target
+// removed, onto a name the target holds.
+function dropOnlyName(
+	entry: DraftEntry,
+	saved: ReadonlyMap<string, ComponentBody>,
+): string | undefined {
+	if (entry.op === "create")
+		return saved.has(entry.name) ? entry.name : undefined;
+	if (entry.op !== "update") return undefined;
+	const name = currentName(entry);
+	return name !== entry.name && !saved.has(entry.name) && saved.has(name)
+		? name
+		: undefined;
+}
+
+// By `entryId`, each draft reference to a name only Drop can answer, which then names
+// the target's component of that name. Read before any field is found already so,
+// which would hide it.
+function retargetsOf(
+	draft: Draft,
+	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+	scopes: ReadonlyMap<string, RenameScope>,
+): Map<string, { field: string; name: string; by: string }[]> {
+	const notes = new Map<
+		string,
+		{ field: string; name: string; by: string }[]
+	>();
+	for (const entry of draft.entries) {
+		const name = dropOnlyName(entry, savedOf(entry.type));
+		const scope = scopes.get(entryId(entry));
+		if (name === undefined || scope === undefined) continue;
+		for (const { key, attribute } of referencesTo(draft, entry, scope)) {
+			const id = entryId(key);
+			notes.set(id, [
+				...(notes.get(id) ?? []),
+				{ field: attribute, name, by: entryId(entry) },
+			]);
+		}
+	}
+	return notes;
+}
+
+interface Candidate {
+	key: EntryKey;
+	// Its name once the draft's renames land.
+	name: string;
+	// The url token of the type its reference names.
+	named: string;
+}
+
+// By the name a required reference holds, each component that holds it, over the
+// target's rows with the draft's updates on them: Save sends every update before the
+// deletes, so the server's cascade sees those rows.
+function candidatesOf(
+	record: DraftRecord,
+	components: AtVersion["components"],
+	references: ReferenceFields,
+): ReadonlyMap<string, readonly Candidate[]> {
+	const fieldsOf = new Map<
+		string,
+		{ named: string; field: IncomingField; componentType: string }[]
+	>();
+	for (const [named, { componentType, incoming }] of references) {
+		for (const field of incoming) {
+			const fields = fieldsOf.get(field.type) ?? [];
+			fields.push({ named, field, componentType });
+			fieldsOf.set(field.type, fields);
+		}
+	}
+	const updates = new Map<string, UpdateEntry>();
+	for (const entry of record.entries) {
+		if (entry.op === "update") updates.set(entryId(entry), entry);
+	}
+	const index = new Map<string, Candidate[]>();
+	for (const [type, fields] of fieldsOf) {
+		for (const saved of components.get(type) ?? []) {
+			const key = { type, name: saved.name };
+			const update = updates.get(entryId(key));
+			const row: ComponentBody =
+				update === undefined ? saved : { ...saved, ...update.patch };
+			const name = update === undefined ? saved.name : currentName(update);
+			for (const attribute in row) {
+				const value = row[attribute];
+				if (typeof value !== "string") continue;
+				for (const { named, field, componentType } of fields) {
+					if (!namesThrough(row, attribute, field, componentType)) continue;
+					const held = index.get(value) ?? [];
+					held.push({ key, name, named });
+					index.set(value, held);
+				}
+			}
+		}
+	}
+	return index;
+}
+
+// Every component that a required reference names `root` from, or another such
+// component, as the server's cascade finds them. A taken component is looked up under
+// its name after the draft's renames and under its saved one, which the server's rename
+// rewrites in the rows the draft does not hold.
+function cascadeOf(
+	root: EntryKey,
+	candidates: ReadonlyMap<string, readonly Candidate[]>,
+): EntryKey[] {
+	const taken = new Set([entryId(root)]);
+	const found: EntryKey[] = [];
+	let frontier: { type: string; names: readonly string[] }[] = [
+		{ type: root.type, names: [root.name] },
+	];
+	while (frontier.length > 0) {
+		const next: typeof frontier = [];
+		for (const { type, names } of frontier) {
+			for (const name of names) {
+				for (const candidate of candidates.get(name) ?? []) {
+					const id = entryId(candidate.key);
+					if (candidate.named !== type || taken.has(id)) continue;
+					taken.add(id);
+					found.push(candidate.key);
+					next.push({
+						type: candidate.key.type,
+						names:
+							candidate.name === candidate.key.name
+								? [candidate.name]
+								: [candidate.name, candidate.key.name],
+					});
+				}
+			}
+		}
+		frontier = next;
+	}
+	return found;
+}
+
+// The deletes that land on the target, which holds their component. A cascade takes
+// what it takes in the target's rows, and the referrers the draft stored that the
+// target does not hold.
+export function landingDeletes(
+	record: DraftRecord,
+	{ components, references }: Pick<AtVersion, "components" | "references">,
+): DeleteEntry[] {
+	const held = new Map<string, ReadonlySet<string>>();
+	const holds = ({ type, name }: EntryKey) => {
+		let names = held.get(type);
+		if (names === undefined) {
+			names = new Set((components.get(type) ?? []).map((body) => body.name));
+			held.set(type, names);
+		}
+		return names.has(name);
+	};
+	let candidates: ReadonlyMap<string, readonly Candidate[]> | undefined;
+	return record.entries.flatMap((entry): DeleteEntry[] => {
+		if (entry.op !== "delete" || !holds(entry)) return [];
+		if (!entry.cascade) return [entry];
+		candidates ??= candidatesOf(record, components, references);
+		const taken = cascadeOf(entry, candidates);
+		const ids = new Set(taken.map(entryId));
+		const gone = entry.referrers.filter(
+			(referrer) => !holds(referrer) && !ids.has(entryId(referrer)),
+		);
+		return [{ ...entry, referrers: [...taken, ...gone] }];
+	});
+}
+
+// Whether the draft deletes a component. A component's own delete counts whether or
+// not the target holds it; one a cascade takes, only while it is among the referrers
+// of a delete that lands.
+export function seriesDeleted(
+	record: DraftRecord,
+	landing: readonly DeleteEntry[],
+): (key: EntryKey) => boolean {
+	const all: Draft = {
+		baseVersion: record.baseVersion,
+		entries: record.entries,
+	};
+	const landed: Draft = { baseVersion: record.baseVersion, entries: landing };
+	return (key) => {
+		const own = deletedBy(all, key);
+		return (
+			(own !== undefined && own.type === key.type && own.name === key.name) ||
+			deletedBy(landed, key) !== undefined
+		);
+	};
 }
 
 function planSeries(
 	record: DraftRecord,
 	atVersion: AtVersion,
 	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+	landing: readonly DeleteEntry[],
 ): SeriesItem[] {
-	const component = componentPart(record) ?? {
-		baseVersion: record.baseVersion,
-		entries: [],
-	};
+	const deleted = seriesDeleted(record, landing);
+	const created = new Set(
+		record.entries.flatMap((entry) =>
+			entry.op === "create" ? [entryId(entry)] : [],
+		),
+	);
 	return changedSeries(seriesPart(record)).map(
 		({ type, attribute, component: name, cells, values }): SeriesItem => {
 			const key = { type, attribute, component: name };
@@ -180,25 +552,21 @@ function planSeries(
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
 			};
+			const entryKey = { type, name };
+			if (deleted(entryKey)) {
+				return { ...item, outcome: "dropped", dropped: "already-deleted" };
+			}
 			if (atVersion.series?.axis === "changed") {
 				return { ...item, outcome: "dropped", dropped: "axis-changed" };
 			}
 			if (atVersion.series?.axis === "unverified") {
 				return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 			}
-			const entryKey = { type, name };
-			if (
-				record.entries.some(
-					(entry) =>
-						entry.op === "create" && entry.type === type && entry.name === name,
-				)
-			) {
+			if (created.has(entryId(entryKey))) {
 				return { ...item, outcome: "carried", create: entryKey };
 			}
 			if (!savedOf(type).has(name)) {
-				return deletedBy(component, entryKey) === undefined
-					? { ...item, outcome: "flagged", gone: true }
-					: { ...item, outcome: "dropped", dropped: "already-deleted" };
+				return { ...item, outcome: "dropped", dropped: "component-gone" };
 			}
 			const changed = atVersion.series?.changed.get(seriesId(key));
 			return changed === false
@@ -212,33 +580,68 @@ function planSeries(
 	);
 }
 
-export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
-	const savedOf = (type: string) =>
-		new Map(
-			(atVersion.components.get(type) ?? []).map((body) => [body.name, body]),
-		);
+export function planRebase(
+	record: DraftRecord,
+	atVersion: AtVersion,
+	landing: readonly DeleteEntry[] = landingDeletes(record, atVersion),
+): Rebase {
+	const saved = new Map(
+		[...atVersion.components].map(([type, bodies]) => [
+			type,
+			new Map(bodies.map((body) => [body.name, body])),
+		]),
+	);
+	const savedOf = (type: string): ReadonlyMap<string, ComponentBody> =>
+		saved.get(type) ?? new Map();
+	const draft: Draft = {
+		baseVersion: atVersion.target,
+		entries: record.entries,
+	};
+	const pending = pendingReferences(draft, savedOf, atVersion.scopes);
+	const retargets = retargetsOf(draft, savedOf, atVersion.scopes);
+	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
+	const landingById = new Map(landing.map((entry) => [entryId(entry), entry]));
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);
+		const retargeted = retargets.get(entryId(entry));
+		// A row the target removed goes with Drop, naming nothing.
+		const noted = (item: RebaseItem): RebaseItem =>
+			retargeted === undefined || item.gone ? item : { ...item, retargeted };
 		if (entry.op === "delete") {
-			return planDelete(entry, saved);
+			return noted(planDelete(entry, landingById.get(entryId(entry))));
 		}
 		if (entry.op === "create") {
-			return saved.has(entry.name)
-				? {
-						entry,
-						outcome: "flagged",
-						conflicts: [],
-						taken: { name: entry.name },
-					}
-				: carried(entry);
+			return noted(
+				saved.has(entry.name)
+					? {
+							entry,
+							outcome: "flagged",
+							conflicts: [],
+							taken: { name: entry.name },
+						}
+					: carried(entry),
+			);
 		}
-		return planUpdate(entry, saved);
+		const item = planUpdate(
+			entry,
+			saved,
+			atVersion.typed.get(entry.type) ?? [],
+			pending.get(entryId(entry)) ?? new Map(),
+			retargeted ?? [],
+			renamedFrom,
+		);
+		const scope = atVersion.scopes.get(entryId(entry));
+		return noted(
+			canKeepName(item) && scope !== undefined ? { ...item, scope } : item,
+		);
 	});
 	return {
 		target: atVersion.target,
 		axis: atVersion.axis,
 		items,
-		series: planSeries(record, atVersion, savedOf),
+		series: planSeries(record, atVersion, savedOf, landing),
+		typed: atVersion.typed,
+		componentTypes: atVersion.componentTypes,
 	};
 }
 
@@ -280,7 +683,7 @@ function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "already-deleted" || item.gone === true) {
+	if (item.dropped === "component-gone") {
 		return "component-gone";
 	}
 	return item.create !== undefined &&
@@ -289,7 +692,6 @@ function seriesLeftOut(
 		: undefined;
 }
 
-// How many series edits Re-apply leaves out, by why.
 export function seriesLeftOutCounts(
 	rebase: Rebase,
 	choices: Choices,
@@ -302,26 +704,150 @@ export function seriesLeftOutCounts(
 	return counts;
 }
 
-function onTarget(
-	item: RebaseItem,
+// Each field's `before` is what the target holds.
+function onTarget({ entry, theirs }: RebaseItem): DraftEntry {
+	if (entry.op !== "update" || theirs === undefined) {
+		return entry;
+	}
+	const before = { ...entry.before };
+	for (const field of Object.keys(entry.patch)) {
+		if (field in theirs) before[field] = theirs[field];
+	}
+	return { ...entry, before };
+}
+
+function withoutName(
 	entry: DraftEntry | undefined,
 	choice: Choice | undefined,
 ) {
-	if (entry?.op !== "update") {
+	if (entry?.op !== "update" || choice !== "keep-name") {
 		return entry;
 	}
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
-	for (const conflict of item.conflicts) {
-		if (conflict.field in patch) before[conflict.field] = conflict.theirs;
-	}
-	if (choice === "keep-name") {
-		delete patch.name;
-		delete before.name;
-	}
+	delete patch.name;
+	delete before.name;
 	return Object.keys(patch).length === 0
 		? undefined
 		: { ...entry, patch, before };
+}
+
+// A kept or dropped name takes back the references the rename moved onto the new
+// name, which the target gives to another component. A reference is let go only where
+// the target holds the old name, so each `before` is set first.
+function withChoices(rebase: Rebase, choices: Choices): Draft {
+	let named: Draft = {
+		baseVersion: rebase.target,
+		entries: rebase.items.map(onTarget),
+	};
+	for (const item of rebase.items) {
+		if (
+			item.scope !== undefined &&
+			canKeepName(item) &&
+			choices.get(entryId(item.entry)) !== undefined
+		)
+			named = revertName(named, item.entry, item.scope);
+	}
+	return named;
+}
+
+// By `entryId`, each item's entry as Apply writes it once the choices made so far
+// apply, less what the target then already holds; undefined where that leaves nothing,
+// or the item is left out. A field still awaiting a choice stays.
+function landed(
+	rebase: Rebase,
+	choices: Choices,
+): Map<string, DraftEntry | undefined> {
+	const named = withChoices(rebase, choices);
+	const unchosen = (id: string) => choices.get(id) === undefined;
+	const chosen = rebase.items.map((item) => {
+		const choice = choices.get(entryId(item.entry));
+		return {
+			item,
+			entry: leftOut(item, choice)
+				? undefined
+				: withoutName(findEntry(named, item.entry), choice),
+		};
+	});
+	const renamedFrom = renamedFromOf(
+		chosen.flatMap(({ entry }) => (entry === undefined ? [] : [entry])),
+		rebase.componentTypes,
+	);
+	return new Map(
+		chosen.map(({ item, entry }) => {
+			const id = entryId(item.entry);
+			if (
+				entry?.op !== "update" ||
+				item.entry.op !== "update" ||
+				item.theirs === undefined
+			)
+				return [id, entry];
+			const unsettled = new Set([
+				...[...(item.pending ?? [])].flatMap(([field, renames]) =>
+					renames.some(unchosen) ? [field] : [],
+				),
+				...(item.retargeted ?? []).flatMap(({ field, by }) =>
+					unchosen(by) ? [field] : [],
+				),
+			]);
+			return [
+				id,
+				without(
+					entry,
+					alreadySo(entry, item.theirs, rebase.typed.get(entry.type) ?? [], {
+						unsettled,
+						renamedFrom,
+						retypedFrom: item.entry,
+					}),
+				),
+			];
+		}),
+	);
+}
+
+// `landed`, with the draft's `before`.
+export function chosenEntries(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, DraftEntry | undefined> {
+	const entries = landed(rebase, choices);
+	return new Map(
+		rebase.items.map(({ entry }) => {
+			const now = entries.get(entryId(entry));
+			if (now?.op !== "update" || entry.op !== "update")
+				return [entryId(entry), now];
+			const before = { ...now.before };
+			for (const field of Object.keys(now.patch))
+				if (field in entry.before) before[field] = entry.before[field];
+			return [entryId(entry), { ...now, before }];
+		}),
+	);
+}
+
+// By `entryId`, each item's clashes once the rename choices made so far apply.
+export function conflictsWith(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, FieldConflict[]> {
+	const named = withChoices(rebase, choices);
+	return new Map(
+		rebase.items.map((item) => {
+			const id = entryId(item.entry);
+			const { entry, theirs } = item;
+			if (entry.op !== "update" || theirs === undefined)
+				return [id, item.conflicts];
+			const now = findEntry(named, entry);
+			if (now?.op !== "update") return [id, []];
+			const pending = new Set(
+				[...(item.pending ?? [])].flatMap(([field, renames]) =>
+					renames.some((rename) => choices.get(rename) === undefined)
+						? [field]
+						: [],
+				),
+			);
+			return [id, conflictsOf(now, entry.before, theirs, pending)];
+		}),
+	);
 }
 
 // The whole draft on the target. A created component's series follow its create
@@ -331,31 +857,14 @@ export function applyRebase(
 	rebase: Rebase,
 	choices: Choices,
 ): DraftRecord | undefined {
-	// A kept name takes back the references the rename moved onto the new name, which
-	// the target gives to another component.
-	let named: Draft = {
-		baseVersion: rebase.target,
-		entries: rebase.items.map((item) => item.entry),
-	};
-	for (const item of rebase.items) {
-		if (
-			item.scope !== undefined &&
-			canKeepName(item) &&
-			choices.get(entryId(item.entry)) === "keep-name"
-		)
-			named = revertName(named, item.entry, item.scope);
-	}
-	const entries = rebase.items.flatMap((item) => {
-		const choice = choices.get(entryId(item.entry));
-		if (leftOut(item, choice)) {
-			return [];
-		}
-		const entry = onTarget(item, findEntry(named, item.entry), choice);
-		return entry === undefined ? [] : [entry];
-	});
+	const entries = [...landed(rebase, choices).values()].flatMap((entry) =>
+		entry === undefined ? [] : [entry],
+	);
 	const dropped = new Set(
 		rebase.series.flatMap((item) =>
-			seriesLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+			item.dropped === undefined && seriesLeftOut(item, choices) === undefined
+				? []
+				: [seriesId(item.key)],
 		),
 	);
 	const kept = <T>(

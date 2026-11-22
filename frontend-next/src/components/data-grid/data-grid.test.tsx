@@ -1400,3 +1400,41 @@ describe("a sheet", () => {
 		await waitFor(() => expect(header.style.width).toBe(opened));
 	});
 });
+
+const ABSENT_ROW = { rowId: "p3", colId: "name" };
+
+function FocusHost({ onFocusCellUsed }: { onFocusCellUsed: () => void }) {
+	const [rows, setRows] = useState(PLANTS.slice(0, 2));
+	return (
+		<>
+			<button type="button" onClick={() => setRows(PLANTS)}>
+				Add Tarifa
+			</button>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={rows}
+				focusCell={ABSENT_ROW}
+				onFocusCellUsed={onFocusCellUsed}
+			/>
+		</>
+	);
+}
+
+test("a focus target for a row the grid does not hold is let go, not kept for a later row of that name", async () => {
+	// Arrange
+	const onFocusCellUsed = vi.fn();
+	render(<FocusHost onFocusCellUsed={onFocusCellUsed} />);
+	await screen.findByText("Cestas");
+	await waitFor(() => expect(onFocusCellUsed).toHaveBeenCalledTimes(1));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add Tarifa" }));
+
+	// Assert
+	await screen.findByText("Tarifa");
+	expect(screen.getByTestId(gridTestId.cell("p3", "name"))).not.toHaveClass(
+		"ag-cell-focus",
+	);
+});
