@@ -717,10 +717,10 @@ function useNotTaken(plan: ImportPlan): string[] {
 		},
 		statistic: (headers) => {
 			const listed = names(headers);
-			const count = i18n.number(headers.length);
-			return headers.length === 1
-				? t`${listed} is a statistic and is ignored.`
-				: t`${count} columns are statistics and are ignored: ${listed}.`;
+			return plural(headers.length, {
+				one: `${listed} is a statistic and is ignored.`,
+				other: `# columns are statistics and are ignored: ${listed}.`,
+			});
 		},
 		unmapped: (headers) => {
 			const listed = names(headers);

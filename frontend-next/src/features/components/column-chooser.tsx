@@ -46,10 +46,12 @@ export function ColumnChooser({
 		fields.filter((field) => visible.has(field.name)).length,
 	);
 	const total = i18n.number(fields.length);
+	// A statistic's column name holds a prefix the list never shows.
 	const found = fields.filter(
 		(field) =>
 			needle === "" ||
-			field.name.toLowerCase().includes(needle) ||
+			(!isStatisticName(field.name) &&
+				field.name.toLowerCase().includes(needle)) ||
 			field.display_name.toLowerCase().includes(needle),
 	);
 	const attributes = ORDER.flatMap((group) => {

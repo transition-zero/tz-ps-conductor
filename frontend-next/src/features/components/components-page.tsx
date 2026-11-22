@@ -379,10 +379,22 @@ export function ComponentsPageCard({
 		() => outputSeriesOf(current?.outputs),
 		[current?.outputs],
 	);
+	// The network as of the rows' version: the last read of it that agreed, kept while it
+	// is read again, so a solve or a formula edit since never shows beside older rows.
+	const atRows =
+		network.data !== undefined && network.data.version_id === current?.version
+			? network.data
+			: undefined;
+	const [agreed, setAgreed] = useState(atRows);
+	if (atRows !== undefined && atRows !== agreed) setAgreed(atRows);
+	const statisticSource =
+		agreed !== undefined && agreed.version_id === current?.version
+			? agreed
+			: undefined;
 	const statisticFields = useStatisticFields(
 		framework,
 		componentType,
-		network.data?.derived_values,
+		statisticSource?.derived_values,
 	);
 	const withResults = useMemo(
 		() =>
@@ -461,16 +473,17 @@ export function ComponentsPageCard({
 		outputNames,
 		resultsShown,
 	);
-	const statisticValues = useStatisticValues({
-		runId: solved ? (network.data?.results_run_id ?? undefined) : undefined,
+	const statistics = useStatisticValues({
+		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
 		versionId: current?.version,
 		network: version === undefined ? undefined : { project, name },
 		componentType,
+		fields: statisticFields,
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
 	const shownOutputs = useMemo(
-		() => withStatistics(outputValues, drafted, statisticValues),
-		[outputValues, drafted, statisticValues],
+		() => withStatistics(outputValues, drafted, statistics.values),
+		[outputValues, drafted, statistics.values],
 	);
 	// A hidden statistic is never read, so it has no column for an export of all of them.
 	const columnFields = useMemo(
@@ -1124,7 +1137,7 @@ export function ComponentsPageCard({
 								shownFields.filter((each) => visible.has(each.name)).length
 							}
 							allColumns={columnFields.length}
-							disabled={!showsGrid}
+							disabled={!showsGrid || statistics.loading}
 							onExport={exportCsv}
 						/>
 						{version === undefined && (
@@ -1238,7 +1251,10 @@ export function ComponentsPageCard({
 							<CopyIcon />
 							{t`Duplicate`}
 						</SelectionBarAction>
-						<SelectionBarAction onClick={exportTicked}>
+						<SelectionBarAction
+							disabled={statistics.loading}
+							onClick={exportTicked}
+						>
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>

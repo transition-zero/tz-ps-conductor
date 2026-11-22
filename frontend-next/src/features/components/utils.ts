@@ -1107,7 +1107,10 @@ export function withStatistics(
 	skip: ReadonlySet<string>,
 	...statistics: OutputValues[]
 ): OutputValues {
-	const values: Record<string, Readonly<Record<string, number>>> = { ...base };
+	const values: Record<
+		string,
+		Readonly<Record<string, number>>
+	> = Object.assign(Object.create(null), base);
 	for (const held of statistics) {
 		for (const [component, byColumn] of Object.entries(held)) {
 			if (!skip.has(component)) {

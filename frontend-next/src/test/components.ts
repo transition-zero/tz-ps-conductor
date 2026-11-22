@@ -129,6 +129,7 @@ export function arrange({
 	measures = { measures: [], built_ins: [] },
 	derivedValues = [],
 	resultsRunId = null,
+	currentVersion = "v7",
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -149,12 +150,14 @@ export function arrange({
 	// The network's own, at every version.
 	derivedValues?: DerivedValue[];
 	resultsRunId?: string | null;
+	// The network's current version, which the rows are read at whatever it is.
+	currentVersion?: string;
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
 		framework,
-		version_id: "v7",
+		version_id: currentVersion,
 		status: "not_run",
 		timesteps: [],
 		component_counts: counts,

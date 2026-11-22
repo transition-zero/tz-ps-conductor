@@ -5,6 +5,7 @@ import type {
 	FieldDescription,
 	FrameworkMeasures,
 	MeasureDescription,
+	MeasureQuery,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -12,13 +13,15 @@ import {
 	getGetRunDerivedValuesMockHandler,
 	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { beforeEach, expect, test } from "vitest";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -184,6 +187,38 @@ beforeEach(() => {
 	setUp();
 });
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+const settle = () => act(() => new Promise((done) => setTimeout(done, 300)));
+
+function choose(columns: string[]) {
+	localStorage.setItem(
+		COLUMNS_KEY,
+		JSON.stringify(["bus", "p_nom", "p_nom_opt", ...columns]),
+	);
+}
+
+function recordReads() {
+	const measures: { run: string; body: MeasureQuery }[] = [];
+	const derivedRuns: string[] = [];
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+			measures.push({
+				run: String(params.id),
+				body: (await request.json()) as MeasureQuery,
+			});
+			return RUN_MEASURES;
+		}),
+		getGetRunDerivedValuesMockHandler(({ params }) => {
+			derivedRuns.push(String(params.id));
+			return derived(0.6);
+		}),
+	);
+	return { measures, derivedRuns };
+}
+
 test("Columns lists the framework's measures under Statistics and the network's under Your measures, and each picked shows its values", async () => {
 	// Arrange
 	await open();
@@ -346,4 +381,220 @@ test("a shown statistic exports under its column name, and a hidden one is left 
 		'"name","bus","p_nom","p_nom_opt","measure:curtailment"',
 		'"Z1 wind","Z1","1200","1842.6","1120"',
 	]);
+});
+
+test("statistics are read only once a column of them shows, and then only the measures shown", async () => {
+	// Arrange
+	choose(["statistic:gone"]);
+	const reads = recordReads();
+	await open();
+	const columns = await openColumns();
+	expect(columns.getByRole("group", { name: "Your measures" })).toBeVisible();
+	await settle();
+	expect(reads.measures).toEqual([]);
+	expect(reads.derivedRuns).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show curtailment" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+	expect(reads.measures).toEqual([
+		{
+			run: "run-1",
+			body: {
+				measures: ["curtailment"],
+				group_by: ["component_type", "component"],
+				filters: { component_type: ["Generator"] },
+			},
+		},
+	]);
+	expect(reads.derivedRuns).toEqual([]);
+});
+
+test("statistics wait while the network has moved past the rows the grid shows", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "y", unit: "MW" }],
+		resultsRunId: "run-8",
+		currentVersion: "v8",
+	});
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	const reads = recordReads();
+
+	// Act
+	await open();
+	await screen.findByRole("columnheader", { name: /^curtailment/ });
+	await settle();
+
+	// Assert
+	expect(reads.measures).toEqual([]);
+	expect(reads.derivedRuns).toEqual([]);
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
+	expect(leafColumns()).not.toContain("statistic:wind_share");
+});
+
+test("an earlier version reads its measures again once the run's backfill ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let computing = ["curtailment"];
+	const probes: MeasureQuery[] = [];
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			probes.push((await request.json()) as MeasureQuery);
+			return {
+				...RUN_MEASURES,
+				measures: [],
+				measures_computing: computing,
+			};
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(() =>
+			computing.length > 0
+				? { ...derived(0.25), derived_values: [] }
+				: derived(0.25),
+		),
+	);
+	await open(`${NETWORK}/versions/v3/components/generators`);
+	await waitFor(() => expect(probes.length).toBeGreaterThan(0));
+	expect(probes[0]).toEqual({ measures: ["curtailment"], group_by: [] });
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+
+	// Act
+	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+});
+
+test("Export waits while a shown statistic is read", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	server.use(
+		getQueryRunMeasuresMockHandler(async () => {
+			await delay("infinite");
+			return RUN_MEASURES;
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+});
+
+test("a failed read of the statistics says so, and Export goes ahead", async () => {
+	// Arrange
+	choose(["measure:curtailment"]);
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/results-expired",
+					title: "Results expired",
+					status: 409,
+					detail: "The run's results are gone.",
+				},
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByText("Couldn't read the statistics."),
+	).toBeVisible();
+	expect(screen.getByText("The run's results are gone.")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
+});
+
+test("a generator named __proto__ shows its statistic", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				{ component_type: "Generator", name: "__proto__", bus: "Z1" },
+				...ROWS,
+			] as ComponentBody[],
+		},
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		resultsRunId: "run-1",
+	});
+	choose(["measure:curtailment"]);
+	server.use(
+		getQueryRunMeasuresMockHandler({
+			...RUN_MEASURES,
+			measures: [
+				{
+					name: "curtailment",
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [
+						{
+							group: { component_type: "Generator", component: "__proto__" },
+							total: 7,
+							values: null,
+						},
+					],
+				},
+			],
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("__proto__", "measure:curtailment")).toHaveTextContent("7"),
+	);
+});
+
+test("an earlier version shows its own measures when the run's backfill can't be read", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	server.use(
+		http.post("*/runs/:id/measures\\:query", () =>
+			HttpResponse.json(
+				{ type: "/problems/results-expired", title: "Gone", status: 409 },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+		getGetNetworkDerivedValueResultsMockHandler(derived(0.25)),
+	);
+
+	// Act
+	await open(`${NETWORK}/versions/v3/components/generators`);
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });

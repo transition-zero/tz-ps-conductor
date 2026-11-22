@@ -38,6 +38,11 @@ msgstr "(empty)"
 msgid "(unchanged)"
 msgstr "(unchanged)"
 
+#. placeholder {0}: headers.length
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -414,10 +419,6 @@ msgid "{count} columns are outputs and are ignored: {listed}."
 msgstr "{count} columns are outputs and are ignored: {listed}."
 
 #: src/features/components/import-dialog.tsx
-msgid "{count} columns are statistics and are ignored: {listed}."
-msgstr "{count} columns are statistics and are ignored: {listed}."
-
-#: src/features/components/import-dialog.tsx
 msgid "{count} columns can't be written and are ignored: {listed}."
 msgstr "{count} columns can't be written and are ignored: {listed}."
 
@@ -519,10 +520,6 @@ msgstr "{lines, plural, one {# line} other {# lines}}"
 #: src/features/components/import-dialog.tsx
 msgid "{listed} can't be written and is ignored."
 msgstr "{listed} can't be written and is ignored."
-
-#: src/features/components/import-dialog.tsx
-msgid "{listed} is a statistic and is ignored."
-msgstr "{listed} is a statistic and is ignored."
 
 #: src/features/components/import-dialog.tsx
 msgid "{listed} is an output and is ignored."
@@ -1538,6 +1535,10 @@ msgstr "Couldn't read the components this type refers to. Close and try again."
 #: src/features/components/import-dialog.tsx
 msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
+
+#: src/features/components/use-statistic-values.ts
+msgid "Couldn't read the statistics."
+msgstr "Couldn't read the statistics."
 
 #: src/features/components/use-delete-components.ts
 msgid "Couldn't read what refers to {component}."
