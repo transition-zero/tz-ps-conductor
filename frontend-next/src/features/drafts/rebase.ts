@@ -164,15 +164,48 @@ function planUpdate(
 			};
 }
 
+// Whether the draft deletes a component. A component's own delete counts whether or
+// not the target holds it; one a cascade takes counts only while the cascade's own
+// delete lands, as a cascade dropped for a component the target lacks no longer takes
+// its referrers.
+export function seriesDeleted(
+	record: DraftRecord,
+	components: AtVersion["components"],
+): (key: EntryKey) => boolean {
+	const all: Draft = {
+		baseVersion: record.baseVersion,
+		entries: record.entries,
+	};
+	const held = new Map<string, ReadonlySet<string>>();
+	const holds = ({ type, name }: EntryKey) => {
+		let names = held.get(type);
+		if (names === undefined) {
+			names = new Set((components.get(type) ?? []).map((body) => body.name));
+			held.set(type, names);
+		}
+		return names.has(name);
+	};
+	const landing: Draft = {
+		baseVersion: record.baseVersion,
+		entries: record.entries.filter(
+			(entry) => entry.op === "delete" && holds(entry),
+		),
+	};
+	return (key) => {
+		const own = deletedBy(all, key);
+		return (
+			(own !== undefined && own.type === key.type && own.name === key.name) ||
+			deletedBy(landing, key) !== undefined
+		);
+	};
+}
+
 function planSeries(
 	record: DraftRecord,
 	atVersion: AtVersion,
 	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
 ): SeriesItem[] {
-	const component = componentPart(record) ?? {
-		baseVersion: record.baseVersion,
-		entries: [],
-	};
+	const deleted = seriesDeleted(record, atVersion.components);
 	const created = new Set(
 		record.entries.flatMap((entry) =>
 			entry.op === "create" ? [entryId(entry)] : [],
@@ -186,18 +219,18 @@ function planSeries(
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
 			};
+			const entryKey = { type, name };
+			if (deleted(entryKey)) {
+				return { ...item, outcome: "dropped", dropped: "already-deleted" };
+			}
 			if (atVersion.series?.axis === "changed") {
 				return { ...item, outcome: "dropped", dropped: "axis-changed" };
 			}
 			if (atVersion.series?.axis === "unverified") {
 				return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 			}
-			const entryKey = { type, name };
 			if (created.has(entryId(entryKey))) {
 				return { ...item, outcome: "carried", create: entryKey };
-			}
-			if (deletedBy(component, entryKey) !== undefined) {
-				return { ...item, outcome: "dropped", dropped: "already-deleted" };
 			}
 			if (!savedOf(type).has(name)) {
 				return { ...item, outcome: "dropped", dropped: "component-gone" };

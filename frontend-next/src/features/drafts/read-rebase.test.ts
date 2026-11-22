@@ -1,7 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -12,6 +11,7 @@ import { beforeEach, expect, test } from "vitest";
 import { readRebase } from "@/features/drafts/read-rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
+import { createQueryClient } from "@/lib/query-client";
 import { server } from "@/test/server";
 
 // Each component's p_max_pu at the draft's base and at the target. Z2's changed at v8;
@@ -771,12 +771,8 @@ test("a 500 that is not the stored-network problem fails the plan, as a series r
 	await expect(reading).rejects.toMatchObject({ status: 500 });
 });
 
-test("a base retired between its network read and its series read is matched by the stored axis, a count and ends alone leaving each series out as unverified", async () => {
+test("a base retired between its network read and its series read keeps the axis it matched label by label, a count and ends alone no longer leaving each series out", async () => {
 	// Arrange
-	const client = new QueryClient();
-	await client.prefetchQuery(
-		getGetNetworkQueryOptions("gb", "zonal", { version: "v7" }),
-	);
 	server.use(
 		getGetNetworkSeriesMockHandler(({ request }) => {
 			if (new URL(request.url).searchParams.get("version") === "v7") {
@@ -788,7 +784,7 @@ test("a base retired between its network read and its series read is matched by 
 
 	// Act
 	const rebase = await readRebase(
-		client,
+		new QueryClient(),
 		{ project: "gb", name: "zonal" },
 		{ ...RECORD, seriesBaseAxis: { count: 2, first: "a", last: "b" } },
 	);
@@ -796,10 +792,15 @@ test("a base retired between its network read and its series read is matched by 
 	// Assert
 	expect(rebase.axis).toEqual(axisFingerprint(["a", "b"]));
 	expect(rebase.series.map((item) => item.dropped)).toEqual([
-		"axis-unverified",
-		"axis-unverified",
-		"axis-unverified",
+		undefined,
+		undefined,
+		undefined,
 	]);
+	expect(marks(rebase)).toEqual({
+		Z1: "unknown",
+		Z2: "unknown",
+		Z4: "unknown",
+	});
 });
 
 test("a series read at the target that fails with any other 4xx fails the plan", async () => {
@@ -962,4 +963,163 @@ test("a series edit to a component the draft deletes is not read, though the tar
 	expect(
 		rebase.series.find((item) => item.key.component === "Z2"),
 	).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a series edit to a component a dropped cascade delete listed is still read and kept", async () => {
+	// Arrange
+	const asked = new Set<string>();
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			for (const name of params.getAll("component")) asked.add(name);
+			return {
+				version_id: params.get("version") ?? "v8",
+				timesteps: ["a", "b"],
+				series: {},
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{
+			...RECORD,
+			entries: [
+				{
+					op: "delete",
+					type: "buses",
+					name: "B",
+					cascade: true,
+					referrers: [{ type: "generators", name: "Z1" }],
+				},
+			],
+		},
+	);
+
+	// Assert
+	expect(asked.has("Z1")).toBe(true);
+	expect(
+		rebase.series.find((item) => item.key.component === "Z1")?.dropped,
+	).toBeUndefined();
+});
+
+test("closing during the read of the base network and reopening at once plans on the same client", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") {
+				reads += 1;
+				if (reads === 1) {
+					await Promise.race([
+						delay(2000),
+						new Promise((resolve) =>
+							request.signal.addEventListener("abort", resolve),
+						),
+					]);
+				}
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+	const queryClient = createQueryClient();
+	const place = { project: "gb", name: "zonal" };
+	const first = new AbortController();
+	const closed = readRebase(queryClient, place, RECORD, first.signal);
+	closed.catch(() => undefined);
+	while (reads === 0) await delay(1);
+
+	// Act
+	first.abort();
+	const reopened = await readRebase(
+		queryClient,
+		place,
+		RECORD,
+		new AbortController().signal,
+	);
+
+	// Assert
+	expect(marks(reopened)).toEqual({ Z1: "same", Z2: "differs", Z4: "same" });
+});
+
+test("closing the plan during the read of the target network aborts that read", async () => {
+	// Arrange
+	let seen = false;
+	let endedBy = "";
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			seen = true;
+			endedBy = await Promise.race([
+				delay(500).then(() => "timer"),
+				new Promise<string>((resolve) =>
+					request.signal.addEventListener("abort", () => resolve("abort")),
+				),
+			]);
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v8",
+				status: "not_run",
+				timesteps: ["a", "b"],
+				component_counts: { generators: 3 },
+			});
+		}),
+	);
+	const controller = new AbortController();
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+		controller.signal,
+	);
+	while (!seen) await delay(1);
+	controller.abort();
+	await expect(reading).rejects.toBeDefined();
+	await delay(20);
+
+	// Assert
+	expect(endedBy).toBe("abort");
+});
+
+test("a plan already closed starts no read", async () => {
+	// Arrange
+	let requests = 0;
+	server.use(
+		getGetNetworkMockHandler(() => {
+			requests += 1;
+			return getGetNetworkResponseMock({ version_id: "v8", timesteps: [] });
+		}),
+		getListComponentsMockHandler(() => {
+			requests += 1;
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const closed = new AbortController();
+	closed.abort();
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+		closed.signal,
+	);
+
+	// Assert
+	await expect(reading).rejects.toBeDefined();
+	expect(requests).toBe(0);
 });

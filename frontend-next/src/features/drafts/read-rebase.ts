@@ -1,10 +1,19 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type {
+	QueryClient,
+	QueryFunction,
+	QueryKey,
+} from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
+	ComponentPage,
 	ExtendedFloat,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryOptions,
+	getNetwork,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	componentRowsQueryOptions,
@@ -13,7 +22,7 @@ import {
 	loadRenameScope,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
-import { deletedBy } from "@/features/drafts/draft";
+import type { EntryKey } from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	canKeepName,
@@ -21,13 +30,10 @@ import {
 	planRebase,
 	type Rebase,
 	type RebaseItem,
+	seriesDeleted,
 	seriesId,
 } from "@/features/drafts/rebase";
-import {
-	componentPart,
-	type DraftRecord,
-	seriesPart,
-} from "@/features/drafts/record";
+import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	changedSeries,
@@ -73,18 +79,40 @@ async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
 	return [first.value, second.value];
 }
 
+// Neither read goes through a cached query: a cancelled read would fail every reader
+// that joined it, and the production retry policy would retry the cancelled read. A
+// read that finishes while the plan is open refreshes the cache for the grids.
+async function readFresh<T>(
+	queryClient: QueryClient,
+	options: { queryKey: QueryKey; queryFn?: unknown },
+	signal: AbortSignal | undefined,
+): Promise<T> {
+	signal?.throwIfAborted();
+	const read = options.queryFn as QueryFunction<T>;
+	const data = await read({
+		client: queryClient,
+		queryKey: options.queryKey,
+		signal: signal ?? new AbortController().signal,
+		meta: undefined,
+	});
+	signal?.throwIfAborted();
+	queryClient.setQueryData(options.queryKey, data);
+	return data;
+}
+
 // Reads only the edited series of saved components the target still holds, at the
 // series part's base and at the target in the same parts, keeping of each part only
 // whether each series differs. A base the server will not read leaves every series
-// uncompared, and the axis matched against the draft's stored fingerprint. The first
-// failure stops every read before it is thrown.
+// uncompared, and the axis matched against the draft's stored fingerprint, unless the
+// base network was read and matched label by label. The first failure stops every read
+// before it is thrown.
 async function readSeriesAt(
-	queryClient: QueryClient,
 	{ project, name }: Place,
 	record: DraftRecord,
 	target: string,
 	targetAxis: readonly string[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
+	deleted: (key: EntryKey) => boolean,
 	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
 	const edited = changedSeries(seriesPart(record));
@@ -98,19 +126,15 @@ async function readSeriesAt(
 		return { axis: "same", changed };
 	}
 	signal?.throwIfAborted();
-	const atBase = await queryClient
-		.fetchQuery(
-			getGetNetworkQueryOptions(
-				project,
-				name,
-				{ version: base },
-				signal === undefined ? undefined : { request: { signal } },
-			),
-		)
-		.catch((error: unknown) => {
-			if (unreadableBase(error)) return undefined;
-			throw error;
-		});
+	const atBase = await getNetwork(
+		project,
+		name,
+		{ version: base },
+		signal === undefined ? undefined : { signal },
+	).catch((error: unknown) => {
+		if (unreadableBase(error)) return undefined;
+		throw error;
+	});
 	if (atBase === undefined) {
 		return {
 			axis: matchAxis(record.seriesBaseAxis, axisFingerprint(targetAxis)),
@@ -129,7 +153,6 @@ async function readSeriesAt(
 			entry.op === "create" ? [entryId(entry)] : [],
 		),
 	);
-	const deleting = componentPart(record);
 	const groups = new Map<
 		string,
 		{ type: string; attribute: string; names: string[] }
@@ -146,8 +169,7 @@ async function readSeriesAt(
 		if (
 			!held(type).has(component) ||
 			created.has(entryId({ type, name: component })) ||
-			(deleting !== undefined &&
-				deletedBy(deleting, { type, name: component }) !== undefined)
+			deleted({ type, name: component })
 		) {
 			continue;
 		}
@@ -165,7 +187,6 @@ async function readSeriesAt(
 	const pending = [...groups.values()];
 	let failure: { error: unknown } | undefined;
 	let baseGone = false;
-	// The first failure stops every read at once, and is the one thrown.
 	const fail = (error: unknown): never => {
 		failure ??= { error };
 		stop.abort();
@@ -197,7 +218,6 @@ async function readSeriesAt(
 					if (unreadableBase(error)) return undefined;
 					return fail(error);
 				}),
-				// A target retired under the read plans again on the version after it.
 				read(
 					target,
 					part.map((pair) => pair.now),
@@ -241,12 +261,7 @@ async function readSeriesAt(
 	}
 	if (failure !== undefined) throw failure.error;
 	signal?.throwIfAborted();
-	if (baseGone) {
-		return {
-			axis: matchAxis(record.seriesBaseAxis, axisFingerprint(targetAxis)),
-			changed: new Map(),
-		};
-	}
+	if (baseGone) return { axis: "same", changed: new Map() };
 	return { axis: "same", changed };
 }
 
@@ -268,10 +283,11 @@ export async function readRebase(
 	];
 	const entryTypes = new Set(record.entries.map((entry) => entry.type));
 	for (let read = 1; ; read += 1) {
-		const network = await queryClient.fetchQuery({
-			...getGetNetworkQueryOptions(project, name),
-			staleTime: 0,
-		});
+		const network = await readFresh<Network>(
+			queryClient,
+			getGetNetworkQueryOptions(project, name),
+			signal,
+		);
 		const target = network.version_id ?? record.baseVersion;
 		const timesteps = network.timesteps ?? [];
 		try {
@@ -279,22 +295,24 @@ export async function readRebase(
 				types.map(async (type): Promise<[string, ComponentBody[]]> => {
 					// An edited type's rows land in the grid with their results; a type
 					// whose series alone are edited needs only its names.
-					const page = await queryClient.fetchQuery(
+					const page = await readFresh<ComponentPage>(
+						queryClient,
 						entryTypes.has(type)
 							? componentRowsQueryOptions(project, name, type, target)
 							: referenceRowsQueryOptions(project, name, type, target),
+						signal,
 					);
 					return [type, page.items];
 				}),
 			);
 			const components = new Map(pages);
 			const series = await readSeriesAt(
-				queryClient,
 				place,
 				record,
 				target,
 				timesteps,
 				components,
+				seriesDeleted(record, components),
 				signal,
 			);
 			const rebase = planRebase(record, {

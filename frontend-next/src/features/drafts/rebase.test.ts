@@ -150,3 +150,27 @@ test("a series edit to a component the draft deletes is left out even when the t
 	});
 	expect(applyRebase(record, rebase, new Map())?.series).toEqual({});
 });
+
+test("a series edit to a component the draft deletes is left out uncounted even when the time axis changed", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "G0",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { G0: { "0": "0.5" } } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("changed"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
+});
