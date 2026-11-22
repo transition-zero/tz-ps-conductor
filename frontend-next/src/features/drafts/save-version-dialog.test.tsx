@@ -2548,6 +2548,9 @@ test("⌘S ends the edit in a cell's editor, so the batch carries what was typed
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
+	);
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
@@ -2789,4 +2792,73 @@ test("a solve refused as stale when the settled-away draft sent no batch does no
 	).toBeVisible();
 	expect(dialog.queryByText(/was saved/)).toBeNull();
 	expect(batches).toHaveLength(0);
+});
+
+async function openClean() {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+	});
+	const rendered = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	return rendered;
+}
+
+test("⌘S in a first edit still open in a cell's editor opens Save with that edit", async () => {
+	// Arrange
+	saves();
+	await openClean();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z2 wind",
+	});
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "solar");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(dialog.getByText("1 change")).toBeVisible();
+	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(batches[0]?.body.operations).toContainEqual(
+		expect.objectContaining({ name: "Z2 wind", body: { carrier: "solar" } }),
+	);
+});
+
+test("⌘S over text the editor refuses keeps the editor open with its reason and opens nothing", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")),
+	);
+	const typed = await screen.findByRole("textbox", { name: /of Z2 wind/ });
+	await userEvent.clear(typed);
+	await userEvent.type(typed, "abc");
+
+	// Act
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toBeVisible();
+	expect(typed).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
 });

@@ -3280,6 +3280,10 @@ msgstr "Updated"
 msgid "Updated {updated}"
 msgstr "Updated {updated}"
 
+#: src/features/components/components-page.tsx
+msgid "Updating…"
+msgstr "Updating…"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Upload CSV"
 msgstr "Upload CSV"

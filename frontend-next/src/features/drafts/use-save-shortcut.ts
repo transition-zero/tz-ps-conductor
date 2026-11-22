@@ -1,6 +1,11 @@
 import { useEffect } from "react";
-import { editorPopupClass, endPopupEdit } from "@/components/data-grid/editor";
+import {
+	editorPopupClass,
+	endPopupEdit,
+	hasPopupEdit,
+} from "@/components/data-grid/editor";
 import { ON_MAC } from "@/features/drafts/constants";
+import { draftsSettled } from "@/features/drafts/store";
 
 // Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
 // aside for a key another handler took, a key held down, and while any dialog or
@@ -15,9 +20,13 @@ const isS = (event: KeyboardEvent) =>
 		? event.key.toLowerCase() === "s"
 		: event.code === "KeyS";
 
-export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
+// `savable` is read when the key lands. It stays quiet, leaving the browser's Save page,
+// unless the draft has something to save or a cell's editor is open and may yet make one.
+export function useSaveShortcut(
+	onSave: () => void,
+	savable: () => boolean,
+): void {
 	useEffect(() => {
-		if (!enabled) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (
 				!(ON_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey) ||
@@ -27,12 +36,23 @@ export function useSaveShortcut(onSave: () => void, enabled: boolean): void {
 				event.defaultPrevented
 			)
 				return;
+			const editing = hasPopupEdit();
+			if (!editing && !savable()) return;
 			event.preventDefault();
 			if (event.repeat || document.querySelector(OPEN_DIALOG) !== null) return;
-			endPopupEdit();
-			onSave();
+			if (!editing) {
+				onSave();
+				return;
+			}
+			if (!endPopupEdit()) return;
+			// The editor commits as it unmounts, a task on.
+			void new Promise((resolve) => setTimeout(resolve))
+				.then(draftsSettled)
+				.then(() => {
+					if (savable()) onSave();
+				});
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onSave, enabled]);
+	}, [onSave, savable]);
 }

@@ -1,5 +1,5 @@
 import type { CustomCellEditorProps } from "ag-grid-react";
-import { type ComponentType, useEffect } from "react";
+import { type ComponentType, useEffect, useLayoutEffect, useRef } from "react";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
@@ -23,13 +23,31 @@ export const editorPortalClass = "ag-custom-component-popup";
 // though it is the cell being edited, not a dialog.
 export const editorPopupClass = "ag-popup-editor";
 
-// Ends the open popup editor, which commits what it holds. A popup lives outside the
-// viewports whose focus loss commits an edit, so a shortcut from outside the grid calls
-// this first.
+// Ends the open popup editor, which commits what it holds, and returns false, ending
+// nothing, when the editor refuses what it holds. A popup lives outside the viewports
+// whose focus loss commits an edit, so a shortcut from outside the grid calls this
+// first.
 const open = new Set<() => void>();
-export const endPopupEdit = () => {
+const guards = new Set<() => boolean>();
+export const hasPopupEdit = () => open.size > 0;
+export const endPopupEdit = (): boolean => {
+	for (const accepts of [...guards]) if (!accepts()) return false;
 	for (const stop of [...open]) stop();
+	return true;
 };
+
+// An editor that can refuse its text registers here; `accepts` shows why when it does.
+export function usePopupEditGuard(accepts: () => boolean) {
+	const latest = useRef(accepts);
+	useLayoutEffect(() => {
+		latest.current = accepts;
+	}, [accepts]);
+	useEffect(() => {
+		const guard = () => latest.current();
+		guards.add(guard);
+		return () => void guards.delete(guard);
+	}, []);
+}
 
 export function PopupEditor<TRow>({
 	api,

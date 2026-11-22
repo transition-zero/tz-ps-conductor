@@ -222,6 +222,9 @@ export function ComponentsPageCard({
 		networkVersion !== undefined &&
 		rows.data !== undefined &&
 		rows.data.version_id !== networkVersion;
+	// The network read gave out on an older version than the rows answered at, so
+	// nothing will move the page onto a version both agree on until it is read again.
+	const networkStuck = behind && network.isError;
 	const router = useRouter();
 	// The history's search, not the router's location: that one is re-written from the
 	// parsed values, which turns a typed `1e3` into `1000`.
@@ -241,6 +244,7 @@ export function ComponentsPageCard({
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
 		(behind && rows.isError && rows.error) ||
+		(networkStuck && network.error) ||
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
@@ -811,6 +815,11 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
 					{withResults.length > fields.length && (
 						<ResultsSwitch
 							shown={resultsShown}
@@ -853,7 +862,8 @@ export function ComponentsPageCard({
 					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
-						if (rows.isError) void rows.refetch();
+						if (network.isError) void network.refetch();
+						if (rows.isError || networkStuck) void rows.refetch();
 						if (description.isError) void description.refetch();
 						if (seriesIndex.isError) void seriesIndex.refetch();
 					}}

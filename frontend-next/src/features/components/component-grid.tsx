@@ -431,10 +431,12 @@ export function ComponentGrid({
 					editable: (row: DraftRow) =>
 						scope.current !== undefined && canEdit(row),
 					editor: isBool ? BoolEditor : FieldEditor,
-					// Always handled: the grid's own clear writes through no `field` and warns.
+					// Handled whenever there is a scope: the grid's own clear writes through no
+					// `field` and warns.
 					onClear: (row: DraftRow) => {
 						const edit = scope.current?.edit;
-						if (edit !== undefined && canEdit(row) && field.required !== true) {
+						if (edit === undefined) return false;
+						if (canEdit(row) && field.required !== true) {
 							edit(row, field.name, null);
 						}
 						return true;
@@ -532,7 +534,7 @@ export function ComponentGrid({
 							editor: NameEditor,
 							// Always handled: a name has no default to clear to, and only the
 							// hover Revert and Undo put back a rename.
-							onClear: () => true,
+							onClear: () => scope.current !== undefined,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],
