@@ -473,6 +473,38 @@ test("with a draft, Save and solve keeps the slot while a run is in flight, and 
 	).toBeVisible();
 });
 
+test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id4",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("region", { name: "Stale draft" });
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	).toBeVisible();
+});
+
 test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
 	// Arrange
 	runs = [run("running", 121)];
