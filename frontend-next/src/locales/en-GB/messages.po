@@ -522,6 +522,10 @@ msgstr "{selected} selected"
 msgid "{shown} at every snapshot"
 msgstr "{shown} at every snapshot"
 
+#: src/features/components/add-panel.tsx
+msgid "{shown} is no longer in the draft, so nothing was applied."
+msgstr "{shown} is no longer in the draft, so nothing was applied."
+
 #: src/features/components/column-chooser.tsx
 msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
@@ -1516,7 +1520,7 @@ msgstr "Description"
 msgid "Differ by kind"
 msgstr "Differ by kind"
 
-#: src/features/components/add-panel.tsx
+#: src/features/components/components-page.tsx
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
@@ -1535,7 +1539,7 @@ msgstr "Discard draft"
 msgid "Discard the draft?"
 msgstr "Discard the draft?"
 
-#: src/features/components/add-panel.tsx
+#: src/features/components/components-page.tsx
 msgid "Discard your input?"
 msgstr "Discard your input?"
 
@@ -2102,7 +2106,7 @@ msgstr "Its {networks, plural, one {# network is} other {# networks are}} delete
 msgid "just now"
 msgstr "just now"
 
-#: src/features/components/add-panel.tsx
+#: src/features/components/components-page.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/solve-form.tsx
@@ -2455,6 +2459,14 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/components/add-panel.tsx
+msgid "No {kinds} named {name}; saving will warn, not refuse."
+msgstr "No {kinds} named {name}; saving will warn, not refuse."
+
+#: src/features/components/add-panel.tsx
+msgid "No {kinds} named {name}."
+msgstr "No {kinds} named {name}."
 
 #: src/features/components/components-page.tsx
 msgid "No {lower} in this network"
@@ -3484,6 +3496,10 @@ msgstr "The axis would pass the year 9999."
 msgid "The cells shown changed before the clipboard was read. Paste again."
 msgstr "The cells shown changed before the clipboard was read. Paste again."
 
+#: src/features/components/add-panel.tsx
+msgid "The change to {shown} was not applied."
+msgstr "The change to {shown} was not applied."
+
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
@@ -3495,6 +3511,10 @@ msgstr "The component types could not be read."
 #: src/features/components/components-page.tsx
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
+
+#: src/features/components/add-panel.tsx
+msgid "The draft changed before this was added, so nothing was added."
+msgstr "The draft changed before this was added, so nothing was added."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft could not be discarded. It is still in this browser."

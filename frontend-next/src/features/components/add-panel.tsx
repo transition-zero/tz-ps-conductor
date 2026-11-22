@@ -1,26 +1,25 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQueries } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
+import {
+	type ReferenceNames,
+	useReferenceNames,
+} from "@/features/components/use-reference-names";
 import {
 	nameProblem,
 	nextFreeName,
 	parseValue,
-	referenceRowsQueryOptions,
-	referenceTargets,
 	resetLabel,
 	senseWarning,
 	shownDefault,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
-import { useDraft } from "@/features/drafts/use-draft";
+import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -32,13 +31,6 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@/ui/combobox";
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/ui/dialog";
 import { AsteriskIcon, XIcon } from "@/ui/icons";
 import {
 	InputGroup,
@@ -68,14 +60,20 @@ export interface AddPanelProps {
 	editing: EditScope;
 	componentType: string;
 	noun: TypeNoun;
-	// The type's input fields, in their declared order.
+	// The grid's input fields, a port family's numbered members among them.
 	fields: readonly FieldDescription[];
 	shownColumns: ReadonlySet<string>;
 	series: TypeSeries;
 	source?: AddPanelSource;
-	// After the panel, opened without a source, added to the draft.
-	onAdded: () => void;
-	onClose: () => void;
+	// The row as the draft shows it now, by its tick id; undefined once it is gone.
+	liveRow: (row: DraftRow) => DraftRow | undefined;
+	// Room for the selection bar, which floats over the page's foot.
+	reserved: boolean;
+	onAdded: (names: readonly string[]) => void;
+	onUnsavedChange: (unsaved: boolean) => void;
+	// Closes after the panel's work is done; Cancel and the close button ask first.
+	onDone: () => void;
+	onCancel: () => void;
 }
 
 type Texts = Record<string, string>;
@@ -117,8 +115,12 @@ export function AddPanel({
 	shownColumns,
 	series,
 	source,
+	liveRow,
+	reserved,
 	onAdded,
-	onClose,
+	onUnsavedChange,
+	onDone,
+	onCancel,
 }: AddPanelProps) {
 	const { t, i18n } = useLingui();
 	const heading = useId();
@@ -137,6 +139,7 @@ export function AddPanel({
 			!(editRow !== undefined && held(field)) &&
 			!heldCurves.includes(field),
 	);
+	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
 	const [defaults] = useState(() => ({
@@ -155,7 +158,15 @@ export function AddPanel({
 				defaults.values[field.name] !== "",
 		),
 	);
-	const [asking, setAsking] = useState(false);
+	const [problem, setProblem] = useState<string>();
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+	const selected = useRef(false);
 
 	const nameErrors = (text: string) => {
 		const names = editRow === undefined ? linesOf(text) : [text];
@@ -173,59 +184,109 @@ export function AddPanel({
 		}
 		return [...new Set(errors)];
 	};
+	// A name the targets lack refuses a required reference and warns of an advisory one.
+	const unlisted = (field: FieldDescription, text: string) => {
+		const listed = references.get(field.name);
+		const trimmed = text.trim();
+		return listed?.names !== undefined &&
+			trimmed !== "" &&
+			!listed.names.has(trimmed)
+			? { kinds: listed.kinds, name: trimmed }
+			: undefined;
+	};
 	const valueError = (field: FieldDescription, text: string) => {
 		const parsed = parseValue(field, text);
-		return "error" in parsed ? parsed.error : undefined;
+		if ("error" in parsed) return parsed.error;
+		const missing = unlisted(field, text);
+		if (missing !== undefined && field.references?.strength === "required") {
+			const { kinds, name } = missing;
+			return t`No ${kinds} named ${name}.`;
+		}
+		return undefined;
+	};
+	const referenceWarning = (field: FieldDescription, text: string) => {
+		const missing = unlisted(field, text);
+		if (missing === undefined || field.references?.strength !== "advisory")
+			return undefined;
+		const { kinds, name } = missing;
+		return t`No ${kinds} named ${name}; saving will warn, not refuse.`;
 	};
 	const parsedValue = (field: FieldDescription, text: string) => {
 		const parsed = parseValue(field, text);
 		return "value" in parsed ? parsed.value : null;
 	};
 
+	const submitEdit = async (
+		edited: DraftRow,
+		value: { names: string; values: Texts },
+	) => {
+		const shown = edited.body.name;
+		const live = liveRow(edited);
+		if (
+			live === undefined ||
+			live.status === "deleted" ||
+			(edited.status === "created") !== (live.status === "created")
+		) {
+			setProblem(
+				t`${shown} is no longer in the draft, so nothing was applied.`,
+			);
+			return;
+		}
+		const writes = inputs.flatMap((field) => {
+			const text = value.values[field.name] ?? "";
+			return text === defaults.values[field.name]
+				? []
+				: [{ field: field.name, value: parsedValue(field, text) }];
+		});
+		const name = value.names.trim();
+		const to = name === defaults.names ? undefined : name;
+		if (writes.length === 0 && to === undefined) {
+			onDone();
+			return;
+		}
+		const applied = await editing.applyEdit(live, writes, to);
+		if (!mounted.current) return;
+		if (applied) onDone();
+		else setProblem(t`The change to ${shown} was not applied.`);
+	};
+
+	const submitAdd = async (value: { names: string; values: Texts }) => {
+		const shared = Object.fromEntries(
+			inputs.flatMap((field) => {
+				const parsed = parsedValue(field, value.values[field.name] ?? "");
+				return parsed === null ? [] : [[field.name, parsed] as const];
+			}),
+		);
+		const names = linesOf(value.names);
+		const outcome = await editing.addComponents(
+			names.map((name) => ({ ...shared, name })),
+		);
+		if (outcome === "changed") {
+			if (mounted.current)
+				setProblem(
+					t`The draft changed before this was added, so nothing was added.`,
+				);
+			return;
+		}
+		onAdded(names);
+		if (names.length > 1) {
+			toast.add({
+				title: plural(names.length, {
+					one: `Added # ${one} to your draft.`,
+					other: `Added # ${other} to your draft.`,
+				}),
+				type: "success",
+			});
+		}
+		if (mounted.current) onDone();
+	};
+
 	const form = useForm({
 		defaultValues: defaults,
 		onSubmit: async ({ value }) => {
-			if (editRow !== undefined) {
-				const writes = inputs.flatMap((field) => {
-					const text = value.values[field.name] ?? "";
-					return text === defaults.values[field.name]
-						? []
-						: [
-								{
-									row: editRow,
-									field: field.name,
-									value: parsedValue(field, text),
-								},
-							];
-				});
-				if (writes.length > 0) editing.editCells(writes);
-				const name = value.names.trim();
-				if (name !== editRow.body.name) editing.rename?.(editRow, name);
-				onClose();
-				return;
-			}
-			const shared = Object.fromEntries(
-				inputs.flatMap((field) => {
-					const parsed = parsedValue(field, value.values[field.name] ?? "");
-					return parsed === null ? [] : [[field.name, parsed] as const];
-				}),
-			);
-			const names = linesOf(value.names);
-			const stored = await editing.addComponents(
-				names.map((name) => ({ ...shared, name })),
-			);
-			if (!stored) return;
-			if (row === undefined) onAdded();
-			if (names.length > 1) {
-				toast.add({
-					title: plural(names.length, {
-						one: `Added # ${one} to your draft.`,
-						other: `Added # ${other} to your draft.`,
-					}),
-					type: "success",
-				});
-			}
-			onClose();
+			setProblem(undefined);
+			if (editRow !== undefined) await submitEdit(editRow, value);
+			else await submitAdd(value);
 		},
 	});
 	const values = useStore(form.store, (state) => state.values);
@@ -238,8 +299,11 @@ export function AddPanel({
 		inputs.some(
 			(field) => values.values[field.name] !== defaults.values[field.name],
 		);
-	const close = () => (unsaved ? setAsking(true) : onClose());
-	const warning = senseWarning(componentType, inputs, values.values);
+	useEffect(() => {
+		onUnsavedChange(unsaved);
+	}, [unsaved, onUnsavedChange]);
+	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
+	const sense = senseWarning(componentType, inputs, values.values);
 	const count =
 		editRow === undefined ? Math.max(linesOf(values.names).length, 1) : 1;
 
@@ -270,22 +334,27 @@ export function AddPanel({
 			}}
 		>
 			{(input) => {
+				const id = `add-panel-${field.name}`;
 				const error = attempted ? input.state.meta.errors[0] : undefined;
-				const shownWarning = field.name === "sense" ? warning : undefined;
+				const text = input.state.value ?? "";
+				const warning =
+					(field.name === "sense" ? sense : undefined) ??
+					referenceWarning(field, text);
 				return (
 					<AddPanelRow
-						id={`add-panel-${field.name}`}
+						id={id}
 						label={field.display_name}
 						attribute={field.name}
 						required={field.required === true}
 						error={typeof error === "string" ? error : undefined}
-						warning={shownWarning}
+						warning={warning}
 					>
 						<AddPanelControl
-							id={`add-panel-${field.name}`}
-							editing={editing}
+							id={id}
+							describedBy={describedBy(id, error, warning)}
 							field={field}
-							text={input.state.value ?? ""}
+							listed={references.get(field.name)}
+							text={text}
 							invalid={error !== undefined}
 							onText={input.handleChange}
 						/>
@@ -296,7 +365,12 @@ export function AddPanel({
 	);
 
 	return (
-		<Card className="min-h-0 w-full shrink-0 lg:w-95">
+		<Card
+			className={cn(
+				"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+				reserved && "pb-20",
+			)}
+		>
 			<form
 				noValidate
 				aria-labelledby={heading}
@@ -315,7 +389,7 @@ export function AddPanel({
 						variant="ghost"
 						size="icon-sm"
 						aria-label={t`Close`}
-						onClick={close}
+						onClick={onCancel}
 					>
 						<XIcon />
 					</Button>
@@ -344,26 +418,34 @@ export function AddPanel({
 							}}
 						>
 							{(input) => {
+								const id = "add-panel-names";
 								const error = attempted
 									? input.state.meta.errors[0]
 									: undefined;
 								const errorText = typeof error === "string" ? error : undefined;
 								return editRow === undefined ? (
 									<AddPanelRow
-										id="add-panel-names"
+										id={id}
 										label={t`Names`}
 										required
 										error={errorText}
 										hint={t`One per line, up to ${i18n.number(MOST_NAMES)}.`}
 									>
 										<Textarea
-											id="add-panel-names"
+											id={id}
 											autoFocus
 											rows={3}
 											value={input.state.value}
 											aria-required
 											aria-invalid={errorText !== undefined}
-											onFocus={(event) => event.currentTarget.select()}
+											aria-describedby={
+												errorText === undefined ? `${id}-hint` : `${id}-error`
+											}
+											onFocus={(event) => {
+												if (selected.current) return;
+												selected.current = true;
+												event.currentTarget.select();
+											}}
 											onChange={(event) =>
 												input.handleChange(event.target.value)
 											}
@@ -371,18 +453,21 @@ export function AddPanel({
 									</AddPanelRow>
 								) : (
 									<AddPanelRow
-										id="add-panel-names"
+										id={id}
 										label={t`Name`}
 										required
 										error={errorText}
 									>
 										<InputGroup className="h-8">
 											<InputGroupInput
-												id="add-panel-names"
+												id={id}
 												autoFocus
 												value={input.state.value}
 												aria-required
 												aria-invalid={errorText !== undefined}
+												aria-describedby={
+													errorText === undefined ? undefined : `${id}-error`
+												}
 												disabled={editing.rename === undefined}
 												onChange={(event) =>
 													input.handleChange(event.target.value)
@@ -410,8 +495,16 @@ export function AddPanel({
 							))}
 					</div>
 				</ScrollArea>
+				{problem !== undefined && (
+					<p
+						role="alert"
+						className="border-t px-4 py-2 text-destructive text-sm"
+					>
+						{problem}
+					</p>
+				)}
 				<div className="flex shrink-0 justify-end gap-2 border-t p-3">
-					<Button type="button" variant="ghost" onClick={onClose}>
+					<Button type="button" variant="ghost" onClick={onCancel}>
 						{t`Cancel`}
 					</Button>
 					<Button type="submit">
@@ -426,33 +519,20 @@ export function AddPanel({
 					</Button>
 				</div>
 			</form>
-			<Dialog open={asking} onOpenChange={setAsking}>
-				<DialogContent showCloseButton={false} className="sm:max-w-100">
-					<DialogHeader>
-						<DialogTitle>{t`Discard your input?`}</DialogTitle>
-					</DialogHeader>
-					<DialogFooter>
-						<Button variant="outline" onClick={() => setAsking(false)}>
-							{t`Keep editing`}
-						</Button>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								setAsking(false);
-								onClose();
-							}}
-						>
-							{t`Discard`}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
 		</Card>
 	);
 }
 
 function listOf(fields: readonly FieldDescription[]) {
 	return fields.map((field) => field.display_name).join(", ");
+}
+
+function describedBy(id: string, error: unknown, warning: string | undefined) {
+	const ids = [
+		...(error === undefined ? [] : [`${id}-error`]),
+		...(warning === undefined ? [] : [`${id}-warning`]),
+	];
+	return ids.length === 0 ? undefined : ids.join(" ");
 }
 
 export function AddPanelRow({
@@ -487,61 +567,44 @@ export function AddPanelRow({
 			</label>
 			{children}
 			{hint !== undefined && error === undefined && (
-				<p className="text-muted-foreground text-xs">{hint}</p>
-			)}
-			{error?.split("\n").map((line) => (
-				<p key={line} className="text-destructive text-xs">
-					{line}
+				<p id={`${id}-hint`} className="text-muted-foreground text-xs">
+					{hint}
 				</p>
-			))}
+			)}
+			{error !== undefined && (
+				<div id={`${id}-error`} className="text-destructive text-xs">
+					{error.split("\n").map((line) => (
+						<p key={line}>{line}</p>
+					))}
+				</div>
+			)}
 			{warning !== undefined && (
-				<p className="text-warning-foreground text-xs">{warning}</p>
+				<p id={`${id}-warning`} className="text-warning-foreground text-xs">
+					{warning}
+				</p>
 			)}
 		</div>
 	);
 }
 
-function AddPanelControl({
-	id,
-	editing,
-	field,
-	text,
-	invalid,
-	onText,
-}: {
+interface ControlProps {
 	id: string;
-	editing: EditScope;
+	describedBy: string | undefined;
 	field: FieldDescription;
 	text: string;
 	invalid: boolean;
 	onText: (text: string) => void;
-}) {
+}
+
+function AddPanelControl({
+	listed,
+	...props
+}: ControlProps & { listed: ReferenceNames | undefined }) {
 	const { i18n } = useLingui();
-	const targets = referenceTargets(field.references, editing.tokens);
-	if (targets.length > 0) {
-		return (
-			<AddPanelReference
-				id={id}
-				editing={editing}
-				field={field}
-				targets={targets}
-				text={text}
-				invalid={invalid}
-				onText={onText}
-			/>
-		);
-	}
-	if (field.value_type === "bool") {
-		return (
-			<AddPanelBool
-				id={id}
-				field={field}
-				text={text}
-				invalid={invalid}
-				onText={onText}
-			/>
-		);
-	}
+	const { id, describedBy, field, text, invalid, onText } = props;
+	if (listed !== undefined)
+		return <AddPanelReference {...props} listed={listed} />;
+	if (field.value_type === "bool") return <AddPanelBool {...props} />;
 	return (
 		<InputGroup className="h-8">
 			<InputGroupInput
@@ -550,6 +613,7 @@ function AddPanelControl({
 				placeholder={shownDefault(i18n, field)}
 				aria-invalid={invalid}
 				aria-required={field.required === true || undefined}
+				aria-describedby={describedBy}
 				onChange={(event) => onText(event.target.value)}
 			/>
 			{field.unit !== null && (
@@ -565,17 +629,12 @@ const DEFAULT = "default";
 
 function AddPanelBool({
 	id,
+	describedBy,
 	field,
 	text,
 	invalid,
 	onText,
-}: {
-	id: string;
-	field: FieldDescription;
-	text: string;
-	invalid: boolean;
-	onText: (text: string) => void;
-}) {
+}: ControlProps) {
 	const { t, i18n } = useLingui();
 	const items = [
 		...(field.required === true
@@ -592,7 +651,12 @@ function AddPanelBool({
 				onText(value === null || value === DEFAULT ? "" : value)
 			}
 		>
-			<SelectTrigger id={id} aria-invalid={invalid} className="h-8 w-full">
+			<SelectTrigger
+				id={id}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				className="h-8 w-full"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -606,65 +670,33 @@ function AddPanelBool({
 	);
 }
 
-// Free text, with the names the draft and the saved targets hold to pick from: a name
-// the network lacks is the server's to refuse or warn about.
+const TYPED = new Set<string>([
+	"input-change",
+	"input-paste",
+	"item-press",
+	"clear-press",
+]);
+
 function AddPanelReference({
 	id,
-	editing,
+	describedBy,
 	field,
-	targets,
 	text,
 	invalid,
 	onText,
-}: {
-	id: string;
-	editing: EditScope;
-	field: FieldDescription;
-	targets: readonly { componentType: string; token: string }[];
-	text: string;
-	invalid: boolean;
-	onText: (text: string) => void;
-}) {
+	listed,
+}: ControlProps & { listed: ReferenceNames }) {
 	const { t } = useLingui();
-	const { project, name, framework } = editing;
-	const draft = useDraft(project, name);
-	const rows = useQueries({
-		queries: targets.map((target) =>
-			referenceRowsQueryOptions(project, name, target.token),
-		),
-	});
-	const standard = useQueries({
-		queries:
-			field.references?.also_catalogue === true
-				? targets.map((target) =>
-						getListFrameworkStandardTypesQueryOptions(framework, target.token),
-					)
-				: [],
-	});
-	const names = [
-		...new Set([
-			...targets.flatMap((target, index) =>
-				overlayRows(
-					draft,
-					target.token,
-					target.componentType,
-					rows[index]?.data?.items ?? [],
-				)
-					.filter((each) => each.status !== "deleted")
-					.map((each) => each.body.name),
-			),
-			...standard.flatMap((read) =>
-				(read.data?.items ?? []).map((each) => each.name),
-			),
-		]),
-	].sort((a, b) => a.localeCompare(b));
-	const kinds = targets.map((target) => target.componentType).join(" / ");
+	const { kinds, sorted } = listed;
 	return (
 		<Combobox<string>
-			items={names}
-			value={names.includes(text) ? text : null}
+			items={sorted}
+			value={sorted.includes(text) ? text : null}
 			inputValue={text}
-			onInputValueChange={onText}
+			// The text is the value: a name the list lacks stays when the list closes.
+			onInputValueChange={(typed, { reason }) => {
+				if (TYPED.has(reason)) onText(typed);
+			}}
 			onValueChange={(picked) => {
 				if (picked !== null) onText(picked);
 			}}
@@ -673,8 +705,9 @@ function AddPanelReference({
 				id={id}
 				aria-invalid={invalid}
 				aria-required={field.required === true || undefined}
+				aria-describedby={describedBy}
 				placeholder={t`Choose a ${kinds}`}
-				className={cn("h-8 w-full")}
+				className="h-8 w-full"
 			/>
 			<ComboboxContent>
 				<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>

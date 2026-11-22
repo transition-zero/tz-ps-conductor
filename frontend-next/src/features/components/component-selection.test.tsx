@@ -790,7 +790,8 @@ const EDITING: EditScope = {
 	rename: () => {},
 	namesInUse: () => new Set(),
 	addRow: () => undefined,
-	addComponents: async () => false,
+	addComponents: async () => "stored",
+	applyEdit: async () => false,
 };
 
 function Held({

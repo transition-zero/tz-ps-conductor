@@ -2,7 +2,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useAddWay } from "@/features/components/use-add-way";
 import {
@@ -12,7 +12,11 @@ import {
 	forgetLoadedDrafts,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -38,7 +42,14 @@ const FIELDS: FieldDescription[] = [
 		...field("bus", { value_type: "string", required: true, rank: 1 }),
 		references: BUS_REFERENCE,
 	},
-	field("carrier", { value_type: "string", rank: 2 }),
+	{
+		...field("carrier", { value_type: "string", rank: 2 }),
+		references: {
+			...BUS_REFERENCE,
+			component_types: ["Carrier"],
+			strength: "advisory",
+		} as FieldDescription["references"],
+	},
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
 	field("efficiency", { group: "operation", default: 1 }),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
@@ -63,8 +74,18 @@ const BUSES = [
 beforeEach(() => {
 	localStorage.clear();
 	arrange({
-		fields: { generators: FIELDS, global_constraints: CONSTRAINT_FIELDS },
-		rows: { generators: GENERATORS, buses: BUSES, global_constraints: [] },
+		fields: {
+			generators: FIELDS,
+			global_constraints: CONSTRAINT_FIELDS,
+			stores: FIELDS,
+		},
+		rows: {
+			generators: GENERATORS,
+			buses: BUSES,
+			carriers: [{ component_type: "Carrier", name: "gas" }] as ComponentBody[],
+			global_constraints: [],
+			stores: [],
+		},
 		series: { generators: { p_max_pu: { "Z1 gas": 24 } } },
 	});
 });
@@ -427,4 +448,406 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 			"With == the total is held at the constant; a cap needs <=.",
 		),
 	).toBeNull();
+});
+
+const LINK_FAMILIES = {
+	links: [
+		{
+			name: "bus",
+			base: "bus1",
+			input: true,
+			pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+			members: "",
+			references: null,
+		},
+		{
+			name: "efficiency",
+			base: "efficiency",
+			input: true,
+			pattern: "^efficiency(?:[2-9]|[1-9]\\d+)$",
+			members: "",
+			references: null,
+		},
+	],
+};
+
+function arrangeLinks() {
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+				field("efficiency", { default: 1, rank: 3 }),
+			],
+		},
+		families: LINK_FAMILIES,
+		rows: {
+			links: [
+				{
+					component_type: "Link",
+					name: "L1",
+					bus0: "Z1",
+					bus1: "Z2",
+					bus2: "Z3",
+					efficiency: 0.9,
+					efficiency2: 0.5,
+				},
+			] as ComponentBody[],
+		},
+	});
+}
+
+async function rangeMenu(row: string, column: string) {
+	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, column) });
+	return within(await screen.findByRole("menu"));
+}
+
+test("Duplicate keeps a port family's numbered members, and Edit shows them", async () => {
+	// Arrange
+	arrangeLinks();
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(
+		gridTestId.cell("L1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	const menu = await rangeMenu("L1", "bus0");
+
+	// Act
+	await userEvent.click(menu.getByRole("menuitem", { name: "Duplicate…" }));
+	const panel = within(
+		await screen.findByRole("form", { name: "Duplicate L1" }),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L1 2",
+				body: { bus2: "Z3", efficiency2: 0.5 },
+			},
+		],
+	});
+	const edit = await rangeMenu("L1", "bus0");
+	await userEvent.click(edit.getByRole("menuitem", { name: "Edit…" }));
+	const editing = within(await screen.findByRole("form", { name: "Edit L1" }));
+	expect(editing.getByLabelText(/bus2/)).toHaveValue("Z3");
+});
+
+test("Apply on a row the draft no longer holds keeps the panel open and says so", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	await userEvent.click(
+		(await rangeMenu("New generator 1", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit New generator 1" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("New generator 1", "name")),
+		).toBeNull(),
+	);
+
+	// Act
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"New generator 1 is no longer in the draft, so nothing was applied.",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a rename with field changes is one draft change, which one Undo takes back", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "Name", "Z1 ocgt");
+	await setText(panel, "P nom", "2000");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				name: "Z1 gas",
+				patch: { name: "Z1 ocgt", p_nom: 2000 },
+			},
+		],
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	expect(await stored()).toBeUndefined();
+});
+
+test("a required reference must name a listed component, and an advisory one warns", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+
+	// Act
+	await pickBus(panel, "Z9");
+	const carrier = panel.getByRole("combobox", { name: /^Carrier/ });
+	await userEvent.type(carrier, "coal");
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await panel.findByText("No Bus named Z9.")).toBeVisible();
+	expect(
+		panel.getByText("No Carrier named coal; saving will warn, not refuse."),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	expect(await stored()).toMatchObject({
+		entries: [create("New generator 1", { bus: "Z1", carrier: "coal" })],
+	});
+});
+
+test("an error is the field's description", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(
+		panel.getByRole("combobox", { name: /^Bus/ }),
+	).toHaveAccessibleDescription("Bus is required.");
+	expect(
+		panel.getByLabelText("Names", { exact: false }),
+	).toHaveAccessibleDescription("One per line, up to 100.");
+});
+
+test("a refused write settles the panel at once", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	refuseIndexedDbWrites();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(cell("New generator 1", "bus")).toHaveTextContent("Z1");
+});
+
+test("a slow add cannot close the panel opened after it", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+	const ask = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+	await screen.findByRole("form", { name: "Duplicate Z1 gas" });
+
+	// Act
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
+});
+
+test("an add the draft takes back before it lands keeps the panel open and says so", async () => {
+	// Arrange
+	await open();
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	release();
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(
+		await panel.findByText(
+			"The draft changed before this was added, so nothing was added.",
+		),
+	).toBeVisible();
+});
+
+test("replacing a panel that holds input asks first", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "50");
+
+	// Act
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const ask = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(
+		within(ask).getByRole("button", { name: "Keep editing" }),
+	);
+
+	// Assert
+	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+});
+
+test("leaving for another type with input in the panel asks first", async () => {
+	// Arrange
+	const { router } = await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "50");
+
+	// Act
+	await userEvent.click(
+		within(
+			screen.getByRole("navigation", { name: "Component types" }),
+		).getByRole("link", { name: /^Loads/ }),
+	);
+	const ask = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/loads`),
+	);
+});
+
+test("a panel add clears the filter and focuses the first new row", async () => {
+	// Arrange
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"Z1",
+	);
+	const panel = await openPanel();
+	await setText(panel, "Names", "G1{Enter}G2");
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Add 2 generators to draft" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("G1", "name")).toHaveFocus());
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+});
+
+test("closing a ?add panel replaces the address and keeps the rest as typed", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators?only=1e3&add=true`,
+	});
+	const panel = within(
+		await screen.findByRole(
+			"form",
+			{ name: "Add generators" },
+			{ timeout: 5000 },
+		),
+	);
+	const steps = router.history.length;
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() => expect(router.history.location.search).toBe("?only=1e3"));
+	expect(router.history.length).toBe(steps);
+});
+
+test("an empty type's Add a row makes the main click add a row", async () => {
+	// Arrange
+	act(() => useAddWay.setState({ way: "panel" }));
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a row" }, { timeout: 5000 }),
+	);
+	await screen.findByTestId(gridTestId.cell("New store 1", "name"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add store" }));
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("New store 2", "name"));
+	expect(screen.queryByRole("form", { name: "Add stores" })).toBeNull();
+});
+
+test("the names box selects its text only the first time it takes focus", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	const names = panel.getByLabelText("Names", { exact: false });
+	await userEvent.click(panel.getByLabelText("P nom", { exact: false }));
+
+	// Act
+	await userEvent.click(names);
+	await userEvent.keyboard("x");
+
+	// Assert
+	expect(names).toHaveValue("New generator 1x");
+});
+
+test("the panel keeps room for the selection bar", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+
+	// Act
+	await userEvent.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("form", { name: "Add generators" }).closest("section"),
+	).toHaveClass("pb-20");
 });

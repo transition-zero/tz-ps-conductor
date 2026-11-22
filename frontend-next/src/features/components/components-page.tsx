@@ -1,7 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import {
+	useBlocker,
+	useNavigate,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
@@ -79,6 +84,7 @@ import {
 	readDraft,
 	readDraftRecord,
 	updateDraft,
+	type WriteOutcome,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -95,6 +101,13 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -519,6 +532,17 @@ export function ComponentsPageCard({
 					}),
 				);
 			});
+		// As `write`, but settles a refused write too, for a caller that must answer.
+		const settledWrite = (
+			change: Parameters<typeof updateDraft>[3],
+			refused?: () => void,
+		) =>
+			new Promise<WriteOutcome>((done) => {
+				void write(change, () => {
+					refused?.();
+					done("refused");
+				}).then((outcome) => done(outcome as WriteOutcome));
+			});
 		const typed =
 			description.data === undefined ? [] : typedFields(description.data, type);
 		const holding = (record: Draft, next: Draft, row: DraftRow) => {
@@ -554,6 +578,9 @@ export function ComponentsPageCard({
 				scope: RenameScope,
 				refuse: (title: string, description?: string) => Draft,
 			) => Draft,
+			// Answers a refused write at once rather than waiting for its replay, which
+			// would read the referrers again if they moved meanwhile.
+			answerRefused = false,
 		) => {
 			const key = { type, name: row.key };
 			const shown = row.body.name;
@@ -572,7 +599,7 @@ export function ComponentsPageCard({
 			const guard = new Promise<void>((resolve) => {
 				release = resolve;
 			});
-			const attempt = async (retried: boolean): Promise<void> => {
+			const attempt = async (retried: boolean): Promise<boolean> => {
 				let loaded: LoadedRenameScope;
 				try {
 					loaded = await loadRenameScope(
@@ -589,70 +616,77 @@ export function ComponentsPageCard({
 						description: t`The components that name it could not be read.`,
 						type: "error",
 					});
-					return;
+					return false;
 				}
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				await write((current, currentLife) => {
-					refusal = undefined;
-					stale = false;
-					const refuse = (title: string, description?: string) => {
-						refusal = { title, description };
-						return current;
-					};
-					if (life !== undefined && currentLife !== life)
-						return refuse(
-							failed,
-							t`The draft was discarded or replaced while the components that name it were read.`,
-						);
-					const created =
-						row.status === "created"
-							? findCreate(current, key, createId)
-							: undefined;
-					if (row.status === "created" && created === undefined)
-						return createId !== undefined ||
-							(createRenames.current.get(row.key) ?? 0) === renamedBefore
-							? current
-							: refuse(
-									failed,
-									t`It was renamed again while the components that name it were read.`,
-								);
-					if (current.baseVersion !== startBase)
-						return refuse(
-							failed,
-							t`The draft moved to another version while the components that name it were read.`,
-						);
-					const now = created?.name ?? nameIn(current, key);
-					if (now === to) return current;
-					if (now !== shown)
-						return refuse(
-							failed,
-							t`It was renamed again while the components that name it were read.`,
-						);
-					if (!loaded.covers(current, key)) {
-						if (retried)
+				const outcome = await (answerRefused ? settledWrite : write)(
+					(current, currentLife) => {
+						refusal = undefined;
+						stale = false;
+						const refuse = (title: string, description?: string) => {
+							refusal = { title, description };
+							return current;
+						};
+						if (life !== undefined && currentLife !== life)
 							return refuse(
 								failed,
-								t`The draft kept changing while the components that name it were read.`,
+								t`The draft was discarded or replaced while the components that name it were read.`,
 							);
-						stale = true;
-						return current;
-					}
-					const changed = change(current, loaded.scope, refuse);
-					const next =
-						changed === current || refusal !== undefined
-							? changed
-							: holding(current, changed, row);
-					if (row.status === "created" && next !== current)
-						createRenames.current.set(row.key, renamedBefore + 1);
-					return next;
-				}, release);
+						const created =
+							row.status === "created"
+								? findCreate(current, key, createId)
+								: undefined;
+						if (row.status === "created" && created === undefined)
+							return createId !== undefined ||
+								(createRenames.current.get(row.key) ?? 0) === renamedBefore
+								? current
+								: refuse(
+										failed,
+										t`It was renamed again while the components that name it were read.`,
+									);
+						if (current.baseVersion !== startBase)
+							return refuse(
+								failed,
+								t`The draft moved to another version while the components that name it were read.`,
+							);
+						const now = created?.name ?? nameIn(current, key);
+						if (now === to) return current;
+						if (now !== shown)
+							return refuse(
+								failed,
+								t`It was renamed again while the components that name it were read.`,
+							);
+						if (!loaded.covers(current, key)) {
+							if (retried)
+								return refuse(
+									failed,
+									t`The draft kept changing while the components that name it were read.`,
+								);
+							stale = true;
+							return current;
+						}
+						const changed = change(current, loaded.scope, refuse);
+						const next =
+							changed === current || refusal !== undefined
+								? changed
+								: holding(current, changed, row);
+						if (row.status === "created" && next !== current)
+							createRenames.current.set(row.key, renamedBefore + 1);
+						return next;
+					},
+					release,
+				);
 				if (stale) return attempt(true);
-				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+				if (refusal !== undefined) {
+					toast.add({ ...refusal, type: "error" });
+					return false;
+				}
+				return outcome !== "changed";
 			};
 			void holdUnload(guard);
-			void attempt(false).finally(release);
+			return attempt(false).finally(release);
 		};
 		return {
 			key: JSON.stringify([project, name, type, base]),
@@ -692,7 +726,7 @@ export function ComponentsPageCard({
 				}
 				if (typeItems === undefined) return;
 				const component = row.body.name;
-				renaming(
+				void renaming(
 					row,
 					row.key,
 					t`Couldn't put back the name of ${component}.`,
@@ -757,7 +791,7 @@ export function ComponentsPageCard({
 				rename: (row: DraftRow, to: string) => {
 					clear(row, "name");
 					const from = row.body.name;
-					renaming(
+					void renaming(
 						row,
 						to,
 						t`Couldn't rename ${from}.`,
@@ -796,13 +830,64 @@ export function ComponentsPageCard({
 				});
 				return added;
 			},
-			addComponents: async (bodies) =>
-				(await write((record) =>
+			addComponents: (bodies) =>
+				settledWrite((record) =>
 					bodies.reduce(
 						(draft, body) => createComponent(draft, type, body),
 						record,
 					),
-				)) === "stored",
+				),
+			applyEdit: async (row, writes, to) => {
+				const fields = (draft: Draft, key: string) =>
+					editFields(
+						draft,
+						type,
+						writes.map(({ field, value }) => ({
+							name: key,
+							field,
+							value,
+							saved: row.saved,
+						})),
+					);
+				useSaveVersion.getState().clearRefusals(
+					draftKey(project, name),
+					type,
+					[
+						...writes.map(({ field }) => field),
+						...(to === undefined ? [] : ["name"]),
+					].map((field) => ({ name: row.key, field })),
+				);
+				if (to === undefined) {
+					const outcome = await settledWrite((record) =>
+						row.status === "created" &&
+						rowCreate(record, type, row) === undefined
+							? record
+							: holding(record, fields(record, row.key), row),
+					);
+					return outcome !== "changed";
+				}
+				const from = row.body.name;
+				return renaming(
+					row,
+					to,
+					t`Couldn't rename ${from}.`,
+					(current, scope, refuse) => {
+						if (taken(current, row.key).has(to))
+							return refuse(
+								t`${to} is already in use, so the rename of ${from} was not kept.`,
+							);
+						const renamed = renameComponent(
+							current,
+							{ type, name: row.key },
+							to,
+							row.saved,
+							scope,
+						);
+						return fields(renamed, row.status === "created" ? to : row.key);
+					},
+					true,
+				);
+			},
 			retry: () => void write((record) => record),
 		};
 	}, [
@@ -852,36 +937,67 @@ export function ComponentsPageCard({
 		});
 	};
 	// Clears what would hide the new row.
-	const addRow = () => {
-		if (editing === undefined) return;
+	const unhide = () => {
 		setQuickFilter("");
 		if (only.size > 0)
 			void navigate({
 				to: ".",
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
 			});
+	};
+	const addRow = () => {
+		if (editing === undefined) return;
+		unhide();
 		const base = noun.one;
 		const added = editing.addRow(t`New ${base}`);
-		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
+		if (added === undefined) return;
+		useAddWay.getState().setWay("row");
+		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed; an empty object for a blank panel.
 	const [panel, setPanel] = useState<{ source?: AddPanelSource }>();
+	const panelUnsaved = useRef(false);
+	const onPanelUnsaved = useCallback((unsaved: boolean) => {
+		panelUnsaved.current = unsaved;
+	}, []);
+	// The panel that would replace one holding input, while Discard your input? asks.
+	const [asking, setAsking] = useState<{ next: typeof panel }>();
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			panelUnsaved.current && current.pathname !== next.pathname,
+		withResolver: true,
+		enableBeforeUnload: false,
+	});
+	// Off the address as typed, with no step in history, so Back does not reopen it.
+	const takeAddOff = () => {
+		const { pathname, search } = router.history.location;
+		const kept = search
+			.replace(/^\?/, "")
+			.split("&")
+			.filter(
+				(part) =>
+					part !== "" && decodeURIComponent(part.split("=")[0] ?? "") !== "add",
+			)
+			.join("&");
+		router.history.replace(kept === "" ? pathname : `${pathname}?${kept}`);
+	};
+	const showPanel = (next: typeof panel) => {
+		panelUnsaved.current = false;
+		if (next === undefined && askedToAdd) takeAddOff();
+		setPanel(next);
+	};
+	const requestPanel = (next: typeof panel) => {
+		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
+		else showPanel(next);
+	};
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
-		if (askedToAdd) setPanel({});
+		if (askedToAdd && panel === undefined) setPanel({});
 	}
 	const way = useAddWay((state) => state.way);
-	const closePanel = () => {
-		setPanel(undefined);
-		if (askedToAdd)
-			void navigate({
-				to: ".",
-				search: ({ add: _, ...rest }: Record<string, unknown>) => rest,
-			});
-	};
 	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
-		setPanel({ source: { mode, row } });
+		requestPanel({ source: { mode, row } });
 	const duplicating =
 		shownTicked.length === 1
 			? draftRows.find(
@@ -913,7 +1029,7 @@ export function ComponentsPageCard({
 	};
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+		<div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
 			<Card
 				aria-labelledby={title}
 				aria-busy={!error && !loaded}
@@ -1020,12 +1136,9 @@ export function ComponentsPageCard({
 							<AddMenu
 								noun={noun}
 								disabled={!showsGrid || editing === undefined}
-								onRepeat={way === "panel" ? () => setPanel({}) : addRow}
-								onAddRow={() => {
-									useAddWay.getState().setWay("row");
-									addRow();
-								}}
-								onAddInPanel={() => setPanel({})}
+								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
+								onAddRow={addRow}
+								onAddInPanel={() => requestPanel({})}
 							/>
 						)}
 					</div>
@@ -1132,7 +1245,7 @@ export function ComponentsPageCard({
 					</SelectionBar>
 				)}
 			</Card>
-			{panel !== undefined && editing !== undefined && description.data && (
+			{panel !== undefined && editing !== undefined && (
 				<AddPanel
 					key={
 						panel.source === undefined
@@ -1142,14 +1255,69 @@ export function ComponentsPageCard({
 					editing={editing}
 					componentType={componentType}
 					noun={noun}
-					fields={description.data.fields}
+					fields={fields}
 					shownColumns={visible}
 					series={series}
 					source={panel.source}
-					onAdded={() => useAddWay.getState().setWay("panel")}
-					onClose={closePanel}
+					liveRow={(row) =>
+						overlayRows(
+							readDraft(project, name),
+							type,
+							componentType,
+							items,
+						).find((each) => tickId(each) === tickId(row))
+					}
+					reserved={barUp}
+					onAdded={(names) => {
+						unhide();
+						const [first] = names;
+						if (first !== undefined)
+							setAddedFocus({ rowId: first, colId: "name" });
+						if (panel.source === undefined)
+							useAddWay.getState().setWay("panel");
+					}}
+					onUnsavedChange={onPanelUnsaved}
+					onDone={() => showPanel(undefined)}
+					onCancel={() => requestPanel(undefined)}
 				/>
 			)}
+			<Dialog
+				open={asking !== undefined || blocker.status === "blocked"}
+				onOpenChange={(open) => {
+					if (open) return;
+					setAsking(undefined);
+					blocker.reset?.();
+				}}
+			>
+				<DialogContent showCloseButton={false} className="sm:max-w-100">
+					<DialogHeader>
+						<DialogTitle>{t`Discard your input?`}</DialogTitle>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							onClick={() => {
+								setAsking(undefined);
+								blocker.reset?.();
+							}}
+						>
+							{t`Keep editing`}
+						</Button>
+						<Button
+							variant="destructive"
+							onClick={() => {
+								if (blocker.status === "blocked") {
+									panelUnsaved.current = false;
+									blocker.proceed();
+								} else if (asking !== undefined) showPanel(asking.next);
+								setAsking(undefined);
+							}}
+						>
+							{t`Discard`}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }
