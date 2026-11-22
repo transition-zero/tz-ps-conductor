@@ -82,6 +82,8 @@ vi.mock("@/features/drafts/store", async (original) => {
 });
 
 const KEY = draftKey("gb", "zonal");
+const BATCH = "*/projects/:project/networks/:name/components\\:batch";
+const RUNS = "*/projects/:project/networks/:name/runs";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -1173,7 +1175,7 @@ test("a refusal of a delete marks nothing once Undo has brought the component ba
 				entry: { type: "generators", name: "Z1 gas" },
 				field: undefined,
 				message: "Z1 gas is used by Z1 line.",
-				sent: true,
+				part: "components",
 				sentOp: "delete",
 			},
 		]),
