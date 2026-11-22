@@ -37,6 +37,7 @@ import {
 } from "@/features/components/use-range-writes";
 import {
 	isSet,
+	isStatisticName,
 	isTrueFalse,
 	type OutputValues,
 	requiredEmpty,
@@ -223,6 +224,11 @@ function exportValue(
 	return null;
 }
 
+// A statistic is headed by its display name; its prefixed column name heads its CSV
+// column, which the import then knows to ignore.
+const headerOf = (field: FieldDescription) =>
+	isStatisticName(field.name) ? field.display_name : field.name;
+
 // About 7px a character of the header's 12.5px type, plus padding and the filter
 // button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
@@ -235,7 +241,7 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 // The header's name, unit, padding and filter button: fitting a column to its content
 // measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
-	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
+	return (headerOf(field).length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
 function DraftMark({ label }: { label: string }) {
@@ -488,8 +494,9 @@ export function ComponentGrid({
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
-				headerName: field.name,
+				headerName: headerOf(field),
 				headerHint: field.display_name,
+				exportHeader: field.name,
 				...(field.unit === null ? {} : { headerUnit: field.unit }),
 				// Sort and the column filter take the number a numeric cell shows, and the
 				// text any other shows; a series or a dash is no value.
@@ -585,13 +592,16 @@ export function ComponentGrid({
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
-			const key = field.group ?? "other";
+			const statistic = isStatisticName(field.name);
+			const key = statistic ? "statistics" : (field.group ?? "other");
 			const last = groups.at(-1);
 			if (last?.groupId === key) last.children.push(fieldColumn(field));
 			else {
 				groups.push({
 					groupId: key,
-					headerName: labels[key],
+					headerName: statistic
+						? t`Statistics`
+						: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
 					children: [fieldColumn(field)],
 				});

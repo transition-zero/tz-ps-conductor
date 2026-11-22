@@ -1048,3 +1048,72 @@ export function defaultOutputs(
 
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
+
+// The prefixes frontend/ gives a statistic column, so a column choice carries over.
+const MEASURE = "measure:";
+const CUSTOM = "statistic:";
+
+export type StatisticKind = "measure" | "custom";
+
+export function statisticKind(name: string): StatisticKind | undefined {
+	if (name.startsWith(MEASURE)) return "measure";
+	if (name.startsWith(CUSTOM)) return "custom";
+	return undefined;
+}
+
+export const isStatisticName = (name: string) =>
+	statisticKind(name) !== undefined;
+
+export const measureColumn = (measure: string) => MEASURE + measure;
+
+export const customColumn = (statistic: string) => CUSTOM + statistic;
+
+export function statisticField(
+	name: string,
+	displayName: string,
+	unit: string,
+): FieldDescription {
+	return {
+		name,
+		display_name: displayName,
+		value_type: "float",
+		unit: unit === "" ? null : unit,
+		default: null,
+		required: null,
+		series_support: "none",
+		is_output: true,
+		kind: "result",
+		curve: null,
+		references: null,
+		default_rank: null,
+		group: null,
+		paired_input: null,
+	};
+}
+
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+export const defaultStatistics = (componentType: string): string[] =>
+	STORAGE_TYPES.includes(componentType)
+		? [
+				measureColumn("optimal_energy_capacity"),
+				measureColumn("installed_energy_capacity"),
+			]
+		: [];
+
+// `base` with each of `statistics` over it, leaving out the components in `skip`.
+export function withStatistics(
+	base: OutputValues,
+	skip: ReadonlySet<string>,
+	...statistics: OutputValues[]
+): OutputValues {
+	const values: Record<string, Readonly<Record<string, number>>> = { ...base };
+	for (const held of statistics) {
+		for (const [component, byColumn] of Object.entries(held)) {
+			if (!skip.has(component)) {
+				values[component] = { ...values[component], ...byColumn };
+			}
+		}
+	}
+	return values;
+}

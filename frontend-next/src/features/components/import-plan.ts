@@ -7,6 +7,7 @@ import {
 	familyMember,
 	gridFields,
 	isSet,
+	isStatisticName,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -88,7 +89,7 @@ type Column =
 	| { role: "type" }
 	| { role: "field"; field: FieldDescription };
 
-export type Ignored = "unknown" | "output" | "unmapped" | "unit";
+export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
@@ -117,6 +118,7 @@ function mapColumns(
 		if (key === "name" || key === "Name") return { role: "name" };
 		if (key === "component_type") return { role: "type" };
 		if (key === "unmapped") return { ignored: "unmapped" };
+		if (isStatisticName(key)) return { ignored: "statistic" };
 		const own = description.fields.find((each) => each.name === key);
 		if (own !== undefined) return asField(own);
 		const member = familyMember(description, key);
@@ -144,6 +146,7 @@ function mapColumns(
 	const ignored: Record<Ignored, string[]> = {
 		unknown: [],
 		output: [],
+		statistic: [],
 		unmapped: [],
 		unit: [],
 	};

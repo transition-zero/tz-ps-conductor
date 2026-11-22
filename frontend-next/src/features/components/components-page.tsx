@@ -34,6 +34,8 @@ import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
+import { useStatisticFields } from "@/features/components/use-statistic-fields";
+import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useWindowFileDrop } from "@/features/components/use-window-file-drop";
 import {
@@ -42,9 +44,11 @@ import {
 	componentTypeQueryOptions,
 	defaultColumns,
 	defaultOutputs,
+	defaultStatistics,
 	gridFields,
 	incomingFields,
 	inDeclaredOrder,
+	isStatisticName,
 	type LoadedRenameScope,
 	loadRenameScope,
 	nextFreeName,
@@ -56,6 +60,7 @@ import {
 	tickId,
 	typedFields,
 	withOutputs,
+	withStatistics,
 } from "@/features/components/utils";
 import {
 	createComponent,
@@ -119,6 +124,7 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
+const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -373,12 +379,24 @@ export function ComponentsPageCard({
 		() => outputSeriesOf(current?.outputs),
 		[current?.outputs],
 	);
+	const statisticFields = useStatisticFields(
+		framework,
+		componentType,
+		network.data?.derived_values,
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
-		[description.data, fields, current?.outputs],
+				: [
+						...withOutputs(
+							description.data,
+							fields,
+							outputKeysOf(current?.outputs),
+						),
+						...statisticFields,
+					],
+		[description.data, fields, current?.outputs, statisticFields],
 	);
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
@@ -390,7 +408,13 @@ export function ComponentsPageCard({
 		() =>
 			description.data === undefined
 				? []
-				: inDeclaredOrder(description.data, shownFields),
+				: [
+						...inDeclaredOrder(
+							description.data,
+							shownFields.filter((each) => !isStatisticName(each.name)),
+						),
+						...shownFields.filter((each) => isStatisticName(each.name)),
+					],
 		[description.data, shownFields],
 	);
 	const defaults = useMemo(() => {
@@ -400,8 +424,19 @@ export function ComponentsPageCard({
 			: new Set([
 					...inputs,
 					...defaultOutputs(description.data, withResults, inputs),
+					...defaultStatistics(componentType).filter((name) =>
+						statisticFields.some((each) => each.name === name),
+					),
 				]);
-	}, [description.data, fields, withResults, bodies, series]);
+	}, [
+		description.data,
+		fields,
+		withResults,
+		bodies,
+		series,
+		componentType,
+		statisticFields,
+	]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -425,6 +460,25 @@ export function ComponentsPageCard({
 		pinned,
 		outputNames,
 		resultsShown,
+	);
+	const statisticValues = useStatisticValues({
+		runId: solved ? (network.data?.results_run_id ?? undefined) : undefined,
+		versionId: current?.version,
+		network: version === undefined ? undefined : { project, name },
+		componentType,
+		shown: resultsShown ? visible : NO_COLUMNS,
+	});
+	const shownOutputs = useMemo(
+		() => withStatistics(outputValues, drafted, statisticValues),
+		[outputValues, drafted, statisticValues],
+	);
+	// A hidden statistic is never read, so it has no column for an export of all of them.
+	const columnFields = useMemo(
+		() =>
+			shownFields.filter(
+				(each) => !isStatisticName(each.name) || visible.has(each.name),
+			),
+		[shownFields, visible],
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -1069,7 +1123,7 @@ export function ComponentsPageCard({
 							shownColumns={
 								shownFields.filter((each) => visible.has(each.name)).length
 							}
-							allColumns={shownFields.length}
+							allColumns={columnFields.length}
 							disabled={!showsGrid}
 							onExport={exportCsv}
 						/>
@@ -1117,7 +1171,7 @@ export function ComponentsPageCard({
 					<ComponentGrid
 						ref={grid}
 						label={label}
-						fields={shownFields}
+						fields={columnFields}
 						visible={visible}
 						rows={draftRows}
 						series={shownSeries}
@@ -1134,7 +1188,7 @@ export function ComponentsPageCard({
 						onRestoreRow={deleting.restore}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
-						outputs={outputValues}
+						outputs={shownOutputs}
 						quickFilter={quickFilter}
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}

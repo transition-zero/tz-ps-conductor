@@ -414,6 +414,10 @@ msgid "{count} columns are outputs and are ignored: {listed}."
 msgstr "{count} columns are outputs and are ignored: {listed}."
 
 #: src/features/components/import-dialog.tsx
+msgid "{count} columns are statistics and are ignored: {listed}."
+msgstr "{count} columns are statistics and are ignored: {listed}."
+
+#: src/features/components/import-dialog.tsx
 msgid "{count} columns can't be written and are ignored: {listed}."
 msgstr "{count} columns can't be written and are ignored: {listed}."
 
@@ -515,6 +519,10 @@ msgstr "{lines, plural, one {# line} other {# lines}}"
 #: src/features/components/import-dialog.tsx
 msgid "{listed} can't be written and is ignored."
 msgstr "{listed} can't be written and is ignored."
+
+#: src/features/components/import-dialog.tsx
+msgid "{listed} is a statistic and is ignored."
+msgstr "{listed} is a statistic and is ignored."
 
 #: src/features/components/import-dialog.tsx
 msgid "{listed} is an output and is ignored."
@@ -3653,6 +3661,11 @@ msgstr "Start"
 msgid "Starts"
 msgstr "Starts"
 
+#: src/features/components/column-chooser.tsx
+#: src/features/components/component-grid.tsx
+msgid "Statistics"
+msgstr "Statistics"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
@@ -4398,6 +4411,10 @@ msgstr "Your draft changed in another tab."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
+
+#: src/features/components/column-chooser.tsx
+msgid "Your measures"
+msgstr "Your measures"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits sit on {seriesWere}."

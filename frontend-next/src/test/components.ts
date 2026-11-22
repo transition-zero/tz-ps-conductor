@@ -4,7 +4,9 @@ import type {
 	ComponentBody,
 	ComponentOutputs,
 	ComponentTypeSummary,
+	DerivedValue,
 	FieldDescription,
+	FrameworkMeasures,
 	IncomingReference,
 	NetworkSeriesIndexSeries,
 	NetworkVersion,
@@ -25,6 +27,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -123,6 +126,9 @@ export function arrange({
 	series = {},
 	outputs = {},
 	versions = [],
+	measures = { measures: [], built_ins: [] },
+	derivedValues = [],
+	resultsRunId = null,
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -139,6 +145,10 @@ export function arrange({
 	// By url token, answered only to a read that asks for them.
 	outputs?: Record<string, ComponentOutputs>;
 	versions?: NetworkVersion[];
+	measures?: FrameworkMeasures;
+	// The network's own, at every version.
+	derivedValues?: DerivedValue[];
+	resultsRunId?: string | null;
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
@@ -148,6 +158,8 @@ export function arrange({
 		status: "not_run",
 		timesteps: [],
 		component_counts: counts,
+		derived_values: derivedValues,
+		results_run_id: resultsRunId,
 	});
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
@@ -167,6 +179,7 @@ export function arrange({
 		})),
 		getListNetworkVersionsMockHandler({ items: versions }),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
+		getGetFrameworkMeasuresMockHandler(measures),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {

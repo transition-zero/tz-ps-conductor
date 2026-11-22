@@ -5,6 +5,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useId, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { isStatisticName, statisticKind } from "@/features/components/utils";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import {
@@ -45,13 +46,15 @@ export function ColumnChooser({
 		fields.filter((field) => visible.has(field.name)).length,
 	);
 	const total = i18n.number(fields.length);
-	const groups = ORDER.flatMap((group) => {
-		const members = fields.filter(
-			(field) =>
-				field.group === group &&
-				(needle === "" ||
-					field.name.toLowerCase().includes(needle) ||
-					field.display_name.toLowerCase().includes(needle)),
+	const found = fields.filter(
+		(field) =>
+			needle === "" ||
+			field.name.toLowerCase().includes(needle) ||
+			field.display_name.toLowerCase().includes(needle),
+	);
+	const attributes = ORDER.flatMap((group) => {
+		const members = found.filter(
+			(field) => !isStatisticName(field.name) && field.group === group,
 		);
 		// Basics always holds Name while the list is unfiltered.
 		const keep = members.length > 0 || (group === "basics" && needle === "");
@@ -59,6 +62,16 @@ export function ColumnChooser({
 			? [{ group, label: labels[group ?? "other"], fields: members }]
 			: [];
 	});
+	const statistics = (
+		[
+			["measure", t`Statistics`],
+			["custom", t`Your measures`],
+		] as const
+	).flatMap(([kind, label]) => {
+		const members = found.filter((field) => statisticKind(field.name) === kind);
+		return members.length > 0 ? [{ group: null, label, fields: members }] : [];
+	});
+	const groups = [...attributes, ...statistics];
 	const show = (changed: readonly FieldDescription[], shown: boolean) => {
 		const next = new Set(visible);
 		for (const field of changed) {
@@ -198,7 +211,9 @@ export function ColumnChooser({
 												/>
 												<span className="min-w-0 flex-1 truncate">{name}</span>
 												<span className="max-w-28 shrink-0 truncate text-xs text-foreground-faint">
-													{field.name}
+													{isStatisticName(field.name)
+														? field.unit
+														: field.name}
 												</span>
 												{pinned && (
 													<span className="shrink-0 text-xs text-muted-foreground">

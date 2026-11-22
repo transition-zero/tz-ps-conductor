@@ -59,6 +59,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
+	// The column's CSV header, in place of `headerName`.
+	exportHeader?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Space on the cell, not editing; true when it handled the key.
@@ -156,6 +158,7 @@ export function toColDef<TRow>(
 		headerHint,
 		headerEnd,
 		exportValue: _exportValue,
+		exportHeader: _exportHeader,
 		editable,
 		editor,
 		onSpace,
