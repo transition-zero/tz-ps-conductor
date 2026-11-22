@@ -31,9 +31,8 @@ import {
 	tickedCells,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
-
-const LISTED = 8;
 
 function notWritten(skipped: readonly SkippedCells[]) {
 	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
@@ -44,23 +43,23 @@ function notWritten(skipped: readonly SkippedCells[]) {
 }
 
 function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
-	const { t, i18n } = useLingui();
-	const more = i18n.number(skipped.length - LISTED);
+	const { t } = useLingui();
 	return (
-		<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
-			{skipped.slice(0, LISTED).map(({ key, name, reason }) => (
-				<li key={`${key}/${reason}`} className="flex gap-1.5">
-					<span
-						className="min-w-0 truncate font-medium text-foreground"
-						title={name}
-					>
-						{name}
-					</span>
-					<span>{reason}</span>
-				</li>
-			))}
-			{skipped.length > LISTED && <li>{t`and ${more} more`}</li>}
-		</ul>
+		<ScrollArea viewportClassName="max-h-48">
+			<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
+				{skipped.map(({ key, name, reason }) => (
+					<li key={`${key}/${reason}`} className="flex gap-1.5">
+						<span
+							className="min-w-0 truncate font-medium text-foreground"
+							title={name}
+						>
+							{name}
+						</span>
+						<span>{reason}</span>
+					</li>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }
 
@@ -83,7 +82,9 @@ export interface RangeWrites {
 	paste: (
 		cells: PastedCell[],
 		dropped: number,
-	) => { rowId: string; colId: string }[] | undefined;
+	) =>
+		| { cells: { rowId: string; colId: string }[]; wrote: boolean }
+		| undefined;
 	space: (range: CellRange) => boolean;
 	menuItems: (range: CellRange) => DataGridMenuItem[][];
 	// The Set selected cells dialog, mounted beside the grid.
@@ -284,7 +285,7 @@ export function useRangeWrites({
 						})
 					: undefined,
 			);
-			return written.written;
+			return { cells: written.written, wrote: count > 0 };
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;

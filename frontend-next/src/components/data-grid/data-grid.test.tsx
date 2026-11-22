@@ -1462,12 +1462,44 @@ test("a paste on a column that takes no range does nothing", async () => {
 	expect(onPaste).not.toHaveBeenCalled();
 });
 
+test("a paste with focus on a column header writes nothing, though a cell was focused before", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	const header = screen.getByRole("columnheader", { name: /^Capacity/ });
+	act(() => header.focus());
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
 const inRange = (row: string, column: string) =>
 	screen
 		.getByTestId(gridTestId.cell(row, column))
 		.classList.contains("data-grid-range");
 
-function renderPasteTarget(onPaste: () => { rowId: string; colId: string }[]) {
+type PasteResult = {
+	cells: { rowId: string; colId: string }[];
+	wrote: boolean;
+};
+
+function renderPasteTarget(onPaste: () => PasteResult) {
 	render(
 		<DataGrid
 			aria-label="Plants"
@@ -1483,7 +1515,10 @@ function renderPasteTarget(onPaste: () => { rowId: string; colId: string }[]) {
 test("a paste selects the cells the page reports written, not the cells it was laid over", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	renderPasteTarget(() => [{ rowId: "p1", colId: "capacity" }]);
+	renderPasteTarget(() => ({
+		cells: [{ rowId: "p1", colId: "capacity" }],
+		wrote: true,
+	}));
 	await user.click(
 		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
 	);
@@ -1499,7 +1534,7 @@ test("a paste selects the cells the page reports written, not the cells it was l
 test("a paste the page reports wrote nothing ends the range it was laid over", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	renderPasteTarget(() => []);
+	renderPasteTarget(() => ({ cells: [], wrote: false }));
 	await user.click(
 		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
 	);
@@ -1516,12 +1551,13 @@ test("a paste the page reports wrote nothing ends the range it was laid over", a
 test("a paste the page reports a very large number of cells written selects them", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	renderPasteTarget(() =>
-		Array.from({ length: 200_000 }, () => ({
+	renderPasteTarget(() => ({
+		cells: Array.from({ length: 200_000 }, () => ({
 			rowId: "p1",
 			colId: "capacity",
 		})),
-	);
+		wrote: true,
+	}));
 	await user.click(
 		await screen.findByTestId(gridTestId.cell("p2", "capacity")),
 	);
@@ -1531,4 +1567,44 @@ test("a paste the page reports a very large number of cells written selects them
 
 	// Assert
 	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+});
+
+test("a paste that wrote nothing leaves no selection for a later model update to apply", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const onPaste = () => ({
+		cells: [{ rowId: "p1", colId: "capacity" }],
+		wrote: false,
+	});
+	const grid = (columns: DataGridColumn<Plant>[]) => (
+		<>
+			<button type="button">Undo</button>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={columns}
+				rows={PLANTS}
+				cellRange
+				onPaste={onPaste}
+			/>
+		</>
+	);
+	const { rerender } = render(grid(COLUMNS));
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+	);
+	await user.paste("520");
+	const undo = screen.getByRole("button", { name: "Undo" });
+	act(() => undo.focus());
+
+	// Act
+	rerender(grid(COLUMNS.slice(0, 1).concat(COLUMNS.slice(1))));
+	rerender(
+		grid([{ field: "technology", headerName: "Technology" }, ...COLUMNS]),
+	);
+
+	// Assert
+	await screen.findByRole("columnheader", { name: /^Technology/ });
+	await act(async () => {});
+	expect(undo).toHaveFocus();
 });

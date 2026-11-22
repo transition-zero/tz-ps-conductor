@@ -1251,7 +1251,7 @@ test("a paste onto a result cell lists it, with why", async () => {
 	expect(within(shown).getByText("committed is read-only")).toBeVisible();
 });
 
-test("a paste that leaves out more than eight cells lists eight and counts the rest", async () => {
+test("a paste that leaves out many cells lists each with its reason, and counts them all", async () => {
 	// Arrange
 	const many = Array.from({ length: 12 }, (_, index) => ({
 		component_type: "Generator",
@@ -1271,8 +1271,9 @@ test("a paste that leaves out more than eight cells lists eight and counts the r
 	const shown = await screen.findByRole("dialog", {
 		name: "12 cells not written",
 	});
-	expect(within(shown).getByText("and 4 more")).toBeVisible();
-	expect(within(shown).getAllByRole("listitem")).toHaveLength(9);
+	expect(within(shown).queryByText(/more$/)).not.toBeInTheDocument();
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(12);
+	expect(within(shown).getByText("G11")).toBeVisible();
 });
 
 test("a paste of an empty clipboard says nothing", async () => {

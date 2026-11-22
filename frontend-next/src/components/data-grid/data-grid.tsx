@@ -49,6 +49,7 @@ import {
 } from "@/components/data-grid/theme";
 import {
 	type CellRange,
+	inCell,
 	typingIn,
 	useCellRange,
 } from "@/components/data-grid/use-cell-range";
@@ -123,11 +124,17 @@ interface DataGridProps<TRow> {
 	onCellRangeSpace?: (range: CellRange) => boolean;
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
-	// Returns the cells it wrote, which the grid then selects.
+	// Returns the cells it took, which the grid then selects, and whether any value
+	// changed, which is when a model update follows.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
-	) => readonly { rowId: string; colId: string }[] | undefined;
+	) =>
+		| {
+				cells: readonly { rowId: string; colId: string }[];
+				wrote: boolean;
+		  }
+		| undefined;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
@@ -232,7 +239,7 @@ export function DataGrid<TRow>({
 				return;
 			}
 			const written = onPaste(cells, dropped);
-			if (written !== undefined) range.select(written);
+			if (written !== undefined) range.select(written.cells, written.wrote);
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),
@@ -370,6 +377,7 @@ export function DataGrid<TRow>({
 					const target = range.pasteTarget();
 					if (
 						target === undefined ||
+						!inCell(event.target) ||
 						typingIn(event.target) ||
 						range.editing()
 					) {

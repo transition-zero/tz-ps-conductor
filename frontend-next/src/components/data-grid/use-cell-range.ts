@@ -64,6 +64,10 @@ export function typingIn(target: EventTarget | null): boolean {
 	);
 }
 
+export function inCell(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest(".ag-cell") !== null;
+}
+
 function awayFromCells(target: EventTarget | null): boolean {
 	return (
 		target instanceof Element &&
@@ -729,9 +733,13 @@ export function useCellRange<TRow>({
 			},
 			// The smallest rectangle round these cells, with its bottom-right corner,
 			// the moving one, scrolled into view and focused; no cells ends the range.
-			// Cells may sit at positions the grid has yet to apply, so the next model
-			// update selects again, unless the range changes first.
-			select(cells: readonly { rowId: string; colId: string }[]) {
+			// Cells of a write may sit at positions the grid has yet to apply, so the next
+			// model update selects again, unless the range changes first. A `wrote` of
+			// false has no update coming, so nothing is left pending.
+			select(
+				cells: readonly { rowId: string; colId: string }[],
+				wrote: boolean,
+			) {
 				const grid = api();
 				if (!grid) return;
 				if (cells.length === 0) {
@@ -739,7 +747,7 @@ export function useCellRange<TRow>({
 					return;
 				}
 				selectCells(grid, cells);
-				pending = cells;
+				if (wrote) pending = cells;
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {
