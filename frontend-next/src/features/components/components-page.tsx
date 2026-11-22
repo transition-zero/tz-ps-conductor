@@ -433,12 +433,17 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	// Whichever answered first is the one read again: rows read after another writer
+	// moved the network are newer than it.
+	const rowsNewer = behind && rows.dataUpdatedAt > network.dataUpdatedAt;
 	useEffect(() => {
 		if (!behind) return;
 		void queryClient.invalidateQueries({
-			queryKey: componentRowsQueryOptions(project, name, type).queryKey,
+			queryKey: rowsNewer
+				? networkOverviewQueryOptions(project, name).queryKey
+				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
-	}, [behind, queryClient, project, name, type]);
+	}, [behind, rowsNewer, queryClient, project, name, type]);
 	// How often this tab has renamed each created row with no id, so a second rename
 	// begun before the first landed can tell that from another tab taking the create away.
 	const createRenames = useRef(new Map<string, number>());

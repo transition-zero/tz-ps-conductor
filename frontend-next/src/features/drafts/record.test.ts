@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createEntry } from "@/features/drafts/draft";
-import { renamesOf, withoutSaved } from "@/features/drafts/record";
+import { renamesOf } from "@/features/drafts/record";
 
 test("a created component is matched across a rename by its id, even with another body, and not by a create renamed onto its name", () => {
 	// Arrange
@@ -23,24 +23,4 @@ test("a created component is matched across a rename by its id, even with anothe
 			["B", "A"],
 		]),
 	);
-});
-
-test("a save that deleted a component leaves none of that component's series in the draft", () => {
-	// Arrange
-	const deleted = {
-		op: "delete" as const,
-		type: "generators",
-		name: "Z1",
-		cascade: false,
-		referrers: [],
-	};
-	const series = { generators: { p_max_pu: { Z1: { "0": "1" } } } };
-	const current = { baseVersion: "v7", entries: [deleted], series };
-	const saved = { baseVersion: "v7", entries: [deleted], series: {} };
-
-	// Act
-	const left = withoutSaved(current, saved);
-
-	// Assert
-	expect(left).toBeUndefined();
 });

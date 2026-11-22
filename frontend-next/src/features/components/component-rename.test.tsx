@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
 	ComponentBody,
@@ -2606,19 +2607,17 @@ test("a name Revert whose reads fail says so", async () => {
 	expect(cell("Z3", "name")).toHaveTextContent("Z9");
 });
 
-const BATCH = "*/projects/:project/networks/:name/components\\:batch";
-
 function savesBatches() {
 	const batches: ComponentBatch[] = [];
 	server.use(
-		http.post(BATCH, async ({ request }) => {
-			batches.push((await request.json()) as ComponentBatch);
-			return HttpResponse.json({
+		getEditComponentsWithJsonMockHandler(async ({ request }) => {
+			batches.push(await request.json());
+			return {
 				version_id: "v8",
 				components: [],
 				warnings: [],
 				removed: [],
-			});
+			};
 		}),
 	);
 	return batches;

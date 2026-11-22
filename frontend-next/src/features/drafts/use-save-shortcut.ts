@@ -49,7 +49,8 @@ export function useSaveShortcut(
 			void new Promise((resolve) => setTimeout(resolve))
 				.then(draftsSettled)
 				.then(() => {
-					if (savable()) onSave();
+					if (savable() && document.querySelector(OPEN_DIALOG) === null)
+						onSave();
 				});
 		};
 		window.addEventListener("keydown", onKey);

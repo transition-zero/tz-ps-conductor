@@ -4,7 +4,11 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { editComponentsWithJson } from "@tz-ps-conductor/sdk/generated/components/components";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentTypeSummaryPage,
+	Network,
+	Error as Problem,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -189,6 +193,15 @@ function SaveVersionDialogBody({
 	// Set once the save landed, so a solve that failed after it solves that version
 	// when tried again rather than saving a second time.
 	const saved = useRef<SavedVersion>(undefined);
+	// Moved on by each save and by closing, so a type list that answers late links the
+	// refusals only of the save still shown.
+	const attempt = useRef(0);
+	useEffect(
+		() => () => {
+			attempt.current += 1;
+		},
+		[],
+	);
 	if (landed === undefined && currentId !== liveId) setCurrentId(liveId);
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
@@ -199,7 +212,7 @@ function SaveVersionDialogBody({
 			onDone();
 	}, [record, onDone]);
 
-	const refuse = async (
+	const refuse = (
 		error: unknown,
 		sources: readonly EntryKey[],
 		sent: Draft,
@@ -209,15 +222,30 @@ function SaveVersionDialogBody({
 			setOutcome({ kind: "failed", messages: [failed] });
 			return;
 		}
-		// A location by type and name is read through the type list.
+		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
+			showRefusal(problem, typeList, sources, sent);
+		// A location by type and name is read through the type list. Until it answers,
+		// the server's messages are shown, so the dialog is not held on it.
+		const listed = getListFrameworkComponentTypesQueryOptions(framework);
 		const typeList =
-			framework === ""
-				? undefined
-				: await queryClient
-						.ensureQueryData(
-							getListFrameworkComponentTypesQueryOptions(framework),
-						)
-						.catch(() => undefined);
+			framework === "" ? undefined : queryClient.getQueryData(listed.queryKey);
+		show(typeList);
+		if (framework === "" || typeList !== undefined) return;
+		const sentBy = attempt.current;
+		void queryClient.ensureQueryData(listed).then(
+			(answered) => {
+				if (attempt.current === sentBy) show(answered);
+			},
+			() => {},
+		);
+	};
+
+	const showRefusal = (
+		problem: Partial<Problem>,
+		typeList: ComponentTypeSummaryPage | undefined,
+		sources: readonly EntryKey[],
+		sent: Draft,
+	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
 				each.component_type,
@@ -258,11 +286,13 @@ function SaveVersionDialogBody({
 		});
 	};
 
-	const clearDraft = async (sentRecord: DraftRecord) => {
+	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
 		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
 		toast.add({
 			title: t`The draft was not cleared.`,
-			description: t`The version saved, but this browser kept the old draft. Discard it if it comes back.`,
+			description: wrote
+				? t`The version saved, but this browser kept the old draft. Discard it if it comes back.`
+				: t`Nothing changed, but this browser kept the old draft. Discard it if it comes back.`,
 			type: "warning",
 		});
 	};
@@ -280,6 +310,7 @@ function SaveVersionDialogBody({
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
+		attempt.current += 1;
 		onBusyChange(true);
 		// A rename still reading what names it lands in the draft first, so the batch
 		// carries it.
@@ -320,7 +351,7 @@ function SaveVersionDialogBody({
 				setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 				setOutcome(undefined);
 				setTitleProblem(undefined);
-				await clearDraft(sentRecord);
+				await clearDraft(sentRecord, false);
 				useSaveVersion.getState().refuse(draftKey(project, name), []);
 				toast.add({ title: t`Nothing changed.`, type: "success" });
 				return saved.current;
@@ -330,7 +361,7 @@ function SaveVersionDialogBody({
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearDraft(sentRecord);
+			await clearDraft(sentRecord, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			// Not awaited: it waits on every active query under the network, and the
 			// draft is already cleared.
@@ -394,7 +425,7 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			await refuse(error, sources, sent);
+			refuse(error, sources, sent);
 			return undefined;
 		} finally {
 			sending.current = false;
@@ -514,6 +545,7 @@ function SaveVersionDialogBody({
 										type="button"
 										variant="link"
 										size="sm"
+										disabled={busy}
 										onClick={() => goTo(refusal)}
 									>
 										{t`Go to cell`}
